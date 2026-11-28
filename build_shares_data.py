@@ -16,8 +16,12 @@ Sources, in order of authority:
      those names the builder reads the XBRL instance document of
      each periodic report and sums the classes at each cover date.
      The same route rescues a name whose concept data has gone
-     stale. Nothing here is estimated: a filing either states the
-     count or the name ships without steps.
+     stale, and a name whose concept series has a hole in it —
+     consecutive ends more than two years apart leave the older
+     count standing in force across the gap, so a holed series
+     is re-read from the filings in full. Nothing here is
+     estimated: a filing either states the count or the name
+     ships without steps.
   3. Yahoo Finance v8 split events: EDGAR counts are as reported on
      their day, so each count is multiplied by the cumulative factor
      of splits after that date — the adjustment fetch_chart_data.py
@@ -31,6 +35,39 @@ shares; PDD: 1 ADS = 4 ordinary shares — both stated in the
 companies' own 20-F filings). Their counts are divided into ADS
 terms so price x shares is the company's real market cap, and the
 file says so in the series' unit note.
+
+Split basis (both series): a fact is adjusted for the splits
+that postdate its FILING, not its period end. Filings restate
+prior periods in post-split units — a balance-sheet count for a
+pre-split year-end, republished in a post-split 10-K, is already
+split-adjusted, and a period-end basis counts that split twice
+(the error this corrects: Broadcom's FY2023 count republishing
+at 10x, Alphabet's at 20x). Cover counts are never restated and
+their filing follows their date by days, so for them the two
+bases agree. One guard rides on top: a short run of steps
+(three or fewer) sitting more than 1000x from the series
+median and from every step flanking the run is a filing
+tagging error (a placeholder count of 100, a wrong-units
+fact) — no issuance moves a count a thousandfold for a period
+and back — and is dropped rather than drawn; the median
+anchor keeps a correct step that garbage happens to surround,
+and a genuine permanent jump survives (it agrees with the
+median or runs longer than three steps).
+
+Diluted counts ride along as a second series per ticker: us-gaap
+WeightedAverageNumberOfDilutedSharesOutstanding — the income
+statement's per-period average, counting the shares options,
+unvested stock and convertibles could create. Per period end the
+shortest reporting span wins (a quarter's own average over the
+year-to-date figure filed beside it), the latest filing wins
+inside a span, and the ADS adjustment applies; the split
+adjustment runs off each fact's filing date, because income
+statements restate prior periods in post-split units and a
+period-end basis would count those splits twice. It
+is an average over a period, not a count on one day, and the page
+says so. A name EDGAR carries no diluted concept for ships
+without the series — never an estimate. A diluted failure keeps
+the previous diluted series and never fails the ticker.
 
 Non-companies never reach EDGAR: indexes, rates, crypto, commodities
 and currencies have no shares to count, and the two preferred stocks
@@ -50,6 +87,7 @@ import re
 import sys
 import time
 from datetime import date, datetime, timezone
+from statistics import median
 
 import requests
 
@@ -169,7 +207,60 @@ def concept_steps(cik):
             if (cur is None or r["filed"] > cur[0]
                     or (r["filed"] == cur[0] and src == "dei")):
                 best[r["end"]] = (r["filed"], r["val"])
-    return {end: val for end, (_filed, val) in best.items()}
+    # {period end: (value, filed date)} — the filed date sets the
+    # split basis at adjustment time (see the header note).
+    return {end: (val, filed) for end, (filed, val) in best.items()}
+
+
+def fetch_diluted(cik):
+    """{period end: [(diluted weighted-average shares, filed
+    date), ...]} — every fact in the winning span: the income
+    statement's count of the shares that exist plus the shares
+    options, unvested stock and convertibles could create,
+    averaged over each period. Filings report several spans for
+    the same period end side by side (the quarter, the year to
+    date, the full year); the shortest span is the period's own
+    average, so spans rank quarter < year < other. Every fact in
+    the winning span rides along because one (end, span) can
+    carry several values and the latest filing is not always
+    the consolidated count: after a spin-off a filer recasts
+    prior periods and the recast count covers continuing
+    operations only — a part, not the whole — and one filer
+    republished a year in thousands, a truncated copy of its
+    own figure. The caller picks the winner by adjusted value:
+    restatements converge once each fact is adjusted on its own
+    filing-date basis, and of what remains the largest is the
+    consolidated count. The filed date sets that basis: income
+    statements restate prior periods in post-split units, so a
+    fact is already adjusted for every split that predates its
+    filing — adjusting it again by period end would count those
+    splits twice."""
+    url = ("https://data.sec.gov/api/xbrl/companyconcept/CIK%s/us-gaap/"
+           "WeightedAverageNumberOfDilutedSharesOutstanding.json" % cik)
+    data = fetch_json(url, EDGAR_HEADERS)
+    if not data:
+        return {}
+    units = (data.get("units") or {}).get("shares") or []
+    spans = {}
+    for e in units:
+        val = e.get("val")
+        end = e.get("end")
+        start = e.get("start")
+        if not val or val <= 0 or not end or end < EARLIEST or not start:
+            continue
+        form = (e.get("form") or "").strip()
+        if form and form not in ACCEPT_FORMS:
+            continue
+        days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+        if days <= 120:
+            rank = 0  # the quarter itself
+        elif 300 <= days <= 400:
+            rank = 1  # the full year
+        else:
+            rank = 2  # year-to-date and other spans
+        spans.setdefault(end, {}).setdefault(rank, []).append(
+            (float(val), e.get("filed") or ""))
+    return {end: by_rank[min(by_rank)] for end, by_rank in spans.items()}
 
 
 # ---------- route 2: the filings' instance documents ----------
@@ -236,8 +327,8 @@ def filing_steps(cik, filed_after=None):
     With filed_after set, only filings filed after that date are
     read (the caller merges them into the raw steps it stored last
     run — a nightly run then reads a quarter's worth of filings,
-    not a decade's). Returns ({instant: shares}, latest filed date
-    seen among the filings read)."""
+    not a decade's). Returns ({instant: (shares, filing date)},
+    latest filed date seen among the filings read)."""
     sub = fetch_json("https://data.sec.gov/submissions/CIK%s.json" % cik,
                      EDGAR_HEADERS)
     if not sub:
@@ -277,7 +368,7 @@ def filing_steps(cik, filed_after=None):
     # steps lost are the oldest ones — the windows the front end
     # can offer shrink honestly instead of the recent line going
     # silently stale.
-    for _filed, accn, _rep in reversed(filings):
+    for filed, accn, _rep in reversed(filings):
         if time.time() > deadline:
             print("filing route budget reached for CIK %s (%d steps kept)"
                   % (cik, len(steps)), file=sys.stderr)
@@ -303,7 +394,8 @@ def filing_steps(cik, filed_after=None):
                 continue
             found = parse_instance(text)
             if found:
-                steps.update(found)
+                for instant, val in found.items():
+                    steps[instant] = (val, filed)
                 break
     return steps, latest_filed
 
@@ -352,33 +444,93 @@ def split_factor_after(day, splits):
     return factor
 
 
+def drop_tagging_errors(steps):
+    """Drop a short run of steps (three or fewer) whose values
+    sit more than 1000x from the series median and from every
+    step flanking the run. No issuance or buyback moves a share
+    count a thousandfold for a period or two and back; a run
+    like that is a filing tagging error (a placeholder count of
+    100 shares filed twice running, a wrong-units fact) and
+    drawing it would crater the lines around it — the previous
+    count simply stays in force. The median anchor protects the
+    reverse case: a correct step surrounded by a long garbage
+    plateau agrees with the median and is kept. A genuine
+    permanent jump survives too: it either agrees with the
+    median or runs longer than three steps."""
+    if len(steps) < 2:
+        return steps
+    med = median([v for _e, v in steps])
+    runs = [[steps[0]]]
+    for row in steps[1:]:
+        prev = runs[-1][-1][1]
+        if prev / 1000 <= row[1] <= prev * 1000:
+            runs[-1].append(row)
+        else:
+            runs.append([row])
+    out = []
+    for i, run in enumerate(runs):
+        anchored = any(med / 1000 <= v <= med * 1000 for _e, v in run)
+        flanks = []
+        if i > 0:
+            flanks.append(runs[i - 1][-1][1])
+        if i + 1 < len(runs):
+            flanks.append(runs[i + 1][0][1])
+        hostile = bool(flanks) and all(
+            v > 1000 * f or v < f / 1000
+            for _e, v in run for f in flanks)
+        if not anchored and len(run) <= 3 and hostile:
+            for end, val in run:
+                print("dropping tagging-error step %s %d" % (end, val),
+                      file=sys.stderr)
+            continue
+        out.extend(run)
+    return out
+
+
 # ---------- assembly ----------
 
 def build_ticker(ticker, cik, prev=None):
+    # raw: {period end: (value, filed date or None)} — the filed
+    # date sets each fact's split basis at adjustment time.
     raw = concept_steps(cik)
     filings_through = None
     if prev and prev.get("raw"):
         # Last run's filing-route harvest is the base the concept
         # API cannot supply; the fresh concept values overlay it,
         # and only filings newer than the stored watermark are read.
-        merged = {end: float(val) for end, val in prev["raw"]}
+        # Stored rows are [end, value, filed]; the first builds
+        # stored [end, value] — a missing filed date falls back to
+        # the period-end basis those rows were harvested under.
+        merged = {}
+        for row in prev["raw"]:
+            merged[row[0]] = (float(row[1]),
+                              row[2] if len(row) > 2 else None)
         merged.update(raw)
         raw = merged
         filings_through = prev.get("filings_through")
     latest = max(raw) if raw else ""
     stale = (not latest
              or (date.today() - date.fromisoformat(latest)).days > STALE_DAYS)
-    if len(raw) < 2 or stale:
+    # A hole counts too: consecutive concept ends more than two
+    # years apart leave the older count standing in force across
+    # the gap, which is its own kind of stale. A holed series is
+    # re-read from the filings in full (the watermark only ever
+    # moves forward, so a watermarked read would step over the
+    # hole forever).
+    ends_sorted = sorted(raw)
+    holed = any((date.fromisoformat(b) - date.fromisoformat(a)).days > 730
+                for a, b in zip(ends_sorted, ends_sorted[1:]))
+    if len(raw) < 2 or stale or holed:
         try:
             from_filings, seen_through = filing_steps(
-                cik, filed_after=filings_through)
+                cik, filed_after=None if holed else filings_through)
         except Exception as exc:
             print("filing route failed for %s: %s" % (ticker, exc),
                   file=sys.stderr)
             from_filings, seen_through = {}, None
-        for end, val in from_filings.items():
+        for end, pair in from_filings.items():
             if end >= EARLIEST:
-                raw[end] = val  # the filing itself outranks the API merge
+                raw[end] = pair  # the filing itself outranks the API merge
         if seen_through:
             filings_through = seen_through
     if len(raw) < 2:
@@ -387,8 +539,10 @@ def build_ticker(ticker, cik, prev=None):
     ratio = ADS_RATIO.get(ticker, 1.0)
     out = []
     for end in sorted(raw):
-        adj = raw[end] * split_factor_after(end, splits) / ratio
+        val, filed = raw[end]
+        adj = val * split_factor_after(filed or end, splits) / ratio
         out.append([end, int(round(adj))])
+    out = drop_tagging_errors(out)
     dedup = []
     for row in out:
         if dedup and dedup[-1][1] == row[1]:
@@ -397,11 +551,48 @@ def build_ticker(ticker, cik, prev=None):
     if len(dedup) < 2:
         return None
     entry = {"kind": "equity", "cik": cik, "steps": dedup,
-             "raw": [[end, int(round(raw[end]))] for end in sorted(raw)]}
+             "raw": [[end, int(round(raw[end][0])), raw[end][1]]
+                     for end in sorted(raw)]}
     if filings_through:
         entry["filings_through"] = filings_through
     if ratio != 1.0:
         entry["unit"] = "ADS (1 ADS = %g ordinary shares)" % ratio
+    # The diluted series: same split and ADS adjustments as the
+    # outstanding steps. Its own failure path — a diluted outage
+    # keeps the previous series and never costs the ticker its
+    # outstanding line.
+    try:
+        diluted_raw = fetch_diluted(cik)
+        time.sleep(0.15)
+        adj = []
+        for end in sorted(diluted_raw):
+            # One winner per period end, picked by adjusted
+            # value: each candidate is adjusted on its own
+            # filing-date split basis (a restated fact is already
+            # in post-split units for every split before its
+            # filing — see fetch_diluted), restatements converge,
+            # and the largest of what remains is the consolidated
+            # count, ahead of any recast part or truncated copy.
+            best = None
+            for val, filed in diluted_raw[end]:
+                cand = (val * split_factor_after(filed or end, splits)
+                        / ratio)
+                if best is None or cand > best:
+                    best = cand
+            adj.append([end, int(round(best))])
+        adj = drop_tagging_errors(adj)
+        dd = []
+        for row in adj:
+            if dd and dd[-1][1] == row[1]:
+                continue
+            dd.append(row)
+        if len(dd) >= 2:
+            entry["diluted"] = dd
+    except Exception as exc:
+        print("diluted route failed for %s: %s" % (ticker, exc),
+              file=sys.stderr)
+    if "diluted" not in entry and prev and prev.get("diluted"):
+        entry["diluted"] = prev["diluted"]
     return entry
 
 
@@ -467,7 +658,23 @@ def main():
                    "documents with share classes summed. Period-end "
                    "values; latest filing wins per period; split-"
                    "adjusted with Yahoo Finance split events to the "
-                   "price bars' basis."),
+                   "price bars' basis, on a filing-date basis "
+                   "(restated periods are already in post-split "
+                   "units; where one period carries several diluted "
+                   "values, the largest adjusted value is the "
+                   "consolidated count); short step runs more than "
+                   "1000x from the "
+                   "series median and from every flanking step are "
+                   "filing tagging errors and are dropped. Diluted "
+                   "counts: us-gaap "
+                   "WeightedAverageNumberOfDilutedSharesOutstanding "
+                   "— the income statement's per-period average, "
+                   "counting the shares options and convertibles "
+                   "could create; shortest reporting span per period "
+                   "end, latest filing wins, same ADS adjustment, "
+                   "split adjustment on a filing-date basis "
+                   "(restated periods are already in post-split "
+                   "units)."),
         "series": series,
     }
     tmp = out_path + ".tmp"

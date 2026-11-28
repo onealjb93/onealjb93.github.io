@@ -3186,16 +3186,18 @@
     #dilution.sr-part h3 { margin-top: 1.25rem; }
     .dil-win-row { margin: 10px 0 2px; }
     .dil-win-row .filter-pill[disabled] { opacity: 0.38; cursor: default; }
-    #dilPanels { margin-top: 2px; }
-    .dil-panel { margin-top: 10px; }
+    #dilPanels { margin-top: 0; }
+    .dil-panel { margin-top: 7px; }
     .dil-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
     .dil-panel-name { font-size: 0.85rem; color: var(--subtext-color); }
     .dil-panel-end { font-size: 0.9rem; font-weight: 600; white-space: nowrap; margin-left: auto; }
     .dil-panel-end .dil-start { color: var(--subtext-color); font-weight: 400; font-size: 0.86rem; }
     @media (max-width: 520px) { .dil-panel-end { font-size: 0.82rem; } .dil-panel-end .dil-start { font-size: 0.78rem; } }
-    .dil-canvas { display: block; width: 100%; height: 92px; touch-action: pan-y; }
-    .dil-readout { font-size: 0.9rem; margin: 10px 0 0; min-height: 1.25em; }
+    .dil-panel-end .dil-extra { white-space: normal; }
+    .dil-canvas { display: block; width: 100%; height: 84px; touch-action: pan-y; }
+    .dil-readout { font-size: 0.9rem; margin: 8px 0 0; min-height: 1.25em; }
     .dil-verdict { font-size: 1rem; font-weight: 650; margin: 6px 0 0; }
+    .dil-overhang { font-size: 0.9rem; margin: 4px 0 0; }
     .dil-note, .dil-gap-text, .dil-loading { font-size: 0.85rem; color: var(--subtext-color); }
     body.fin-searching #stockreview { display: none; }
     #stockreview:fullscreen, #stockreview:-webkit-full-screen { display: flex; flex-direction: column; height: 100%; width: 100%; margin: 0; box-sizing: border-box; overflow: hidden; overscroll-behavior: none; background: var(--bg-color); padding: calc(env(safe-area-inset-top, 0px) + 0.6rem) calc(env(safe-area-inset-right, 0px) + 0.6rem) calc(env(safe-area-inset-bottom, 0px) + 0.6rem) calc(env(safe-area-inset-left, 0px) + 0.6rem); }
@@ -3393,11 +3395,12 @@
                 </div>
                 <div class="dil-panel">
                     <div class="dil-panel-head"><span class="dil-panel-name">Share count</span><span class="dil-panel-end" id="dilEndShares"></span></div>
-                    <canvas id="dilSharesCanvas" class="dil-canvas" aria-label="Shares outstanding over time, indexed to 100 at the start of the window"></canvas>
+                    <canvas id="dilSharesCanvas" class="dil-canvas" aria-label="Shares outstanding over time, indexed to 100 at the start of the window, with the diluted share count as a dashed line"></canvas>
                 </div>
+                <p class="dil-overhang" id="dilOverhang" hidden></p>
                 <div class="dil-panel">
                     <div class="dil-panel-head"><span class="dil-panel-name">Price per share</span><span class="dil-panel-end" id="dilEndPrice"></span></div>
-                    <canvas id="dilPriceCanvas" class="dil-canvas" aria-label="Price per share over time, indexed to 100 at the start of the window"></canvas>
+                    <canvas id="dilPriceCanvas" class="dil-canvas" aria-label="Price per share over time, indexed to 100 at the start of the window, with a dashed line for the price if the share count had stayed flat"></canvas>
                 </div>
             </div>
             <p class="dil-readout" id="dilReadout" aria-live="polite"></p>
@@ -16872,7 +16875,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     // close times the share count in force that day — never
     // today's count carried into the past. All three lines are
     // indexed to 100 at the window's start so their slopes compare
-    // honestly; the end labels carry the real units. Names with no
+    // honestly; the end labels carry the real units. The price
+    // panel also draws the ghost line — the price path if the
+    // share count had never moved — with the gap between it and
+    // the real price shaded in the share line's orange, and the
+    // share panel draws the diluted weighted-average count (the
+    // income statement's per-period average, EDGAR) as a dashed
+    // step line when EDGAR carries one. Names with no
     // share count of their own (indexes, commodities, the
     // preferreds, anything EDGAR has no usable filings for) get a
     // plain no-share-count state instead of a drawn line.
@@ -16886,6 +16895,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var loadEl = document.getElementById("dilLoading");
         var readoutEl = document.getElementById("dilReadout");
         var verdictEl = document.getElementById("dilVerdict");
+        var overhangEl = document.getElementById("dilOverhang");
         var winRow = document.getElementById("dilWinRow");
         var panelsEl = document.getElementById("dilPanels");
         var noteEl = document.getElementById("dilNote");
@@ -17060,16 +17070,40 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }
             if (rows.length < 2) return null;
             var s0 = rows[0], sN = rows[rows.length - 1];
+            // The ghost line: each day's company value divided by
+            // the window-start share count — the price path if the
+            // count had never moved. Indexed it is the company
+            // line itself, which is the point: with flat shares
+            // the price would have traced the company exactly.
+            // The diluted series steps at its period ends the same
+            // way the outstanding count steps at its filings.
+            var dilSteps = (d.diluted && d.diluted.length >= 2) ? d.diluted : null;
+            var di = 0;
             rows.forEach(function (r) {
                 r.iCap = r.cap / s0.cap * 100;
                 r.iShares = r.shares / s0.shares * 100;
                 r.iPrice = r.price / s0.price * 100;
+                r.ghost = r.cap / s0.shares;
+                r.iGhost = r.iCap;
+                if (dilSteps && dayOf(dilSteps[0][0]) <= r.day) {
+                    while (di + 1 < dilSteps.length && dayOf(dilSteps[di + 1][0]) <= r.day) di++;
+                    r.diluted = dilSteps[di][1];
+                    r.iDiluted = r.diluted / s0.shares * 100;
+                } else {
+                    r.diluted = null;
+                    r.iDiluted = null;
+                }
             });
             return {
                 rows: rows,
                 slice: s0.shares / sN.shares - 1,
                 spanYears: (sN.day - s0.day) / 365.25,
-                startIso: s0.iso, endIso: sN.iso
+                startIso: s0.iso, endIso: sN.iso,
+                hasDiluted: !!dilSteps,
+                dilutedLatest: dilSteps ? dilSteps[dilSteps.length - 1][1] : null,
+                overhang: dilSteps
+                    ? dilSteps[dilSteps.length - 1][1] / steps[steps.length - 1][1] - 1
+                    : null
             };
         }
 
@@ -17127,15 +17161,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var rows = state.view.rows, s0 = rows[0], sN = rows[rows.length - 1];
             endEls.cap.innerHTML = "<span class=\"dil-start\">" + fmtCap(s0.cap) + " → </span>" + fmtCap(sN.cap) + " · <span>" + fmtPct(sN.cap / s0.cap - 1) + "</span>";
             endEls.shares.innerHTML = "<span class=\"dil-start\">" + fmtShares(s0.shares) + " → </span>" + fmtShares(sN.shares) + " shares · <span>" + fmtPct(sN.shares / s0.shares - 1) + "</span>";
+            if (state.view.hasDiluted) endEls.shares.innerHTML += "<span class=\"dil-start dil-extra\"> · diluted " + fmtShares(state.view.dilutedLatest) + "</span>";
             endEls.price.innerHTML = "<span class=\"dil-start\">" + fmtPrice(s0.price) + " → </span>" + fmtPrice(sN.price) + " · <span>" + fmtPct(sN.price / s0.price - 1) + "</span>";
-            noteEl.textContent = NOTE_BASE + (d.unit ? " Counts are in " + d.unit + " terms, as the company reports them in its filings." : "");
+            noteEl.textContent = NOTE_BASE + (d.unit ? " Counts are in " + d.unit + " terms, as the company reports them in its filings." : "")
+                + (state.view.hasDiluted ? " The dashed line is each period's diluted average from the income statement — it counts the shares options and convertibles could create; an average over the period, not a count on one day." : "");
             var span = state.view.spanYears >= state.win - 0.15
                 ? "the last " + state.win + " years"
                 : "since " + dstr(state.view.startIso);
             var slice = state.view.slice;
             var verdict;
-            if (slice > 0.02) verdict = "Buybacks at work — your slice of the company grew " + Math.abs(slice * 100).toFixed(1) + "% over " + span + ".";
-            else if (slice < -0.02) verdict = "Dilution — your slice of the company shrank " + Math.abs(slice * 100).toFixed(1) + "% over " + span + ".";
+            // The slice's yearly pace over the window's actual
+            // length — the rate a holder feels year after year.
+            var pace = Math.abs((Math.pow(s0.shares / sN.shares, 1 / state.view.spanYears) - 1) * 100).toFixed(1);
+            if (slice > 0.02) verdict = "Buybacks at work — your slice of the company grew " + Math.abs(slice * 100).toFixed(1) + "% over " + span + " — about " + pace + "% a year.";
+            else if (slice < -0.02) verdict = "Dilution — your slice of the company shrank " + Math.abs(slice * 100).toFixed(1) + "% over " + span + " — about " + pace + "% a year.";
             else verdict = "Share count roughly flat — the price line is the company's own story.";
             if (slice > 0.02 || slice < -0.02) {
                 // The counterfactual price: what today's price would
@@ -17145,8 +17184,22 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var cfPrice = sN.price * (sN.shares / s0.shares);
                 if (slice > 0.02) verdict += " Buybacks added ~$" + Math.round(sN.price - cfPrice) + " to this price — without them it would be ~$" + Math.round(cfPrice) + ", not " + fmtPrice(sN.price) + ".";
                 else verdict += " If the share count had stayed flat, this price would be ~$" + Math.round(cfPrice) + " today, not " + fmtPrice(sN.price) + ".";
+                // The ghost line's own end label in the price
+                // panel's header — the same number, where the eye
+                // already is.
+                endEls.price.innerHTML += "<span class=\"dil-start dil-extra\"> · ~$" + Math.round(cfPrice) + (slice > 0.02 ? " without buybacks" : " if shares stayed flat") + "</span>";
             }
             verdictEl.textContent = verdict;
+            // The overhang, stated once, under the share panel:
+            // how many more shares the diluted count says could
+            // still be created. Under 1% it is noise — no line.
+            if (state.view.hasDiluted && state.view.overhang >= 0.01) {
+                overhangEl.hidden = false;
+                overhangEl.textContent = "Options, unvested stock and convertibles could add ~" + (state.view.overhang * 100).toFixed(1) + "% more shares — the dashed line is the diluted count.";
+            } else {
+                overhangEl.hidden = true;
+                overhangEl.textContent = "";
+            }
             updateReadout();
             drawAll();
         }
@@ -17159,7 +17212,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 + dstr(r.iso) + " · Company " + fmtCap(r.cap)
                 + " · Shares " + fmtShares(r.shares)
                 + " · Price " + fmtPrice(r.price)
-                + (state.scrub >= 0 ? " · " + fmtEquation(r) : "");
+                + (state.scrub >= 0 ? " · " + fmtEquation(r) : "")
+                + (state.scrub >= 0 ? " · If shares had stayed flat: " + fmtPrice(r.ghost) : "");
         }
 
         function drawPanel(key) {
@@ -17176,8 +17230,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, W, H);
             var field = key === "cap" ? "iCap" : key === "shares" ? "iShares" : "iPrice";
+            // The price panel also carries the ghost line (the
+            // if-flat price path, indexed exactly like the company
+            // line) and the share panel the diluted step line;
+            // both share the panel's scale so the gaps read true.
+            var extra = key === "price" ? "iGhost" : key === "shares" ? "iDiluted" : null;
             var min = Infinity, max = -Infinity;
-            rows.forEach(function (r) { if (r[field] < min) min = r[field]; if (r[field] > max) max = r[field]; });
+            rows.forEach(function (r) {
+                if (r[field] < min) min = r[field];
+                if (r[field] > max) max = r[field];
+                if (extra && r[extra] != null) {
+                    if (r[extra] < min) min = r[extra];
+                    if (r[extra] > max) max = r[extra];
+                }
+            });
             if (min === max) { min -= 1; max += 1; }
             var pad = (max - min) * 0.12;
             min -= pad; max += pad;
@@ -17196,6 +17262,35 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             ctx.lineTo(W, Y(100));
             ctx.stroke();
             ctx.setLineDash([]);
+            // The wedge: in the price panel, the area between the
+            // real price and the ghost line is the share count's
+            // effect on the price — shaded in the share line's
+            // orange so the eye gets it before the words do.
+            if (key === "price") {
+                ctx.beginPath();
+                rows.forEach(function (r, i) {
+                    if (i === 0) ctx.moveTo(X(0), Y(r.iPrice));
+                    else ctx.lineTo(X(i), Y(r.iPrice));
+                });
+                for (var wi = rows.length - 1; wi >= 0; wi--) ctx.lineTo(X(wi), Y(rows[wi].iGhost));
+                ctx.closePath();
+                ctx.fillStyle = "rgba(232, 161, 58, 0.13)";
+                ctx.fill();
+                // The ghost line itself: dashed and muted — a
+                // price that never happened.
+                ctx.strokeStyle = sub;
+                ctx.setLineDash([5, 4]);
+                ctx.lineWidth = 1.5;
+                ctx.lineJoin = "round";
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                rows.forEach(function (r, i) {
+                    if (i === 0) ctx.moveTo(X(0), Y(r.iGhost));
+                    else ctx.lineTo(X(i), Y(r.iGhost));
+                });
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
             // The line itself — a step path for the share count,
             // which only moves when a filing moves it.
             ctx.strokeStyle = COLORS[key];
@@ -17216,11 +17311,52 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 });
             }
             ctx.stroke();
+            // The diluted step line: dashed and muted, stepping at
+            // its period ends alongside the outstanding steps —
+            // the gap between the two lines is the overhang.
+            if (key === "shares" && state.view.hasDiluted) {
+                ctx.strokeStyle = sub;
+                ctx.setLineDash([5, 4]);
+                ctx.lineWidth = 1.5;
+                ctx.lineJoin = "round";
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                var dStarted = false, dPrev = null;
+                rows.forEach(function (r, i) {
+                    if (r.iDiluted == null) { dStarted = false; dPrev = null; return; }
+                    if (!dStarted) { ctx.moveTo(X(i), Y(r.iDiluted)); dStarted = true; }
+                    else {
+                        ctx.lineTo(X(i), Y(dPrev));
+                        ctx.lineTo(X(i), Y(r.iDiluted));
+                    }
+                    dPrev = r.iDiluted;
+                });
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
             // End dot.
             ctx.fillStyle = COLORS[key];
             ctx.beginPath();
             ctx.arc(X(rows.length - 1), Y(rows[rows.length - 1][field]), 3, 0, Math.PI * 2);
             ctx.fill();
+            // End dots for the second lines — smaller, muted.
+            if (key === "price") {
+                ctx.fillStyle = sub;
+                ctx.beginPath();
+                ctx.arc(X(rows.length - 1), Y(rows[rows.length - 1].iGhost), 2.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            if (key === "shares" && state.view.hasDiluted) {
+                for (var ei = rows.length - 1; ei >= 0; ei--) {
+                    if (rows[ei].iDiluted != null) {
+                        ctx.fillStyle = sub;
+                        ctx.beginPath();
+                        ctx.arc(X(ei), Y(rows[ei].iDiluted), 2.5, 0, Math.PI * 2);
+                        ctx.fill();
+                        break;
+                    }
+                }
+            }
             // Year ticks under the price panel only — one axis
             // shared by all three panels.
             if (key === "price") {
@@ -17249,6 +17385,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 ctx.beginPath();
                 ctx.arc(sx, Y(rows[state.scrub][field]), 3.5, 0, Math.PI * 2);
                 ctx.fill();
+                if (key === "price") {
+                    ctx.fillStyle = sub;
+                    ctx.beginPath();
+                    ctx.arc(sx, Y(rows[state.scrub].iGhost), 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                if (key === "shares" && rows[state.scrub].iDiluted != null) {
+                    ctx.fillStyle = sub;
+                    ctx.beginPath();
+                    ctx.arc(sx, Y(rows[state.scrub].iDiluted), 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
             }
         }
 
