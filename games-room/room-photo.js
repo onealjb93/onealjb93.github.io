@@ -60,8 +60,23 @@ scene.fog = new THREE.Fog(0xC3D0DA, 30, 95);
    fireplace wall read miniature and the island's top thinned
    to a band over a looming face. One vertical FOV for every
    shape: landscape sees the room wide; portrait takes a
-   narrower slice of the same space. */
-const ROOM_FOV = 40.5;
+   narrower slice of the same space.
+   WIDENED A MEASURED STEP (2026-11-28 — Johnny, on his iPhone
+   recording of the live room: "you could see it was zoomed in
+   a little much"): 40.5 -> 43. From the seat (the photo's own
+   centre) an FOV change is a pure zoom — the relief and the
+   placed objects share the projection, so nothing
+   re-registers — and 43 is deliberately NOT the old 47.9: the
+   room breathes (~7% wider slice on a portrait phone) without
+   the miniature read. The cost is bounded and known: a
+   portrait frame's half-height (21.5°) now pokes 1.25° past
+   the photo's true top/bottom (±20.25°) at rest, into the
+   mirrored periphery band (REPORT-PHOTO.md: 256 px / 160 px
+   mirrored edges) — a sliver of flipped beams/floor at the
+   frame's very edge, verified in the gate frames; the look
+   limits below are set against the same measured seams so
+   the sliver never grows into the mirrored painting. */
+const ROOM_FOV = 43;
 const camera = new THREE.PerspectiveCamera(ROOM_FOV, innerWidth / innerHeight, 0.05, 220);
 function fitFov() {
   camera.aspect = innerWidth / innerHeight;
@@ -1039,15 +1054,36 @@ let ipadK = 0;
      at local z +0.10 on the counter; centre = bottom edge +
      (D/2)·(0, sin70°, -cos70°) = (0, 1.015, +0.065); the world
      centre below is that offset yawed by -0.35. */
+  /* RESEAT (2026-11-28 — Johnny, on the homepage Takeoff still:
+     "The iPad and Vision Pro goggles are not naturally sitting
+     on the table. Blocking fruit bowl. It has to feel natural
+     and realistic"): the (0.9, -2.3) anchor's FOOTPRINT only
+     grazed the apple bowl's mesh, but from the seat the bowl's
+     picture sits directly in front of the stand — the foot,
+     the lip and the contact shadow all hid behind the fruit,
+     so the slab read as hovering over the bowl, its lower edge
+     cutting across it. No yaw or height at that anchor fixes a
+     sightline. The stand now sits on the island's right-hand
+     stretch, 0.32 m right of the Vision Pro, short of the sink:
+     open stone in the depth build (surface median y 0.926 over
+     the footprint, the island plane's own level), a clear seat
+     sightline to its base (the ray passes right of the faucet,
+     the oil bottle and the egg bowl), and the whole slab clear
+     of every photo object in 3D and in screen space from the
+     seat and entry views. Yaw -0.43 is the seat's bearing from
+     the new anchor — the same face-the-seat rule the Vision
+     Pro's -0.31 follows at its own spot. All station geometry
+     (focus, cameras, lifted pose, shadow) moved by the same
+     rigid transform; the stand's local build is unchanged. */
   const ipad = new THREE.Group();
-  ipad.position.set(0.878, 1.015, -2.239);
+  ipad.position.set(1.613, 1.015, -2.261);
   /* Euler order YXZ: yaw first, then tilt — the SAME composition
      the stand group's yaw + the board's local tilt produce, so
      slab and board are exactly parallel. (With the default XYZ
      the two compositions differ by ~11° and the board rendered
      pasted across the screen's right edge — caught in this
      pass's first frames.) */
-  ipad.rotation.set(1.22, -0.35, 0); ipad.rotation.order = 'YXZ';
+  ipad.rotation.set(1.22, -0.43, 0); ipad.rotation.order = 'YXZ';
   const body = box(0.28, 0.016, 0.203, darkMetal); ipad.add(body);
   const scr = screenMesh(0.256, 0.175, lrTex);
   scr.rotation.x = -Math.PI / 2; scr.position.y = 0.0095;
@@ -1055,7 +1091,7 @@ let ipadK = 0;
   scene.add(ipad);
   ipadRig.group = ipad;
   ipadRig.rest = { p: ipad.position.clone(), e: ipad.rotation.clone() };
-  ipadRig.lifted = { p: new THREE.Vector3(0.878, 1.055, -1.959), e: new THREE.Euler(1.08, -0.35, 0, 'YXZ') };
+  ipadRig.lifted = { p: new THREE.Vector3(1.590, 1.055, -1.982), e: new THREE.Euler(1.08, -0.43, 0, 'YXZ') };
   /* the stand, in the same yawed local frame: a foot plate on
      the counter, a lip at its front holding the iPad's bottom
      edge, a back board parallel to the slab behind its upper
@@ -1063,7 +1099,7 @@ let ipadK = 0;
      an easel, in walnut and dark metal like the room's own
      furniture. The stand stays on the counter when the pick-up
      lifts the iPad off it. */
-  const stand = new THREE.Group(); stand.position.set(0.9, 0, -2.3); stand.rotation.y = -0.35;
+  const stand = new THREE.Group(); stand.position.set(1.64, 0, -2.32); stand.rotation.y = -0.43;
   const foot = box(0.26, 0.014, 0.20, timberMat); foot.position.set(0, 0.927, 0.055); stand.add(foot);
   const lip = box(0.26, 0.024, 0.018, darkMetal); lip.position.set(0, 0.939, 0.118); stand.add(lip);
   const board = box(0.24, 0.014, 0.15, timberMat);
@@ -1075,14 +1111,14 @@ let ipadK = 0;
      a 1.0 × 0.78 m pool under the old slab) and nudged along
      the sun's floor projection (-x, +z): the shadow is what
      seats it on the stone */
-  const sh = blobShadow(0.55, 0.5, 0.6); sh.position.set(0.86, 0.923, -2.26); scene.add(sh);
+  const sh = blobShadow(0.55, 0.5, 0.6); sh.position.set(1.598, 0.923, -2.295); scene.add(sh);
   registerStation({
     id: 'linerider', name: 'Line Rider',
-    focus: new THREE.Vector3(0.88, 1.02, -2.24),
-    camPos: new THREE.Vector3(0.70, 1.34, -0.98),
-    camFocus: new THREE.Vector3(0.88, 1.04, -2.22),
-    pushPos: new THREE.Vector3(0.72, 1.32, -1.00),
-    pushFocus: new THREE.Vector3(0.878, 1.06, -1.95),
+    focus: new THREE.Vector3(1.615, 1.02, -2.262),
+    camPos: new THREE.Vector3(1.336, 1.34, -1.039),
+    camFocus: new THREE.Vector3(1.615, 1.04, -2.242),
+    pushPos: new THREE.Vector3(1.356, 1.32, -1.038),
+    pushFocus: new THREE.Vector3(1.590, 1.06, -1.973),
     /* the hitbox hugs the standing slab (top edge y 1.11) with
        tap generosity below the counter line, where the island's
        front face carries no other station's sightline */
@@ -1314,29 +1350,81 @@ let tabletK = 0;
   const vp = new THREE.Group();
   vp.position.set(1.32, 0.92, -2.42);
   vp.rotation.y = -0.31;
-  const vpFabric = new THREE.MeshStandardMaterial({ color: 0xd9d6d0, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.35 });
+  const vpFabric = new THREE.MeshStandardMaterial({ color: 0xd9d6d0, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.25 });
   const vpSeal = new THREE.MeshStandardMaterial({ color: 0x2b2d2f, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.2 });
   const vpShell = box(0.262, 0.096, 0.05, vpFabric); vpShell.position.set(0, 0.05, -0.028); vp.add(vpShell);
   const vpSealBand = box(0.24, 0.07, 0.02, vpSeal); vpSealBand.position.set(0, 0.048, -0.056); vp.add(vpSealBand);
-  /* the headset's glass gets its OWN material (hints, 2026-11-28):
-     the shared blackGlass also serves the Frequency amp, and the
-     catchlight is this station's signature — the environment sheen
-     starts a touch stronger than the shared glass, and the look's
-     answer raises it and wakes a faint cool emissive in the glass */
-  const vpGlassMat = blackGlass.clone();
-  vpGlassMat.envMapIntensity = 1.55;
-  vpGlassMat.emissive = new THREE.Color(0x16222e);
-  vpGlassMat.emissiveIntensity = 0;
+  /* the headset's glass (rebuilt 2026-11-28 — Johnny, on the
+     homepage Takeoff still: the goggles "are not naturally
+     sitting on the table" and read as a striped box): the old
+     glass was a clone of the shared clearcoat blackGlass at
+     envMapIntensity 1.55 — its whole read WAS the environment
+     reflection, and this room's environment map IS the room
+     photo itself (PMREM from heroTex, above). A near-mirror
+     curved arc therefore reflected the photo's own banded
+     content — terrace lines, lake, columns — as stripes, on
+     every GPU: Johnny's screen recording of the live room on
+     his iPhone (2026-11-28) shows the same striped box, so it
+     was never a sandbox-renderer quirk. The glass now carries
+     its look PAINTED:
+     a canvas texture in the room's own canvas-texture language
+     — deep blue-black glass, a soft diagonal sheen swept from
+     the upper left, a bright rim line along the top edge, a
+     whisper of warm bounce low on the right — lit by a plain
+     standard material at moderate roughness, so the form reads
+     identically on every renderer and the environment only
+     supplements it (0.35 at roughness 0.45 — a soft glow, too
+     blurred to band — never carries it). The arc wraps
+     further around the corners (theta 1.90) and a matte-black
+     rim arc sits 3.5 mm behind it, a few millimetres wider and
+     taller on every side, so the glass always carries a dark
+     outline — shape, dark glass band, fabric shell, strap: the
+     goggle read no longer depends on reflections at all. The
+     hints catchlight keeps its behaviour on the new material:
+     the look's answer raises the sheen and wakes the same faint
+     cool emissive, over the range the new base is tuned to. */
+  const vpGlassTex = (() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    const g = c.getContext('2d');
+    const base = g.createLinearGradient(0, 0, 0, 256);
+    base.addColorStop(0, '#11161f'); base.addColorStop(0.45, '#0a0e15'); base.addColorStop(1, '#04060a');
+    g.fillStyle = base; g.fillRect(0, 0, 512, 256);
+    const sheen = g.createLinearGradient(0, 0, 512, 256);
+    sheen.addColorStop(0.08, 'rgba(190,215,240,0)');
+    sheen.addColorStop(0.30, 'rgba(190,215,240,0.26)');
+    sheen.addColorStop(0.52, 'rgba(190,215,240,0.05)');
+    sheen.addColorStop(0.72, 'rgba(190,215,240,0)');
+    g.fillStyle = sheen; g.fillRect(0, 0, 512, 256);
+    const warm = g.createRadialGradient(430, 235, 8, 430, 235, 190);
+    warm.addColorStop(0, 'rgba(255,186,120,0.07)'); warm.addColorStop(1, 'rgba(255,186,120,0)');
+    g.fillStyle = warm; g.fillRect(0, 0, 512, 256);
+    const rim = g.createLinearGradient(0, 0, 0, 26);
+    rim.addColorStop(0, 'rgba(215,232,250,0.38)'); rim.addColorStop(1, 'rgba(215,232,250,0)');
+    g.fillStyle = rim; g.fillRect(0, 0, 512, 26);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const vpGlassMat = new THREE.MeshStandardMaterial({
+    map: vpGlassTex, roughness: 0.45, metalness: 0.25,
+    envMapIntensity: 0.35, emissive: new THREE.Color(0x16222e), emissiveIntensity: 0,
+  });
+  const vpRim = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.1735, 0.1735, 0.095, 28, 1, true, -0.99, 1.98),
+    new THREE.MeshStandardMaterial({ color: 0x08090b, roughness: 0.55, metalness: 0.1, envMapIntensity: 0.3 }));
+  vpRim.position.set(0, 0.05, -0.1425); vp.add(vpRim);
   const vpGlass = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.17, 0.17, 0.092, 28, 1, true, -0.83, 1.66), vpGlassMat);
-  vpGlass.position.set(0, 0.05, -0.14); vp.add(vpGlass);
+    new THREE.CylinderGeometry(0.17, 0.17, 0.086, 28, 1, true, -0.95, 1.90), vpGlassMat);
+  vpGlass.position.set(0, 0.05, -0.138); vp.add(vpGlass);
   const vpArmL = box(0.02, 0.032, 0.1, vpFabric); vpArmL.position.set(-0.133, 0.052, -0.055); vp.add(vpArmL);
   const vpArmR = box(0.02, 0.032, 0.1, vpFabric); vpArmR.position.set(0.133, 0.052, -0.055); vp.add(vpArmR);
   const vpCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.01, 16), darkMetal);
   vpCrown.rotation.z = Math.PI / 2; vpCrown.position.set(0.138, 0.078, -0.012); vp.add(vpCrown);
   const vpStrap = new THREE.Mesh(new THREE.TorusGeometry(0.102, 0.02, 10, 28, Math.PI), vpFabric);
   vpStrap.rotation.x = -Math.PI / 2; vpStrap.position.set(0, 0.05, -0.055); vp.add(vpStrap);
-  const vpTop = box(0.055, 0.01, 0.15, vpFabric); vpTop.position.set(0, 0.103, -0.05); vp.add(vpTop);
+  /* the top strap mount, kept low against the shell (the old
+     0.15-deep plank stood proud like a chimney in close views) */
+  const vpTop = box(0.05, 0.008, 0.11, vpFabric); vpTop.position.set(0, 0.100, -0.048); vp.add(vpTop);
   scene.add(vp);
   const vpShadow = blobShadow(0.52, 0.44, 0.5);
   vpShadow.position.set(1.285, 0.9235, -2.375); scene.add(vpShadow);
@@ -1349,7 +1437,7 @@ let tabletK = 0;
     tapObj: vp,
     /* the look's answer: the glass sheen rises, a faint wake of light in it */
     applyWarm: w => {
-      vpGlassMat.envMapIntensity = 1.55 + w * 0.85;
+      vpGlassMat.envMapIntensity = 0.35 + w * 0.5;
       vpGlassMat.emissiveIntensity = w * 0.4;
     },
   });
@@ -1586,8 +1674,45 @@ let lookX = 0, lookPitch = 0;
    the frame inside them. A soft knee (softLook) decelerates the
    view into the bounds, so the limit feels like the room ending,
    never a clunk. */
+/* LOOK RANGE vs THE PHOTO'S TRUE EDGES (2026-11-28 — Johnny,
+   on the same recording: "Don't let it distort the photo and
+   stretch. It has to feel realistic and 3D. Not distorted."):
+   the relief spans the EXTENDED photo (±52.3° x ±30.9°), but
+   the outer band is a mirrored copy of the photo's own edges
+   (REPORT-PHOTO.md: 256 px / 160 px mirrored, blurred,
+   darkened; seams measured on the asset at ext columns
+   256/1536 and rows 160/672). The untouched photo spans
+   ±42.7° x ±20.25°. Inside it the relief is honest; in the
+   mirrored band, recognizable content doubles — worst case
+   the fireplace painting, whose mirrored twin lives at ray
+   elevations +27.0°..+30.9°, and which Johnny caught doubling
+   as he looked up. The portrait branch (phones AND iPad —
+   tall frames, half-height 21.5° at the widened FOV) is
+   therefore reined in so the frame stays inside the true
+   photo with margin, worst case over both sub-shapes:
+   yaw 0.72 -> 0.60 (effective 26.8°; frame edge <= 42.1° on
+   the wider iPad slice, <= 37.1° on a phone, vs the ±42.7°
+   seam), pitchUp 0.24 -> 0.08 (effective 3.6°; frame top
+   25.1°, a clear 1.9° under the twin's 27.0° lower edge —
+   the residual band above the photo's top is flipped
+   stone/beams/books texture only, the same sliver the
+   widened frame already shows at rest), pitchDown
+   0.24 -> 0.05 (effective 2.2°; frame bottom -23.7° in
+   photo-axis terms: the band below the photo flips the
+   island's own top — bowls, bread, the pan — into a
+   recognizable upside-down double (gate frame
+   extremes-before/phone-down.png), so the down range is
+   the tightest of the three; the island stations sit ~10°
+   below centre at rest and never needed the travel). The
+   landscape branch already
+   satisfies every bound at the widened FOV (frame edge
+   39.4° < 42.7°, top 25.1° < 27.0°) and is unchanged. Every
+   station stays inside the reined range for the hints dwell
+   (the gaze arbitration covers the far-side stations, as it
+   was built to) and for the tap, and the station glides —
+   which do the true centring — never used these limits. */
 const LIM = () => (innerWidth / innerHeight < 0.8
-  ? { yaw: 0.72, pitchUp: 0.24, pitchDown: 0.24, slide: 0 }
+  ? { yaw: 0.60, pitchUp: 0.08, pitchDown: 0.05, slide: 0 }
   : { yaw: 0.16, pitchUp: 0.08, pitchDown: 0.06, slide: 0 });
 /* soft knee: full sensitivity through the middle of the drag, easing
    off toward the ends. A pure function of the stored look, so a
@@ -2095,7 +2220,10 @@ canvas.addEventListener('pointerup', e => {
    centres the station and the chip yields to the pill. */
 const hintEl = document.getElementById('gr-hint');
 const HINT_NAMES = { universe: 'Explore the Known Universe' };
-const HINT_DWELL_MS = 550;
+/* the dwell beat: 550 -> 380 ms (2026-11-28 device retune —
+   see stepHint: a real hand needs a shorter, tremor-tolerant
+   beat; a sweep still cannot earn one) */
+const HINT_DWELL_MS = 380;
 let hintShown = null;
 let hintCand = null, hintDwell = 0;
 let hintPrevX = lookX, hintPrevP = lookPitch;
@@ -2127,17 +2255,48 @@ function hintFocusXY(st, camDir) {
    last 15% of yaw travel the gaze centre eases toward the
    saturated side, up to 45% of the gaze radius — enough for the
    beyond-limit station to win arbitration, never enough to
-   invent a candidate that is not in view. */
+   invent a candidate that is not in view.
+   STRENGTHENED (2026-11-28): the ease now starts at 65% of
+   yaw travel and reaches 85% of the (widened) gaze radius.
+   The reseated iPad stands beyond the Vision Pro at desktop
+   widths — 7.6° of azimuth past it, against 7.2° of total
+   desktop yaw travel — and at the old ease the nearer goggles
+   won arbitration at EVERY desktop look, so the far station
+   could never be the look's answer. At the strengthened ease
+   the gaze centre passes the pair's midpoint as the look
+   saturates, and the far station wins exactly when the
+   visitor pushes past the near one. The gaze ellipse itself
+   is also wider (0.25 x 0.31 of the frame, grown 0.30 x
+   0.36): part of the same device retune as the dwell — a
+   natural look lands in a natural-sized target. */
 function hintGazeCx() {
-  const s = THREE.MathUtils.clamp((Math.abs(lookX) - 0.85) / 0.15, 0, 1);
-  return innerWidth / 2 - Math.sign(lookX) * s * innerWidth * 0.21 * 0.45;
+  const s = THREE.MathUtils.clamp((Math.abs(lookX) - 0.65) / 0.35, 0, 1);
+  return innerWidth / 2 - Math.sign(lookX) * s * innerWidth * 0.25 * 0.85;
+}
+/* The same ease on the pitch axis (added in the same pass):
+   pitch travel is a shallow tilt — after the distortion
+   rein-in the portrait down-tilt is 2.2° in total — so the
+   counter row's foci stall ~130 px below the view centre at
+   full pitch, and the hovering craft at eye height won every
+   counter arbitration on plain distance (measured
+   frame-synced 2026-11-28: at the saturated down-right look
+   the kart's focus sat 83 px from the gaze centre, the
+   iPad's 139 px, though the look was pressed into the
+   counter corner). Past 60% of pitch travel the gaze centre
+   eases toward the saturated side, up to 55% of the gaze
+   height: at full down-pitch the counter foci land on it
+   (the iPad's distance falls to ~55 px in the same
+   measurement) while the eye-level craft falls away. */
+function hintGazeCy() {
+  const s = THREE.MathUtils.clamp((Math.abs(lookPitch) - 0.6) / 0.4, 0, 1);
+  return innerHeight / 2 - Math.sign(lookPitch) * s * innerHeight * 0.31 * 0.55;
 }
 function hintInGaze(xy, grow) {
-  const gx = innerWidth * (grow ? 0.26 : 0.21), gy = innerHeight * (grow ? 0.32 : 0.26);
-  return Math.abs(xy.x - hintGazeCx()) <= gx && Math.abs(xy.y - innerHeight / 2) <= gy;
+  const gx = innerWidth * (grow ? 0.30 : 0.25), gy = innerHeight * (grow ? 0.36 : 0.31);
+  return Math.abs(xy.x - hintGazeCx()) <= gx && Math.abs(xy.y - hintGazeCy()) <= gy;
 }
 function hintCandidate() {
-  const cx = innerWidth / 2, cy = innerHeight / 2, gcx = hintGazeCx();
+  const cx = innerWidth / 2, cy = innerHeight / 2, gcx = hintGazeCx(), gcy = hintGazeCy();
   const camDir = new THREE.Vector3();
   camera.getWorldDirection(camDir);
   let gazeBest = null, gazeD = Infinity, rectBest = null, rectD = Infinity;
@@ -2152,7 +2311,7 @@ function hintCandidate() {
          object, not of the look — measured 2026-11-28, the Disc
          outscored the Vision Pro at the saturated counter look
          while sitting farther from the gaze centre in pixels.) */
-      const d = (xy.x - gcx) ** 2 + (xy.y - cy) ** 2;
+      const d = (xy.x - gcx) ** 2 + (xy.y - gcy) ** 2;
       if (d < gazeD) { gazeD = d; gazeBest = st; }
       continue;
     }
@@ -2208,11 +2367,30 @@ function stepHint(dt) {
       if (st.applyWarm) st.applyWarm(nxt);
     }
   }
-  const still = (Math.abs(lookX - hintPrevX) + Math.abs(lookPitch - hintPrevP)) < 0.002;
+  /* stillness, retuned for a real hand (2026-11-28 — Johnny,
+     on his device recording: the hints "didn't show up very
+     easily when I looked at some of the games"): the sandbox
+     tuning demanded a near-frozen look — a per-frame look
+     delta under 0.002, about half a drag pixel — and ZEROED
+     the beat on any frame over it, so ordinary hand tremor
+     restarted the dwell forever and the answer rarely came.
+     Now: still tolerates tremor (delta < 0.006, ~1.7 drag
+     px), the candidate is read every frame, and a slow drift
+     (0.006..0.02 per frame) PAUSES the beat instead of
+     resetting it — the beat survives while the same station
+     holds the gaze, and a slow drift that leaves no station
+     under the gaze keeps a nearly-earned beat too. A genuine
+     pan still earns nothing: it accrues only on still frames,
+     and the candidate changes under a pan, which resets the
+     beat — a fast sweep across the room fires nothing, as
+     before. */
+  const moved = Math.abs(lookX - hintPrevX) + Math.abs(lookPitch - hintPrevP);
   hintPrevX = lookX; hintPrevP = lookPitch;
+  const still = moved < 0.006;
+  const drifting = !still && moved < 0.02;
   const active = view.state === 'room' && view.atSeat && !flight && !centred && !swapAnim;
   if (!active) { if (hintShown) hideHint(); hintCand = null; hintDwell = 0; return; }
-  const cand = still ? hintCandidate() : null;
+  const cand = hintCandidate();
   if (hintShown) {
     /* held while it is still the look's station, or while the
        look rests in the hysteresis (no station is the clear
@@ -2229,8 +2407,15 @@ function stepHint(dt) {
     return;
   }
   if (cand && cand === hintCand) {
-    hintDwell += dt;
-    if (hintDwell >= HINT_DWELL_MS) showHint(cand);
+    if (still) {
+      hintDwell += dt;
+      if (hintDwell >= HINT_DWELL_MS) showHint(cand);
+    }
+    /* drifting or panning while the same station holds the
+       gaze: the beat holds where it is — no accrual, no reset */
+  } else if (drifting && !cand && hintCand && hintHeld(hintCand)) {
+    /* a slow drift off the gaze with no new candidate: the
+       nearly-earned beat survives */
   } else { hintCand = cand; hintDwell = 0; }
 }
 
