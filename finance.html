@@ -3188,9 +3188,11 @@
     .dil-win-row .filter-pill[disabled] { opacity: 0.38; cursor: default; }
     #dilPanels { margin-top: 2px; }
     .dil-panel { margin-top: 10px; }
-    .dil-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .dil-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
     .dil-panel-name { font-size: 0.85rem; color: var(--subtext-color); }
-    .dil-panel-end { font-size: 0.9rem; font-weight: 600; white-space: nowrap; }
+    .dil-panel-end { font-size: 0.9rem; font-weight: 600; white-space: nowrap; margin-left: auto; }
+    .dil-panel-end .dil-start { color: var(--subtext-color); font-weight: 400; font-size: 0.86rem; }
+    @media (max-width: 520px) { .dil-panel-end { font-size: 0.82rem; } .dil-panel-end .dil-start { font-size: 0.78rem; } }
     .dil-canvas { display: block; width: 100%; height: 92px; touch-action: pan-y; }
     .dil-readout { font-size: 0.9rem; margin: 10px 0 0; min-height: 1.25em; }
     .dil-verdict { font-size: 1rem; font-weight: 650; margin: 6px 0 0; }
@@ -16932,6 +16934,43 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var p = x * 100;
             return (p >= 0 ? "+" : "\u2212") + Math.abs(p).toFixed(1) + "%";
         }
+        var EQ_UNITS = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"], [1, ""]];
+        function eqCands(v) {
+            var nat = EQ_UNITS.length - 1;
+            for (var i = 0; i < EQ_UNITS.length; i++) { if (v >= EQ_UNITS[i][0]) { nat = i; break; } }
+            var out = [];
+            for (var dem = 0; dem <= 1; dem++) {
+                var u = EQ_UNITS[Math.min(nat + dem, EQ_UNITS.length - 1)];
+                for (var dec = 1; dec <= 6; dec++) {
+                    var txt = (v / u[0]).toFixed(dec);
+                    out.push({ dem: dem, dec: dec, txt: txt + u[1], num: parseFloat(txt) * u[0] });
+                }
+            }
+            return out;
+        }
+        function fmtEquation(r) {
+            // The scrub readout's division — cap ÷ shares = price —
+            // printed with just enough decimal places that the
+            // printed numbers divide to the printed price, so the
+            // equation reads true instead of nearly true. The test
+            // is against the price as printed (its toFixed cents):
+            // a raw close like 167.535 prints as $167.53, and the
+            // division must land on 167.53, not on 167.535's cents.
+            var target = Math.round(Number(r.price.toFixed(2)) * 100);
+            var caps = eqCands(r.cap), shs = eqCands(r.shares), best = null;
+            for (var i = 0; i < caps.length; i++) {
+                for (var j = 0; j < shs.length; j++) {
+                    if (!shs[j].num) continue;
+                    if (Math.round(caps[i].num / shs[j].num * 100) !== target) continue;
+                    var err = Math.abs(caps[i].num / shs[j].num * 100 - target);
+                    var score = caps[i].dec + shs[j].dec + 3 * (caps[i].dem + shs[j].dem)
+                        + 10 * Math.max(0, caps[i].dec - 4) + 10 * Math.max(0, shs[j].dec - 4)
+                        + (err > 0.45 ? 5 : 0);
+                    if (!best || score < best.score) best = { score: score, txt: "$" + caps[i].txt + " ÷ " + shs[j].txt + " = " + fmtPrice(r.price) };
+                }
+            }
+            return best ? best.txt : fmtCap(r.cap) + " ÷ " + fmtShares(r.shares) + " = " + fmtPrice(r.price);
+        }
 
         function start() {
             if (state.started) return;
@@ -17086,17 +17125,28 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             state.scrub = -1;
             if (!state.view) return;
             var rows = state.view.rows, s0 = rows[0], sN = rows[rows.length - 1];
-            endEls.cap.innerHTML = fmtCap(sN.cap) + " · <span>" + fmtPct(sN.cap / s0.cap - 1) + "</span>";
-            endEls.shares.innerHTML = fmtShares(sN.shares) + " shares · <span>" + fmtPct(sN.shares / s0.shares - 1) + "</span>";
-            endEls.price.innerHTML = fmtPrice(sN.price) + " · <span>" + fmtPct(sN.price / s0.price - 1) + "</span>";
+            endEls.cap.innerHTML = "<span class=\"dil-start\">" + fmtCap(s0.cap) + " → </span>" + fmtCap(sN.cap) + " · <span>" + fmtPct(sN.cap / s0.cap - 1) + "</span>";
+            endEls.shares.innerHTML = "<span class=\"dil-start\">" + fmtShares(s0.shares) + " → </span>" + fmtShares(sN.shares) + " shares · <span>" + fmtPct(sN.shares / s0.shares - 1) + "</span>";
+            endEls.price.innerHTML = "<span class=\"dil-start\">" + fmtPrice(s0.price) + " → </span>" + fmtPrice(sN.price) + " · <span>" + fmtPct(sN.price / s0.price - 1) + "</span>";
             noteEl.textContent = NOTE_BASE + (d.unit ? " Counts are in " + d.unit + " terms, as the company reports them in its filings." : "");
             var span = state.view.spanYears >= state.win - 0.15
                 ? "the last " + state.win + " years"
                 : "since " + dstr(state.view.startIso);
             var slice = state.view.slice;
-            if (slice > 0.02) verdictEl.textContent = "Buybacks at work — your slice of the company grew " + Math.abs(slice * 100).toFixed(1) + "% over " + span + ".";
-            else if (slice < -0.02) verdictEl.textContent = "Dilution — your slice of the company shrank " + Math.abs(slice * 100).toFixed(1) + "% over " + span + ".";
-            else verdictEl.textContent = "Share count roughly flat — the price line is the company's own story.";
+            var verdict;
+            if (slice > 0.02) verdict = "Buybacks at work — your slice of the company grew " + Math.abs(slice * 100).toFixed(1) + "% over " + span + ".";
+            else if (slice < -0.02) verdict = "Dilution — your slice of the company shrank " + Math.abs(slice * 100).toFixed(1) + "% over " + span + ".";
+            else verdict = "Share count roughly flat — the price line is the company's own story.";
+            if (slice > 0.02 || slice < -0.02) {
+                // The counterfactual price: what today's price would
+                // be if the share count had stayed where the window
+                // started — the gap between the company line and the
+                // price line, stated as one number.
+                var cfPrice = sN.price * (sN.shares / s0.shares);
+                if (slice > 0.02) verdict += " Buybacks added ~$" + Math.round(sN.price - cfPrice) + " to this price — without them it would be ~$" + Math.round(cfPrice) + ", not " + fmtPrice(sN.price) + ".";
+                else verdict += " If the share count had stayed flat, this price would be ~$" + Math.round(cfPrice) + " today, not " + fmtPrice(sN.price) + ".";
+            }
+            verdictEl.textContent = verdict;
             updateReadout();
             drawAll();
         }
@@ -17108,7 +17158,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             readoutEl.textContent = (state.scrub >= 0 ? "" : "Latest — ")
                 + dstr(r.iso) + " · Company " + fmtCap(r.cap)
                 + " · Shares " + fmtShares(r.shares)
-                + " · Price " + fmtPrice(r.price);
+                + " · Price " + fmtPrice(r.price)
+                + (state.scrub >= 0 ? " · " + fmtEquation(r) : "");
         }
 
         function drawPanel(key) {
