@@ -963,11 +963,35 @@ const fgCanvas = document.createElement('canvas'); fgCanvas.width = fgCanvas.hei
 const fgCtx = fgCanvas.getContext('2d');
 const fgTex = new THREE.CanvasTexture(fgCanvas); fgTex.colorSpace = THREE.SRGBColorSpace;
 const fgPatA = chladniPattern([2, 0]), fgPatB = chladniPattern([3, 1]);
+/* the plate's look-to-reveal warmth, set by the hint engine
+   (0 at rest, 1 while the visitor's look is being answered) */
+let fgWarm = 0;
 function drawPlate(time) {
   const ph = (time % 9000) / 9000, blend = ph < 0.5 ? ph * 2 : (1 - ph) * 2;
   fgCtx.globalAlpha = 1; fgCtx.drawImage(fgPatA, 0, 0);
   fgCtx.globalAlpha = blend * 0.9; fgCtx.drawImage(fgPatB, 0, 0);
-  fgCtx.globalAlpha = 1; fgTex.needsUpdate = true;
+  fgCtx.globalAlpha = 1;
+  /* the shimmer (hints build, 2026-11-28): the plate's light
+     signature — a wide, faint band of warm light crossing the
+     sand once per pattern cycle, the way light rakes a real
+     plate as the room's light shifts. Easy to miss from across
+     the room; unmistakable when you look at the instrument.
+     The reveal warmth raises it. Reduced motion parks the band
+     mid-plate, still. */
+  const sph = REDUCED ? 0.35 : ph;
+  const ax = 0.906, ay = -0.423;
+  const off = (sph * 2 - 1) * 400;
+  const cx = 256 + ax * off, cy = 256 + ay * off;
+  const sheen = fgCtx.createLinearGradient(cx - ax * 120, cy - ay * 120, cx + ax * 120, cy + ay * 120);
+  const sa = 0.05 + fgWarm * 0.09;
+  sheen.addColorStop(0, 'rgba(255,226,170,0)');
+  sheen.addColorStop(0.5, `rgba(255,226,170,${sa})`);
+  sheen.addColorStop(1, 'rgba(255,226,170,0)');
+  fgCtx.save();
+  fgCtx.beginPath(); fgCtx.arc(256, 256, 250, 0, 7); fgCtx.clip();
+  fgCtx.fillStyle = sheen; fgCtx.fillRect(0, 0, 512, 512);
+  fgCtx.restore();
+  fgTex.needsUpdate = true;
 }
 
 /* ================= stations ================= */
@@ -1064,6 +1088,8 @@ let ipadK = 0;
        front face carries no other station's sightline */
     hit: [0.7, 0.45, 0.5],
     tapObj: ipadRig.group,
+    /* the look's answer: the screen warms a touch (hints, 2026-11-28) */
+    applyWarm: w => { scr.material.color.setRGB(1 + w * 0.13, 1 + w * 0.09, 1 + w * 0.03); },
   });
 }
 
@@ -1117,6 +1143,12 @@ let ipadK = 0;
     /* the tap zone is the rig's own bounds — plate, driver base
        and amp, unioned at tap time — not the whole coffee table */
     tapMeshes: [plate, base, baseFoot, baseRing, amp, knob],
+    /* the look's answer: the plate brightens and its shimmer
+       (drawPlate, via fgWarm) rises (hints, 2026-11-28) */
+    applyWarm: w => {
+      fgWarm = w;
+      plate.material[1].color.setRGB(1 + w * 0.10, 1 + w * 0.07, 1 + w * 0.02);
+    },
   });
 }
 
@@ -1179,6 +1211,8 @@ let tabletK = 0;
     camFocus: new THREE.Vector3(-1.105, 0.62, -4.905),
     hit: [0.6, 0.45, 0.5],
     tapObj: tabletRig.group,
+    /* the look's answer: the living screen warms a touch (hints, 2026-11-28) */
+    applyWarm: w => { scr.material.color.setRGB(1 + w * 0.12, 1 + w * 0.08, 1 + w * 0.03); },
   });
 }
 
@@ -1203,6 +1237,58 @@ let tabletK = 0;
     new THREE.Vector3(0.00037026118896976484, 0.9975223270893656, -0.07034962590425542),
     new THREE.Vector3(-0.005250044796198329, 0.0703506002690577, 0.9975085112776839)));
   scene.add(paintPlane);
+  /* the picture light (hints build, 2026-11-28): this station
+     read as pure décor — a painting in a photograph gives no
+     sign it is a door. A real room marks its treasure with a
+     picture light, so the painting gets one: a slim brass bar
+     on two standoffs above the frame, tilted down at the
+     canvas, and its wash. The photo surface is unlit
+     (MeshBasicMaterial), so the wash is a warm gradient pool
+     laid in the photo's own plane a few cm proud of it — the
+     same trick the contact shadows use — brightest at the top
+     where a picture light's fall is strongest, feathered at
+     every edge. At rest it is a whisper (0.13); the look's
+     answer raises it until the canvas plainly glows. */
+  const pY = new THREE.Vector3(0.00037026118896976484, 0.9975223270893656, -0.07034962590425542);
+  const pZ = new THREE.Vector3(-0.005250044796198329, 0.0703506002690577, 0.9975085112776839);
+  const wc = document.createElement('canvas'); wc.width = 256; wc.height = 256;
+  {
+    const wg = wc.getContext('2d');
+    const vgrad = wg.createLinearGradient(0, 0, 0, 256);
+    vgrad.addColorStop(0, 'rgba(255,216,150,0.85)');
+    vgrad.addColorStop(0.45, 'rgba(255,205,130,0.38)');
+    vgrad.addColorStop(0.8, 'rgba(255,195,115,0.10)');
+    vgrad.addColorStop(1, 'rgba(255,195,115,0)');
+    wg.fillStyle = vgrad; wg.fillRect(0, 0, 256, 256);
+    wg.globalCompositeOperation = 'destination-in';
+    const hgrad = wg.createLinearGradient(0, 0, 256, 0);
+    hgrad.addColorStop(0, 'rgba(0,0,0,0)'); hgrad.addColorStop(0.18, 'rgba(0,0,0,1)');
+    hgrad.addColorStop(0.82, 'rgba(0,0,0,1)'); hgrad.addColorStop(1, 'rgba(0,0,0,0)');
+    wg.fillStyle = hgrad; wg.fillRect(0, 0, 256, 256);
+    const tgrad = wg.createLinearGradient(0, 0, 0, 256);
+    tgrad.addColorStop(0, 'rgba(0,0,0,0.25)'); tgrad.addColorStop(0.08, 'rgba(0,0,0,1)');
+    tgrad.addColorStop(1, 'rgba(0,0,0,1)');
+    wg.fillStyle = tgrad; wg.fillRect(0, 0, 256, 256);
+  }
+  const washMat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(wc), transparent: true, opacity: 0.13,
+    depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, fog: false,
+  });
+  const wash = new THREE.Mesh(new THREE.PlaneGeometry(2.30, 1.90), washMat);
+  /* the pool's top edge sits at the painting's top edge: the
+     plane hangs 0.13 below centre so its brightest band lands
+     on the canvas, not the wall above it */
+  wash.position.copy(paintC).addScaledVector(pY, -0.13).addScaledVector(pZ, 0.045);
+  wash.quaternion.copy(paintPlane.quaternion);
+  scene.add(wash);
+  const lamp = new THREE.Group();
+  const lampBar = box(1.45, 0.042, 0.055, goldMat); lamp.add(lampBar);
+  const armL = box(0.03, 0.03, 0.13, goldMat); armL.position.set(-0.55, -0.01, -0.075); lamp.add(armL);
+  const armR = box(0.03, 0.03, 0.13, goldMat); armR.position.set(0.55, -0.01, -0.075); lamp.add(armR);
+  lamp.position.copy(paintC).addScaledVector(pY, 0.82 + 0.10).addScaledVector(pZ, 0.085);
+  lamp.quaternion.copy(paintPlane.quaternion);
+  lamp.rotateX(-0.22);
+  scene.add(lamp);
   registerStation({
     id: 'painting', name: "Johnny's View",
     focus: paintC.clone(),
@@ -1210,6 +1296,8 @@ let tabletK = 0;
     camFocus: paintC.clone(),
     hit: [2.2, 1.8, 0.4],
     tapObj: paintPlane,
+    /* the look's answer: the picture light's wash rises */
+    applyWarm: w => { washMat.opacity = 0.13 + w * 0.17; },
   });
 }
 
@@ -1230,8 +1318,17 @@ let tabletK = 0;
   const vpSeal = new THREE.MeshStandardMaterial({ color: 0x2b2d2f, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.2 });
   const vpShell = box(0.262, 0.096, 0.05, vpFabric); vpShell.position.set(0, 0.05, -0.028); vp.add(vpShell);
   const vpSealBand = box(0.24, 0.07, 0.02, vpSeal); vpSealBand.position.set(0, 0.048, -0.056); vp.add(vpSealBand);
+  /* the headset's glass gets its OWN material (hints, 2026-11-28):
+     the shared blackGlass also serves the Frequency amp, and the
+     catchlight is this station's signature — the environment sheen
+     starts a touch stronger than the shared glass, and the look's
+     answer raises it and wakes a faint cool emissive in the glass */
+  const vpGlassMat = blackGlass.clone();
+  vpGlassMat.envMapIntensity = 1.55;
+  vpGlassMat.emissive = new THREE.Color(0x16222e);
+  vpGlassMat.emissiveIntensity = 0;
   const vpGlass = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.17, 0.17, 0.092, 28, 1, true, -0.83, 1.66), blackGlass);
+    new THREE.CylinderGeometry(0.17, 0.17, 0.092, 28, 1, true, -0.83, 1.66), vpGlassMat);
   vpGlass.position.set(0, 0.05, -0.14); vp.add(vpGlass);
   const vpArmL = box(0.02, 0.032, 0.1, vpFabric); vpArmL.position.set(-0.133, 0.052, -0.055); vp.add(vpArmL);
   const vpArmR = box(0.02, 0.032, 0.1, vpFabric); vpArmR.position.set(0.133, 0.052, -0.055); vp.add(vpArmR);
@@ -1250,6 +1347,11 @@ let tabletK = 0;
     camFocus: new THREE.Vector3(1.32, 0.97, -2.42),
     hit: [0.62, 0.42, 0.55],
     tapObj: vp,
+    /* the look's answer: the glass sheen rises, a faint wake of light in it */
+    applyWarm: w => {
+      vpGlassMat.envMapIntensity = 1.55 + w * 0.85;
+      vpGlassMat.emissiveIntensity = w * 0.4;
+    },
   });
 }
 
@@ -1432,6 +1534,9 @@ let kartGroup, kartShadowMesh, kartBill;
     camPos: new THREE.Vector3(4.9, 1.45, -6.7),
     hit: [2.0, 1.45, 1.2],
     tapObj: kartGroup,
+    /* the look's answer: the cutout lifts a touch in brightness,
+       its wheel glow with it (hints, 2026-11-28) */
+    applyWarm: w => { kartBill.material.color.setRGB(1 + w * 0.11, 1 + w * 0.09, 1 + w * 0.05); },
   });
 }
 
@@ -1934,6 +2039,7 @@ function stationTapRect(st) {
    raycast must hit its hitbox AND the point must fall inside the
    visual's own projected rect (see projRect) */
 function tapStation(st) {
+  hideHint();
   if (centred === st) { approach(st); return; }
   centred = st; showPill(st);
 }
@@ -1968,6 +2074,165 @@ canvas.addEventListener('pointerup', e => {
     centred = null; hidePill();
   }
 });
+
+/* ================= look-to-reveal: the room answers a look =================
+   (hints build, 2026-11-28 — Johnny: "It's hard to tell what's a
+   game when you're in the room... help hint what is a game... but
+   still had to look around and search a little bit.") Every
+   station carries light in character (its signature); furniture
+   carries none. When the visitor's look settles ON a station —
+   the station's focus inside the gaze ellipse around the view
+   centre, or the centre inside the station's own projected
+   rect, the look nearly still — for a short dwell, the
+   station answers: its light warms (each station's applyWarm)
+   and a small glass chip with ONLY the game's official name
+   fades in beside the object, never over it. Look away and both
+   settle back. Non-game objects have no rect and no warmth: they
+   can never answer, and that contrast is the whole lesson — no
+   menu, no labels, no instructions. A fast sweep can never fire
+   it: the dwell needs the look still AND the same station under
+   the centre for the full beat, and a tap always wins — the tap
+   centres the station and the chip yields to the pill. */
+const hintEl = document.getElementById('gr-hint');
+const HINT_NAMES = { universe: 'Explore the Known Universe' };
+const HINT_DWELL_MS = 550;
+let hintShown = null;
+let hintCand = null, hintDwell = 0;
+let hintPrevX = lookX, hintPrevP = lookPitch;
+const hintWarm = new Map();
+let uniSt = null;
+const hintVec = new THREE.Vector3();
+function hintRect(st) { return st.id === 'universe' ? craftTapRect() : stationTapRect(st); }
+/* "Looking at" a station, in screen terms. Two honest shapes:
+   the view centre inside the station's own tap rect (a big or
+   close object fills the middle of the view), or the station's
+   focus inside a gaze ellipse around the centre (you are looking
+   at the object itself, even when the room's look range cannot
+   drag a far-side object all the way to the middle — at desktop
+   width the Vision Pro sits ~140 px short of centre at full
+   look, measured frame-synced 2026-11-28). The gaze path is
+   arbitrated by nearest focus, so neighbours never both answer. */
+function hintFocusXY(st, camDir) {
+  if (hintVec.copy(st.focus).sub(camera.position).dot(camDir) < 0) return null;
+  const v = hintVec.copy(st.focus).project(camera);
+  return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight };
+}
+/* The gaze centre is the view centre — except at the look's
+   travel limit. A visitor whose look has saturated hard against
+   the yaw limit is looking AT whatever lies beyond it (their
+   eyes shift past where the head stops; measured at desktop:
+   the Vision Pro's focus stalls ~190 px right of centre at full
+   look while the iPad beside it reaches centre, so plain
+   centre-distance would answer "Line Rider" forever). In the
+   last 15% of yaw travel the gaze centre eases toward the
+   saturated side, up to 45% of the gaze radius — enough for the
+   beyond-limit station to win arbitration, never enough to
+   invent a candidate that is not in view. */
+function hintGazeCx() {
+  const s = THREE.MathUtils.clamp((Math.abs(lookX) - 0.85) / 0.15, 0, 1);
+  return innerWidth / 2 - Math.sign(lookX) * s * innerWidth * 0.21 * 0.45;
+}
+function hintInGaze(xy, grow) {
+  const gx = innerWidth * (grow ? 0.26 : 0.21), gy = innerHeight * (grow ? 0.32 : 0.26);
+  return Math.abs(xy.x - hintGazeCx()) <= gx && Math.abs(xy.y - innerHeight / 2) <= gy;
+}
+function hintCandidate() {
+  const cx = innerWidth / 2, cy = innerHeight / 2, gcx = hintGazeCx();
+  const camDir = new THREE.Vector3();
+  camera.getWorldDirection(camDir);
+  let gazeBest = null, gazeD = Infinity, rectBest = null, rectD = Infinity;
+  for (const st of stations) {
+    const xy = hintFocusXY(st, camDir);
+    if (!xy) continue;
+    if (hintInGaze(xy, false)) {
+      /* nearest to the gaze centre in plain screen distance.
+         (Ellipse-normalized distance let eye-level objects beat
+         counter objects wholesale: the room's pitch travel is a
+         tilt, so screen height is nearly a property of the
+         object, not of the look — measured 2026-11-28, the Disc
+         outscored the Vision Pro at the saturated counter look
+         while sitting farther from the gaze centre in pixels.) */
+      const d = (xy.x - gcx) ** 2 + (xy.y - cy) ** 2;
+      if (d < gazeD) { gazeD = d; gazeBest = st; }
+      continue;
+    }
+    const r = hintRect(st);
+    if (r && inRect(r, cx, cy)) {
+      const dx = (r.x0 + r.x1) / 2 - cx, dy = (r.y0 + r.y1) / 2 - cy;
+      const d = dx * dx + dy * dy;
+      if (d < rectD) { rectD = d; rectBest = st; }
+    }
+  }
+  return gazeBest || rectBest;
+}
+function hintHeld(st) {
+  const camDir = new THREE.Vector3();
+  camera.getWorldDirection(camDir);
+  const xy = hintFocusXY(st, camDir);
+  if (xy && hintInGaze(xy, true)) return true;
+  const r = hintRect(st);
+  if (!r) return false;
+  const pad = 34;
+  return inRect({ x0: r.x0 - pad, y0: r.y0 - pad, x1: r.x1 + pad, y1: r.y1 + pad },
+    innerWidth / 2, innerHeight / 2);
+}
+function placeHint(st) {
+  const r = hintRect(st);
+  if (!r) return;
+  let x = (r.x0 + r.x1) / 2, y = r.y0 - 30;
+  if (y < 64) y = r.y1 + 30;
+  x = THREE.MathUtils.clamp(x, 84, innerWidth - 84);
+  y = THREE.MathUtils.clamp(y, 56, innerHeight - 56);
+  hintEl.style.left = x + 'px';
+  hintEl.style.top = y + 'px';
+}
+function showHint(st) {
+  hintShown = st;
+  hintEl.textContent = HINT_NAMES[st.id] || st.name;
+  placeHint(st);
+  hintEl.classList.add('on');
+}
+function hideHint() {
+  hintShown = null; hintCand = null; hintDwell = 0;
+  if (hintEl) hintEl.classList.remove('on');
+}
+function stepHint(dt) {
+  /* every station's warmth eases toward its target — the
+     answered station warms over ~0.4 s, the rest settle back */
+  for (const st of stations) {
+    const target = hintShown === st ? 1 : 0;
+    const cur = hintWarm.get(st) || 0;
+    if (cur !== target) {
+      const nxt = cur + THREE.MathUtils.clamp(target - cur, -dt / 400, dt / 400);
+      hintWarm.set(st, nxt);
+      if (st.applyWarm) st.applyWarm(nxt);
+    }
+  }
+  const still = (Math.abs(lookX - hintPrevX) + Math.abs(lookPitch - hintPrevP)) < 0.002;
+  hintPrevX = lookX; hintPrevP = lookPitch;
+  const active = view.state === 'room' && view.atSeat && !flight && !centred && !swapAnim;
+  if (!active) { if (hintShown) hideHint(); hintCand = null; hintDwell = 0; return; }
+  const cand = still ? hintCandidate() : null;
+  if (hintShown) {
+    /* held while it is still the look's station, or while the
+       look rests in the hysteresis (no station is the clear
+       candidate and this one is still near the gaze / under the
+       centre). A DIFFERENT station becoming the candidate
+       releases it — the look has moved on, and the new station
+       earns its own beat. (At desktop width the grown gaze is
+       wide; without this, a neighbour's chip would never let
+       go — measured 2026-11-28, Line Rider pinning out the
+       Vision Pro at the saturated look.) */
+    const held = cand === hintShown || (cand === null && hintHeld(hintShown));
+    if (!held) hideHint();
+    else placeHint(hintShown);
+    return;
+  }
+  if (cand && cand === hintCand) {
+    hintDwell += dt;
+    if (hintDwell >= HINT_DWELL_MS) showHint(cand);
+  } else { hintCand = cand; hintDwell = 0; }
+}
 
 /* ================= live host integration =================
    games.html owns the page; this module owns the room. The host
@@ -2019,6 +2284,8 @@ function hostReset() {
   restoreParked();
   setParked('disc');
   view.station = null; centred = null; hidePill();
+  hideHint(); hintWarm.clear();
+  for (const st of stations) if (st.applyWarm) st.applyWarm(0);
   lookX = 0; lookPitch = 0; clampLook();
   view.state = 'room'; view.atSeat = true;
   view.pos.copy(seatPos()); view.focus.copy(seatFocus());
@@ -2082,6 +2349,10 @@ window.__room = {
     viewState: view.state,
     station: view.station ? view.station.id : null,
     centred: centred ? centred.id : null,
+    hint: hintShown ? hintShown.id : null,
+    hintCand: hintCand ? hintCand.id : null,
+    hintDwell: Math.round(hintDwell),
+    hintWarm: hintShown ? Math.round((hintWarm.get(hintShown) || 0) * 100) / 100 : 0,
     craft: parkedCraft,
     swapping: !!swapAnim,
     pos: view.pos.toArray(), focus: view.focus.toArray(),
@@ -2218,6 +2489,7 @@ function animate(now) {
   stepSwap(dt);
   stepOverlay(dt);
   stepFlight(dt);
+  stepHint(dt);
   if (view.state !== 'glide' && view.state !== 'back') applyLook();
   else { camera.position.copy(view.pos); camera.lookAt(view.focus); }
 
@@ -2233,15 +2505,25 @@ function animate(now) {
   }
   const flying = flight ? flight.vehicle : null;
   if (discBuilt) {
-    /* parked craft hold their pad heights — still, one vehicle:
-       the Disc hovering its one foot, Starman on its wheels
-       (grounding pass, 2026-11-27 22:25). The only lift a parked
-       craft ever makes is the swap's small rise-and-settle */
+    /* parked craft hold their pad heights — one vehicle: the
+       Disc hovering its one foot, Starman on its wheels
+       (grounding pass, 2026-11-27 22:25). The lifts a parked
+       craft makes are the swap's small rise-and-settle, the
+       Disc's hover bob and its look-answer rise (below) */
     const swapLift = swapAnim ? Math.sin(Math.min(swapAnim.t, 1) * Math.PI) * 0.12 : 0;
-    if (flying !== 'disc') discWrap.position.y = DISC_REST_Y + swapLift;
+    /* the hover (hints build, 2026-11-28): a parked saucer is
+       not stone-still — a slow, small bob (±~2 cm over ~6 s)
+       under it, stilled by reduced motion; and when the
+       visitor's look is answered, the Disc rises a touch (~6 cm)
+       and its rim glow warms (the update's r). The shadow
+       softens as the craft lifts, the way a real shadow does. */
+    if (!uniSt) uniSt = stationById('universe');
+    const uw = hintWarm.get(uniSt) || 0;
+    const bob = REDUCED ? 0 : Math.sin(t / 955) * 0.018;
+    if (flying !== 'disc') discWrap.position.y = DISC_REST_Y + swapLift + bob + uw * 0.06;
     if (flying !== 'starman') starWrap.position.y = REST_Y + swapLift;
-    if (flying !== 'disc') discShadow.material.opacity = 0.92;
-    if (discWrap.visible && flying !== 'disc') discBuilt.update(0.10, Math.min(dt, 50) / 1000, t / 1000);
+    if (flying !== 'disc') discShadow.material.opacity = 0.92 - (bob + uw * 0.06) * 0.35;
+    if (discWrap.visible && flying !== 'disc') discBuilt.update(0.10 + uw * 0.30, Math.min(dt, 50) / 1000, t / 1000);
   }
   if (kartGroup && flying !== 'kart') {
     kartGroup.position.y = KART_REST_Y;
