@@ -36,14 +36,57 @@ scene.background = new THREE.Color(0x141210);
 /* warm haze for the vista only — bites past ~26 m */
 scene.fog = new THREE.Fog(0xC3D0DA, 26, 85);
 
-const ROOM_FOV = 43;
-const camera = new THREE.PerspectiveCamera(ROOM_FOV, innerWidth / innerHeight, 0.05, 260);
+/* FOV LAW (framing fix, 2026-11-28 — Johnny's device verdict: the entry
+   was "way too far zoomed in… I can't see anything well, including the
+   games"). The blueprint photo was shot on a 13.9 mm lens, horizontal
+   fit on a 36 mm sensor: a 104.65° horizontal field. A fixed VERTICAL
+   fov collapses that field as the canvas narrows — at 393x852 the old
+   43° vertical left a 20.6° horizontal slit (island, iPad, Vision Pro
+   and Frequency Generator all out of frame). So in 'home' mode the
+   camera now holds the PHOTO'S HORIZONTAL FIELD at every aspect and
+   lets the vertical field float: 140.8° at 393x852, 81.6° at 1280x852,
+   54.8° at the photo's own 2.5. Station close-ups keep the 43° they
+   were composed at ('station' mode); glideTo lerps the fov with the
+   glide, tick eases it when no glide is running, fitFov snaps it
+   (boot, resize, the host's refit). */
+const PHOTO_HFOV = 2 * Math.atan(18 / 13.9);
+const STATION_VFOV = 43;
+let fovMode = 'home';
+function vfovFor(mode) {
+  const a = innerWidth / innerHeight;
+  if (mode === 'station') return STATION_VFOV;
+  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(PHOTO_HFOV / 2) / a));
+}
+let fovGoal = vfovFor('home');
+const camera = new THREE.PerspectiveCamera(fovGoal, innerWidth / innerHeight, 0.05, 260);
 function fitFov() {
   camera.aspect = innerWidth / innerHeight;
-  camera.fov = ROOM_FOV;
+  fovGoal = vfovFor(fovMode);
+  camera.fov = fovGoal;
   camera.updateProjectionMatrix();
 }
 fitFov();
+
+/* the room is a place, not a document (framing fix, 2026-11-28): a
+   long press on it raised the browser's Copy / Search-with-Google
+   callout on Johnny's phone. Suppress text selection, the touch
+   callout and the context menu across the whole room surface — the
+   host's own CSS already sets user-select on #gr-room, but the
+   -webkit-touch-callout is the piece iOS Chrome honours, and it was
+   missing. Module-injected so the host page needs no edit. */
+{
+  const roomEl = document.getElementById('gr-room') || canvas;
+  const st = document.createElement('style');
+  st.textContent = '#gr-room, #gr-room * { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important; }';
+  document.head.appendChild(st);
+  canvas.style.webkitTouchCallout = 'none';
+  canvas.style.webkitUserSelect = 'none';
+  canvas.style.userSelect = 'none';
+  const swallow = e => e.preventDefault();
+  roomEl.addEventListener('contextmenu', swallow);
+  roomEl.addEventListener('selectstart', swallow);
+  roomEl.addEventListener('dragstart', swallow);
+}
 
 /* lights for the UNBAKED objects only (craft, stations' metal/glass):
    the room itself carries its light in the baked lightmaps */
@@ -332,9 +375,14 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
 /* ---------------- view, stations, look ---------------- */
 const HOME = {
   pos: new THREE.Vector3(3.70, 1.56, -1.98),
-  /* aimed at the fireplace/painting axis — the photo's own entry anchor;
-     the terrace lives a full head-turn right (yaw reach 1.85 rad) */
-  focus: new THREE.Vector3(-0.47, 1.12, -5.87),
+  /* the photo's OWN axis (build_room.py camA target): fireplace and
+     painting left, island diagonal centre, the porch opening and the
+     lake right — the establishing composition itself. The first build
+     re-aimed at the painting and cut the porch out of the entry frame;
+     Johnny's verdict (2026-11-28 22:19) sent it back to the photo. The
+     Disc and kart sit ~65° right of this axis — one head-turn away,
+     centred at the yaw limit. */
+  focus: new THREE.Vector3(2.68, 1.10, -7.59),
 };
 const view = { pos: HOME.pos.clone(), focus: HOME.focus.clone(), state: 'room', glide: null };
 let centred = null, atStation = null, hostActive = false, disposed = false;
@@ -373,9 +421,15 @@ function stPush(id) {
 }
 
 const look = { x: 0, pitch: 0 };
-const LIM = () => innerWidth < innerHeight
-  ? { yaw: 1.85, up: 0.45, down: 0.38 }
-  : { yaw: 1.85, up: 0.42, down: 0.36 };
+/* look bounds (framing fix, 2026-11-28): yaw was ±1.85 rad — a 106°
+   head-turn that carried the eye past the room's composed edge into
+   the south wall at point-blank, the vista's raw edge and under the
+   island (Johnny's recording). ±1.20 rad (66° after the soft curve)
+   is the room's real span from the entry axis: left centres the
+   fireplace wall, right centres the Disc on the porch. Pitch keeps
+   ceiling beams up top and island-top/floor below, never under
+   furniture. One law at every aspect. */
+const LIM = () => ({ yaw: 1.20, up: 0.40, down: 0.36 });
 function softLook(v, lim) {
   const s = Math.sign(v), a = Math.abs(v);
   if (a <= 0.7) return v;
@@ -405,11 +459,14 @@ function glideTo(pos, focus, dur, onDone, stateName) {
   if (REDUCED || STILL) {
     view.pos.copy(pos); view.focus.copy(focus);
     view.glide = null;
+    camera.fov = vfovFor(fovMode);
+    camera.updateProjectionMatrix();
     if (onDone) onDone();
     return;
   }
   view.glide = {
     p0: view.pos.clone(), p1: pos.clone(), f0: view.focus.clone(), f1: focus.clone(),
+    v0: camera.fov, v1: vfovFor(fovMode),
     t: 0, dur: Math.max(60, dur), onDone: onDone || null,
   };
   if (stateName) view.state = stateName;
@@ -421,6 +478,8 @@ function stepGlide(dt) {
   const k = ease(Math.min(1, g.t));
   view.pos.lerpVectors(g.p0, g.p1, k);
   view.focus.lerpVectors(g.f0, g.f1, k);
+  camera.fov = g.v0 + (g.v1 - g.v0) * k;
+  camera.updateProjectionMatrix();
   if (g.t >= 1) {
     view.glide = null;
     if (g.onDone) g.onDone();
@@ -495,11 +554,13 @@ function centre(id) {
   hideHint();
   centred = id;
   view.state = 'room';
+  fovMode = 'station';
   glideTo(stCamPos(id), stFocus(id), 750, null, 'room');
   refreshChrome();
 }
 function uncentre() {
   centred = null;
+  fovMode = 'home';
   glideTo(HOME.pos, HOME.focus, 700, null, 'room');
   refreshChrome();
 }
@@ -510,6 +571,7 @@ function approach(id) {
   if (id === 'universe' || id === 'thumbdrive') { startFlight(id); refreshChrome(); return; }
   const push = stPush(id);
   view.state = 'glide';
+  fovMode = 'station';
   glideTo(stCamPos(id), stFocus(id), 1050, () => {
     if (push && !REDUCED) {
       glideTo(push.pos, push.focus, 650, () => openGame(id), 'glide');
@@ -528,6 +590,7 @@ function exitStation() {
   atStation = null;
   if (id) {
     centred = id;
+    fovMode = 'station';
     glideTo(stCamPos(id), stFocus(id), 800, () => { view.state = 'room'; refreshChrome(); }, 'back');
   } else uncentre();
   refreshChrome();
@@ -543,6 +606,8 @@ function hostReset() {
   view.focus.copy(HOME.focus);
   view.glide = null;
   view.state = 'room';
+  fovMode = 'home';
+  fitFov();
   setParked('disc');
   refreshChrome();
 }
@@ -577,6 +642,7 @@ function startFlight(id) {
   }
   flight = { id, craft, t: 0, dir: 1, ...P, base: P.group.position.clone(), camFrom: null };
   view.state = 'flight';
+  fovMode = 'home';   /* the flight camera is the room camera (tick eases the fov) */
   refreshChrome();
 }
 function applyFlightPose() {
@@ -614,6 +680,7 @@ function stepFlight(dt) {
       flight = null;
       view.state = 'room';
       centred = F.id;
+      fovMode = 'station';
       glideTo(stCamPos(F.id), stFocus(F.id), 500, null, 'room');
       refreshChrome();
     }
@@ -627,7 +694,7 @@ function startFlightBack() {
   const craft = id === 'universe' ? parkedCraft : 'kart';
   const P = flightPath(id, craft);
   atStation = null;
-  if (REDUCED) { view.state = 'room'; centred = id; refreshChrome(); return; }
+  if (REDUCED) { view.state = 'room'; centred = id; fovMode = 'station'; fitFov(); refreshChrome(); return; }
   flight = { id, craft, t: 0, dir: -1, ...P, base: (id === 'universe' ? A.AnchorDisc : A.AnchorKart).clone() };
   applyFlightPose();   /* dir -1 at t 0 poses the craft at the far end */
   view.state = 'flightback';
@@ -861,6 +928,15 @@ function tick(now) {
   stepGlide(dt);
   stepFlight(dt);
   stepSwap(dt);
+  /* fov follows the mode when no glide is carrying it (flights, and
+     any mode change that didn't come with a glide) */
+  if (!view.glide) {
+    const fg = vfovFor(fovMode);
+    if (Math.abs(camera.fov - fg) > 0.01) {
+      camera.fov += (fg - camera.fov) * Math.min(1, dt / 140);
+      camera.updateProjectionMatrix();
+    }
+  }
   /* idle life: Disc hover bob, ring pulse, fire flicker, screens */
   const tt = now / 1000;
   if (discGroup && !flight && parkedCraft === 'disc') {
@@ -909,6 +985,7 @@ window.__room = {
   state: () => ({
     view: view.state, centred, atStation, parkedCraft,
     lookX: look.x, lookPitch: look.pitch, hint: hintShownFor,
+    fov: Math.round(camera.fov * 10) / 10, fovMode,
     pos: view.pos.toArray(), focus: view.focus.toArray(),
   }),
   setView(name) {
@@ -918,6 +995,8 @@ window.__room = {
       view.pos.copy(stCamPos(name));
       view.focus.copy(stFocus(name));
       view.state = 'room';
+      fovMode = 'station';
+      fitFov();
       refreshChrome();
     }
   },
@@ -933,6 +1012,8 @@ window.__room = {
       view.pos.copy(stCamPos(id));
       view.focus.copy(stFocus(id));
       view.state = 'room';
+      fovMode = 'station';
+      fitFov();
       refreshChrome();
     }
   },
