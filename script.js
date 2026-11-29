@@ -58,6 +58,19 @@ function initNavDropdown() {
         menu.classList.remove('open');
         toggle.setAttribute('aria-expanded', 'false');
     }
+    /* Exit sweep (2026-11-28): the menu carries its own labeled
+       Close row, appended here so every page gets it from the one
+       shared script — a menu you open must show you the way out,
+       not only close on an outside tap or Esc. */
+    if (!menu.querySelector('.site-nav-close')) {
+        var navClose = document.createElement('button');
+        navClose.type = 'button';
+        navClose.className = 'site-nav-close';
+        navClose.textContent = '✕ Close';
+        navClose.setAttribute('aria-label', 'Close the page menu');
+        navClose.addEventListener('click', function () { closeMenu(); toggle.focus(); });
+        menu.appendChild(navClose);
+    }
     toggle.addEventListener('click', function (e) {
         e.stopPropagation();
         var open = menu.classList.toggle('open');
