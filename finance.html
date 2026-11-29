@@ -798,6 +798,9 @@
     .treasury-lens-label strong { color: var(--text-color); font-weight: 700; }
     .treasury-lens-asof { white-space: nowrap; }
     .treasury-lens-vals { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+    .treasury-lens-xcheck { margin: 7px 0 0; font-size: 0.82rem; line-height: 1.35; color: var(--subtext-color); }
+    .treasury-lens-xcheck[hidden] { display: none; }
+    .treasury-lens-xcheck strong { color: var(--text-color); font-weight: 700; }
     .treasury-lens-cell { display: flex; flex-direction: column; min-width: 0; }
     .treasury-lens-cell .tl-k { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--subtext-color); }
     .treasury-lens-cell .tl-v { font-size: 1.02rem; font-weight: 700; color: var(--text-color); font-variant-numeric: tabular-nums; }
@@ -3014,8 +3017,9 @@
         </div>
         <div class="fin-readout-wrap"><div class="fin-readout" id="finReadout" aria-live="polite" hidden></div><button type="button" class="fin-color-pill" id="finColorPill" aria-label="Color the readings" aria-pressed="false" hidden><span class="fin-dot o" aria-hidden="true"></span><span class="fin-dot b" aria-hidden="true"></span><span class="fin-dot p" aria-hidden="true"></span></button></div>
         <div class="treasury-lens" id="treasuryLens" hidden>
-            <p class="treasury-lens-label"><strong>Treasury lens</strong> &mdash; the shares priced against the Bitcoin behind them. A valuation lens, not a buy/sell signal. <span class="treasury-lens-asof" id="treasuryLensAsof"></span></p>
+            <p class="treasury-lens-label"><strong>Treasury lens</strong> &mdash; the shares priced against the Bitcoin behind them. A valuation lens, not a buy/sell signal. <span class="treasury-lens-asof" id="treasuryLensAsof"></span><span id="treasuryLensStack"></span></p>
             <div class="treasury-lens-vals" id="treasuryLensVals"></div>
+            <p class="treasury-lens-xcheck" id="treasuryLensXcheck" hidden></p>
         </div>
         <p class="fin-chart-status" id="finChartStatus" hidden></p>
         <div class="jbo-chart-frame" id="jboChartFrame"><div class="pol-curve-bar" id="polCurveBar" hidden><span class="pol-curve-bar-text" id="polCurveBarText"></span><button type="button" class="filter-pill" id="polCurveExit">Back to <span id="polCurveBackName">the chart</span></button></div><div class="fin-span-ind" id="finSpanInd" aria-hidden="true"></div><div class="fin-dot-bubble glass-bubble" id="finDotBubble" hidden></div><canvas id="jboChartCanvas" aria-label="Daily price chart with 200-day and 50-day moving averages, volume, daily RSI and an optional P/E pane"></canvas></div>
@@ -20084,13 +20088,24 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
        arrives as null with a plain note, and the note is what the
        cell shows. Follows the verdict chip's refresh pattern: the
        chart's own key event, the symbol loader, and a short retry
-       until both the chart and the lens have landed. */
+       until both the chart and the lens have landed.
+       Freshness pass (2026-11-29): the Bitcoin-held cell wears the
+       date its figure describes (btc_held_as_of) and the label line
+       names the filing date and, for MSTR, the stack_note the
+       builder wrote when the weekly 8-K capital updates rolled
+       the stack forward. ASST may carry a company_report — Strive's
+       own dashboard count, attached by the builder only while it
+       materially differs from the filed count — rendered as its
+       own labeled, unaudited line, never blended into the filed
+       figure. */
     (function () {
         "use strict";
         var strip = document.getElementById("treasuryLens");
         if (!strip) return;
         var valsEl = document.getElementById("treasuryLensVals");
         var asofEl = document.getElementById("treasuryLensAsof");
+        var stackEl = document.getElementById("treasuryLensStack");
+        var xcheckEl = document.getElementById("treasuryLensXcheck");
         var lens = null, lensFailed = false;
         var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         function fmtDate(iso) {
@@ -20141,8 +20156,19 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!e || e.close == null) { strip.hidden = true; return; }
             var notes = e.notes || {};
             valsEl.innerHTML = "";
+            // The held figure wears the date it describes: for
+            // MSTR the Sunday its weekly 8-K reports as of, for
+            // ASST the balance-sheet date behind the implied
+            // count — a quarter-old count never wears a fresh
+            // date.
+            var heldLabel = key === "ASST" ? "Bitcoin held (implied)" : "Bitcoin held";
+            if (e.btc_held != null && e.btc_held_as_of) {
+                heldLabel += key === "ASST"
+                    ? " · " + fmtDate(e.btc_held_as_of) + " balance"
+                    : " · as of " + fmtDate(e.btc_held_as_of);
+            }
             valsEl.appendChild(cell(
-                key === "ASST" ? "Bitcoin held (implied)" : "Bitcoin held",
+                heldLabel,
                 e.btc_held != null ? fmtInt(e.btc_held) : null,
                 e.btc_held != null ? null : (notes.btc_held || "Not reported in a filing this lens can read.")));
             valsEl.appendChild(cell("Close · " + fmtDate(e.as_of), fmtMoney(e.close), null));
@@ -20162,6 +20188,34 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 e.sats_per_share_yoy_pct != null ? fmtSignedPct(e.sats_per_share_yoy_pct, 1) : null,
                 e.sats_per_share_yoy_pct != null ? null : (notes.sats_per_share_yoy_pct || "Not computable from the filings yet.")));
             asofEl.textContent = "As of " + fmtDate(e.as_of) + " — from the company’s SEC filings.";
+            var stackTxt = "";
+            if (e.btc_held != null && e.btc_held_filed) {
+                stackTxt += " Bitcoin held filed " + fmtDate(e.btc_held_filed) + ".";
+            }
+            if (e.stack_note) { stackTxt += " " + e.stack_note; }
+            if (stackEl) { stackEl.textContent = stackTxt; }
+            // Company-reported cross-check (ASST): the builder
+            // attaches it only while Strive's own dashboard count
+            // materially differs from the filed count; it is
+            // labeled with its source and its unaudited status
+            // every time it appears, and it is never blended
+            // into the filed figure beside it.
+            if (xcheckEl) {
+                var cr = e.company_report;
+                if (cr && cr.btc != null && cr.as_of) {
+                    xcheckEl.innerHTML = "";
+                    var lead = document.createElement("strong");
+                    lead.textContent = (e.name || "The company") + " reports ≈" + fmtInt(cr.btc) + " BTC";
+                    xcheckEl.appendChild(lead);
+                    xcheckEl.appendChild(document.createTextNode(
+                        " · company dashboard, unaudited · " + fmtDate(cr.as_of) +
+                        " — beside the filed count above, which stays the record."));
+                    xcheckEl.hidden = false;
+                } else {
+                    xcheckEl.hidden = true;
+                    xcheckEl.innerHTML = "";
+                }
+            }
             strip.hidden = false;
         }
         if (typeof window.jboFetchJson === "function") {

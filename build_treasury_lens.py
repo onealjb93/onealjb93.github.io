@@ -18,6 +18,29 @@ Method (study #7's, productionized):
   (10:1 split effective 2024-08-08), the dilution builder's rule;
 - MSTR BTC held comes from its 8-Ks (a holding counts from the day
   it was filed), resolved with study #7's rule;
+- MSTR's capital stack (diluted shares, preferred at stated value,
+  liquid cash) is rolled forward from the governing 10-Q/10-K steps
+  by the weekly capital 8-Ks (items 7.01/8.01), which print an ATM
+  table (shares sold per series, preferred at notional face), a
+  repurchase table (shares per series) and the USD Reserve / USD
+  Cash balances: each post-period week steps the stack at its
+  filing date, exactly like a filing step. What the weekly tables
+  do not carry stays on its 10-Q steps and says so in the entry's
+  stack_note: convertible debt (the harvest scans every 8-K for
+  note events and prints candidates to the build log as an audit
+  alarm — it never auto-applies a regex-parsed offering amount)
+  and the interest / preferred-dividend flows behind the carry.
+  Conversions of preferred into common likewise land with the
+  next 10-Q; the roll is ATM sales and repurchases only.
+- ASST carries a company-reported cross-check when Strive's own
+  treasury dashboard (strive.com/api/treasury, the JSON behind
+  strive.com/treasury) reports a Bitcoin count materially
+  different from the filed figure: the filed count stays the
+  record, the dashboard count rides as a labeled, unaudited
+  cross-check with the company's own as-of date. Live runs only —
+  never in --asof verification runs — and fail-closed: any fetch,
+  parse or integrity failure (holdings x price must reproduce
+  the published fair value) leaves the field absent.
 - MSTR preferred at stated value is parsed from the 10-Q/10-K XBRL
   instance documents — the company-concept API strips the
   per-series dimensional facts and reads 0;
@@ -47,6 +70,7 @@ Usage: python build_treasury_lens.py [daily.json] [out.json]
 import bisect
 import html as htmlmod
 import json
+import os
 import re
 import sys
 import time
@@ -302,12 +326,52 @@ def parse_pref_instance(xml):
     return out
 
 
+PREF_MEMBER_TICKER = {"Strife": "STRF", "Stretch": "STRC",
+                      "Strike": "STRK", "Stride": "STRD"}
+
+
+def parse_pref_series(xml):
+    """Per-series (shares, liquidation preference) at the latest
+    instant in one instance document, keyed by ticker — the
+    roll-forward needs each series' own liquidation preference to
+    decrement stated value when shares are repurchased."""
+    ctxs = {}
+    for m in re.finditer(r'(?s)<context id="([^"]+)">(.*?)</context>', xml):
+        body = m.group(2)
+        inst = re.search(r"<instant>([^<]+)</instant>", body)
+        mem = re.findall(r"explicitMember[^>]*>([^<]+)<", body)
+        ctxs[m.group(1)] = (inst.group(1) if inst else None,
+                            mem[0].split(":")[-1] if mem else None)
+    per = {}
+    for concept, key in (("PreferredStockSharesIssued", "sh"),
+                         ("PreferredStockLiquidationPreference", "lp")):
+        pat = re.compile(r"<(?:us-gaap|mstr):" + concept +
+                         r"\s+contextRef=\"([^\"]+)\"[^>]*>([\d.\-]+)<")
+        for m in pat.finditer(xml):
+            instant, member = ctxs.get(m.group(1), (None, None))
+            if not instant or not member:
+                continue
+            per.setdefault((instant, member), {})[key] = float(m.group(2))
+    if not per:
+        return {}
+    latest = max(i for i, _ in per)
+    out = {}
+    for (instant, member), d in per.items():
+        if instant != latest or "sh" not in d:
+            continue
+        for kw, tic in PREF_MEMBER_TICKER.items():
+            if kw in member:
+                out[tic] = (d["sh"], d.get("lp", 100.0))
+    return out
+
+
 def pref_steps_mstr(cik, asof, state):
     """[(filed, period_end, stated_value)] from 10-Q/10-K instances
     filed since 2025-02-01 (the study's window — the per-series
     tagging starts there). state['pref_periods'] caches
     {period_end: [filed, stated]}; returns (steps, new_state)."""
     cache = dict(state.get("pref_periods") or {})
+    lp_map = dict(state.get("pref_lp") or {})
     subs = get_json(f"{EDGAR}/submissions/CIK{cik:010d}.json")
     time.sleep(0.15)
     recent = subs["filings"]["recent"]
@@ -328,7 +392,9 @@ def pref_steps_mstr(cik, asof, state):
                     if it["name"].endswith("_htm.xml")]
             if not inst:
                 continue
-            parsed = parse_pref_instance(get_text(base + inst[0]))
+            xml = get_text(base + inst[0])
+            parsed = parse_pref_instance(xml)
+            series = parse_pref_series(xml)
         except Exception as e:  # noqa: BLE001 - one filing must not kill the run
             print(f"  pref: instance parse failed for {acc}: {e}")
             continue
@@ -336,8 +402,10 @@ def pref_steps_mstr(cik, asof, state):
         for end, stated in parsed.items():
             if end not in cache or filed < cache[end][0]:
                 cache[end] = [filed, stated]
+        for tic, (_sh, lp) in series.items():
+            lp_map[tic] = lp
     steps = sorted((v[0], k, v[1]) for k, v in cache.items())
-    return steps, {"pref_periods": cache}
+    return steps, {"pref_periods": cache, "pref_lp": lp_map}
 
 
 # ------------------------------------------------------------------
@@ -461,6 +529,276 @@ def resolve_holdings(cik, asof, state):
 
 
 # ------------------------------------------------------------------
+# MSTR capital events — the weekly capital 8-Ks (items 7.01/8.01)
+# print an ATM table (shares sold per series; preferred sold at
+# notional face value), a repurchase table (shares per series)
+# and the USD Reserve / USD Cash balances as of the Sunday the
+# period ends. Parsed events are cached in _state by accession
+# (the dilution watermark pattern); a filing with no capital
+# tables is cached as null and never re-fetched; a filing whose
+# tables are present but malformed is NOT cached, so it is
+# retried next run and its events never apply until they parse —
+# the roll fails closed, per filing.
+# ------------------------------------------------------------------
+
+CAP_SERIES = ("STRF", "STRC", "STRK", "STRD", "MSTR")
+DEBT_CANDIDATE = re.compile(
+    r"[^.]{0,120}(Convertible Senior Notes|aggregate principal amount"
+    r"|notice of redemption|notes offering)[^.]{0,160}\.", re.I)
+MONTH_NAMES = ["January", "February", "March", "April", "May", "June",
+               "July", "August", "September", "October", "November",
+               "December"]
+
+
+def fmt_day(iso):
+    return (f"{MONTH_NAMES[int(iso[5:7]) - 1]} {int(iso[8:10])}, "
+            f"{iso[:4]}")
+
+
+def _html_tables(html_text):
+    out = []
+    for tm in re.finditer(r"(?is)<table.*?</table>", html_text):
+        rows = []
+        for rm in re.finditer(r"(?is)<tr.*?</tr>", tm.group(0)):
+            cells = []
+            for cm in re.finditer(r"(?is)<t[dh][^>]*>(.*?)</t[dh]>",
+                                  rm.group(0)):
+                cells.append(strip_tags(cm.group(1)).strip())
+            if cells:
+                rows.append(cells)
+        if rows:
+            out.append(rows)
+    return out
+
+
+def _cell_num(s):
+    s = s.replace("$", "").replace(",", "").strip()
+    s = re.sub(r"\(\d+\)$", "", s).strip()
+    if s in ("", "-", "—"):
+        return 0.0
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def parse_capital_event(html_text, filed):
+    """One filing's capital events, or None when the filing carries
+    no capital tables. Raises ValueError when a capital table is
+    present but a data row does not parse (the caller then leaves
+    the filing uncached and unapplied)."""
+    ev = {"filed": filed, "as_of": None, "common_sold": 0.0,
+          "common_repurchased": 0.0, "pref_sold_usd": 0.0,
+          "pref_repurchased": {}, "usd_total": None}
+    found = False
+    for rows in _html_tables(html_text):
+        flat = " ".join(" ".join(r) for r in rows)
+        is_atm = "Shares Sold" in flat and "Available for Issuance" in flat
+        is_rep = "Shares Repurchased" in flat
+        if not (is_atm or is_rep):
+            continue
+        for r in rows:
+            head = r[0].strip()
+            sym = None
+            for s in CAP_SERIES:
+                if head.startswith(s + " Stock") or head == s:
+                    sym = s
+                    break
+            if not sym:
+                continue
+            # EDGAR cells interleave empty spacers and bare "$"
+            # separator cells; the values are the remaining cells.
+            vals = [_cell_num(c) for c in r[1:]
+                    if c.strip() not in ("", "$")]
+            if any(v is None for v in vals):
+                raise ValueError(f"unparsable row for {sym}: {r}")
+            if is_atm:
+                if len(vals) < 4:
+                    raise ValueError(f"short ATM row for {sym}: {r}")
+                if sym == "MSTR":
+                    ev["common_sold"] += vals[0]
+                else:
+                    ev["pref_sold_usd"] += vals[1] * 1e6
+                found = True
+            if is_rep:
+                if len(vals) < 2:
+                    raise ValueError(
+                        f"short repurchase row for {sym}: {r}")
+                if sym == "MSTR":
+                    ev["common_repurchased"] += vals[0]
+                elif vals[0]:
+                    ev["pref_repurchased"][sym] = \
+                        ev["pref_repurchased"].get(sym, 0.0) + vals[0]
+                found = True
+    txt = strip_tags(html_text)
+    m = re.search(r"balances of the USD Reserve and USD Cash were "
+                  r"\$([\d.]+) (billion|million) and "
+                  r"\$([\d.]+) (billion|million)", txt)
+    if m:
+        unit = {"billion": 1e9, "million": 1e6}
+        ev["usd_total"] = (float(m.group(1)) * unit[m.group(2)]
+                           + float(m.group(3)) * unit[m.group(4)])
+        found = True
+    m = re.search(r"As of (" + "|".join(MONTH_NAMES) + r") "
+                  r"(\d{1,2}), (20\d\d)", txt)
+    if m:
+        ev["as_of"] = (f"{m.group(3)}-"
+                       f"{MONTH_NAMES.index(m.group(1)) + 1:02d}-"
+                       f"{int(m.group(2)):02d}")
+    if found and ev["as_of"] is None:
+        raise ValueError("capital tables without a period as-of date")
+    return ev if found else None
+
+
+def harvest_cap_events(cik, asof, state, window_start):
+    """Scan 8-Ks filed in [window_start, asof] for capital events.
+    Returns (events, new_state, debt_candidates): events are the
+    parsed event dicts with filed <= asof, one per period end (an
+    amended filing supersedes the original for its period);
+    debt_candidates are text snippets naming possible convertible
+    note events, printed by the caller as an audit alarm — the
+    roll never applies them."""
+    cache = dict(state.get("cap_events") or {})
+    subs = get_json(f"{EDGAR}/submissions/CIK{cik:010d}.json")
+    time.sleep(0.15)
+    recent = subs["filings"]["recent"]
+    todo = []
+    for i, form in enumerate(recent["form"]):
+        fd = recent["filingDate"][i]
+        if form in ("8-K", "8-K/A") and window_start <= fd <= asof \
+                and recent["accessionNumber"][i] not in cache:
+            todo.append((fd, recent["accessionNumber"][i],
+                         recent["primaryDocument"][i]))
+    todo.sort()
+    debt_cands = []
+    for fd, acc, primary in todo:
+        acc_nd = acc.replace("-", "")
+        base = f"{ARCHIVES}/{cik}/{acc_nd}/"
+        try:
+            idx = get_json(base + "index.json")
+            names = [it["name"] for it in idx["directory"]["item"]
+                     if it["name"].lower().endswith((".htm", ".html",
+                                                     ".txt"))
+                     and not it["name"].startswith("R")]
+        except Exception:  # noqa: BLE001
+            names = [primary]
+        docs = [primary] + [n for n in names
+                            if n != primary and "99" in n.lower()]
+        html_text = ""
+        for name in docs[:5]:
+            try:
+                raw = get_text(base + name)
+            except Exception:  # noqa: BLE001
+                continue
+            if len(raw) > 3000000:
+                continue
+            html_text += "\n" + raw
+            time.sleep(0.12)
+        if not html_text:
+            continue
+        txt = strip_tags(html_text)
+        for m in DEBT_CANDIDATE.finditer(txt):
+            debt_cands.append((fd, acc, m.group(0).strip()[:240]))
+        try:
+            ev = parse_capital_event(html_text, fd)
+        except ValueError as e:
+            print(f"  cap-events: {acc} NOT applied ({e})")
+            continue
+        cache[acc] = ev
+    by_period = {}
+    for ev in cache.values():
+        if not ev or ev["filed"] > asof:
+            continue
+        key = ev["as_of"]
+        if key not in by_period or ev["filed"] > by_period[key]["filed"]:
+            by_period[key] = ev
+    return (sorted(by_period.values(), key=lambda e: e["filed"]),
+            {"cap_events": cache}, debt_cands)
+
+
+def roll_steps(base_steps, events, kind, lp_map=None):
+    """Step a (filed, end, value) series forward with capital
+    events. An event belongs to the base step with the greatest
+    period end before the event's own period end; within that
+    group the events accumulate (shares, preferred) or set
+    (liquid balances) in period order, each emitting a step at
+    its filing date. Events at or before the base period are
+    already inside the base step and never double-counted."""
+    if not events or not base_steps:
+        return list(base_steps)
+    groups = {}
+    for ev in events:
+        gov = None
+        for s in base_steps:
+            if s[1] < ev["as_of"] and (gov is None or s[1] > gov[1]):
+                gov = s
+        if gov is None:
+            continue
+        groups.setdefault(gov[1], (gov, []))[1].append(ev)
+    out = list(base_steps)
+    for _end, (gov, evs) in groups.items():
+        running = gov[2]
+        for ev in sorted(evs, key=lambda e: e["as_of"]):
+            if kind == "shares":
+                running += ev["common_sold"] - ev["common_repurchased"]
+            elif kind == "pref":
+                dec = sum(sh * (lp_map or {}).get(sym, 100.0)
+                          for sym, sh
+                          in ev["pref_repurchased"].items())
+                running += ev["pref_sold_usd"] - dec
+            elif kind == "liquid":
+                if ev["usd_total"] is None:
+                    continue
+                running = ev["usd_total"]
+            out.append((ev["filed"], ev["as_of"], running))
+    return sorted(out)
+
+
+STRIVE_API = "https://strive.com/api/treasury"
+
+
+def fetch_strive_report(entry):
+    """Strive's own published treasury figures as a cross-check on
+    the filed ASST count (the JSON behind strive.com/treasury).
+    Fail-closed: returns None on any fetch, parse or integrity
+    failure, when the dashboard is not fresher than the filed
+    balance, or when the two counts agree within 2% — the line
+    exists only while they materially differ."""
+    try:
+        url = os.environ.get("STRIVE_TREASURY_API", STRIVE_API)
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "Mozilla/5.0 (compatible; "
+                          "treasury-lens cross-check)"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        t = data["treasury"]
+        held = float(t["btcHoldings"])
+        fmv = float(t["bitcoinFairMarketValue"])
+        px = float(t["btcPrice"])
+        as_of = str(t["asOf"])
+        date.fromisoformat(as_of)
+        if held <= 0 or fmv <= 0 or px <= 0:
+            return None
+        if abs(held * px - fmv) / fmv > 0.01:
+            print("  ASST cross-check: dashboard figures "
+                  "inconsistent; skipped")
+            return None
+        filed = entry.get("btc_held")
+        period_end = entry.get("btc_held_as_of")
+        if not filed or not period_end or as_of < period_end:
+            return None
+        if abs(held / filed - 1.0) <= 0.02:
+            return None
+        print(f"  ASST cross-check: Strive reports {held:,.0f} BTC "
+              f"as of {as_of} vs filed {filed:,.0f}")
+        return {"btc": int(round(held)), "as_of": as_of,
+                "fmv_usd": int(round(fmv))}
+    except Exception as e:  # noqa: BLE001 - fail-closed
+        print(f"  ASST cross-check unavailable ({e}); line absent")
+        return None
+
+
+# ------------------------------------------------------------------
 # Per-name lens assembly
 # ------------------------------------------------------------------
 
@@ -515,6 +853,14 @@ def build_name(sym, cfg, daily, asof, state):
 
     updates = {}
     notes = {}
+    held_as_of = None
+    stack_note = None
+    stack_filed = None
+    pref_filed = None
+    liquid_filed = None
+    if cash_now is not None:
+        liquid_filed = max(cash_now[0],
+                           afs_now[0] if afs_now else cash_now[0])
 
     # ---- BTC held + preferred stated value (name-specific) ----
     btc_held = btc_filed = None
@@ -541,6 +887,64 @@ def build_name(sym, cfg, daily, asof, state):
         p = in_force(pref_steps, asof)
         if p is not None:
             pref_now = p[2]
+            pref_filed = p[0]
+
+        # ---- capital-stack roll-forward (weekly capital 8-Ks) ----
+        # The XBRL steps above are the base, exactly as filed in
+        # the governing 10-Q/10-K; the weekly capital updates step
+        # shares / preferred / liquid forward from there. Debt and
+        # the carry flows stay on their 10-Q steps (see the module
+        # docstring); debt candidates are printed as an audit alarm.
+        if not os.environ.get("TREASURY_NO_ROLL"):
+            gov_ends = [s[1] for s in
+                        (shares_now, debt_now, cash_now) if s]
+            window_start = (
+                date.fromisoformat(max(gov_ends))
+                - timedelta(days=10)).isoformat() if gov_ends else asof
+            events, ce_state, debt_cands = harvest_cap_events(
+                cfg["cik"], asof, state, window_start)
+            updates.update(ce_state)
+            for fd, acc, snip in debt_cands:
+                print(f"  DEBT-CANDIDATE {fd} {acc}: {snip}")
+            for e in events:
+                if e["filed"] == btc_filed:
+                    held_as_of = e["as_of"]
+            base_end = max(gov_ends) if gov_ends else None
+            rolled = [e for e in events
+                      if base_end and e["as_of"] > base_end]
+            if rolled:
+                lp_map = (updates.get("pref_lp")
+                          or state.get("pref_lp") or {})
+                shares_steps = roll_steps(shares_steps, rolled,
+                                          "shares")
+                shares_now = in_force(shares_steps, asof) or shares_now
+                pref_steps = roll_steps(pref_steps, rolled, "pref",
+                                        lp_map)
+                p = in_force(pref_steps, asof)
+                if p is not None:
+                    pref_now = p[2]
+                    pref_filed = p[0]
+                if cash_now is not None and liquid is not None:
+                    base_liq = [(liquid_filed, cash_now[1], liquid)]
+                    lq = in_force(roll_steps(base_liq, rolled,
+                                             "liquid"), asof)
+                    if lq is not None:
+                        liquid = lq[2]
+                        liquid_filed = lq[0]
+                stack_note = (
+                    "Share count, preferred and cash are rolled "
+                    "forward from the " + fmt_day(base_end) +
+                    " 10-Q by the weekly 8-K capital updates "
+                    "through the " + fmt_day(rolled[-1]["filed"]) +
+                    " filing; debt and the dividend record remain "
+                    "as filed in the 10-Q, and preferred "
+                    "conversions land with the next 10-Q.")
+            stack_filed = {
+                "shares": shares_now[0] if shares_now else None,
+                "debt": debt_now[0] if debt_now else None,
+                "preferred": pref_filed,
+                "liquid": liquid_filed,
+            }
         # lag holdings for the sats/share 1y leg, from the step series
         lag = lag_year(asof)
         h_lag = None
@@ -556,16 +960,16 @@ def build_name(sym, cfg, daily, asof, state):
         for filed, end, val in fv:
             _, pc = close_on_or_before(btc_bars, end)
             if pc:
-                unit_steps.append((filed, val / pc))
+                unit_steps.append((filed, end, val / pc))
         u_now = None
-        for f, v in unit_steps:
+        for f, e_end, v in unit_steps:
             if f <= asof:
-                u_now = (f, v)
+                u_now = (f, e_end, v)
         if u_now:
-            btc_filed, btc_held = u_now
+            btc_filed, held_as_of, btc_held = u_now
         lag = lag_year(asof)
         u_lag = None
-        for f, v in unit_steps:
+        for f, _e_end, v in unit_steps:
             if f <= lag:
                 u_lag = v
         updates["_h_lag"] = u_lag
@@ -590,6 +994,11 @@ def build_name(sym, cfg, daily, asof, state):
         entry["btc_held"] = (round(btc_held, 2) if sym == "ASST"
                              else int(round(btc_held)))
         entry["btc_held_filed"] = btc_filed
+        # The date the held figure describes: for MSTR the Sunday
+        # the weekly 8-K reports as of; for ASST the balance-sheet
+        # date behind the fair-value line. The strip shows it so a
+        # quarter-old count never wears a fresh date.
+        entry["btc_held_as_of"] = held_as_of
     else:
         notes["btc_held"] = NOTE["btc_held"]
 
@@ -648,6 +1057,10 @@ def build_name(sym, cfg, daily, asof, state):
         notes["sats_per_share_yoy_pct"] = (
             NOTE["sats_yoy_asst"] if coherent_from else NOTE["sats_yoy"])
 
+    if stack_filed is not None:
+        entry["stack_filed"] = stack_filed
+    if stack_note is not None:
+        entry["stack_note"] = stack_note
     entry["notes"] = notes
     return entry, updates
 
@@ -663,6 +1076,7 @@ def main():
     daily_path = args[0] if len(args) > 0 else "finance-chart-daily.json"
     out_path = args[1] if len(args) > 1 else "treasury-lens.json"
     daily = json.load(open(daily_path))
+    asof_explicit = asof is not None
     if asof is None:
         asof = daily["through"]
     prev = {}
@@ -674,10 +1088,14 @@ def main():
         prev = {}
     out = {
         "generated_for": asof,
-        "source": ("SEC EDGAR filings — 8-K Bitcoin holdings, 10-Q/10-K "
-                   "facts and XBRL instances — with the site's own daily "
-                   "closes (finance-chart-daily.json). Point-in-time: a "
-                   "figure counts from the day it was filed."),
+        "source": ("SEC EDGAR filings — 8-K Bitcoin holdings and "
+                   "weekly capital updates, 10-Q/10-K facts and XBRL "
+                   "instances — with the site's own daily closes "
+                   "(finance-chart-daily.json). Point-in-time: a "
+                   "figure counts from the day it was filed. ASST's "
+                   "company_report, when present, is Strive's own "
+                   "dashboard figure (unaudited), shown beside the "
+                   "filed count, never instead of it."),
         "names": {},
         "_state": state,
     }
@@ -698,6 +1116,13 @@ def main():
             print(f"{sym}: BUILD FAILED ({e}); previous entry kept")
             if prev.get("names", {}).get(sym):
                 out["names"][sym] = prev["names"][sym]
+    # ASST company-reported cross-check: live runs only. An
+    # --asof verification run must reproduce the historical record
+    # exactly, and today's dashboard is not part of it.
+    if not asof_explicit and "ASST" in out["names"]:
+        rep = fetch_strive_report(out["names"]["ASST"])
+        if rep is not None:
+            out["names"]["ASST"]["company_report"] = rep
     out["_state"] = state
     if failures == len(NAMES) and not prev:
         print("systemic failure: no name built and no previous file")
