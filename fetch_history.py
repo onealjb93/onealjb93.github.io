@@ -14,7 +14,16 @@ closes are unadjusted, which would misstate total return for the preferreds.
 
 Honesty rules (same as update_finance.py):
 - A missing series is null, never a guess. A failed fetch leaves the ticker
-  out of the JSON with a null entry and a logged reason.
+  out of the JSON with a null entry and a logged reason — when the ticker
+  has no previous entry to hold (see the next rule).
+- Declared holds (2026-11-29, freshness Phase 3): a symbol whose fetch
+  fails, returns nothing usable, or returns the previous series unchanged,
+  while its previous entry is intact, no longer fails the whole run: the
+  previous entry publishes verbatim and the file gains a "held" map
+  naming the symbol, the date its data is verified through, the reason,
+  and the first night it was held. A fetch that returns CHANGED but
+  shorter or staler data still fails the run, as does a symbol with no
+  previous entry to hold and a universe that shrinks.
 - SATS: the ticker belonged to EchoStar until 2026-06-24, when EchoStar
   changed to ECHO. Yahoo's SATS series is cut to dates >= 2026-06-24 so no
   EchoStar price ever enters the Strive series.
@@ -122,10 +131,13 @@ def main():
     out_path = sys.argv[1] if len(sys.argv) > 1 else OUT_FILE
     today = date.today().isoformat()
     previous = {}
+    prev_held = {}
     if os.path.exists(out_path):
         try:
             with open(out_path) as fh:
-                previous = (json.load(fh) or {}).get("series") or {}
+                prev_doc = json.load(fh) or {}
+                previous = prev_doc.get("series") or {}
+                prev_held = prev_doc.get("held") or {}
         except Exception as exc:
             log("WARNING: could not read previous %s (%s); the "
                 "shrink guard below has nothing to compare against"
@@ -133,18 +145,41 @@ def main():
             previous = {}
     series = {}
     failures = []
+    held = {}
+
+    def hold(symbol, reason):
+        """Declare a hold on `symbol`: publish its previous entry
+        verbatim and record the hold. Returns False when there is
+        no intact previous entry to hold — the caller then treats
+        the symbol as a failure exactly as before."""
+        prev_entry = previous.get(symbol) or {}
+        prev_prices = prev_entry.get("prices") or []
+        if not prev_prices:
+            return False
+        series[symbol] = prev_entry
+        first_held = (prev_held.get(symbol) or {}).get("first_held") \
+            or today
+        held[symbol] = {"through": prev_prices[-1][0],
+                        "reason": reason,
+                        "first_held": first_held}
+        log("  HOLD: %s publishes its last verified state through "
+            "%s (first held %s) — %s"
+            % (symbol, prev_prices[-1][0], first_held, reason))
+        return True
     for symbol, kind, name, div_rate in SERIES:
         log("=== %s ===" % symbol)
         try:
             rows, fallbacks = fetch_yahoo(symbol)
         except Exception as exc:
             log("  FAILED: %s" % exc)
-            series[symbol] = {
-                "name": name, "kind": kind, "dividend_rate": div_rate,
-                "first_date": None, "prices": None,
-                "error": "fetch failed: %s" % exc,
-            }
-            failures.append(symbol)
+            if not hold(symbol, "fetch failed: %s" % exc):
+                series[symbol] = {
+                    "name": name, "kind": kind,
+                    "dividend_rate": div_rate,
+                    "first_date": None, "prices": None,
+                    "error": "fetch failed: %s" % exc,
+                }
+                failures.append(symbol)
             time.sleep(1)
             continue
         if symbol == "SATS":
@@ -154,12 +189,14 @@ def main():
                 % (before - len(rows), len(rows)))
         if not rows:
             log("  no usable rows for %s" % symbol)
-            series[symbol] = {
-                "name": name, "kind": kind, "dividend_rate": div_rate,
-                "first_date": None, "prices": None,
-                "error": "no usable weekly closes returned",
-            }
-            failures.append(symbol)
+            if not hold(symbol, "no usable weekly closes returned"):
+                series[symbol] = {
+                    "name": name, "kind": kind,
+                    "dividend_rate": div_rate,
+                    "first_date": None, "prices": None,
+                    "error": "no usable weekly closes returned",
+                }
+                failures.append(symbol)
             time.sleep(1)
             continue
         log("  %d weekly points, %s .. %s, last adj close $%.2f"
@@ -217,6 +254,18 @@ def main():
                     failures.append(symbol)
         if (date.fromisoformat(today)
                 - date.fromisoformat(rows[-1][0])).days > 14:
+            if prev_prices and [list(r) for r in rows] == \
+                    [list(r) for r in prev_prices]:
+                # The source returned the previous series
+                # unchanged — nothing new to verify, nothing
+                # changed to distrust: a declared hold, not a
+                # failure. Changed-but-stale data (below) still
+                # fails exactly as before.
+                hold(symbol, "no new data — the source returned "
+                     "the previous series unchanged, ending %s"
+                     % rows[-1][0])
+                time.sleep(1)  # be polite to the endpoint
+                continue
             log("  GUARD: %s ends %s, more than 14 days before "
                 "today — treating as a failure"
                 % (symbol, rows[-1][0]))
@@ -231,12 +280,28 @@ def main():
         }
         time.sleep(1)  # be polite to the endpoint
 
+    # Universe guard: a symbol that carried prices in the
+    # previous file must still be present — fresh, held, or
+    # failed. Its absence means the universe itself shrank,
+    # which is structural and fails the run.
+    for symbol in sorted(previous):
+        prev_prices = (previous.get(symbol) or {}).get("prices") or []
+        if prev_prices and symbol not in series:
+            log("GUARD: %s carried prices in the previous file "
+                "but is absent from the new output — treating "
+                "as a failure" % symbol)
+            failures.append(symbol)
+
     output = {
         "last_updated": today,
         "source": "Yahoo Finance v8 chart API (query1.finance.yahoo.com), weekly adjusted closes",
         "return_basis": "total return — adjusted closes fold dividends and splits back in, so returns include reinvested dividends. QQQ/VOO/SPY likewise include their dividends.",
         "series": series,
     }
+    if held:
+        # Declared holds ride in the file itself, dated and
+        # reasoned; a clean run writes no "held" key at all.
+        output["held"] = {s: held[s] for s in sorted(held)}
     if failures:
         # A failed fetch must never overwrite a good file with nulls: keep
         # the previous finance-history.json in place and fail the run so the
@@ -248,7 +313,9 @@ def main():
     with open(tmp_path, "w") as fh:
         json.dump(output, fh, separators=(",", ":"))
     os.replace(tmp_path, out_path)
-    log("Wrote %s (%d series, 0 failures)." % (out_path, len(series)))
+    log("Wrote %s (%d series, 0 failures%s)."
+        % (out_path, len(series),
+           ", held: " + ", ".join(sorted(held)) if held else ""))
     return 0
 
 
