@@ -88,12 +88,28 @@ jobs:
       - name: Verify built data (correctness gate)
         run: python verify_market_data.py
 
+  # Treasury lens data (2026-11-29): build_treasury_lens.py prices
+  # the two Bitcoin-treasury names (MSTR, ASST) against the Bitcoin
+  # behind them, from SEC EDGAR filings (8-K holdings, 10-Q/10-K
+  # facts and XBRL instances), reading the verified chart file
+  # above for prices and its own previous treasury-lens.json for
+  # incremental state. It sits after the verify gate on purpose:
+  # the lens is a display layer, not market data, and the gate's
+  # recomputation contract covers the market files. continue-on-
+  # error is deliberate: a lens failure must never block the market
+  # data pipeline — the previous treasury-lens.json stays live, and
+  # a leg the filings can't support ships as a null with a plain
+  # note inside the file, never a fabricated number.
+      - name: Run treasury lens builder (MSTR / ASST)
+        continue-on-error: true
+        run: python build_treasury_lens.py
+
       - name: Commit and push changes
         if: success()
         run: |
           git config --global user.name "GitHub Actions Bot"
           git config --global user.email "actions@github.com"
-          git add finance-data.json finance-history.json finance-chart-data.json finance-chart-daily.json dilution-data.json committee-holdings.json finance-intraday.json finance-chart-first.json btc-state.json s og-recipes.jpg og-sustainability.jpg og-random.jpg share-refresh-state.json grades-history.json og-bitcoin.jpg og-finance.jpg scoreboard-stocks.json fine30 fine60 fine15 fine5 verification-report.json
+          git add finance-data.json finance-history.json finance-chart-data.json finance-chart-daily.json dilution-data.json committee-holdings.json treasury-lens.json finance-intraday.json finance-chart-first.json btc-state.json s og-recipes.jpg og-sustainability.jpg og-random.jpg share-refresh-state.json grades-history.json og-bitcoin.jpg og-finance.jpg scoreboard-stocks.json fine30 fine60 fine15 fine5 verification-report.json
           git add finance-context.json insider-purchases.json || true
           git add og-finance-*.jpg || true
           git commit -m "Automated daily financial data refresh via API [skip ci]" || exit 0
