@@ -93,6 +93,21 @@ Checks (each failure prints one plain line and fails the run):
              only over non-session days (see CALENDAR), and
              the intraday/rungs/cross-check anchors follow the
              session date on such a run.
+  HELD       (2026-11-29, freshness Phase 3): a non-headline
+             series that ends before the session is publishable
+             only as a DECLARED hold — named in the daily file's
+             "held" map with a through equal to its own last
+             bar, a reason, and its first-held date. An
+             undeclared lag now fails at any size (before
+             decoupling, a lag of up to 3 sessions passed
+             silently — that hole is closed); a held entry for
+             a headline series, for a series that is not
+             lagging, or whose through does not match its last
+             bar, also fails. Held series still pass every
+             other check here, RECOMPUTE included: their dots
+             must recompute from their own closes. The map is
+             copied verbatim into verification-report.json as
+             "held_series".
 
 Usage (workflow):  python verify_market_data.py
 Local/tests:       --dir DIR (artifact directory; default cwd)
@@ -264,6 +279,10 @@ def check_daily(suite, doc, expected_through, fcd):
                    % (f, through, expected_through))
     session_through = expected_through if lead_ok else through
     series = doc.get("series") or {}
+    held = doc.get("held") or {}
+    if not isinstance(held, dict):
+        suite.fail("%s: \"held\" is not a map of series keys" % f)
+        held = {}
     if len(series) < 100:
         suite.fail("%s: only %d series (expected the full "
                    "universe)" % (f, len(series)))
@@ -294,10 +313,34 @@ def check_daily(suite, doc, expected_through, fcd):
             suite.fail("%s: headline series %s ends %s, not the "
                        "through date %s" % (f, key, last_day,
                                             headline_target))
-        elif sessions_between(last_day, session_through) > 3:
-            suite.fail("%s: series %s ends %s, more than 3 "
-                       "sessions before through %s"
-                       % (f, key, last_day, session_through))
+        elif key not in HEADLINE_KEYS and last_day < session_through:
+            # A lagging series is publishable ONLY as a declared
+            # hold (2026-11-29): named in the file's "held" map
+            # with a through equal to its own last bar and a
+            # reason. An undeclared lag fails at ANY size —
+            # before decoupling, a lag of up to 3 sessions
+            # passed silently; that hole is closed.
+            h = held.get(key)
+            if h is None:
+                suite.fail("%s: series %s ends %s, %d session(s) "
+                           "before through %s, with no declared "
+                           "hold in the file's \"held\" map"
+                           % (f, key, last_day,
+                              sessions_between(last_day,
+                                               session_through),
+                              session_through))
+            elif not isinstance(h, dict) \
+                    or h.get("through") != dates[-1] \
+                    or not h.get("reason"):
+                suite.fail("%s: series %s is declared held, but "
+                           "its held entry does not carry its own "
+                           "last bar date (%s) and a reason"
+                           % (f, key, dates[-1]))
+            else:
+                suite.note("%s: series %s is a declared hold "
+                           "through %s (first held %s) — %s"
+                           % (f, key, h["through"],
+                              h.get("first_held"), h["reason"]))
         # OHLC sanity + jump on the recent tail.
         for b in bars[-30:]:
             o, h, l, c = (float(b[1]), float(b[2]), float(b[3]),
@@ -370,6 +413,33 @@ def check_daily(suite, doc, expected_through, fcd):
         if seen.get("buy", set()) & seen.get("sell", set()):
             suite.fail("%s: series %s has a day in both buy and "
                        "sell" % (f, key))
+    # The held map itself is audited: it may only name real,
+    # lagging, non-headline series, and each entry's through
+    # must be that series' own last bar — the map can never be
+    # used to smuggle staleness past the checks above.
+    for key in sorted(held):
+        h = held[key]
+        if key in HEADLINE_KEYS:
+            suite.fail("%s: headline series %s appears in the "
+                       "\"held\" map — headline series may never "
+                       "be held" % (f, key))
+        elif key not in series:
+            suite.fail("%s: \"held\" names %s, which is not a "
+                       "series in the file" % (f, key))
+        else:
+            bars = (series.get(key) or {}).get("bars") or []
+            if not bars:
+                continue  # already failed above as bar-less
+            if not isinstance(h, dict) \
+                    or h.get("through") != bars[-1][0]:
+                suite.fail("%s: held entry for %s does not "
+                           "carry its last bar date %s as its "
+                           "through" % (f, key, bars[-1][0]))
+            elif d(bars[-1][0]) >= session_through:
+                suite.fail("%s: %s is declared held, but its "
+                           "data ends %s — it is not lagging, so "
+                           "the hold is false"
+                           % (f, key, bars[-1][0]))
     return series
 
 
@@ -1066,6 +1136,21 @@ def main():
                              for v in VERIFY_SOURCES.values()),
         "sources": VERIFY_SOURCES,
     }
+    # Declared holds are part of the published record: the daily
+    # file's map verbatim, and the history file's when it carries
+    # one (2026-11-29).
+    if daily is not None and isinstance(daily.get("held"), dict) \
+            and daily["held"]:
+        report["held_series"] = daily["held"]
+    hist_path = os.path.join(base_dir, "finance-history.json")
+    if os.path.exists(hist_path):
+        try:
+            hist_doc = load_json(hist_path)
+            if isinstance(hist_doc.get("held"), dict) \
+                    and hist_doc["held"]:
+                report["held_history_series"] = hist_doc["held"]
+        except Exception:
+            pass
     try:
         with open(os.path.join(base_dir,
                                "verification-report.json"),
