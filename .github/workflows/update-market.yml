@@ -115,3 +115,78 @@ jobs:
           git commit -m "Automated daily financial data refresh via API [skip ci]" || exit 0
           git pull --rebase origin main
           git push
+
+  # Declared holds (2026-11-29, freshness Phase 3): when a run
+  # publishes with a series held, the hold is loud in a third
+  # place beyond the served "held" map and the verification
+  # report — a GitHub issue naming each held series, the date
+  # its data is verified through, and the reason. An already
+  # open issue for the same held set gets a comment instead of
+  # a duplicate. continue-on-error is deliberate: the data is
+  # already committed and verified by this point, so a failure
+  # to file the issue must not paint the data run red — it
+  # prints loudly in this step's log instead.
+      - name: File an issue for any held series
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, subprocess, sys
+          held = {}
+          for path, tag in (("finance-chart-daily.json", "daily"),
+                            ("finance-history.json", "history")):
+              try:
+                  with open(path) as fh:
+                      doc = json.load(fh)
+              except Exception:
+                  continue
+              for key, h in (doc.get("held") or {}).items():
+                  held["%s (%s)" % (key, tag)] = h
+          if not held:
+              print("No held series this run - no issue to file.")
+              sys.exit(0)
+          names = ", ".join(sorted(held))
+          title = "Data hold: %s" % names
+          lines = ["The nightly market run published with declared "
+                   "hold(s). Each series below is serving its last "
+                   "verified state; everything else in the run is "
+                   "fresh and verified.", ""]
+          for name in sorted(held):
+              h = held[name]
+              lines.append("- **%s** - data verified through %s, "
+                           "first held %s. Reason: %s"
+                           % (name, h.get("through"),
+                              h.get("first_held"), h.get("reason")))
+          lines += ["", "The hold clears on its own the first "
+                    "night the source serves the series again; "
+                    "this issue is the standing record until then."]
+          body = "\n".join(lines)
+          def gh(*args):
+              return subprocess.run(["gh"] + list(args),
+                                    capture_output=True, text=True)
+          existing = None
+          found = gh("issue", "list", "--state", "open",
+                     "--search", "Data hold:", "--json",
+                     "number,title")
+          if found.returncode == 0:
+              try:
+                  for issue in json.loads(found.stdout or "[]"):
+                      if issue.get("title") == title:
+                          existing = issue["number"]
+                          break
+              except Exception:
+                  existing = None
+          if existing:
+              r = gh("issue", "comment", str(existing), "--body",
+                     body + "\n\nStill held as of this run.")
+              print("Commented on existing hold issue #%s." % existing
+                    if r.returncode == 0
+                    else "FAILED to comment: %s" % r.stderr)
+          else:
+              r = gh("issue", "create", "--title", title,
+                     "--body", body)
+              print("Opened hold issue: %s"
+                    % (r.stdout or r.stderr).strip())
+          PYEOF
