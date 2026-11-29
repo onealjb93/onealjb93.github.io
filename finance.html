@@ -781,6 +781,28 @@
        wraps inside one screenful. */
     .fin-readout .fin-stat-wide { grid-column: 1 / -1; }
     #chart:fullscreen .fin-readout .fin-stat-wide, #chart:-webkit-full-screen .fin-readout .fin-stat-wide, #chart.chart-fs .fin-readout .fin-stat-wide { max-width: 76vw; }
+    /* Treasury lens strip (2026-11-29): on the two Bitcoin-treasury
+       names (MSTR, ASST) only, a compact strip under the readout
+       pricing the shares against the Bitcoin behind them. It is a
+       valuation lens, not a signal — the class carries no production
+       dots (see the carve-out at the shared daily-data loader). The
+       strip is a flex-none child of the chart stage: it appears only
+       on those two names and the canvas flexes around it, exactly as
+       it does around the readout. Values come from
+       treasury-lens.json (SEC filings, rebuilt nightly); a leg the
+       filings can't support shows its plain note instead of a
+       number — never a fabricated figure. */
+    .treasury-lens { margin: 2px 0 8px; padding: 8px 2px 9px; border-bottom: 1px solid var(--border-color); }
+    .treasury-lens[hidden] { display: none; }
+    .treasury-lens-label { margin: 0 0 6px; font-size: 0.82rem; line-height: 1.35; color: var(--subtext-color); }
+    .treasury-lens-label strong { color: var(--text-color); font-weight: 700; }
+    .treasury-lens-asof { white-space: nowrap; }
+    .treasury-lens-vals { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+    .treasury-lens-cell { display: flex; flex-direction: column; min-width: 0; }
+    .treasury-lens-cell .tl-k { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--subtext-color); }
+    .treasury-lens-cell .tl-v { font-size: 1.02rem; font-weight: 700; color: var(--text-color); font-variant-numeric: tabular-nums; }
+    .treasury-lens-cell.tl-note-cell { flex: 1 1 180px; max-width: 340px; }
+    .treasury-lens-cell .tl-note { font-size: 0.8rem; line-height: 1.3; color: var(--subtext-color); }
     /* Mock A (approved 2026-11-23): the three-dot pill at the
        readout's top-right corner. Grey dots = values white;
        lit dots = each value in its Chart key colour. The state
@@ -2991,6 +3013,10 @@
         </div>
         </div>
         <div class="fin-readout-wrap"><div class="fin-readout" id="finReadout" aria-live="polite" hidden></div><button type="button" class="fin-color-pill" id="finColorPill" aria-label="Color the readings" aria-pressed="false" hidden><span class="fin-dot o" aria-hidden="true"></span><span class="fin-dot b" aria-hidden="true"></span><span class="fin-dot p" aria-hidden="true"></span></button></div>
+        <div class="treasury-lens" id="treasuryLens" hidden>
+            <p class="treasury-lens-label"><strong>Treasury lens</strong> &mdash; the shares priced against the Bitcoin behind them. A valuation lens, not a buy/sell signal. <span class="treasury-lens-asof" id="treasuryLensAsof"></span></p>
+            <div class="treasury-lens-vals" id="treasuryLensVals"></div>
+        </div>
         <p class="fin-chart-status" id="finChartStatus" hidden></p>
         <div class="jbo-chart-frame" id="jboChartFrame"><div class="pol-curve-bar" id="polCurveBar" hidden><span class="pol-curve-bar-text" id="polCurveBarText"></span><button type="button" class="filter-pill" id="polCurveExit">Back to <span id="polCurveBackName">the chart</span></button></div><div class="fin-span-ind" id="finSpanInd" aria-hidden="true"></div><div class="fin-dot-bubble glass-bubble" id="finDotBubble" hidden></div><canvas id="jboChartCanvas" aria-label="Daily price chart with 200-day and 50-day moving averages, volume, daily RSI and an optional P/E pane"></canvas></div>
         <p class="jbo-chart-note" id="jboChartNote" hidden></p>
@@ -6138,10 +6164,49 @@
         // Daily view draws — fetched once through this shared
         // loader (the chart reuses the same promise, so the file
         // crosses the wire once per visit).
+        // ---- Treasury-class carve-out (2026-11-29) ----
+        // MSTR and ASST are Bitcoin-treasury companies, and study #7
+        // (2026-11-29) graded the production indicator on them: it
+        // is not validated on this class. MSTR's only dots came from
+        // the -40% stand-in door (validation median one-year return
+        // -52%, zero of five swing targets captured), its PEG legs
+        // are computed off Bitcoin fair-value earnings, and ASST has
+        // never produced a dot at all. Johnny's call: the class
+        // leaves the dot system — NO production dot of any kind
+        // (buy, sell, or the ringed 85+ score dots, which ride the
+        // same gate family) prints for these two names, from any
+        // door, so a fair-value-EPS fluke can never print a PEG dot
+        // for them either. Their charts carry the treasury lens
+        // instead (treasury-lens.json, built nightly from the
+        // filings). The carve-out lives here, at the page's single
+        // ingestion point for the daily file, so every consumer —
+        // the chart, the Latest-dots panel, the Indicator Backtest,
+        // the Stock Review overlay — sees the same zero. The stored
+        // file itself is not altered: the nightly verify gate
+        // recomputes the stored dots from the closes, and the alert
+        // emails read the stored file; both are separate systems
+        // with their own rules.
+        window.JBO_TREASURY_CLASS = { MSTR: 1, ASST: 1 };
+        window.jboCarveTreasury = function (d) {
+            if (!d) return d;
+            Object.keys(window.JBO_TREASURY_CLASS).forEach(function (k) {
+                if (d.series && d.series[k]) {
+                    d.series[k].buy = [];
+                    d.series[k].sell = [];
+                    d.series[k].score_buys = [];
+                }
+                if (d.latest && d.latest[k]) {
+                    d.latest[k].buy = [];
+                    d.latest[k].sell = [];
+                }
+            });
+            return d;
+        };
         window.jboDailyDataPromise = null;
         window.jboLoadDailyData = function () {
             if (!window.jboDailyDataPromise) {
                 window.jboDailyDataPromise = window.jboFetchJson('finance-chart-daily.json')
+                    .then(function (d) { return window.jboCarveTreasury(d); })
                     .catch(err => { window.jboDailyDataPromise = null; throw err; });
             }
             return window.jboDailyDataPromise;
@@ -6168,6 +6233,7 @@
         window.jboLoadFirstData = function () {
             if (!window.jboFirstDataPromise) {
                 window.jboFirstDataPromise = window.jboFetchJson('finance-chart-first.json')
+                    .then(function (d) { return window.jboCarveTreasury(d); })
                     .catch(err => { window.jboFirstDataPromise = null; throw err; });
             }
             return window.jboFirstDataPromise;
@@ -20007,6 +20073,118 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         syncFsButton(false);
     })();
     </script>
+
+<script>
+    /* Treasury lens strip (2026-11-29): fills #treasuryLens on the
+       two Bitcoin-treasury chart views (MSTR, ASST) from
+       treasury-lens.json — the nightly filings build. The strip is
+       hidden for every other name and whenever the lens file or the
+       name's entry is missing: an absent lens is shown as nothing,
+       never as invented numbers. A leg the filings can't support
+       arrives as null with a plain note, and the note is what the
+       cell shows. Follows the verdict chip's refresh pattern: the
+       chart's own key event, the symbol loader, and a short retry
+       until both the chart and the lens have landed. */
+    (function () {
+        "use strict";
+        var strip = document.getElementById("treasuryLens");
+        if (!strip) return;
+        var valsEl = document.getElementById("treasuryLensVals");
+        var asofEl = document.getElementById("treasuryLensAsof");
+        var lens = null, lensFailed = false;
+        var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        function fmtDate(iso) {
+            if (!iso) return "";
+            var p = String(iso).split("-");
+            return MONTHS[+p[1] - 1] + " " + (+p[2]) + ", " + p[0];
+        }
+        function fmtInt(v) { return Math.round(v).toLocaleString("en-US"); }
+        function fmtMoney(v) {
+            return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+        function fmtSignedPct(v, dp) {
+            var s = v.toFixed(dp).replace("-", "−");
+            return (v > 0 ? "+" : "") + s + "%";
+        }
+        function cell(label, value, note) {
+            var d = document.createElement("div");
+            d.className = "treasury-lens-cell" + (note ? " tl-note-cell" : "");
+            var k = document.createElement("span");
+            k.className = "tl-k"; k.textContent = label;
+            d.appendChild(k);
+            if (note) {
+                var n = document.createElement("span");
+                n.className = "tl-note"; n.textContent = note;
+                d.appendChild(n);
+            } else {
+                var v = document.createElement("span");
+                v.className = "tl-v"; v.textContent = value;
+                d.appendChild(v);
+            }
+            return d;
+        }
+        function currentKey() {
+            try {
+                if (window.jboChart && typeof window.jboChart.state === "function")
+                    return window.jboChart.state().key;
+            } catch (e) { /* chart not ready yet */ }
+            return null;
+        }
+        function refresh() {
+            var key = currentKey();
+            if (!key || !window.JBO_TREASURY_CLASS || !window.JBO_TREASURY_CLASS[key]
+                || !lens || !lens.names || !lens.names[key]) {
+                strip.hidden = true;
+                return;
+            }
+            var e = lens.names[key];
+            if (!e || e.close == null) { strip.hidden = true; return; }
+            var notes = e.notes || {};
+            valsEl.innerHTML = "";
+            valsEl.appendChild(cell(
+                key === "ASST" ? "Bitcoin held (implied)" : "Bitcoin held",
+                e.btc_held != null ? fmtInt(e.btc_held) : null,
+                e.btc_held != null ? null : (notes.btc_held || "Not reported in a filing this lens can read.")));
+            valsEl.appendChild(cell("Close · " + fmtDate(e.as_of), fmtMoney(e.close), null));
+            valsEl.appendChild(cell("mNAV — vs Bitcoin held",
+                e.mnav_basic != null ? e.mnav_basic.toFixed(2) : null,
+                e.mnav_basic != null ? null : (notes.mnav_basic || "Not computable from the filings yet.")));
+            valsEl.appendChild(cell("Enterprise mNAV",
+                e.mnav_enterprise != null ? e.mnav_enterprise.toFixed(2) : null,
+                e.mnav_enterprise != null ? null : (notes.mnav_enterprise || "Not computable from the filings yet.")));
+            valsEl.appendChild(cell("BTC breakeven ARR",
+                e.breakeven_arr_pct != null ? e.breakeven_arr_pct.toFixed(2) + "%" : null,
+                e.breakeven_arr_pct != null ? null : (notes.breakeven_arr_pct || "Not computable from the filings yet.")));
+            valsEl.appendChild(cell("Coverage",
+                e.coverage_years != null ? e.coverage_years.toFixed(2) + " yrs" : null,
+                e.coverage_years != null ? null : (notes.coverage_years || "Not computable from the filings yet.")));
+            valsEl.appendChild(cell("Bitcoin per share · 1 yr",
+                e.sats_per_share_yoy_pct != null ? fmtSignedPct(e.sats_per_share_yoy_pct, 1) : null,
+                e.sats_per_share_yoy_pct != null ? null : (notes.sats_per_share_yoy_pct || "Not computable from the filings yet.")));
+            asofEl.textContent = "As of " + fmtDate(e.as_of) + " — from the company’s SEC filings.";
+            strip.hidden = false;
+        }
+        if (typeof window.jboFetchJson === "function") {
+            window.jboFetchJson("treasury-lens.json")
+                .then(function (d) { lens = d; refresh(); })
+                .catch(function () { lensFailed = true; strip.hidden = true; });
+        } else { lensFailed = true; }
+        document.addEventListener("jbo:chart-key", function () { setTimeout(refresh, 0); });
+        if (typeof window.jboLoadChartSymbol === "function") {
+            var lcsOrig = window.jboLoadChartSymbol;
+            window.jboLoadChartSymbol = function (sym) { var r = lcsOrig.apply(this, arguments); setTimeout(refresh, 0); return r; };
+        }
+        var sel = document.getElementById("chartStock");
+        if (sel) sel.addEventListener("change", function () { setTimeout(refresh, 0); });
+        var tries = 0;
+        var iv = setInterval(function () {
+            tries++;
+            refresh();
+            if ((lens || lensFailed) && currentKey()) { clearInterval(iv); }
+            if (tries > 40) clearInterval(iv);
+        }, 500);
+    })();
+</script>
 
 </body>
 </html>
