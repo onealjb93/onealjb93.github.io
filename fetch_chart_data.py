@@ -106,6 +106,25 @@ vanishes, if any expected trading day inside the last 45 days is
 missing from a series, or if a weekly series skips a week. A day
 that cannot be filled fails loudly — the previous file stands.
 
+Declared holds (added 2026-11-29, freshness Phase 3): one stale
+series used to freeze every artifact the run produces — the
+commit is all-or-nothing, so a single name whose source returned
+nothing new (SNDK after its split, while Nasdaq had not yet
+published the newest session's bar) discarded a whole night's
+verified work, btc-state included. Now a guard problem that
+belongs to ONE non-headline series whose new bars are identical
+to the previous file's — the source simply returned nothing new,
+and the previously committed data is intact, date for date and
+value for value — becomes a declared hold instead of a refusal:
+the series publishes its previous entry verbatim, the file gains
+a "held" map naming the series, the date its data is verified
+through, the guard's own reason, and the first night it was held,
+and the verify step fails any lagging series that is NOT declared
+there. Anything else still refuses exactly as before: a vanished
+or shrunken series, a series whose data changed but is
+incomplete, a headline series (SPX, IXIC, GOLD, BTC, VIX) in any
+trouble, a shrinking universe.
+
 Finalization discipline (added 2026-11-25): a bar is provisional
 until its market's day has closed and settled — US equities at
 the standing 21:00 UTC rule, futures at 23:00 UTC (after the
@@ -178,6 +197,7 @@ history instead of asserted.
 """
 
 import bisect
+import copy
 import json
 import os
 import sys
@@ -403,6 +423,11 @@ EDGAR_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK%s.json"
 PREFERRED_KEYS = {"STRC", "SATS"}
 BENCHMARK_KEYS = {"SPX", "IXIC", "GOLD", "BTC", "VIX"} | BAND_KEYS \
     | PREFERRED_KEYS  # no EPS exists
+# The headline keys (mirrors HEADLINE_KEYS in verify_market_data.py):
+# the series the whole file is judged by. A headline series may
+# NEVER be declared held (see classify_daily_problems) — its
+# failure kills the run, exactly as before decoupling.
+HEADLINE_KEYS = {"SPX", "IXIC", "GOLD", "BTC", "VIX"}
 PE_EXCLUDE = {"TSM"}  # reported per-share basis != listed ADR price
 
 
@@ -2435,8 +2460,17 @@ def revision_report(kind, new_series, prev_series, through_iso,
 DATE_GUARD_WINDOW_DAYS = 45
 
 
-def guard_dates_daily(new_series, prev_series, through_day):
+def guard_dates_daily(new_series, prev_series, through_day,
+                      tagged=None):
     """Date-completeness guard for the daily file (2026-11-25).
+
+    When `tagged` (a list) is supplied, every problem is also
+    appended there as (key, kind, message, details) — kind is
+    "vanished", "missing" or "euro_week", details the offending
+    dates (or week descriptors for EURO) — so the publish
+    decision can attribute each problem to its series and split
+    declared holds from refusals (classify_daily_problems). The
+    returned problem strings are unchanged either way.
 
     Two rules, alongside (never instead of) the count guard:
       1. No vanished date: every date the previous file published
@@ -2477,11 +2511,13 @@ def guard_dates_daily(new_series, prev_series, through_day):
             continue
         vanished = sorted(prev_dates - new_sets.get(key, set()))
         if vanished:
-            problems.append(
-                "daily: %s lost %d previously published date(s): %s"
-                % (key, len(vanished),
-                   ", ".join(vanished[:6])
-                   + ("..." if len(vanished) > 6 else "")))
+            msg = ("daily: %s lost %d previously published date(s): %s"
+                   % (key, len(vanished),
+                      ", ".join(vanished[:6])
+                      + ("..." if len(vanished) > 6 else "")))
+            problems.append(msg)
+            if tagged is not None:
+                tagged.append((key, "vanished", msg, vanished))
 
     # Expected market days for the recent window.
     us_keys = [k for k in new_series if k != "BTC"]
@@ -2552,21 +2588,125 @@ def guard_dates_daily(new_series, prev_series, through_day):
                     missing.append("%s week (%d bars, needs %d)"
                                    % (wk_start.isoformat(), n, need))
             if missing:
-                problems.append(
-                    "daily: EURO carries too few bars in recent "
-                    "week(s): %s" % ", ".join(missing))
+                msg = ("daily: EURO carries too few bars in recent "
+                       "week(s): %s" % ", ".join(missing))
+                problems.append(msg)
+                if tagged is not None:
+                    tagged.append(("EURO", "euro_week", msg, missing))
             continue
         else:
             missing = sorted(d for d in expected
                              if first <= d and d not in ds)
         if missing:
-            problems.append(
-                "daily: %s is missing trading day(s) %s inside the "
-                "last %d days"
-                % (key, ", ".join(missing[:6])
-                   + ("..." if len(missing) > 6 else ""),
-                   DATE_GUARD_WINDOW_DAYS))
+            msg = ("daily: %s is missing trading day(s) %s inside "
+                   "the last %d days"
+                   % (key, ", ".join(missing[:6])
+                      + ("..." if len(missing) > 6 else ""),
+                      DATE_GUARD_WINDOW_DAYS))
+            problems.append(msg)
+            if tagged is not None:
+                tagged.append((key, "missing", msg, missing))
     return problems
+
+
+def classify_daily_problems(shrink_problems, date_problems, tagged,
+                            new_series, prev_series, prev_held,
+                            today_iso):
+    """Split the daily guards' problems into declared holds and
+    refusals (2026-11-29, freshness Phase 3 — see the module
+    docstring's "Declared holds" paragraph).
+
+    A problem becomes a HOLD only when every one of these holds:
+      - it is a date-completeness problem (kind "missing", or
+        EURO's week form) attributed to exactly one series;
+      - that series is not a headline key (HEADLINE_KEYS may
+        never be held);
+      - the series carries NO shrink-guard problem (vanished,
+        shrunken, ends-earlier are structural, always refusals);
+      - the series' new bars are identical to the previous
+        file's, date for date and value for value — the source
+        returned nothing new, so what publishes is the last
+        verified state, never changed-but-incomplete data;
+      - every missing day falls AFTER the previous series' last
+        bar (a shortfall inside the published span is a hole,
+        not a lag) — for EURO, every short week starts no
+        earlier than the Monday of the previous last bar's week.
+    Everything else — file-level problems, vanished dates, any
+    problem on a changed series, anything on a headline series —
+    stays a refusal, word for word as the guards produced it.
+
+    Returns (holds, refusals): holds maps key ->
+    {"through", "reason", "first_held"} (first_held carried from
+    the previous file's held map when the series was already
+    held, else today); refusals is the list of problem strings
+    that must still kill the run."""
+    keys = set(new_series) | set(prev_series)
+
+    def shrink_key(msg):
+        for k in keys:
+            if msg.startswith("daily: %s " % k):
+                return k
+        return None
+
+    refusals = []
+    shrink_by_key = {}
+    for msg in shrink_problems:
+        k = shrink_key(msg)
+        if k is None:
+            refusals.append(msg)  # file-level: always a refusal
+        else:
+            shrink_by_key.setdefault(k, []).append(msg)
+
+    tagged_by_key = {}
+    tagged_msgs = set()
+    for key, kind, msg, details in tagged:
+        tagged_by_key.setdefault(key, []).append((kind, msg, details))
+        tagged_msgs.add(msg)
+    for msg in date_problems:
+        if msg not in tagged_msgs:
+            # A date problem the tagger did not attribute must
+            # never slip through as anything but a refusal.
+            refusals.append(msg)
+
+    holds = {}
+    for key in sorted(tagged_by_key):
+        entries = tagged_by_key[key]
+        msgs = [m for _kind, m, _d in entries]
+        prev_bars = (prev_series.get(key) or {}).get("bars") or []
+        new_bars = (new_series.get(key) or {}).get("bars") or []
+        holdable = (
+            key not in HEADLINE_KEYS
+            and key not in shrink_by_key
+            and bool(prev_bars)
+            and new_bars == prev_bars)
+        if holdable:
+            prev_last = prev_bars[-1][0]
+            monday = date.fromisoformat(prev_last)
+            monday -= timedelta(days=monday.weekday())
+            for kind, _msg, details in entries:
+                if kind == "missing":
+                    if any(d <= prev_last for d in details):
+                        holdable = False
+                elif kind == "euro_week":
+                    if any(w.split(" ")[0] < monday.isoformat()
+                           for w in details):
+                        holdable = False
+                else:  # "vanished" or anything unforeseen
+                    holdable = False
+        if not holdable:
+            refusals.extend(msgs)
+            continue
+        first_held = (prev_held.get(key) or {}).get("first_held") \
+            or today_iso
+        reason = "; ".join(
+            m[len("daily: "):] if m.startswith("daily: ") else m
+            for m in msgs)
+        holds[key] = {"through": prev_bars[-1][0],
+                      "reason": reason,
+                      "first_held": first_held}
+    for k in sorted(shrink_by_key):
+        refusals.extend(shrink_by_key[k])
+    return holds, list(dict.fromkeys(refusals))
 
 
 def guard_dates_weekly(new_series, prev_series):
@@ -2812,10 +2952,13 @@ def main():
     cutoff = START
     d_period1 = period1 - 10 * 86400
     d_previous = {}
+    d_prev_held = {}
     if os.path.exists(daily_path):
         try:
             with open(daily_path) as fh:
-                d_previous = (json.load(fh) or {}).get("series") or {}
+                d_prev_doc = json.load(fh) or {}
+                d_previous = d_prev_doc.get("series") or {}
+                d_prev_held = d_prev_doc.get("held") or {}
         except Exception as exc:
             # Same rule as the weekly read above: no previous
             # file, no guards, no revision check — fail loudly.
@@ -3035,15 +3178,37 @@ def main():
                                 d_output["through"]
                                 or through_day.isoformat()):
         log(line)
-    problems = guard_no_shrink("daily", d_series, d_previous,
-                               d_output["through"], through_day, 4)
-    problems += guard_dates_daily(d_series, d_previous, through_day)
-    if problems:
-        for p in problems:
+    shrink_problems = guard_no_shrink("daily", d_series, d_previous,
+                                      d_output["through"], through_day,
+                                      4)
+    tagged = []
+    date_problems = guard_dates_daily(d_series, d_previous, through_day,
+                                      tagged)
+    holds, refusals = classify_daily_problems(
+        shrink_problems, date_problems, tagged, d_series, d_previous,
+        d_prev_held, today.isoformat())
+    if refusals:
+        for p in refusals:
             log("GUARD: %s" % p)
         log("Refusing to publish a shrunken or stale %s — the "
             "previous file stands." % daily_path)
         return 1
+    if holds:
+        # Declared holds: each held series publishes its last
+        # verified state — the previous file's entry, verbatim —
+        # and the hold is declared in the file itself, dated and
+        # reasoned, for the verify step and the page's readers to
+        # see. Everything else in the file is this run's fresh
+        # data. A clean night writes no "held" key at all, so a
+        # clean night's file is byte-identical to the pipeline
+        # before decoupling.
+        for key in sorted(holds):
+            d_series[key] = copy.deepcopy(d_previous[key])
+            log("HOLD: %s publishes its last verified state through "
+                "%s (first held %s) — %s"
+                % (key, holds[key]["through"], holds[key]["first_held"],
+                   holds[key]["reason"]))
+        d_output["held"] = {key: holds[key] for key in sorted(holds)}
     d_tmp_path = daily_path + ".tmp"
     with open(d_tmp_path, "w") as fh:
         json.dump(d_output, fh, separators=(",", ":"))
