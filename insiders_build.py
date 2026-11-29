@@ -13,6 +13,20 @@ Discipline, mirroring the politicians pipeline:
 - Completeness guard: if fewer than 95% of the universe's
   tickers were pulled cleanly, the run FAILS and publishes
   nothing — a truncated pull never ships dressed as complete.
+- Reliability accounting: every filing ends in exactly one of
+  three counted states — fetched & parsed (its P/S rows, possibly
+  zero, are real), fetch-failed, or parse-failed (the fetched
+  document was not a parseable ownership XML). The states are
+  logged per ticker and totalled in the run summary, so a failed
+  fetch can never again masquerade as a filing with no trades.
+  If fetch+parse failures exceed 5% of attempted filings, the
+  run FAILS and publishes nothing; ten consecutive failures (or
+  >50% once 20+ filings are attempted) abort the run at once
+  with the dominant reason named. Filings that failed get one
+  second-chance retry after the main loop before any of this is
+  judged. Transient EDGAR errors (429/5xx, timeouts) are
+  retried with backoff inside fetch(); permanent ones (403/404)
+  fail immediately and loudly.
 - Only non-derivative transactions with code P (open-market
   purchase) or S (open-market sale) count. Grants (A), option
   exercises (M), gifts (G), tax withholding (F) and everything
@@ -90,23 +104,43 @@ def _get_session():
     return _session[0]
 
 
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
 def fetch(url, binary=False):
-    # polite global pacing: at most ~8 requests/second
-    wait = _last[0] + 0.13 - time.time()
-    if wait > 0:
-        time.sleep(wait)
+    # Polite global pacing: at most ~8 requests/second. Transient
+    # failures (429/5xx, timeouts, connection errors) are retried
+    # with exponential backoff (2s, 6s, 15s; a Retry-After header
+    # is honored up to 30s) for up to 4 attempts total. Permanent
+    # failures (403, 404, other 4xx) raise at once: retrying them
+    # cannot help, and the run should hear about them immediately.
     s = _get_session()
-    try:
-        r = s.get(url, timeout=30)
+    for attempt in range(4):
+        wait = _last[0] + 0.13 - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            r = s.get(url, timeout=30)
+        except Exception:
+            _last[0] = time.time()
+            if attempt == 3:
+                raise
+            time.sleep(2.0 * (3 ** attempt))
+            continue
+        _last[0] = time.time()
+        if r.status_code in RETRY_STATUSES and attempt < 3:
+            delay = 2.0 * (3 ** attempt)
+            try:
+                ra = float(r.headers.get("Retry-After") or 0)
+            except (TypeError, ValueError):
+                ra = 0
+            if ra > 0:
+                delay = min(ra, 30.0)
+            time.sleep(delay)
+            continue
         r.raise_for_status()
         data = r.content
-    except Exception:
-        time.sleep(2.0)
-        r = s.get(url, timeout=30)
-        r.raise_for_status()
-        data = r.content
-    _last[0] = time.time()
-    return data if binary else data.decode("utf-8", "replace")
+        return data if binary else data.decode("utf-8", "replace")
 
 
 def epoch_day(iso):
@@ -186,14 +220,22 @@ def text_of(node, path):
 
 def parse_form4(xml_text, win_start_iso):
     """Rows: [tradedDayNum, side, shares, price, name, role] for
-    non-derivative P/S transactions inside the window."""
+    non-derivative P/S transactions inside the window.
+
+    Returns None when the document is not a parseable ownership
+    XML at all — a fetch/parse FAILURE, counted separately by
+    the caller. A valid Form 4 with no qualifying transactions
+    returns [], which is a genuine zero and must never be
+    conflated with None (the 2026-11-28 silent-zero failure was
+    exactly that conflation: EDGAR's stylesheet HTML parsed to
+    [] for every filing in the run)."""
     i = xml_text.find("<ownershipDocument")
     if i < 0:
-        return []
+        return None
     try:
         root = ET.fromstring(xml_text[i:])
     except ET.ParseError:
-        return []
+        return None
     owner = root.find("reportingOwner")
     name = text_of(owner, "reportingOwnerId/rptOwnerName") or ""
     rel = owner.find("reportingOwnerRelationship") if owner is not None else None
@@ -253,8 +295,79 @@ def main():
     data = {}
     if existing:
         data = {t: [list(r) for r in rows] for t, rows in existing.get("tickers", {}).items()}
+    print("[insiders] mode: %s, pulling filings since %s, window from %s"
+          % ("full" if (full or not existing) else "merge", pull_since, win_iso), flush=True)
     failed = []
     total_new = 0
+    # Per-filing accounting: every filing attempted ends as
+    # exactly one of ok (fetched & parsed — its rows, possibly
+    # zero, are genuine), fetch_fail, or parse_fail. The counters
+    # are what the publish gate judges; a failure can never again
+    # hide inside a zero-row count.
+    stats = {"ok": 0, "fetch_fail": 0, "parse_fail": 0}
+    reasons = {}
+    retry_queue = []  # (ticker, cik, accession, doc, kind) that failed pass 1
+    consec_fail = [0]
+
+    def note_reason(kind, reason):
+        key = (kind, reason)
+        reasons[key] = reasons.get(key, 0) + 1
+
+    def dominant_reason():
+        if not reasons:
+            return "none"
+        (kind, reason), n = max(reasons.items(), key=lambda kv: kv[1])
+        return "%s x%d: %s" % (kind, n, reason)
+
+    def fail_fast_check():
+        attempted = stats["ok"] + stats["fetch_fail"] + stats["parse_fail"]
+        bad = stats["fetch_fail"] + stats["parse_fail"]
+        if consec_fail[0] >= 10 or (attempted >= 20 and bad > 0.5 * attempted):
+            print("[insiders] FAIL FAST: %d of %d filings attempted have failed "
+                  "(%d fetch, %d parse) — dominant reason: %s. Aborting; "
+                  "publishing nothing." % (bad, attempted, stats["fetch_fail"],
+                                           stats["parse_fail"], dominant_reason()), flush=True)
+            sys.exit(1)
+
+    def absorb(t, rows):
+        nonlocal total_new
+        if not rows:
+            return
+        if t in data:
+            seen = {tuple(r) for r in data[t]}
+            for r in rows:
+                if tuple(r) not in seen:
+                    data[t].append(r)
+                    total_new += 1
+        else:
+            data[t] = list(rows)
+            total_new += len(rows)
+
+    def pull_filing(t, cik, acc, doc):
+        """One filing, fully accounted. Returns (kind, rows):
+        ("ok", rows) / ("fetch_fail", None) / ("parse_fail", None)."""
+        nodash = acc.replace("-", "")
+        cpath = os.path.join(CACHE, nodash + ".xml")
+        try:
+            if os.path.exists(cpath):
+                xml_text = open(cpath, encoding="utf-8", errors="replace").read()
+            else:
+                xml_text = fetch("https://www.sec.gov/Archives/edgar/data/%d/%s/%s" % (cik, nodash, doc))
+                with open(cpath, "w", encoding="utf-8") as f:
+                    f.write(xml_text)
+        except Exception as e:
+            reason = "%s: %s" % (type(e).__name__, e)
+            print("[insiders] %s %s fetch failed: %s" % (t, acc, reason), flush=True)
+            note_reason("fetch", reason)
+            return "fetch_fail", None
+        rows = parse_form4(xml_text, win_iso)
+        if rows is None:
+            reason = "document is not a parseable ownership XML (first bytes: %r)" % xml_text[:60]
+            print("[insiders] %s %s parse failed: %s" % (t, acc, reason), flush=True)
+            note_reason("parse", reason)
+            return "parse_fail", None
+        return "ok", rows
+
     for t in tickers:
         if t not in by_ticker:
             failed.append(t)
@@ -267,32 +380,38 @@ def main():
             failed.append(t)
             continue
         got = []
+        t_bad = 0
         for acc, doc, _filed in filings:
-            nodash = acc.replace("-", "")
-            cpath = os.path.join(CACHE, nodash + ".xml")
-            try:
-                if os.path.exists(cpath):
-                    xml_text = open(cpath, encoding="utf-8", errors="replace").read()
-                else:
-                    xml_text = fetch("https://www.sec.gov/Archives/edgar/data/%d/%s/%s" % (cik, nodash, doc))
-                    with open(cpath, "w", encoding="utf-8") as f:
-                        f.write(xml_text)
-                if "<ownershipDocument" not in xml_text:
-                    print("[insiders] %s %s: fetched document is not an ownership XML (first bytes: %r)" % (t, acc, xml_text[:60]), flush=True)
-                got.extend(parse_form4(xml_text, win_iso))
-            except Exception as e:
-                print("[insiders] %s %s failed: %s" % (t, acc, e), flush=True)
-        if got:
-            if t in data:
-                seen = {tuple(r) for r in data[t]}
-                for r in got:
-                    if tuple(r) not in seen:
-                        data[t].append(r)
-                        total_new += 1
+            kind, rows = pull_filing(t, cik, acc, doc)
+            if kind == "ok":
+                stats["ok"] += 1
+                consec_fail[0] = 0
+                got.extend(rows)
             else:
-                data[t] = got
-                total_new += len(got)
-        print("[insiders] %s: %d filings, %d P/S rows (total %d)" % (t, len(filings), len(got), total_new), flush=True)
+                stats[kind] += 1
+                t_bad += 1
+                consec_fail[0] += 1
+                retry_queue.append((t, cik, acc, doc, kind))
+                fail_fast_check()
+        if filings and t_bad == len(filings) and len(filings) >= 3:
+            # Every filing for this ticker failed: it was NOT
+            # covered, whatever the filing list said.
+            failed.append(t)
+            print("[insiders] %s: all %d filings failed — ticker counted as NOT covered" % (t, len(filings)), flush=True)
+        absorb(t, got)
+        print("[insiders] %s: %d filings, %d P/S rows, %d failed (total %d)"
+              % (t, len(filings), len(got), t_bad, total_new), flush=True)
+    if retry_queue:
+        print("[insiders] second-chance pass: retrying %d failed filings" % len(retry_queue), flush=True)
+        recovered = 0
+        for t, cik, acc, doc, kind0 in retry_queue:
+            kind, rows = pull_filing(t, cik, acc, doc)
+            if kind == "ok":
+                stats[kind0] -= 1
+                stats["ok"] += 1
+                recovered += 1
+                absorb(t, rows)
+        print("[insiders] second-chance pass: recovered %d of %d" % (recovered, len(retry_queue)), flush=True)
     # prune to the window and sort
     floor = epoch_day(win_iso)
     out_tickers = {}
@@ -303,9 +422,22 @@ def main():
             out_tickers[t] = [list(r) for r in rows]
             n_rows += len(rows)
     covered = len(tickers) - len(failed)
+    attempted = stats["ok"] + stats["fetch_fail"] + stats["parse_fail"]
+    bad = stats["fetch_fail"] + stats["parse_fail"]
     print("[insiders] covered %d/%d tickers, %d rows" % (covered, len(tickers), n_rows), flush=True)
+    print("[insiders] filings attempted %d: %d fetched & parsed, %d fetch-failed, %d parse-failed"
+          % (attempted, stats["ok"], stats["fetch_fail"], stats["parse_fail"]), flush=True)
     if covered < 0.95 * len(tickers):
         print("[insiders] FAIL: coverage below 95% — publishing nothing", flush=True)
+        sys.exit(1)
+    if attempted and bad > 0.05 * attempted:
+        # The fresh pull itself is not trustworthy: too much of
+        # it never arrived. In merge mode this is the guard that
+        # stops a broken run from re-stamping carried-forward
+        # rows with a fresh asOf.
+        print("[insiders] FAIL: %d of %d filings failed to fetch/parse (%.1f%% > 5%%) "
+              "— dominant reason: %s. Publishing nothing."
+              % (bad, attempted, 100.0 * bad / attempted, dominant_reason()), flush=True)
         sys.exit(1)
     if n_rows == 0:
         print("[insiders] FAIL: zero rows — publishing nothing", flush=True)
