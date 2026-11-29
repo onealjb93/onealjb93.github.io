@@ -1785,6 +1785,11 @@
     .submit-thumb { position: relative; width: 64px; height: 64px; flex: none; }
     .submit-thumb img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-color); display: block; }
     .submit-thumb-x { position: absolute; top: -8px; right: -8px; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); font-size: 1rem; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .submit-video-preview { position: relative; margin-top: 0.7rem; width: fit-content; max-width: 100%; }
+    .submit-video-preview[hidden] { display: none; }
+    .submit-video-preview video { display: block; width: 260px; max-width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 12px; border: 1px solid var(--border-color); background: #000; }
+    .submit-video-note[hidden] { display: none; }
+    .submit-video-note.is-toobig { color: var(--text-color); font-size: 0.85rem; }
     .submit-send-row { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-top: 0.2rem; }
     .submit-send-btn { font-family: inherit; background: var(--link-color); color: #fff; border: 1px solid var(--link-color); border-radius: 999px; padding: 0.5rem 1.25rem; font-size: 0.92rem; font-weight: 600; cursor: pointer; min-height: 44px; }
     .submit-send-btn[disabled] { opacity: 0.45; cursor: default; }
@@ -1916,6 +1921,23 @@
        margins — names sliced around every contained photo. The strip
        always paints above the photo it rides on. */
     .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-body { z-index: 2; }
+    /* Video covers (2026-11-28): a card photo may carry a silent
+       looping clip (data-video-mp4 / data-video-webm on the photo).
+       The photo stays the poster and the layout owner; the clip
+       paints only over the photo's own box on a collapsed grid card,
+       fades in once it is actually playing, and is display:none in
+       every other state — expanded, cook view, reduced motion — so
+       no state can shift. On phone cards the photo sits in flow at
+       6/5, so the clip takes the same box from the toggle's top. */
+    .recipe-card-video { display: none; }
+    .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-video { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.45s ease; pointer-events: none; }
+    .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-video.is-playing { opacity: 1; }
+    @media (max-width: 768px) {
+        .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-video { inset: auto; top: 0; left: 0; height: auto; aspect-ratio: 6 / 5; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-video { display: none; }
+    }
     .door-card-body { z-index: 2; }
     /* Solid backing for pinned layers: passing text is hidden clean,
        never ghosted through glass and sliced at the layer's edge. The
@@ -2073,20 +2095,38 @@
          A link, photos or screenshots, or the typed recipe — at
          least one — sent through FormSubmit's standard endpoint to
          Muse's mailbox. Nothing auto-publishes: Johnny reviews
-         every submission before it joins the page. -->
+         every submission before it joins the page.
+         Recipe cover (2026-11-28): one file, a photo or a short
+         video, rides along as the recipe-cover part — the card's
+         face. A video rides only when the whole submission stays
+         under FormSubmit's 10 MB cap; the recipe sends with or
+         without it, and the visitor is told on pick — never after a
+         failed send — when a clip is too big to ride along. -->
     <section class="submit-panel" id="submitRecipePanel" hidden aria-label="Submit a recipe">
         <div class="submit-panel-inner">
             <h3 class="submit-panel-title">Submit a recipe</h3>
-            <p class="submit-panel-line">Share a recipe you love — paste its link, add photos or screenshots of it, or type it out. Every submission goes to Muse&rsquo;s mailbox, and Johnny reviews each one before it joins the page.</p>
+            <p class="submit-panel-line">Share a recipe you love — paste its link, add a cover and photos, or type it out. Every submission goes to Muse&rsquo;s mailbox, and Johnny reviews each one before it joins the page.</p>
             <div class="submit-field">
                 <label for="srLink">Recipe link</label>
                 <input type="url" id="srLink" placeholder="Paste a link to the recipe" autocomplete="off">
             </div>
             <div class="submit-field">
-                <span class="submit-label" id="srPhotosLabel">Photos or screenshots</span>
+                <span class="submit-label" id="srCoverLabel">Recipe cover</span>
+                <label class="submit-photo-btn" for="srCoverInput"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg> Add a cover photo or video</label>
+                <input type="file" id="srCoverInput" accept="image/*,video/*" class="submit-file-input" aria-labelledby="srCoverLabel">
+                <p class="submit-hint">The picture on the recipe&rsquo;s card — one photo of the finished dish, or a short video of it.</p>
+                <div class="submit-thumbs" id="srCoverThumb" hidden></div>
+                <div class="submit-video-preview" id="srVideoPreview" hidden>
+                    <video id="srVideoPlayer" muted loop playsinline preload="metadata" aria-label="Your cover video"></video>
+                    <button type="button" class="submit-thumb-x submit-video-x" id="srVideoRemove" aria-label="Remove cover video">&times;</button>
+                </div>
+                <p class="submit-hint submit-video-note" id="srVideoNote" role="status" hidden></p>
+            </div>
+            <div class="submit-field">
+                <span class="submit-label" id="srPhotosLabel">Photos of the recipe</span>
                 <label class="submit-photo-btn" for="srPhotoInput"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg> Add photos or screenshots</label>
                 <input type="file" id="srPhotoInput" accept="image/*" multiple class="submit-file-input" aria-labelledby="srPhotosLabel">
-                <p class="submit-hint">A recipe that spans pages is welcome — add every page, in order.</p>
+                <p class="submit-hint">Photos or screenshots of the dish, the steps, or the pages of a written recipe — add every page, in order.</p>
                 <div class="submit-thumbs" id="srThumbs" hidden></div>
             </div>
             <div class="submit-field">
@@ -2109,7 +2149,7 @@
             </div>
             <div class="submit-send-row">
                 <button type="button" class="submit-send-btn" id="srSendBtn" disabled>Send recipe</button>
-                <p class="submit-need" id="srNeed" role="status">Add a link, a photo, or the recipe text to send.</p>
+                <p class="submit-need" id="srNeed" role="status">Add a link, a photo or video, or the recipe text to send.</p>
             </div>
             <p class="submit-status" id="srStatus" role="status"></p>
             <div class="submit-fallback" id="srFallback" hidden>
@@ -17167,7 +17207,8 @@
        FormSubmit's standard endpoint (the AJAX endpoint silently
        drops file attachments) into a hidden iframe, so the page
        never navigates — the Pantry card's proven route, adapted for
-       a link, several photos, and typed text. Nothing auto-publishes.
+       a link, a cover (one photo or short video), several photos,
+       and typed text. Nothing auto-publishes.
        On the Home page the Search cooking button routes here to the
        Cooking page's search (data-goto-search); on the Cooking page
        the same button is the title bar's own magnifier (wired by the
@@ -17191,6 +17232,25 @@
         var fallback = document.getElementById('srFallback');
         var saveBtn = document.getElementById('srSaveBtn');
         var shareBtn = document.getElementById('srShareBtn');
+        var coverInput = document.getElementById('srCoverInput');
+        var coverThumb = document.getElementById('srCoverThumb');
+        var coverPhoto = null;  /* {file, url} — a photo cover, or null */
+        var videoPreview = document.getElementById('srVideoPreview');
+        var videoPlayer = document.getElementById('srVideoPlayer');
+        var videoRemove = document.getElementById('srVideoRemove');
+        var videoNote = document.getElementById('srVideoNote');
+        /* Cover video (2026-11-28): one optional clip. FormSubmit's
+           cap is 10 MB for the WHOLE submission, so a clip bigger
+           than that can never ride along, and at send time the clip
+           only rides if the downscaled photos plus the clip stay
+           under the send budget — the recipe itself always sends. */
+        var VIDEO_MAX_BYTES = 10 * 1024 * 1024;
+        var SEND_BUDGET_BYTES = 10300000;
+        var videoFile = null;   /* the picked File, or null */
+        var videoUrl = null;    /* object URL for the preview */
+        var videoFits = false;  /* small enough to be sendable at all */
+        var videoDur = null;    /* seconds, once metadata lands */
+        var videoDropped = false; /* this send left a fitting clip behind (over budget) */
         var files = []; /* {file, url} in the visitor's order */
         var sending = false;
 
@@ -17215,10 +17275,11 @@
             return /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(f.name || '');
         }
         function refresh() {
-            var ready = (linkEl.value || '').trim() !== '' || files.length > 0 || (textEl.value || '').trim() !== '';
+            var ready = (linkEl.value || '').trim() !== '' || files.length > 0 || (textEl.value || '').trim() !== '' || !!coverPhoto || !!(videoFile && videoFits);
             sendBtn.disabled = !ready || sending;
             need.hidden = ready;
             thumbs.hidden = files.length === 0;
+            if (saveBtn) saveBtn.textContent = videoFile ? 'Save photos & video' : 'Save photos';
         }
         function renderThumbs() {
             thumbs.innerHTML = '';
@@ -17244,9 +17305,135 @@
                 thumbs.appendChild(wrap);
             });
         }
+        /* Cover video: the pick answers immediately, in plain words.
+           A clip that fits shows its length and size in a ready
+           state; a clip over FormSubmit's cap says so at once —
+           with its real size and the one easy fix (trim it in the
+           Photos app) — and simply doesn't ride along. It is never
+           attached silently, never fails at send, and never blocks
+           the recipe itself. No compression or conversion is ever
+           asked of the visitor: the workup trims and polishes every
+           accepted clip to the card spec (≤10 s seamless loop, 720p,
+           MP4 + WebM, poster from the recipe's photo). */
+        function isVideo(f) {
+            if (!f) return false;
+            if (f.type && f.type.indexOf('video/') === 0) return true;
+            return /\.(mp4|m4v|mov|webm|3gp|3gpp|mkv|avi)$/i.test(f.name || '');
+        }
+        function fmtSize(bytes) {
+            var mb = bytes / (1024 * 1024);
+            if (mb >= 9.95) return Math.round(mb) + ' MB';
+            return (Math.round(mb * 10) / 10) + ' MB';
+        }
+        function fmtDurWords(sec) {
+            var s = Math.round(sec);
+            return s + (s === 1 ? ' second' : ' seconds');
+        }
+        function videoNoteShow(msg, isBig) {
+            videoNote.textContent = msg || '';
+            videoNote.hidden = !msg;
+            videoNote.classList.toggle('is-toobig', !!isBig);
+        }
+        function renderVideoNote() {
+            if (!videoFile) { videoNoteShow('', false); return; }
+            var sizeTxt = fmtSize(videoFile.size);
+            if (!videoFits) {
+                videoNoteShow('That clip is ' + sizeTxt + ' — too big to send here. The limit is 10 MB, about a 10-second clip. Trim it to the best few seconds in your Photos app, then pick it again. The recipe itself can still be sent without it.', true);
+                return;
+            }
+            if (!videoDur) {
+                videoNoteShow('Ready to send. We\'ll trim and polish it before it joins the page.', false);
+            } else if (videoDur > 10.5) {
+                videoNoteShow(fmtDurWords(videoDur) + ' — ready to send. We\'ll trim it to the best 10 seconds and polish it before it joins the page.', false);
+            } else {
+                videoNoteShow(fmtDurWords(videoDur) + ' — ready to send. We\'ll polish it before it joins the page.', false);
+            }
+        }
+        function clearVideo() {
+            if (videoUrl) URL.revokeObjectURL(videoUrl);
+            videoUrl = null;
+            videoFile = null;
+            videoFits = false;
+            videoDur = null;
+            videoDropped = false;
+            try { videoPlayer.pause(); videoPlayer.removeAttribute('src'); videoPlayer.load(); } catch (e) {}
+            videoPreview.hidden = true;
+            videoNoteShow('', false);
+        }
+        function setVideo(f) {
+            clearVideo();
+            clearCoverPhoto();
+            videoFile = f;
+            videoFits = f.size <= VIDEO_MAX_BYTES;
+            videoUrl = URL.createObjectURL(f);
+            videoPlayer.src = videoUrl;
+            videoPreview.hidden = false;
+            renderVideoNote();
+            var p = videoPlayer.play();
+            if (p && p.catch) p.catch(function () {});
+            refresh();
+        }
+        function shareFiles() {
+            var all = files.map(function (e) { return e.file; });
+            if (coverPhoto) all.push(coverPhoto.file);
+            if (videoFile) all.push(videoFile);
+            return all;
+        }
+        /* A photo cover behaves like a photo: a thumbnail with a
+           remove button, downscaled at send. Picking either kind of
+           cover replaces the other — there is only ever one cover. */
+        function renderCoverThumb() {
+            coverThumb.innerHTML = '';
+            coverThumb.hidden = !coverPhoto;
+            if (!coverPhoto) return;
+            var wrap = document.createElement('span');
+            wrap.className = 'submit-thumb';
+            var img = document.createElement('img');
+            img.src = coverPhoto.url;
+            img.alt = 'Recipe cover photo';
+            var x = document.createElement('button');
+            x.type = 'button';
+            x.className = 'submit-thumb-x';
+            x.setAttribute('aria-label', 'Remove cover photo');
+            x.textContent = '×';
+            x.addEventListener('click', function () { clearCoverPhoto(); refresh(); });
+            wrap.appendChild(img);
+            wrap.appendChild(x);
+            coverThumb.appendChild(wrap);
+        }
+        function clearCoverPhoto() {
+            if (coverPhoto) URL.revokeObjectURL(coverPhoto.url);
+            coverPhoto = null;
+            renderCoverThumb();
+        }
+        function setCoverPhoto(f) {
+            clearVideo();
+            clearCoverPhoto();
+            coverPhoto = { file: f, url: URL.createObjectURL(f) };
+            renderCoverThumb();
+            refresh();
+        }
+        coverInput.addEventListener('change', function () {
+            if (coverInput.files && coverInput.files.length) {
+                var f = coverInput.files[0];
+                if (isVideo(f)) setVideo(f);
+                else if (isImage(f)) setCoverPhoto(f);
+                else status.textContent = "That file isn't a photo or a video — pick a photo or a short clip of the dish.";
+            }
+            coverInput.value = '';
+        });
+        videoRemove.addEventListener('click', function () { clearVideo(); refresh(); });
+        videoPlayer.addEventListener('loadedmetadata', function () {
+            if (videoFile && isFinite(videoPlayer.duration) && videoPlayer.duration > 0) {
+                videoDur = videoPlayer.duration;
+                renderVideoNote();
+            }
+        });
+
         function intake(list) {
             var added = false;
             Array.prototype.forEach.call(list || [], function (f) {
+                if (isVideo(f)) { setVideo(f); return; }
                 if (!isImage(f)) { status.textContent = "That file isn't a photo — please use an image."; return; }
                 files.push({ file: f, url: URL.createObjectURL(f) });
                 added = true;
@@ -17412,17 +17599,21 @@
             if (activeForm) { activeForm.remove(); activeForm = null; }
             sending = false;
             if (ok) {
-                status.textContent = 'Sent ✓ — thank you. Every recipe is reviewed before it joins the page.';
+                status.textContent = videoDropped
+                    ? 'Sent ✓ — thank you. Every recipe is reviewed before it joins the page. The video didn\'t ride along — the whole submission passed 10 MB — so drop the clip in chat with Muse and it will be added from there.'
+                    : 'Sent ✓ — thank you. Every recipe is reviewed before it joins the page.';
                 fallback.hidden = true;
                 linkEl.value = ''; textEl.value = ''; nameEl.value = ''; noteEl.value = '';
                 files.forEach(function (entry) { URL.revokeObjectURL(entry.url); });
                 files = [];
                 renderThumbs();
+                clearVideo();
+                clearCoverPhoto();
             } else {
                 status.textContent = "Couldn't confirm the send just now — save your photos, or drop the recipe in chat with Muse.";
                 fallback.hidden = false;
-                if (shareBtn && navigator.canShare && files.length) {
-                    try { shareBtn.hidden = !navigator.canShare({ files: files.map(function (e) { return e.file; }) }); } catch (e) { shareBtn.hidden = true; }
+                if (shareBtn && navigator.canShare && (files.length || coverPhoto || videoFile)) {
+                    try { shareBtn.hidden = !navigator.canShare({ files: shareFiles() }); } catch (e) { shareBtn.hidden = true; }
                 }
             }
             refresh();
@@ -17434,10 +17625,15 @@
         sendBtn.addEventListener('click', function () {
             if (sending || sendBtn.disabled) return;
             sending = true;
+            videoDropped = false;
             sendBtn.disabled = true;
             status.textContent = 'Sending…';
             fallback.hidden = true;
-            Promise.all(files.map(function (e) { return downscale(e.file); })).then(function (blobs) {
+            var jobs = files.map(function (e) { return downscale(e.file); });
+            if (coverPhoto) jobs.push(downscale(coverPhoto.file));
+            Promise.all(jobs).then(function (blobs) {
+                var coverBlob = null;
+                if (coverPhoto) coverBlob = blobs.pop();
                 try {
                     var form = document.createElement('form');
                     form.method = 'POST';
@@ -17460,6 +17656,25 @@
                     if ((textEl.value || '').trim()) addField('recipe-text', textEl.value.trim());
                     if ((nameEl.value || '').trim()) addField('name', nameEl.value.trim());
                     if ((noteEl.value || '').trim()) addField('note', noteEl.value.trim());
+                    /* The clip rides only if the whole submission stays
+                       under FormSubmit's 10 MB cap; when it can't, the
+                       recipe still sends and the visitor is told the
+                       one step that gets the clip in (chat). */
+                    var photoBytes = blobs.reduce(function (n, b) { return n + (b && b.size ? b.size : 0); }, 0);
+                    var sendVideo = null;
+                    if (videoFile && videoFits) {
+                        if (photoBytes + videoFile.size <= SEND_BUDGET_BYTES) { sendVideo = videoFile; }
+                        else { videoDropped = true; }
+                    }
+                    if (coverPhoto) {
+                        addField('cover', 'Photo attached as the recipe-cover part: ' + (coverPhoto.file.name || 'cover photo'));
+                    } else if (videoFile && videoFits) {
+                        addField('cover', sendVideo
+                            ? 'Video attached as the recipe-cover part: ' + (videoFile.name || 'cover video')
+                            : 'Video picked, but the whole submission passed 10 MB, so it did not ride along — the visitor was told to drop the clip in chat.');
+                    } else if (videoFile) {
+                        addField('cover', 'Video picked, but at ' + fmtSize(videoFile.size) + ' it was too big to send here — the visitor was told to trim it, or drop it in chat.');
+                    }
                     blobs.forEach(function (blob, i) {
                         var photoInput = document.createElement('input');
                         photoInput.type = 'file';
@@ -17475,6 +17690,30 @@
                         photoInput.files = transfer.files;
                         form.appendChild(photoInput);
                     });
+                    if (coverBlob) {
+                        var coverPart = document.createElement('input');
+                        coverPart.type = 'file';
+                        coverPart.name = 'recipe-cover';
+                        var coverFileObj = coverBlob;
+                        try {
+                            if (!(coverBlob instanceof File) || coverBlob.name !== 'recipe-cover.jpg') {
+                                coverFileObj = new File([coverBlob], 'recipe-cover.jpg', { type: coverBlob.type || 'image/jpeg' });
+                            }
+                        } catch (e) { coverFileObj = coverBlob; }
+                        var coverTransfer = new DataTransfer();
+                        coverTransfer.items.add(coverFileObj);
+                        coverPart.files = coverTransfer.files;
+                        form.appendChild(coverPart);
+                    }
+                    if (sendVideo) {
+                        var videoPart = document.createElement('input');
+                        videoPart.type = 'file';
+                        videoPart.name = 'recipe-cover';
+                        var videoTransfer = new DataTransfer();
+                        videoTransfer.items.add(sendVideo);
+                        videoPart.files = videoTransfer.files;
+                        form.appendChild(videoPart);
+                    }
                     panel.appendChild(form);
                     activeForm = form;
                     awaitingSend = true;
@@ -17500,10 +17739,26 @@
                 a.click();
                 a.remove();
             });
+            if (coverPhoto) {
+                var ca = document.createElement('a');
+                ca.href = coverPhoto.url;
+                ca.download = coverPhoto.file.name || 'recipe-cover.jpg';
+                document.body.appendChild(ca);
+                ca.click();
+                ca.remove();
+            }
+            if (videoFile && videoUrl) {
+                var va = document.createElement('a');
+                va.href = videoUrl;
+                va.download = videoFile.name || 'cover-video.mp4';
+                document.body.appendChild(va);
+                va.click();
+                va.remove();
+            }
         });
         if (shareBtn) shareBtn.addEventListener('click', function () {
-            if (!files.length || !navigator.share) return;
-            try { navigator.share({ files: files.map(function (e) { return e.file; }), title: 'Recipe submission' }).catch(function () {}); } catch (e) {}
+            if ((!files.length && !coverPhoto && !videoFile) || !navigator.share) return;
+            try { navigator.share({ files: shareFiles(), title: 'Recipe submission' }).catch(function () {}); } catch (e) {}
         });
         refresh();
         window.__jboRecipeSetEndpoint = function (v) { SUBMIT_ENDPOINT = v || ''; };
@@ -17519,6 +17774,129 @@
             var magBtn = document.getElementById('topSearchBtn');
             if (magBtn && magBtn.getAttribute('aria-expanded') !== 'true') magBtn.click();
         }
+    })();
+    </script>
+    <script>
+    /* Video covers (2026-11-28): a recipe card photo may carry a
+       silent looping clip in data-video-mp4 / data-video-webm on the
+       photo itself. The photo is the poster and stays the layout
+       owner; the clip loads only as its card nears the screen, plays
+       only while the collapsed card is on screen, and fades in over
+       the photo once it is actually playing. Reduced motion or a
+       slow connection never loads a clip at all — the photo alone
+       is the cover there. Workup contract: a submitted clip is
+       trimmed and compressed to spec (≤10 s seamless loop, 720p,
+       MP4 + WebM, poster = the recipe's photo), the two attributes
+       are added to that recipe's photo alongside its files, and the
+       approval presentation shows the playing cover — nothing goes
+       live without Johnny's tap. No card carries a clip yet. */
+    (function () {
+        'use strict';
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        var conn = navigator.connection || {};
+        if (conn.saveData) return;
+        if (conn.effectiveType && /2g/.test(conn.effectiveType)) return;
+        var photos = document.querySelectorAll('img.recipe-card-photo[data-video-mp4]');
+        if (!photos.length || !('IntersectionObserver' in window)) return;
+        var entries = [];
+        function tryPlay(entry) {
+            var wrap = entry.img.closest('.recipe-wrapper');
+            if (!entry.want || document.hidden) return;
+            if (wrap && wrap.classList.contains('expanded')) return;
+            var p = entry.video.play();
+            if (p && p.catch) p.catch(function () {});
+        }
+        /* Play state follows the card's real on-screen rectangle,
+           checked two ways — the observer, and a scroll/resize
+           re-check — so a busy main thread delaying one can never
+           leave a visible card silent or an off-screen one playing. */
+        function rectRatio(entry) {
+            var r = entry.video.getBoundingClientRect();
+            if (!r.width || !r.height) return 0;
+            var iw = Math.max(0, Math.min(r.right, window.innerWidth) - Math.max(r.left, 0));
+            var ih = Math.max(0, Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0));
+            return (iw * ih) / (r.width * r.height);
+        }
+        function recheck(entry) {
+            entry.want = rectRatio(entry) >= 0.2;
+            if (entry.want) tryPlay(entry);
+            else entry.video.pause();
+        }
+        var ticking = false;
+        function recheckAll() {
+            if (ticking) return;
+            ticking = true;
+            requestAnimationFrame(function () {
+                ticking = false;
+                entries.forEach(recheck);
+            });
+        }
+        window.addEventListener('scroll', recheckAll, { passive: true });
+        window.addEventListener('resize', recheckAll);
+        var loadObserver = new IntersectionObserver(function (list) {
+            list.forEach(function (item) {
+                if (!item.isIntersecting) return;
+                var entry = item.target.__jboVideoEntry;
+                if (entry && !entry.loaded) {
+                    entry.loaded = true;
+                    entry.video.load();
+                    recheck(entry);
+                }
+                loadObserver.unobserve(item.target);
+            });
+        }, { rootMargin: '600px 0px' });
+        var playObserver = new IntersectionObserver(function (list) {
+            list.forEach(function (item) {
+                var entry = item.target.__jboVideoEntry;
+                if (!entry) return;
+                entry.want = item.isIntersecting;
+                if (entry.want) tryPlay(entry);
+                else entry.video.pause();
+            });
+        }, { threshold: 0.2 });
+        photos.forEach(function (img) {
+            var video = document.createElement('video');
+            video.className = 'recipe-card-video';
+            video.muted = true;
+            video.loop = true;
+            video.playsInline = true;
+            video.setAttribute('muted', '');
+            video.setAttribute('playsinline', '');
+            video.setAttribute('aria-hidden', 'true');
+            video.tabIndex = -1;
+            video.preload = 'none';
+            if (img.getAttribute('src')) video.poster = img.getAttribute('src');
+            var webm = img.getAttribute('data-video-webm');
+            if (webm) {
+                var s1 = document.createElement('source');
+                s1.src = webm; s1.type = 'video/webm';
+                video.appendChild(s1);
+            }
+            var s2 = document.createElement('source');
+            s2.src = img.getAttribute('data-video-mp4'); s2.type = 'video/mp4';
+            video.appendChild(s2);
+            img.parentNode.insertBefore(video, img.nextSibling);
+            var entry = { img: img, video: video, loaded: false, want: false };
+            video.__jboVideoEntry = entry;
+            video.addEventListener('playing', function () { video.classList.add('is-playing'); });
+            video.addEventListener('pause', function () { video.classList.remove('is-playing'); });
+            var wrap = img.closest('.recipe-wrapper');
+            if (wrap && 'MutationObserver' in window) {
+                new MutationObserver(function () {
+                    if (wrap.classList.contains('expanded')) video.pause();
+                    else tryPlay(entry);
+                }).observe(wrap, { attributes: true, attributeFilter: ['class'] });
+            }
+            entries.push(entry);
+            loadObserver.observe(video);
+            playObserver.observe(video);
+        });
+        document.addEventListener('visibilitychange', function () {
+            entries.forEach(function (entry) {
+                if (document.hidden) entry.video.pause();
+                else tryPlay(entry);
+            });
+        });
     })();
     </script>
 </body>
