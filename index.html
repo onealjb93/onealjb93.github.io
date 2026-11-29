@@ -281,6 +281,11 @@
         .btc-pick-opt { display: block; width: 100%; min-height: 44px; padding: 0.55rem 0.6rem; border: none; border-radius: 8px; background: none; color: var(--text-color); font: inherit; font-size: 0.95rem; text-align: left; cursor: pointer; }
         .btc-pick-opt:hover, .btc-pick-opt:focus-visible { background: var(--badge-bg); }
         .btc-pick-opt.active { background: var(--badge-bg); font-weight: 700; }
+        /* Exit sweep (2026-11-28): the picker's own labeled Close row —
+           deliberately NOT a .btc-pick-opt, so the option wiring never
+           treats it as a chart view. */
+        .btc-pick-close { display: block; width: 100%; min-height: 44px; margin-top: 0.35rem; padding: 0.55rem 0.6rem; border: none; border-top: 1px solid var(--border-color); border-radius: 8px; background: none; color: var(--text-color); font: inherit; font-size: 0.95rem; text-align: left; cursor: pointer; }
+        .btc-pick-close:hover, .btc-pick-close:focus-visible { background: var(--badge-bg); }
     #btc-view-anim { overflow: hidden; }
     /* One left edge (2026-11-22, ported from bitcoin.html):
        the picker bar and the chart stage inset to the card's
@@ -1447,6 +1452,10 @@
     .jbo-pop[hidden] { display: none; }
     .jbo-pop img { width: 64px; height: auto; border-radius: 4px; float: left; margin: 2px 10px 6px 0; }
     .jbo-pop .jbo-pop-t { display: block; color: var(--tink); font-weight: 600; margin-bottom: 4px; }
+    /* Exit sweep (2026-11-28): the popover's own 44px ✕, floated to
+       its top-right corner by fill() on every show. */
+    .jbo-pop-close { float: right; width: 44px; height: 44px; margin: -8px -10px 4px 8px; border: none; border-radius: 50%; background: none; color: inherit; font-size: 1.05rem; line-height: 1; cursor: pointer; }
+    .jbo-pop-close:hover { background: var(--hover-bg); }
 
     /* Logo intro scroll hint: a quiet "Scroll to start" under the centred
        JBO mark while the intro waits for its first scroll. Absolutely
@@ -2307,6 +2316,7 @@
                 <button type="button" class="btc-pick-opt" data-view="mayer" role="option" aria-selected="false">Mayer Multiple</button>
                 <button type="button" class="btc-pick-opt" data-view="mvrv" role="option" aria-selected="false">MVRV Z-Score</button>
                 <button type="button" class="btc-pick-opt" data-view="spiral" role="option" aria-selected="false">Bitcoin Spiral</button>
+                <button type="button" class="btc-pick-close" id="btcPickClose">✕ Close</button>
             </div>
             <button type="button" class="btc-ovl-switch" id="btcOvlBtn" role="switch" aria-checked="true" aria-label="Johnny’s ₿ Indicator overlay" title="Turn Johnny’s ₿ Indicator overlay on or off"><span class="btc-ovl-label" aria-hidden="true">Johnny’s ₿ Indicator overlay</span><span class="btc-switch-track" aria-hidden="true"><span class="btc-switch-knob"></span></span></button>
             <div class="chip-row" id="btcRanges" role="group" aria-label="Chart range">
@@ -10296,6 +10306,8 @@ window.BTC_FINE = (function () {
         }
 
         face.addEventListener('click', function () { setOpen(!open); });
+        var pickClose = document.getElementById('btcPickClose');
+        if (pickClose) pickClose.addEventListener('click', function () { setOpen(false); if (face.focus) face.focus(); });
         opts.forEach(function (b) {
             b.addEventListener('click', function () {
                 var v = b.getAttribute('data-view');
@@ -10754,6 +10766,13 @@ window.BTC_FINE = (function () {
             if (img) html += '<img src="' + img.getAttribute('src') + '" alt="">';
             if (link) html += '<span class="jbo-pop-t">' + link.textContent + '</span>';
             pop.innerHTML = html;
+            var closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'jbo-pop-close';
+            closeBtn.textContent = '✕';
+            closeBtn.setAttribute('aria-label', 'Close overview');
+            closeBtn.addEventListener('click', function (e) { e.stopPropagation(); hide(); xClosed = true; });
+            pop.insertBefore(closeBtn, pop.firstChild);
             pop.appendChild(document.createTextNode(row.getAttribute('data-pop')));
         }
         function place(row) {
@@ -10772,9 +10791,23 @@ window.BTC_FINE = (function () {
             fill(row); place(row);
         }
         function hide() { pop.hidden = true; current = null; pinned = false; }
+        /* Exit sweep (2026-11-28): leaving the row no longer hides
+           the popover instantly — a short grace lets the pointer
+           cross the gap onto the popover itself, so its own ✕ can
+           actually be reached and clicked. Entering the popover
+           cancels the pending hide; leaving it re-arms it. */
+        var hideTimer = null;
+        var xClosed = false;
+        function scheduleHide() {
+            if (pinned) return;
+            clearTimeout(hideTimer);
+            hideTimer = setTimeout(function () { if (!pinned) hide(); }, 150);
+        }
+        pop.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
+        pop.addEventListener('mouseleave', scheduleHide);
         document.querySelectorAll('.bk-row[data-pop], .pod-row[data-pop]').forEach(function (row) {
-            row.addEventListener('mouseenter', function () { if (!pinned) show(row, false); });
-            row.addEventListener('mouseleave', function () { if (!pinned) hide(); });
+            row.addEventListener('mouseenter', function () { if (!pinned && !xClosed) { clearTimeout(hideTimer); show(row, false); } });
+            row.addEventListener('mouseleave', function () { xClosed = false; scheduleHide(); });
             row.addEventListener('click', function (e) {
                 if (e.target.closest('a')) return; /* let links work */
                 if (current === row && !pop.hidden) { hide(); } else { show(row, true); }
