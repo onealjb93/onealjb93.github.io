@@ -62,6 +62,28 @@ let vpGlassMat, ipadScreenMat, freqScreenMat, thrScreenMat;
 let flameMats = [], washMat, shimmerMat, discShadow, kartShadow, starShadow;
 let roomReadyFired = false;
 
+/* THE HOST HANDSHAKE (restored 2026-11-28, swap incident): the host's
+   contract — the one the photo build honoured — is that the module
+   signals readiness from its OWN load path; the host answers with
+   showRoom, which is the only place setHostActive(true) is granted.
+   This build first moved the signal inside tick(), below the
+   hostActive gate: the host waited for ready, the module waited for
+   active — a circular wait that left the live room black on every
+   engine (the gates never saw it: with no __roomHost present the
+   module activates itself, so the harness always ran the ungated
+   path). signalReady is fire-once and independent of hostActive;
+   the timer is the photo build's never-trap guarantee — if the GLB
+   stalls, the veil still lifts and the host activates the module,
+   which renders whatever has arrived when it arrives. */
+let readySignalled = false;
+function signalReady() {
+  if (readySignalled) return;
+  readySignalled = true;
+  window.__roomReady = true;
+  if (window.__roomHost && window.__roomHost.roomReady) window.__roomHost.roomReady();
+}
+setTimeout(signalReady, 8000);
+
 function radialTex(inner, outer) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -299,6 +321,12 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
   if (fireLight && A.FireAnchor) fireLight.position.copy(A.FireAnchor).add(new THREE.Vector3(0, 0.3, 0.4));
   setParked(parkedCraft);
   window.__roomStats.loadMs = Math.round(performance.now() - t0);
+  /* signal from the load path, not from tick (see THE HOST HANDSHAKE
+     above): render the first frame here so the host's veil lifts off
+     the finished room, exactly as the host's boot comment promises */
+  applyLook();
+  renderer.render(scene, camera);
+  signalReady();
 }, undefined, err => window.__roomStats.errors.push('GLB: ' + String(err && err.message || err)));
 
 /* ---------------- view, stations, look ---------------- */
@@ -857,8 +885,7 @@ function tick(now) {
   if (fpsT > 1000) { window.__roomStats.fps = Math.round(1000 / (fpsAcc / fpsN)); fpsAcc = 0; fpsN = 0; fpsT = 0; }
   if (!roomReadyFired && A.AnchorDisc) {
     roomReadyFired = true;
-    window.__roomReady = true;
-    if (window.__roomHost && window.__roomHost.roomReady) window.__roomHost.roomReady();
+    signalReady();
     /* harness params for the gates */
     if (params.get('craft') === 'starman') setParked('starman');
     if (params.has('look')) look.x = parseFloat(params.get('look')) || 0;
