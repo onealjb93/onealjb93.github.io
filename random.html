@@ -440,6 +440,15 @@ html.jv-framed body { padding-top: 0 !important; }
            arbitration's scroll verdict releases the lock at the
            moment it hands the gesture to the page. */
         html.jv-deck-lock, html.jv-deck-lock body { overflow: hidden !important; }
+        /* Caption clones (transition truth, 2026-11-28): a waiting
+           card's caption, built by the swipe script as a
+           non-interactive twin of the section's .gen-info (same
+           classes, same content, same width — same height), rides
+           with its face so a card's words are never separated
+           from its photo mid-flight. Positioned by the script
+           over the real caption's box; shown only while a drag
+           or a flight owns the strip. */
+        .jv-capclone { position: absolute; margin: 0; pointer-events: none; }
         @media (prefers-reduced-motion: reduce) {
             .rg-swipe-fly, .rg-swipe-settle, .rg-swipe-land { transition: none !important; }
         }
@@ -2990,6 +2999,9 @@ html.jv-framed body { padding-top: 0 !important; }
             var h = nh || img.naturalHeight;
             if (sec.classList.contains('deep-open') || img.hidden || !w || !h || rgRailLayout()) {
                 img.style.height = '';
+                // A deep-open pin owns the stage height; any other
+                // stand-down also releases a portrait growth.
+                if (!sec.classList.contains('deep-open')) { clearStageGrow(sec); }
                 return;
             }
             // FIXED FRAME (2026-11-21): the stage is one fixed
@@ -3001,7 +3013,68 @@ html.jv-framed body { padding-top: 0 !important; }
             // runs (via markCapped) and reads the frame's constant
             // height as the photo's height.
             img.style.height = '';
+            fitStagePortrait(prefix, sec, w, h);
             if (window.__rgMarkCapped) { setTimeout(window.__rgMarkCapped, 0); }
+        }
+        function clearStageGrow(sec) {
+            var stg = sec ? sec.querySelector('.gen-stage') : null;
+            if (stg) { stg.style.height = ''; stg.style.flex = ''; stg.style.width = ''; }
+        }
+        // PORTRAIT FILL (transition truth, 2026-11-28): the fixed
+        // frame is a landscape box, and the photo inside it is
+        // width:100% / height:auto / max-height:100% — so a
+        // portrait photo, whose height at full width exceeds the
+        // frame, is squeezed by width until it fits the height:
+        // it rendered at barely half the deck's width, centred
+        // in black bars (Johnny's Saturn, whipray, hippo). The
+        // frame now grows for a portrait card — up to the
+        // photo's natural height at full width, capped at 80% of
+        // the viewport — so the photo presents at full deck
+        // width, subject whole, exactly as the viewer shows it.
+        // The growth lands in the same task as the commit (no
+        // height animation: the swap stays atomic), and fitInfo
+        // — which runs off this call — reads the grown frame as
+        // the photo's height and tucks the caption's facts to
+        // keep the card inside the sealed frame, the same trade
+        // it already makes for tall photos. Landscape cards
+        // clear any growth a portrait predecessor left. The
+        // Deep Overview pin, the rail layouts, the websites
+        // section (its fit pass never tucks), the fullscreen
+        // theatre and the short-landscape carve-out keep their
+        // own geometry untouched.
+        function fitStagePortrait(prefix, sec, w, h) {
+            var stg = sec.querySelector('.gen-stage');
+            if (!stg) { return; }
+            var block = document.getElementById('gen-block');
+            if (prefix === 'websites' ||
+                window.matchMedia('(max-height: 560px) and (min-width: 640px)').matches ||
+                (block && (block.classList.contains('gen-block-fs') ||
+                    document.fullscreenElement === block ||
+                    document.webkitFullscreenElement === block))) {
+                clearStageGrow(sec);
+                return;
+            }
+            // Measure the frame's own share with any growth a
+            // previous card left behind released first.
+            stg.style.height = ''; stg.style.flex = ''; stg.style.width = '';
+            var baseH = stg.clientHeight;
+            var baseW = stg.clientWidth;
+            var natH = baseW * (h / w);
+            if (natH > baseH + 2) {
+                var target = Math.min(natH, Math.round(window.innerHeight * 0.8));
+                if (target > baseH + 2) {
+                    // The stage carries aspect-ratio: 3/2 — an
+                    // inline height alone would drag the WIDTH
+                    // along the ratio and burst the deck sideways
+                    // (measured in the gate: a 342px height made a
+                    // 513px stage in a 391px body). The width is
+                    // therefore pinned at the frame's own width in
+                    // the same style write.
+                    stg.style.flex = 'none';
+                    stg.style.width = baseW + 'px';
+                    stg.style.height = target + 'px';
+                }
+            }
         }
         window.addEventListener('resize', function () {
             ['animals', 'art', 'arch', 'space', 'quotes', 'engineering', 'websites', 'scifi'].forEach(function (p) { capStageImg(p); });
@@ -4448,6 +4521,7 @@ html.jv-framed body { padding-top: 0 !important; }
         // position belong to the strip layout, not the painting.
         function paintCard(els, e, fs) {
             if (!els || !els.img) { return; }
+            paintCap(els, e);
             if (!e) { els.img.hidden = true; els.quote.hidden = true; return; }
             if (e.quote) {
                 els.img.hidden = true;
@@ -4496,7 +4570,18 @@ html.jv-framed body { padding-top: 0 !important; }
         // bitmap is on the device, and caption + photo commit in
         // one task, the frame the card lands.
         window.__rgFaceBitmap = function (prefix, url) {
-            var cands = [behind[prefix], prevEls[prefix], fsBehind, fsPrev];
+            // TRANSITION TRUTH (2026-11-28): the candidates are
+            // EVERY waiting face, not just this pool's — after a
+            // cross-pool slide, the rolled entry's decoded bitmap
+            // sits in the GESTURED section's trailing face, and
+            // missing it sent the commit down a fresh loader path
+            // while the section had already switched (the new
+            // photo standing under the old card's words for a
+            // visible beat on LTE). The bitmap is on the device;
+            // find it wherever it is painted.
+            var cands = [fsBehind, fsPrev];
+            for (var bk in behind) { cands.push(behind[bk]); }
+            for (var pk in prevEls) { cands.push(prevEls[pk]); }
             for (var i = 0; i < cands.length; i++) {
                 var p = cands[i];
                 // Decoded (the decode() promise landed) or simply
@@ -4599,6 +4684,7 @@ html.jv-framed body { padding-top: 0 !important; }
             var R = behind[prefix], L = prevEls[prefix];
             if (R) { setX(R.img, step + dx); setX(R.quote, step + dx); setPairVis(R, ''); }
             if (L) { setX(L.img, -step + dx); setX(L.quote, -step + dx); setPairVis(L, ''); }
+            layoutCapsStrip(prefix, dx);
         }
         function layoutFsStrip(dx) {
             var step = stepPx(fsFace());
@@ -4636,11 +4722,197 @@ html.jv-framed body { padding-top: 0 !important; }
             if (trail) { setPairXY(trail, tx - ux * sep, ty - uy * sep); }
             setPairVis(R, trail === R ? '' : 'hidden');
             setPairVis(L, trail === L ? '' : 'hidden');
+            if (!isFs) { layoutCapsDrag(prefix, tx, ty, trailSide); }
         }
+        // THE CAPTION RIDES ITS CARD (transition truth,
+        // 2026-11-28): until now the strip's faces carried only
+        // the photo (or the quote), while the caption — name,
+        // gist, facts, credit — sat in the section's .gen-info
+        // block and swapped at commit time, on its own clock.
+        // Every transition defect in Johnny's recording lives in
+        // the gap between those clocks: the incoming photo
+        // standing under the outgoing card's words, two cards'
+        // texts in one box, a caption committed over a photo
+        // still black. The caption now belongs to the face: the
+        // real .gen-info translates with the dealt face, and
+        // each waiting pair carries a faithful caption clone
+        // (buildCaps, below) that translates with its face: in a
+        // strip flight at the caption track's own step (caption
+        // width + GAP — the clone boxes therefore never overlap;
+        // the clone trails its photo by at most the peek width
+        // mid-flight and is exact at rest), and in a drag or a
+        // throw along the face's own 2D vector, with the
+        // caption's box in the face's separation formula.
+        // Nothing outside the moving
+        // units changes during a flight, and the commit still
+        // swaps the real block's content in the same task as
+        // the photo — under a clone that already shows the same
+        // words, so the swap itself is invisible. The track
+        // stands down where the caption must not travel: the
+        // rail layouts (the caption is a side column there) and
+        // the Deep Overview reading state.
+        var capEls = {};
+        function capSuppressed(prefix) {
+            if (rgRailLayout()) { return true; }
+            var sec = document.getElementById('gen-' + prefix);
+            return !!(sec && sec.classList.contains('deep-open'));
+        }
+        function buildCaps(prefix, sec) {
+            var info = document.getElementById(prefix + '-info');
+            var body = sec ? sec.querySelector('.gen-body') : null;
+            if (!info || !body || capEls[prefix]) { return; }
+            var srcP = info.querySelector('.gen-source');
+            var label = '';
+            if (srcP && srcP.childNodes.length && srcP.childNodes[0].nodeType === 3) {
+                label = srcP.childNodes[0].textContent;
+            }
+            function makeCap() {
+                var cap = document.createElement('div');
+                cap.className = 'gen-info jv-capclone';
+                cap.setAttribute('aria-hidden', 'true');
+                cap.style.display = 'none';
+                var names = document.createElement('span');
+                names.className = 'gen-cap-names';
+                var nm = document.createElement('p'); nm.className = 'gen-name';
+                var sb = document.createElement('p'); sb.className = 'gen-sub';
+                names.appendChild(nm); names.appendChild(sb);
+                var ov = document.createElement('p'); ov.className = 'gen-overview';
+                var det = document.createElement('ul'); det.className = 'gen-details';
+                var deep = document.createElement('div');
+                deep.className = 'gen-deep';
+                var summ = document.createElement('div');
+                summ.className = 'gen-deep-summary';
+                summ.innerHTML = '<span class="gen-chev">&#9656;</span> Deep Overview';
+                deep.appendChild(summ);
+                var src = document.createElement('p'); src.className = 'gen-source';
+                var lab = document.createElement('span'); lab.textContent = label;
+                var val = document.createElement('span');
+                src.appendChild(lab); src.appendChild(val);
+                cap.appendChild(names); cap.appendChild(ov); cap.appendChild(det);
+                cap.appendChild(deep); cap.appendChild(src);
+                body.appendChild(cap);
+                return { root: cap, name: nm, sub: sb, ov: ov, det: det, src: val };
+            }
+            var cb = makeCap(), cp = makeCap();
+            capEls[prefix] = { main: info, behind: cb.root, prev: cp.root };
+            behind[prefix].cap = cb; prevEls[prefix].cap = cp;
+            behind[prefix].capPool = prefix; prevEls[prefix].capPool = prefix;
+        }
+        function paintCap(els, e) {
+            var c = els && els.cap;
+            if (!c) { return; }
+            if (!e) {
+                c.name.textContent = ''; c.sub.textContent = ''; c.ov.textContent = '';
+                c.det.innerHTML = ''; c.src.textContent = '';
+                return;
+            }
+            c.name.textContent = e.name || '';
+            if (els.capPool === 'animals') { c.sub.innerHTML = '<em>' + (e.sub || '') + '</em>'; }
+            else { c.sub.textContent = e.sub || ''; }
+            c.ov.textContent = e.overview || '';
+            c.det.innerHTML = '';
+            (e.details || []).forEach(function (d) {
+                var li = document.createElement('li');
+                li.textContent = d;
+                c.det.appendChild(li);
+            });
+            c.src.textContent = e.credit || (els.capPool === 'scifi' ? '' : 'Wikimedia Commons');
+        }
+        function capStepPx(prefix) {
+            var c = capEls[prefix];
+            return (c && c.main) ? (c.main.offsetWidth + GAP) : 0;
+        }
+        function placeCaps(prefix) {
+            var c = capEls[prefix];
+            if (!c || !c.main) { return; }
+            [c.behind, c.prev].forEach(function (cap) {
+                if (!cap) { return; }
+                cap.style.left = c.main.offsetLeft + 'px';
+                cap.style.top = c.main.offsetTop + 'px';
+                cap.style.width = c.main.offsetWidth + 'px';
+            });
+        }
+        function layoutCapsStrip(prefix, dx) {
+            var c = capEls[prefix];
+            if (!c || !c.main || capSuppressed(prefix)) { return; }
+            var step = capStepPx(prefix);
+            setX(c.main, dx);
+            if (c.behind) { setX(c.behind, step + dx); }
+            if (c.prev) { setX(c.prev, -step + dx); }
+        }
+        function layoutCapsRest(prefix) {
+            var c = capEls[prefix];
+            if (!c) { return; }
+            if (c.main) { c.main.style.transform = ''; }
+            [c.behind, c.prev].forEach(function (cap) {
+                if (cap) { cap.style.display = 'none'; cap.style.transform = ''; }
+            });
+        }
+        function layoutCapsDrag(prefix, tx, ty, trailSide) {
+            var c = capEls[prefix];
+            if (!c || !c.main || capSuppressed(prefix)) { return; }
+            // The caption follows the finger in 2D, exactly as
+            // its face does (layoutDrag's own geometry, with the
+            // caption's box in place of the face's): the unit is
+            // indivisible in every direction, not just sideways.
+            setXY(c.main, tx, ty);
+            var trail = trailSide === 'back' ? c.prev : (trailSide === 'fwd' ? c.behind : null);
+            var mag = Math.hypot(tx, ty);
+            var ux = mag > 0.001 ? tx / mag : 1;
+            var uy = mag > 0.001 ? ty / mag : 0;
+            [c.behind, c.prev].forEach(function (cap) {
+                if (!cap) { return; }
+                if (cap === trail) {
+                    // The separation is measured with the TRAIL
+                    // caption's own box: caption heights differ
+                    // per card (a card with more fact lines is
+                    // taller), and a separation borrowed from the
+                    // main caption's height would let a taller
+                    // incoming caption's box overlap the held
+                    // card's on a vertical or diagonal drag. The
+                    // clone is displayed BEFORE it is measured —
+                    // a display:none box measures 0, and the first
+                    // gate run caught the separation collapsing to
+                    // the bare GAP (the incoming caption sitting
+                    // on the held card's, 8px off, in drags only).
+                    cap.style.display = '';
+                    var sep = Math.abs(ux) * cap.offsetWidth + Math.abs(uy) * cap.offsetHeight + GAP;
+                    setXY(cap, tx - ux * sep, ty - uy * sep);
+                } else { cap.style.display = 'none'; }
+            });
+        }
+        function capShow(prefix, which) {
+            var c = capEls[prefix];
+            if (!c || capSuppressed(prefix)) { return; }
+            var cap = which === 'behind' ? c.behind : c.prev;
+            if (cap) { cap.style.display = ''; }
+        }
+        function capThrow(prefix, dir, ux, uy, fromX, fromY, exit) {
+            var c = capEls[prefix];
+            if (!c || !c.main || capSuppressed(prefix)) { return; }
+            // The outgoing caption exits along the throw's own
+            // vector, from the release point — the face's exact
+            // motion. The incoming caption lands at centre in
+            // this same task, exactly as its face does
+            // (throwStep sets the incoming pair to 0,0 at flight
+            // start; the first filmstrip caught the clone still
+            // travelling from its drag offset while its photo
+            // already sat centred — the unit must land together).
+            // The commit then swaps the real caption's words in
+            // under the clone, in one task, invisibly.
+            setXY(c.main, fromX + ux * exit, fromY + uy * exit);
+            var trail = dir > 0 ? c.behind : c.prev;
+            var other = dir > 0 ? c.prev : c.behind;
+            if (trail) { trail.style.display = ''; setXY(trail, 0, 0); }
+            if (other) { other.style.display = 'none'; }
+        }
+
         function facesFor(isFs, prefix) {
             if (isFs) { return [fsFace(), fsBehind.img, fsBehind.quote, fsPrev.img, fsPrev.quote]; }
             var R = behind[prefix], L = prevEls[prefix];
-            return [faceOf(prefix), R && R.img, R && R.quote, L && L.img, L && L.quote];
+            var c = capEls[prefix];
+            return [faceOf(prefix), R && R.img, R && R.quote, L && L.img, L && L.quote,
+                c && c.main, c && c.behind, c && c.prev];
         }
 
         // Repaint a stage's neighbours from the album's state and
@@ -4657,6 +4929,8 @@ html.jv-framed body { padding-top: 0 !important; }
             paintCard(prevEls[prefix], state.back, false);
             sec.classList.toggle('jv-solo', !state.fwd);
             layoutStrip(prefix, 0);
+            placeCaps(prefix);
+            layoutCapsRest(prefix);
             predecodeNextNext(prefix);
             refreshFsNeighbours();
         }
@@ -4795,6 +5069,7 @@ html.jv-framed body { padding-top: 0 !important; }
             pQuote.appendChild(pf);
             stage.insertBefore(pQuote, stage.firstChild);
             prevEls[prefix] = { img: pImg, quote: pQuote, text: pq, attrib: pf };
+            buildCaps(prefix, sec);
         });
         (function () {
             var ov = document.getElementById('gen-fs');
@@ -5020,6 +5295,7 @@ html.jv-framed body { padding-top: 0 !important; }
             // flight's first frame, exactly as a throw's does
             // (feel fix, 2026-11-28 — no dissolve on any path).
             if (inc) { [inc.img, inc.quote].forEach(function (el) { if (el) { el.classList.add('rg-swipe-incoming'); } }); }
+            if (!isFs) { capShow(prefix, dir > 0 ? 'behind' : 'prev'); }
             if (isFs) { layoutFsStrip(dir > 0 ? -step : step); } else { layoutStrip(prefix, dir > 0 ? -step : step); }
             var faceEl = isFs ? fsFace() : faceOf(prefix);
             fireOnArrive(faceEl, pairFace(inc), 450, function () {
@@ -5030,6 +5306,11 @@ html.jv-framed body { padding-top: 0 !important; }
                     restStripNow(isFs, prefix, faces, faceEl);
                 }
             });
+            }, function () {
+                // The incoming card's decode never landed: the
+                // step is abandoned undealt — the strip never
+                // moved, so only the busy flag clears.
+                if (isFs) { fsBusy = false; } else { stripBusy[prefix] = false; }
             });
         }
 
@@ -5097,6 +5378,7 @@ html.jv-framed body { padding-top: 0 !important; }
             }
             setPairVis(other, 'hidden');
             setXY(face, fromX + ux * exit, fromY + uy * exit);
+            if (!isFs) { capThrow(prefix, dir, ux, uy, fromX, fromY, exit); }
             fireOnArrive(face, pairFace(trail), flyMs + 150, function () {
                 var cancel = settlePoll(isFs, prefix, beforeMap, faces, face);
                 fireStep(isFs, prefix, dir);
@@ -5107,6 +5389,12 @@ html.jv-framed body { padding-top: 0 !important; }
                     restStripNow(isFs, prefix, faces, face);
                 }
             });
+            }, function () {
+                // The incoming card's decode never landed: the
+                // throw is abandoned undealt and the strip
+                // settles home on the current card, whole.
+                if (isFs) { fsBusy = false; } else { stripBusy[prefix] = false; }
+                settleStrip(isFs, prefix);
             });
         }
 
@@ -5118,6 +5406,7 @@ html.jv-framed body { padding-top: 0 !important; }
             if (isFs) { layoutFsStrip(0); } else { layoutStrip(prefix, 0); }
             setTimeout(function () {
                 faces.forEach(function (el) { if (el) { el.classList.remove('rg-swipe-settle'); } });
+                if (!isFs) { layoutCapsRest(prefix); }
             }, 300);
         }
 
@@ -5139,12 +5428,24 @@ html.jv-framed body { padding-top: 0 !important; }
         // starts the moment the current card is dealt, a whole
         // dwell before any throw), and raced against a 300ms
         // cap so a pathological image can never trap a flight.
-        function whenCardReady(els, fn) {
+        function whenCardReady(els, fn, onTimeout) {
             if (!els || !els.img || els.img.hidden || !els.ready || els.readyDone) { fn(); return; }
             var done = false;
             function go() { if (!done) { done = true; fn(); } }
             els.ready.then(go, go);
-            setTimeout(go, 300);
+            // TRANSITION TRUTH (2026-11-28): the 300ms race that
+            // stood here let a flight start toward a card whose
+            // decode was still pending — on LTE the incoming face
+            // glided in black while its caption committed on
+            // arrival (Johnny's orangutan). A flight now waits
+            // for the decode itself. Only a pathological hang
+            // (2.5s) gives up, and giving up abandons the step
+            // undealt through onTimeout — never a blank flight.
+            setTimeout(function () {
+                if (done) { return; }
+                done = true;
+                if (onTimeout) { onTimeout(); }
+            }, 2500);
         }
 
         function fireOnLand(face, ms, fn) {
@@ -5480,23 +5781,22 @@ html.jv-framed body { padding-top: 0 !important; }
             // never arbitrates: a mouse drag is a card drag
             // from its first move.
             function arbitrate(y) {
-                if (opt.isFs) { g.mode = 'card'; return; }
-                var adx = Math.abs(g.dx), ady = Math.abs(g.dy);
-                if (ady <= V_AXIS * adx) { g.mode = 'card'; return; }
-                var vvel = Math.abs(trailVel(g, g.x0 + g.dx, y).vy);
-                if (g.state.fwd && vvel >= FLICK_VEL_V) {
-                    g.mode = 'vflick';
-                    markSwiped();
-                    throwStep(opt.isFs, g.prefix, 1, 0, g.dy < 0 ? -1 : 1, g.state, g.plain, g.tx || 0, g.ty || 0, vvel);
-                    return;
-                }
-                if (ady >= SCROLL_DIST) {
-                    g.mode = 'scroll';
-                    unlockDeckScroll(); // the handoff: the page scrolls from here, never before it
-                    if (!g.plain) { settleStrip(opt.isFs, g.prefix); }
-                    window.scrollBy(0, -g.dy);
-                    g.lastY = y;
-                }
+                // TRANSITION TRUTH (2026-11-28, Johnny's steering):
+                // the inline deck arbitrates exactly like the
+                // viewer — a gesture that begins on the card
+                // belongs to the card in EVERY direction, from the
+                // first move. The inline-only verdicts that stood
+                // here are gone: no 'scroll' reclassification at
+                // 56px of vertical travel (the card was ripped
+                // away mid-drag and the page lurched under it —
+                // his "doesn't work going up and down and
+                // diagonal"), no mid-gesture vertical flick. The
+                // card rides the finger free-form while the
+                // gesture runs, and finish() decides the release
+                // from the whole vector — the viewer's own path,
+                // shared verbatim. Page scroll stays native
+                // everywhere a gesture does not begin on the card.
+                g.mode = 'card'; return;
             }
             // One move, from either stream: the pointer stream
             // (mouse, pen, and any pointer the touch stream did
