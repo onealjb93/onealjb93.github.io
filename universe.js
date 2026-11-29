@@ -896,7 +896,8 @@ export function initUniverse(stage) {
                 speedPc: speedPc(), starCount: data ? data.starCount : 0,
                 galCount: data ? data.galCount : 0,
                 nearest: nearestName, tourShot: tour.index,
-                lockOn: lockState.on, lockName: lockState.on ? lockState.name : ''
+                lockOn: lockState.on, lockName: lockState.on ? lockState.name : '',
+                rollDeg: +(roll * 180 / Math.PI).toFixed(2), levelling: !!levelAnim
             };
         }
     };
@@ -938,6 +939,22 @@ export function initUniverse(stage) {
     var labelsOn = true;
     var nearestName = '', nearestDist = Infinity, nearestBi = -1;
     var flyAnim = null;        /* jump-to flight */
+    /* ROLL + LEVEL (Johnny, 2026-11-28): the third attitude axis.
+       His flight recording showed the craft banked ~45 degrees
+       against Earth's surface on close passes with no way to
+       flatten out: the view's up was always galactic north, so a
+       planet's ground sat diagonal whenever local down was not
+       galactic down. roll is a persistent scalar beside yaw/pitch:
+       applyView banks the camera about its own forward axis by
+       roll after the usual lookAt, so it composes with every
+       existing mover (drag, spin, jumps, the tour) instead of
+       fighting them, and releasing a roll hold keeps the attitude.
+       levelAnim is the one-tap Level settle (see startLevel). */
+    var roll = 0;              /* bank about the forward axis, radians; + banks right */
+    var rollVel = 0;           /* eased roll rate (rad/s) while a hold is down */
+    var rollHold = 0;          /* -1 roll left, 0 none, +1 roll right */
+    var levelAnim = null;      /* { q0, q1, t, dur } quaternion settle in flight */
+    var ROLL_RATE = 1.0;       /* rad/s at full hold — a deliberate bank, not a spin */
     var tour = { on: false, index: 0, t: 0, dwell: 0, keys: [] };
     var markedName = '';       /* the last jump-to target — the place the marked-object caption claims */
     var captionClaim = null;   /* what the caption currently claims: null | {kind:'earth'} | {kind:'object', name} */
@@ -1043,6 +1060,8 @@ export function initUniverse(stage) {
     }
     function uploadsQueued() { return upLanes[0].length + upLanes[1].length + upLanes[2].length; }
     var tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpM = new THREE.Matrix4();
+    var rollQ = new THREE.Quaternion();   /* ROLL: the bank rotation applyView premultiplies */
+    var attV = new THREE.Vector3(), attV2 = new THREE.Vector3(), attQ = new THREE.Quaternion();   /* attitude sync temps */
 
     function speedPc() {
         return Math.pow(10, -2.7 + speedT * 8.3);   /* 0.002 .. 400,000 pc/s */
@@ -4074,7 +4093,7 @@ export function initUniverse(stage) {
         camera = new THREE.PerspectiveCamera(55, 1, 0.0001, 3e9);
         camera.up.copy(GAL_NORTH);
         buildShipRig();
-        buildCraftToggle(); buildLockButton();
+        buildCraftToggle(); buildLockButton(); buildRollControls();
 
         /* stars */
         var sg = new THREE.BufferGeometry();
@@ -4384,13 +4403,142 @@ export function initUniverse(stage) {
         var f = forwardVec();
         tmpM.lookAt(new THREE.Vector3(0, 0, 0), f, GAL_NORTH);
         camera.quaternion.setFromRotationMatrix(tmpM);
+        if (roll) {
+            /* bank about the forward axis itself: the forward is
+               unchanged, the up rotates — the horizon tilts */
+            rollQ.setFromAxisAngle(f, roll);
+            camera.quaternion.premultiply(rollQ);
+        }
         camera.position.copy(camPos);
+    }
+    /* Decompose the camera's live quaternion back into yaw/pitch/
+       roll, so a mover that works in quaternions (the Level settle)
+       can hand control back to the scalar model with no visible
+       step. Mirrors setViewFromTarget's yaw/pitch sync and adds the
+       bank: the signed angle about the forward axis between the
+       un-banked lookAt's up and the camera's actual up. Verified
+       numerically against applyView (round-trip error ~1e-6 deg). */
+    function syncAttitudeFromCamera() {
+        var f = attV.set(0, 0, -1).applyQuaternion(camera.quaternion);
+        pitch = Math.asin(Math.max(-1, Math.min(1, f.dot(GAL_NORTH))));
+        var fx = f.clone().sub(GAL_NORTH.clone().multiplyScalar(Math.sin(pitch)));
+        if (fx.lengthSq() > 1e-9) {
+            fx.normalize();
+            var rAxis = new THREE.Vector3().crossVectors(F0, GAL_NORTH).normalize();
+            yaw = Math.atan2(fx.dot(rAxis), fx.dot(F0));
+        }
+        tmpM.lookAt(new THREE.Vector3(0, 0, 0), f, GAL_NORTH);
+        attQ.setFromRotationMatrix(tmpM);
+        var ub = attV2.set(0, 1, 0).applyQuaternion(attQ);
+        var uq = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+        roll = Math.atan2(new THREE.Vector3().crossVectors(ub, uq).dot(f), ub.dot(uq));
+    }
+    /* The roll hold, integrated beside spinFrame in the frame loop:
+       the rate eases in and out (a 0.12 s time constant, the ship
+       rig's own blend), so a tap nudges and a hold banks smoothly;
+       on release the rate decays and the attitude STAYS where it
+       stopped — roll is a place, not a spring back to centre. */
+    function rollFrame(dt) {
+        var target = rollHold * ROLL_RATE;
+        if (!rollVel && !target) return;
+        /* ease in over 0.12 s; on release the rate dies faster (0.06 s) —
+           the bank stops close to where the pilot let go (a ~3 degree
+           tail at full rate, not ~7) while never snapping */
+        var blend = 1 - Math.exp(-dt / (target ? 0.12 : 0.06));
+        rollVel += (target - rollVel) * blend;
+        if (Math.abs(rollVel) < 1e-4 && !target) { rollVel = 0; return; }
+        roll += rollVel * dt;
+        if (roll > Math.PI) roll -= Math.PI * 2;
+        if (roll < -Math.PI) roll += Math.PI * 2;
+    }
+    /* The nearest surface, for Level: the solar body whose surface
+       is closest, with that distance. Catalog points (stars,
+       galaxies) have no surface to flatten against and never win. */
+    function nearestSurface() {
+        if (!solarBodies) return null;
+        var best = null, bestSurf = Infinity;
+        for (var i = 0; i < solarBodies.length; i++) {
+            var s = camPos.distanceTo(solarBodies[i].pos) - solarBodies[i].r;
+            if (s < bestSurf) { bestSurf = s; best = solarBodies[i]; }
+        }
+        return best ? { body: best, surf: bestSurf } : null;
+    }
+    /* LEVEL (one tap): the target attitude. Near a body — within
+       20 radii of its surface — down points at the body's centre:
+       the up becomes the radial direction and the forward becomes
+       the current heading projected parallel to the surface, so
+       the heading is preserved and only the tilt is taken out.
+       (Looking straight down or up the radial, the heading is the
+       current up projected instead — the one case with no heading
+       to preserve.) In deep space there is no surface to flatten
+       against, so Level simply un-rolls back to the galactic
+       frame: same forward, galactic north up, roll zero. */
+    function levelTargetQuat() {
+        var f = attV.set(0, 0, -1).applyQuaternion(camera.quaternion).clone();
+        var nb = nearestSurface();
+        var up, fwd = f;
+        if (nb && nb.surf < 20 * nb.body.r) {
+            up = camPos.clone().sub(nb.body.pos).normalize();
+            var d = f.dot(up);
+            if (Math.abs(d) > 0.999) {
+                var uCur = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+                fwd = uCur.addScaledVector(up, -uCur.dot(up)).normalize();
+            } else {
+                fwd = f.clone().addScaledVector(up, -d).normalize();
+            }
+        } else {
+            up = GAL_NORTH.clone();
+        }
+        tmpM.lookAt(new THREE.Vector3(0, 0, 0), fwd, up);
+        return new THREE.Quaternion().setFromRotationMatrix(tmpM);
+    }
+    function startLevel() {
+        if (!ctrl.ready || tour.on || flyAnim) return;
+        var q1 = levelTargetQuat();
+        var q0 = camera.quaternion.clone();
+        var dot = Math.min(1, Math.abs(q0.dot(q1)));
+        var ang = 2 * Math.acos(dot);
+        spin.yaw = 0; spin.pitch = 0;
+        lastInputT = performance.now();
+        if (ang < 0.002) { levelAnim = null; syncAttitudeFromCamera(); applyView(); return; }
+        /* duration grows with the angle: a small settle is quick, a
+           full flatten gets its moment — and the smoother easing
+           (the tour's and jumps' own) makes it arrive like settling,
+           not snapping. Reduced motion keeps the state change but
+           drops most of the travel time. */
+        var dur = Math.max(0.45, Math.min(1.2, 0.4 + 0.45 * ang));
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+            dur = Math.max(0.25, dur * 0.35);
+        levelAnim = { q0: q0, q1: q1, t: 0, dur: dur };
+    }
+    function levelAnimFrame(dt) {
+        levelAnim.t += dt / levelAnim.dur;
+        if (levelAnim.t >= 1) {
+            camera.quaternion.copy(levelAnim.q1);
+            levelAnim = null;
+            syncAttitudeFromCamera();
+            lastInputT = performance.now();   /* the settle's arrival is the last input: the idle drift's six seconds run from here, not from the tap — otherwise a slow frame rate lets the drift start eating the landed attitude the moment it lands */
+            applyView();   /* leave the view fully scalar-driven, exactly on target */
+            return;
+        }
+        camera.quaternion.slerpQuaternions(levelAnim.q0, levelAnim.q1, smoother(levelAnim.t));
+        camera.position.copy(camPos);
+    }
+    /* Any flight input cancels the settle instantly and hands the
+       scalar model the attitude on screen at that moment — the
+       interruptible-animation rule: never from the start, never
+       from the end, always from what the pilot can see. */
+    function cancelLevel() {
+        if (!levelAnim) return;
+        levelAnim = null;
+        syncAttitudeFromCamera();
     }
     function startTour(resume) {
         if (!ctrl.ready) return;
         lockSet(false);   /* the tour releases the lock rather than fighting it */
         tour.on = true; ctrl.mode = 'tour';
         spin.yaw = 0; spin.pitch = 0;
+        roll = 0; rollVel = 0; rollHold = 0; levelAnim = null;   /* the tour is a fresh start: it flies un-banked */
         if (!resume) { tour.index = 0; tour.t = 0; tour.dwell = 0; camPos.copy(tour.keys[0].pos); }
         tourBtn.textContent = '\u25A0 Stop the tour';
         captionClaim = null;
@@ -4410,6 +4558,7 @@ export function initUniverse(stage) {
     function interruptTour() {
         lastInputT = performance.now();
         spin.yaw = 0; spin.pitch = 0;
+        cancelLevel();   /* a grab, a flight key, the Fly button, a wheel turn — any of them takes the view back from a Level settle mid-flight */
         /* a grab is the player's first real input: whatever card is
            up comes down (its words are swapped silently below, so
            the grab never raises a fresh card in its place) */
@@ -4436,7 +4585,7 @@ export function initUniverse(stage) {
        control. It never runs during the tour, a jump-to flight, a
        drag, a pinch, or while any flight key is held. */
     function idleDrift(now, dt) {
-        if (dragging || thrust || pointers.size > 0) return;
+        if (dragging || thrust || pointers.size > 0 || rollHold) return;
         for (var k in keys) if (keys[k]) return;
         if (now - lastInputT < 6000) return;
         yaw += dt * 0.0055;
@@ -4676,7 +4825,134 @@ export function initUniverse(stage) {
         };
     }
 
+    /* Roll + Level controls (Johnny, 2026-11-28), built here so the
+       whole feature ships inside universe.js, like the Lock button
+       and the craft segment. Placement: the attitude group rides
+       the control bar itself, immediately before More controls —
+       Level is a flight control a pilot hits MID-FLIGHT, so it
+       cannot live behind the panel; the roll holds sit beside it.
+       The group adds no height: at phone widths the bar already
+       wraps, and the group shares the More-controls row; on wide
+       screens the Speed slider's flex absorbs it. All three are
+       44px targets in the bar's own .uv-btn chrome. */
+    var rollBtnL = null, rollBtnR = null, levelBtn = null;
+    function buildRollControls() {
+        var controls = stage.querySelector('.uv-controls');
+        if (!controls || controls.querySelector('.uv-att-group')) return;
+        if (!document.getElementById('uv-roll-style')) {
+            var st = document.createElement('style');
+            st.id = 'uv-roll-style';
+            st.textContent = '.uv-section .uv-controls{flex-wrap:wrap}'
+                + '.uv-att-group{display:inline-flex;gap:6px;align-items:center}'
+                + '.uv-roll-btn{width:44px;min-width:44px;padding:8px 0;display:inline-flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}'
+                + '.uv-roll-btn svg{width:20px;height:20px;display:block}'
+                + '.uv-roll-btn.uv-rolling{background:var(--accent-color);color:#fff;border-color:transparent}';
+            document.head.appendChild(st);
+        }
+        var grp = document.createElement('div');
+        grp.className = 'uv-att-group';
+        grp.setAttribute('role', 'group');
+        grp.setAttribute('aria-label', 'Roll and level');
+        function svgIcon(path) {
+            return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + path + '</svg>';
+        }
+        rollBtnL = document.createElement('button');
+        rollBtnL.type = 'button';
+        rollBtnL.className = 'uv-btn uv-roll-btn uv-roll-left';
+        rollBtnL.setAttribute('aria-label', 'Hold to roll left');
+        rollBtnL.setAttribute('aria-pressed', 'false');
+        rollBtnL.innerHTML = svgIcon('<polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>');
+        rollBtnR = document.createElement('button');
+        rollBtnR.type = 'button';
+        rollBtnR.className = 'uv-btn uv-roll-btn uv-roll-right';
+        rollBtnR.setAttribute('aria-label', 'Hold to roll right');
+        rollBtnR.setAttribute('aria-pressed', 'false');
+        rollBtnR.innerHTML = svgIcon('<polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>');
+        levelBtn = document.createElement('button');
+        levelBtn.type = 'button';
+        levelBtn.className = 'uv-btn uv-level-btn';
+        levelBtn.textContent = 'Level';
+        levelBtn.setAttribute('aria-label', 'Level out — flatten against the nearest planet');
+        grp.appendChild(rollBtnL);
+        grp.appendChild(levelBtn);
+        grp.appendChild(rollBtnR);
+        /* The group goes LAST in the bar, after More controls. The landed
+           minimal panel forces flex-wrap:nowrap at phone widths with the
+           Speed slider as the only flexible member — three more >=44px
+           flight controls in that row crush the slider to zero width
+           (measured). With wrap restored (the rule above) and the group
+           last, the panel's own row (Hold to fly · Speed · More controls)
+           keeps its exact layout and the attitude group wraps as one unit
+           to its own row only at widths where it cannot fit beside them;
+           on desktop it rides the same single row and the bar is unchanged. */
+        controls.appendChild(grp);
+        wireRollHold(rollBtnL, -1);
+        wireRollHold(rollBtnR, 1);
+        levelBtn.addEventListener('click', function () { startLevel(); levelBtn.blur(); });
+        window.__uvRoll = {
+            level: startLevel,
+            hold: function (dir) { rollHold = dir; },
+            setRoll: function (deg) {
+                levelAnim = null;
+                roll = deg * Math.PI / 180; rollVel = 0;
+                applyView();
+            },
+            state: function () {
+                var f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                var u = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+                var nb = nearestSurface();
+                return {
+                    rollDeg: +(roll * 180 / Math.PI).toFixed(3),
+                    levelling: !!levelAnim,
+                    yawDeg: +(yaw * 180 / Math.PI).toFixed(3),
+                    pitchDeg: +(pitch * 180 / Math.PI).toFixed(3),
+                    camPos: [camPos.x, camPos.y, camPos.z],
+                    fwd: [f.x, f.y, f.z], up: [u.x, u.y, u.z],
+                    nearest: nb ? { name: nb.body.n, surf: nb.surf, r: nb.body.r,
+                                    pos: [nb.body.pos.x, nb.body.pos.y, nb.body.pos.z] } : null
+                };
+            },
+            bodyOf: function (name) {
+                if (!solarBodies) return null;
+                for (var i = 0; i < solarBodies.length; i++)
+                    if (solarBodies[i].n === name)
+                        return { pos: [solarBodies[i].pos.x, solarBodies[i].pos.y, solarBodies[i].pos.z], r: solarBodies[i].r };
+                return null;
+            }
+        };
+    }
+    /* A roll button is a HOLD, not a click — the fly button's own
+       wiring: press banks, release keeps the attitude. Keyboard
+       pilots hold Space or Enter on the focused button the same
+       way. Pressing one also takes the view back from a Level
+       settle, like any other flight input. */
+    function wireRollHold(btn, dir) {
+        function on(ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            cancelLevel();
+            lastInputT = performance.now();
+            rollHold = dir;
+            btn.classList.add('uv-rolling');
+            btn.setAttribute('aria-pressed', 'true');
+        }
+        function off() {
+            if (rollHold === dir) rollHold = 0;
+            btn.classList.remove('uv-rolling');
+            btn.setAttribute('aria-pressed', 'false');
+        }
+        btn.addEventListener('pointerdown', on);
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (t) { btn.addEventListener(t, off); });
+        btn.addEventListener('keydown', function (ev) {
+            if ((ev.code === 'Space' || ev.code === 'Enter') && !ev.repeat) { ev.preventDefault(); on(ev); }
+        });
+        btn.addEventListener('keyup', function (ev) {
+            if (ev.code === 'Space' || ev.code === 'Enter') off();
+        });
+        btn.addEventListener('click', function (ev) { ev.preventDefault(); });
+    }
+
     function flyTo(entry) {
+        cancelLevel();   /* a jump takes over from the attitude on screen, never from a stale scalar */
         lockSet(false);   /* a jump releases the lock rather than fighting it */
         if (entry.k === 2 && entry.n === 'The Sun') startEarthStack();
         var target = entryPos(entry).clone();
@@ -4696,6 +4972,7 @@ export function initUniverse(stage) {
         setCaption('Flying to ' + entry.n + '\u2026 grab the view to take over.');
     }
     function flyToSolar(b) {
+        cancelLevel();   /* a jump takes over from the attitude on screen, never from a stale scalar */
         lockSet(false);   /* a jump releases the lock rather than fighting it */
         startEarthStack();   /* any jump into the system starts Earth's maps loading — the 3.2 s flight is the head start */
         for (var fi = 0; fi < (solarBodies || []).length; fi++)
@@ -4745,6 +5022,7 @@ export function initUniverse(stage) {
         setViewFromTarget(flyAnim.target);
     }
     function resetView(instant) {
+        roll = 0; rollVel = 0; rollHold = 0; levelAnim = null;   /* Back to Earth is the other fresh start: un-banked, like the tour */
         var start = tour.keys[0];
         if (instant) {
             /* open facing the start key's own target (Earth), the
@@ -4996,9 +5274,10 @@ export function initUniverse(stage) {
         for (var mStep = 0; mStep < mSteps; mStep++) {
             if (tour.on) tourFrame(mDt);
             else if (flyAnim) flyAnimFrame(mDt);
+            else if (levelAnim) levelAnimFrame(mDt);
             else {
                 if (mStep === 0) idleDrift(now, dt);
-                spinFrame(mDt); flyFrame(mDt);
+                spinFrame(mDt); rollFrame(mDt); flyFrame(mDt);
             }
         }
         if (lockState.on) lockClamp();   /* LOCK assist: the floor and the outer hold apply against every mover, every frame */
