@@ -10139,6 +10139,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     ctx.beginPath(); ctx.arc(X(i), YP(v.closes[i]), 4, 0, Math.PI * 2); ctx.stroke();
                 }
             }
+            // ONE sizing law for both trade markers (2026-11-29,
+            // Johnny: the old four bands ran 12–22px across and
+            // saturated — a $600k trade and a $60M trade drew
+            // identically): radius grows with the square root of
+            // the dollar value above a 3.5px floor, capped at
+            // 8px (reached at $2.25M) — smallest trades ~7px
+            // across, $100k ~9px, $1M 13px, the largest 16px.
+            var markerR = function (v) { return Math.min(8, Math.max(3.5, 3.5 + 0.003 * Math.sqrt(Math.max(0, v || 0)))); };
             // Politicians' dots (2026-11-27): disclosed trades
             // from politicians-trades.json drawn as RINGS in both
             // colours, their radius set by the disclosed amount —
@@ -10149,9 +10157,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // Presence (Johnny, 2026-11-27: "I don't see the dots
             // either"): a bare ring at the old sizes vanished
             // against a year of price — every ring now carries a
-            // SOLID CENTRE in its own colour and the smallest
-            // ring is 5px, so a dot reads at any zoom while the
-            // ring keeps it distinct from the indicator's dots.
+            // SOLID CENTRE in its own colour, so a dot reads at
+            // any zoom while the ring keeps it distinct from the
+            // indicator's dots. (Sizes moved to the shared
+            // markerR scale on 2026-11-29 — see above it.)
             if (polOn && window.__polDots) {
                 var pdots = window.__polDots(cur.key);
                 if (pdots && pdots.length) {
@@ -10182,7 +10191,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         var blo = v.start, bhi = v.end, bidx = -1;
                         while (blo <= bhi) { var bmid = (blo + bhi) >> 1; if (bd[bmid] < pd.d) blo = bmid + 1; else { bidx = bmid; bhi = bmid - 1; } }
                         if (bidx < 0) continue;
-                        var pr = pd.m < 25000 ? 5 : (pd.m < 100000 ? 6.5 : (pd.m < 500000 ? 8 : 10));
+                        var pr = markerR(pd.m);
                         var pcx = X(bidx);
                         if (pcx < 6 + pr + 1) pcx = 6 + pr + 1; else if (pcx > 6 + plotW - pr - 1) pcx = 6 + plotW - pr - 1;
                         ctx.beginPath(); ctx.arc(pcx, YP(v.closes[bidx]), pr, 0, Math.PI * 2);
@@ -10202,7 +10211,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // window does not draw, and a centre near the edge
             // shifts to keep the whole diamond inside the pane.
             // Size is the trade's exact filed value (shares ×
-            // price) on the rings' own bands.
+            // price) on the shared markerR scale above.
             if (insOn && window.__insDots) {
                 var idots = window.__insDots(cur.key);
                 if (idots && idots.length) {
@@ -10215,7 +10224,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         var ilo = v.start, ihi = v.end, iidx = -1;
                         while (ilo <= ihi) { var imid = (ilo + ihi) >> 1; if (ibd[imid] < idd.d) ilo = imid + 1; else { iidx = imid; ihi = imid - 1; } }
                         if (iidx < 0) continue;
-                        var ir = (idd.v < 25000 ? 5 : (idd.v < 100000 ? 6.5 : (idd.v < 500000 ? 8 : 10))) + 1;
+                        var ir = markerR(idd.v);
                         var icx = X(iidx);
                         if (icx < 6 + ir + 1) icx = 6 + ir + 1; else if (icx > 6 + plotW - ir - 1) icx = 6 + plotW - ir - 1;
                         var icy = YP(v.closes[iidx]);
