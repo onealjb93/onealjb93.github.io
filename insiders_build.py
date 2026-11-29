@@ -30,6 +30,7 @@ Run: python3 insiders_build.py [--full]
 """
 import json
 import os
+import re
 import sys
 import time
 import requests
@@ -51,6 +52,13 @@ NON_EQUITY = {"SPX", "IXIC", "RUT", "VIX", "TNX", "DOLLAR", "EURO", "GOLD",
               "SILVER", "COPPER", "OIL", "BRENT", "NATGAS", "CORN", "WHEAT",
               "BTC", "STRC", "SATS"}
 EPOCH = date(1970, 1, 1)
+# EDGAR's ticker files (company_tickers.json and the exchange
+# variant) currently assign XOM to CIK 2115436, "ExxonMobil
+# Holdings Corp" — a holder that files as an insider — and carry
+# no row at all for the issuer, Exxon Mobil Corp, whose feed
+# (CIK 34088) holds all of XOM's Form 4s. Hand-verified against
+# the issuer's submissions feed 2026-11-28.
+CIK_OVERRIDE = {"XOM": (34088, "Exxon Mobil Corp")}
 
 _last = [0.0]
 _session = [None]
@@ -124,6 +132,8 @@ def cik_map(tickers):
     by_ticker = {}
     for row in data.values():
         by_ticker[row["ticker"]] = (int(row["cik_str"]), row["title"])
+    for t, v in CIK_OVERRIDE.items():
+        by_ticker[t] = v
     missing = [t for t in tickers if t not in by_ticker]
     return by_ticker, missing
 
@@ -138,6 +148,15 @@ def filing_list(cik, since_iso):
         stop = True
         for f, d, a, doc in zip(forms, dates, accs, docs):
             if f == "4" and d >= since_iso:
+                # EDGAR's submissions feed names the STYLESHEET
+                # rendering (e.g. "xslF345X06/form4.xml") as the
+                # primary document for Form 4s. That URL serves a
+                # formatted HTML page, not the ownership XML, and
+                # parsing it silently yields zero rows — the
+                # 2026-11-28 CI failure (110/110 tickers covered,
+                # 0 rows, guard withheld the file). The raw XML
+                # sits at the same path minus the xsl prefix.
+                doc = re.sub(r"^xsl[^/]*/", "", doc)
                 out.append((a, doc, d))
             if d >= since_iso:
                 stop = False
@@ -258,6 +277,8 @@ def main():
                     xml_text = fetch("https://www.sec.gov/Archives/edgar/data/%d/%s/%s" % (cik, nodash, doc))
                     with open(cpath, "w", encoding="utf-8") as f:
                         f.write(xml_text)
+                if "<ownershipDocument" not in xml_text:
+                    print("[insiders] %s %s: fetched document is not an ownership XML (first bytes: %r)" % (t, acc, xml_text[:60]), flush=True)
                 got.extend(parse_form4(xml_text, win_iso))
             except Exception as e:
                 print("[insiders] %s %s failed: %s" % (t, acc, e), flush=True)
