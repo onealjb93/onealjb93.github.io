@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email alerts — Johnny O'Neal</title>
+<meta name="description" content="Choose which of Johnny's email alerts you receive: Bitcoin, Finance, and Politicians' alerts, each on its own switch.">
+<script>document.documentElement.classList.add('js');</script>
+<style>
+    /* Design tokens copied from the site's style.css (dark is the
+       default; body.light-mode carries the light set). */
+    :root {
+        --bg-color: #07090e;
+        --text-color: #f0f3f6;
+        --header-name-color: #ffffff;
+        --link-color: #4da6ff;
+        --border-color: rgba(255, 255, 255, 0.08);
+        --card-bg: rgba(22, 27, 34, 0.75);
+        --subtext-color: #9198a1;
+        --accent-color: #4da6ff;
+        --hover-bg: rgba(255, 255, 255, 0.05);
+        --pass-text: #3fb950;
+        --fail-text: #ff7b72;
+        --glass-bg: rgba(22, 27, 34, 0.75);
+        --glass-blur: 20px;
+        --glass-radius: 24px;
+        --glass-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+        --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+        --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
+        --dur-1: 150ms;
+        --dur-2: 250ms;
+        --dur-3: 350ms;
+    }
+    body.light-mode {
+        --bg-color: #f8fafc;
+        --text-color: #1e293b;
+        --header-name-color: #0f172a;
+        --link-color: #0284c7;
+        --border-color: rgba(0, 0, 0, 0.08);
+        --card-bg: rgba(255, 255, 255, 0.85);
+        --subtext-color: #64748b;
+        --accent-color: #0284c7;
+        --hover-bg: rgba(15, 23, 42, 0.05);
+        --pass-text: #1a7f37;
+        --fail-text: #cf222e;
+        --glass-bg: rgba(255, 255, 255, 0.85);
+        --glass-shadow: 0 24px 60px rgba(15, 23, 42, 0.18);
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        background: var(--bg-color);
+        color: var(--text-color);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+        transition: background-color var(--dur-3) var(--ease-inout), color var(--dur-3) var(--ease-inout);
+    }
+    .prefs-wrap {
+        max-width: 560px;
+        margin: 0 auto;
+        padding: 20px 16px 64px;
+    }
+    .prefs-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 28px;
+    }
+    .prefs-brand {
+        color: var(--header-name-color);
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        text-decoration: none;
+        font-size: 1.05rem;
+    }
+
+    /* The site's switch component, verbatim geometry (44×23,
+       18px knob, 21px travel — the header theme slider). The
+       preference variant drops the sun/moon glyph and lets the
+       track itself carry the on state in the accent colour, so
+       the state is felt on the switch. */
+    .theme-switch-wrapper { display: flex; align-items: center; flex-shrink: 0; }
+    .switch {
+        position: relative;
+        display: inline-block;
+        width: 44px;
+        height: 23px;
+        flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+        position: absolute;
+        cursor: pointer;
+        top: 0; left: 0; right: 0; bottom: 0;
+        background-color: #3a4556;
+        transition: var(--dur-2) var(--ease-inout);
+        border-radius: 23px;
+    }
+    body.light-mode .slider { background-color: #d3d8de; }
+    .slider:before {
+        position: absolute;
+        content: "☀︎";
+        height: 18px;
+        width: 18px;
+        left: 2.5px;
+        top: 2.5px;
+        background-color: #ffffff;
+        color: #d97706;
+        font-size: 10px;
+        line-height: 18px;
+        text-align: center;
+        transition: var(--dur-2) var(--ease-inout);
+        border-radius: 50%;
+    }
+    input:checked + .slider:before {
+        content: "☾︎";
+        color: #64748b;
+        transform: translateX(21px);
+    }
+    .switch input:focus-visible + .slider {
+        outline: 2px solid var(--link-color);
+        outline-offset: 2px;
+    }
+    .switch input:disabled + .slider { cursor: wait; opacity: 0.55; }
+    .prefs-switch .slider:before { content: ""; }
+    .prefs-switch input:checked + .slider { background-color: var(--accent-color); }
+    .prefs-switch input:checked + .slider:before { content: ""; transform: translateX(21px); }
+
+    .prefs-card {
+        background: var(--glass-bg);
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+        backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+        border: 1px solid var(--border-color);
+        border-radius: var(--glass-radius);
+        box-shadow: var(--glass-shadow);
+        padding: 28px 24px;
+    }
+    h1 {
+        font-size: 1.65rem;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        margin: 0 0 8px;
+        color: var(--header-name-color);
+    }
+    .prefs-lede { color: var(--subtext-color); line-height: 1.55; margin: 0 0 8px; }
+    .state { display: none; }
+    .state.active { display: block; }
+    .alert-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 0;
+        border-bottom: 1px solid var(--border-color);
+    }
+    .alert-row:last-of-type { border-bottom: none; }
+    .alert-name { font-weight: 600; font-size: 1.02rem; }
+    .alert-desc { color: var(--subtext-color); font-size: 0.9rem; line-height: 1.45; margin-top: 2px; }
+    .state .prefs-status {
+        min-height: 1.5em;
+        margin: 14px 0 0;
+        font-size: 0.95rem;
+        color: var(--pass-text);
+    }
+    .state .prefs-status.error { color: var(--fail-text); }
+    .prefs-unsub {
+        margin-top: 4px;
+        padding-top: 6px;
+    }
+    .quiet-button {
+        background: none;
+        border: none;
+        padding: 6px 0;
+        font: inherit;
+        font-size: 0.92rem;
+        color: var(--subtext-color);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+    }
+    .quiet-button:hover { color: var(--text-color); }
+    .confirm-row { display: none; margin-top: 8px; }
+    .confirm-row.active { display: block; }
+    .confirm-row p { color: var(--subtext-color); line-height: 1.5; margin: 0 0 10px; }
+    .btn {
+        font: inherit;
+        font-size: 0.95rem;
+        padding: 9px 16px;
+        border-radius: 999px;
+        border: 1px solid var(--border-color);
+        background: var(--hover-bg);
+        color: var(--text-color);
+        cursor: pointer;
+        margin-right: 8px;
+    }
+    .btn-danger { color: var(--fail-text); }
+    .state h2 { font-size: 1.25rem; margin: 0 0 8px; letter-spacing: -0.02em; }
+    .state p { color: var(--subtext-color); line-height: 1.6; margin: 0 0 12px; }
+    .state a { color: var(--link-color); }
+    .noscript-note {
+        border: 1px solid var(--border-color);
+        border-radius: 16px;
+        padding: 18px;
+        color: var(--subtext-color);
+        line-height: 1.6;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .slider, .slider:before, body { transition: none; }
+    }
+</style>
+</head>
+<body>
+    <script>
+        // Theme before first paint: stored choice wins, dark is the default.
+        // Never follows the OS setting. Storage failure falls back to dark.
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                if (t === 'light') { document.body.classList.add('light-mode'); }
+                document.documentElement.style.colorScheme = (t === 'light') ? 'light' : 'dark';
+            } catch (e) { /* storage blocked: stay on the dark default */ }
+        })();
+    </script>
+    <div class="prefs-wrap">
+        <div class="prefs-topbar">
+            <a class="prefs-brand" href="/">Johnny O'Neal</a>
+            <div class="theme-switch-wrapper">
+                <label class="switch">
+                    <input type="checkbox" id="theme-toggle" aria-label="Toggle light and dark mode" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+        </div>
+
+        <div class="prefs-card">
+            <h1>Email alerts</h1>
+
+            <noscript>
+                <div class="noscript-note">These switches need JavaScript to work. The Unsubscribe link at the bottom of any alert email still works — it unsubscribes from all three alerts at once.</div>
+            </noscript>
+
+            <div class="state" id="state-loading">
+                <p>Loading your alerts…</p>
+            </div>
+
+            <div class="state" id="state-ready">
+                <p class="prefs-lede">Each alert has its own switch. Turn one off and the others keep coming — changes take effect right away.</p>
+                <div class="alert-row">
+                    <div>
+                        <div class="alert-name">Bitcoin alerts</div>
+                        <div class="alert-desc">The rare buy and rare sell zones from Johnny's ₿ Indicator.</div>
+                    </div>
+                    <label class="switch prefs-switch">
+                        <input type="checkbox" id="sw-bitcoin" data-alert="bitcoin" aria-label="Bitcoin alerts">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <div class="alert-row">
+                    <div>
+                        <div class="alert-name">Finance alerts</div>
+                        <div class="alert-desc">Buy and sell signals from the Finance page indicator.</div>
+                    </div>
+                    <label class="switch prefs-switch">
+                        <input type="checkbox" id="sw-finance" data-alert="finance" aria-label="Finance alerts">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <div class="alert-row">
+                    <div>
+                        <div class="alert-name">Politicians' alerts</div>
+                        <div class="alert-desc">New trades disclosed by members of Congress.</div>
+                    </div>
+                    <label class="switch prefs-switch">
+                        <input type="checkbox" id="sw-politicians" data-alert="politicians" aria-label="Politicians' alerts">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <p class="prefs-status" id="prefs-status" aria-live="polite"></p>
+                <div class="prefs-unsub">
+                    <button type="button" class="quiet-button" id="unsub-all-btn">Unsubscribe from everything</button>
+                    <div class="confirm-row" id="unsub-confirm">
+                        <p>Unsubscribe from all three alerts? You'll stop receiving Bitcoin, Finance, and Politicians' emails. You can subscribe again any time from the site.</p>
+                        <button type="button" class="btn btn-danger" id="unsub-yes">Yes, unsubscribe</button>
+                        <button type="button" class="btn" id="unsub-no">Keep my alerts</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="state" id="state-invalid">
+                <h2>This link can't be used</h2>
+                <p>Preferences links are personal to each subscriber, and this one doesn't check out — it may be incomplete, or minted for an older email. Open any recent alert email and use the <strong>“Turn off just these alerts”</strong> link in its footer: every alert email carries a fresh one.</p>
+                <p>The Unsubscribe link in those same emails always works too. Or head back to the <a href="/">homepage</a>.</p>
+            </div>
+
+            <div class="state" id="state-unsub">
+                <h2>You're unsubscribed from everything</h2>
+                <p>No more alert emails — Bitcoin, Finance, and Politicians' alerts are all off, and your address is off the list. If you'd like some of them back, use Subscribe on the <a href="/bitcoin.html">Bitcoin</a> or <a href="/finance.html">Finance</a> page any time.</p>
+            </div>
+
+            <div class="state" id="state-error">
+                <h2>Something went wrong</h2>
+                <p>Your alert settings couldn't be loaded, and nothing has been changed. Check your connection and try again.</p>
+                <button type="button" class="btn" id="retry-btn">Try again</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+        // The alert-prefs Worker. The gate harness may override
+        // this via window.ALERT_PREFS_API before this script runs.
+        var API = window.ALERT_PREFS_API ||
+            'https://alert-prefs.johnbryantoneal.workers.dev';
+        var NAMES = {
+            bitcoin: 'Bitcoin alerts',
+            finance: 'Finance alerts',
+            politicians: "Politicians' alerts"
+        };
+        var params = new URLSearchParams(location.search);
+        var s = params.get('s') || '';
+        var t = params.get('t') || '';
+
+        var states = {};
+        ['loading', 'ready', 'invalid', 'unsub', 'error'].forEach(function (k) {
+            states[k] = document.getElementById('state-' + k);
+        });
+        function show(k) {
+            Object.keys(states).forEach(function (key) {
+                states[key].classList.toggle('active', key === k);
+            });
+        }
+        var statusEl = document.getElementById('prefs-status');
+        function status(msg, isError) {
+            statusEl.textContent = msg || '';
+            statusEl.classList.toggle('error', !!isError);
+        }
+
+        // Theme toggle: same convention as the rest of the site —
+        // checkbox checked = dark, unchecked = light.
+        var themeToggle = document.getElementById('theme-toggle');
+        themeToggle.checked = !document.body.classList.contains('light-mode');
+        themeToggle.addEventListener('change', function () {
+            var light = !themeToggle.checked;
+            document.body.classList.toggle('light-mode', light);
+            document.documentElement.style.colorScheme = light ? 'light' : 'dark';
+            try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch (e) {}
+        });
+
+        function prefsUrl(path) {
+            return API + path + '?s=' + encodeURIComponent(s) +
+                '&t=' + encodeURIComponent(t);
+        }
+        function applyState(data) {
+            if (data.unsubscribed_all) { show('unsub'); return; }
+            Object.keys(NAMES).forEach(function (key) {
+                var sw = document.getElementById('sw-' + key);
+                if (sw) { sw.checked = !!data.alerts[key]; sw.disabled = false; }
+            });
+            show('ready');
+        }
+        function load() {
+            show('loading');
+            fetch(prefsUrl('/prefs'))
+                .then(function (res) {
+                    if (res.status === 401) { show('invalid'); return null; }
+                    if (!res.ok) { show('error'); return null; }
+                    return res.json();
+                })
+                .then(function (data) { if (data) applyState(data); })
+                .catch(function () { show('error'); });
+        }
+
+        Object.keys(NAMES).forEach(function (key) {
+            var sw = document.getElementById('sw-' + key);
+            sw.addEventListener('change', function () {
+                var on = sw.checked;
+                sw.disabled = true;
+                status('');
+                fetch(prefsUrl('/prefs'), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Prefs-Request': '1'
+                    },
+                    body: JSON.stringify({ alert: key, on: on })
+                })
+                .then(function (res) {
+                    if (res.status === 401) { show('invalid'); return null; }
+                    if (res.status === 409) { show('unsub'); return null; }
+                    if (!res.ok) throw new Error('save failed');
+                    return res.json();
+                })
+                .then(function (data) {
+                    if (!data) return;
+                    applyState(data);
+                    status(NAMES[key] + (on ? ' on.' : ' off.'));
+                })
+                .catch(function () {
+                    sw.checked = !on;
+                    sw.disabled = false;
+                    status("That didn't save — your " + NAMES[key] +
+                        ' are still ' + (on ? 'off' : 'on') + '. Try again.', true);
+                });
+            });
+        });
+
+        var confirmRow = document.getElementById('unsub-confirm');
+        document.getElementById('unsub-all-btn').addEventListener('click', function () {
+            confirmRow.classList.add('active');
+        });
+        document.getElementById('unsub-no').addEventListener('click', function () {
+            confirmRow.classList.remove('active');
+        });
+        document.getElementById('unsub-yes').addEventListener('click', function () {
+            fetch(prefsUrl('/unsubscribe-all'), {
+                method: 'POST',
+                headers: { 'X-Prefs-Request': '1' }
+            })
+            .then(function (res) {
+                if (res.status === 401) { show('invalid'); return null; }
+                if (!res.ok) throw new Error('unsubscribe failed');
+                return res.json();
+            })
+            .then(function (data) { if (data) applyState(data); })
+            .catch(function () {
+                status("That didn't go through — you're still subscribed. Try again.", true);
+            });
+        });
+        document.getElementById('retry-btn').addEventListener('click', load);
+
+        if (!s || !t) { show('invalid'); } else { load(); }
+    })();
+    </script>
+</body>
+</html>
