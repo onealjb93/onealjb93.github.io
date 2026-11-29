@@ -3457,6 +3457,7 @@
     .dil-canvas { display: block; width: 100%; height: 84px; touch-action: pan-y; }
     .dil-readout { font-size: 0.9rem; margin: 8px 0 0; min-height: 1.25em; }
     .dil-verdict { font-size: 1rem; font-weight: 650; margin: 6px 0 0; }
+    .dil-take-line { font-size: 0.9rem; margin: 4px 0 0; }
     .dil-overhang { font-size: 0.9rem; margin: 4px 0 0; }
     .dil-note, .dil-gap-text, .dil-loading { font-size: 0.85rem; color: var(--subtext-color); }
     body.fin-searching #stockreview { display: none; }
@@ -3663,8 +3664,16 @@
                     <canvas id="dilPriceCanvas" class="dil-canvas" aria-label="Price per share over time, indexed to 100 at the start of the window, with a dashed line for the price if the share count had stayed flat"></canvas>
                 </div>
             </div>
+            <!-- The verdict block (2026-11-29): directly under the
+                 price panel, above the Latest stamp — the verdict
+                 sentence plus the takeaway lines that are material
+                 for this stock and window, all computed from the
+                 same rows the panels draw. -->
+            <div class="dil-verdict-block" id="dilVerdictBlock">
+                <p class="dil-verdict" id="dilVerdict"></p>
+                <div class="dil-takeaways" id="dilTakeaways"></div>
+            </div>
             <p class="dil-readout" id="dilReadout" aria-live="polite"></p>
-            <p class="dil-verdict" id="dilVerdict"></p>
             <p class="dil-note" id="dilNote">Share counts are the period-end counts in the company&rsquo;s own SEC filings, split-adjusted; the share line steps only when a filing steps it. Market cap is each day&rsquo;s price times the share count in force that day. All three lines start at 100 so their slopes compare honestly.</p>
         </div>
         <div id="dilGap" hidden>
@@ -17099,6 +17108,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var loadEl = document.getElementById("dilLoading");
         var readoutEl = document.getElementById("dilReadout");
         var verdictEl = document.getElementById("dilVerdict");
+        var takeEl = document.getElementById("dilTakeaways");
         var overhangEl = document.getElementById("dilOverhang");
         var winRow = document.getElementById("dilWinRow");
         var panelsEl = document.getElementById("dilPanels");
@@ -17298,6 +17308,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     r.iDiluted = null;
                 }
             });
+            // The count's last year: the count in force 365 days
+            // before the window's end vs the end count — the raw
+            // material for the trend takeaway. Null when the
+            // window's rows do not reach a full year back from
+            // the end.
+            var backRow = null;
+            for (var bi = 0; bi < rows.length; bi++) {
+                if (rows[bi].day <= sN.day - 365) backRow = rows[bi];
+                else break;
+            }
             return {
                 rows: rows,
                 slice: s0.shares / sN.shares - 1,
@@ -17307,6 +17327,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 dilutedLatest: dilSteps ? dilSteps[dilSteps.length - 1][1] : null,
                 overhang: dilSteps
                     ? dilSteps[dilSteps.length - 1][1] / steps[steps.length - 1][1] - 1
+                    : null,
+                recentCountChg: (backRow && sN.day - backRow.day >= 300)
+                    ? sN.shares / backRow.shares - 1
                     : null
             };
         }
@@ -17325,6 +17348,148 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 default: return "No usable share-count filings for " + name + " (" + t + ") were found in SEC EDGAR — rather than guess at a line, the tool draws nothing.";
             }
         }
+
+        // [dil-takeaways:start]
+        // The verdict + takeaways (2026-11-29): the panels state
+        // the three facts; this builder states what they MEAN, in
+        // plain sentences computed from the same numbers. Pure —
+        // metrics in, {verdict, lines} out — so the gate can
+        // extract this block and exercise it across regimes.
+        // The verdict is always present; the extra lines appear
+        // only when they are material for this stock and window:
+        // the split (the count's share of the price move, in
+        // points), the holder's translation of the slice, the
+        // recent trend when it parts from the window's pace, and
+        // the overhang once it reaches 2%.
+        function buildTakeaways(m) {
+            function sPct(x) { return (x >= 0 ? "+" : "\u2212") + (Math.abs(x) * 100).toFixed(1) + "%"; }
+            function aPct(x) { return (Math.abs(x) * 100).toFixed(1) + "%"; }
+            function sPts(x) { return (x >= 0 ? "+" : "\u2212") + Math.abs(x).toFixed(1); }
+            function money(v) {
+                var a = Math.abs(v);
+                if (a >= 10) return "$" + Math.round(a);
+                if (a >= 1) { var s = a.toFixed(1); return "$" + (s.slice(-2) === ".0" ? s.slice(0, -2) : s); }
+                return "$" + a.toFixed(2);
+            }
+            // The counterfactual is a price LEVEL, and prices in
+            // this tool carry cents when they are small: whole
+            // dollars at $10 and up, cents below.
+            function moneyCf(v) {
+                var a = Math.abs(v);
+                return a >= 10 ? "$" + Math.round(a) : "$" + a.toFixed(2);
+            }
+            function companyMove() {
+                var f = 1 + m.capChg;
+                if (Math.abs(f - 2) <= 0.07) return "doubled in value";
+                if (Math.abs(f - 3) <= 0.10) return "tripled in value";
+                if (Math.abs(f - 0.5) <= 0.035) return "halved in value";
+                if (m.capChg >= 0.02) return "grew " + aPct(m.capChg);
+                if (m.capChg <= -0.02) return "shrank " + aPct(m.capChg);
+                return "ended about where it started";
+            }
+            var spanFull = m.spanText.indexOf("the last") === 0 ? "over " + m.spanText : m.spanText;
+            var company = "The company " + companyMove() + " " + spanFull;
+            var cntAbs = aPct(m.cntChg);
+            var delta = m.endPrice - m.cfPrice;
+            var verdict;
+            if (m.slice > 0.02) {
+                // Shrinker: the counterfactual price (the ghost
+                // line's end) sits below today's — the buybacks
+                // added the gap between them.
+                if (m.capChg <= -0.02) {
+                    verdict = company + " — but it retired " + cntAbs + " of its shares, so "
+                        + (m.priceChg < 0
+                            ? "a share fell less than the company did: " + sPct(m.priceChg)
+                            : "a share ended " + sPct(m.priceChg) + " while the company fell")
+                        + ", about " + money(delta) + " a share better than the company's fall alone would have left it"
+                        + " — without the buybacks, this price would be ~" + moneyCf(m.cfPrice) + " today, not " + m.endPriceTxt + ".";
+                } else if (m.capChg >= 0.02) {
+                    verdict = company + " — and because it retired " + cntAbs + " of its shares, your slice grew faster still: "
+                        + sPct(m.priceChg) + " a share, about " + money(delta) + " more per share than the company's growth alone would have given you"
+                        + " — without the buybacks, this price would be ~" + moneyCf(m.cfPrice) + " today, not " + m.endPriceTxt + ".";
+                } else if (m.priceChg >= 0.005) {
+                    verdict = company + " — but it retired " + cntAbs + " of its shares, so a share still gained " + sPct(m.priceChg)
+                        + ": about " + money(delta) + " a share of that is the buybacks' work"
+                        + " — with the count flat, this price would be ~" + moneyCf(m.cfPrice) + " today, not " + m.endPriceTxt + ".";
+                } else {
+                    verdict = company + " — but it retired " + cntAbs + " of its shares, so a share ended about where it started (" + sPct(m.priceChg) + ")"
+                        + " — the buybacks still added about " + money(delta) + " a share underneath"
+                        + "; with the count flat, this price would be ~" + moneyCf(m.cfPrice) + " today, not " + m.endPriceTxt + ".";
+                }
+            } else if (m.slice < -0.02) {
+                // Diluter: the counterfactual sits above today's
+                // price — printing the shares cost the gap.
+                var cost = -delta;
+                if (m.capChg <= -0.02) {
+                    verdict = company + " — and it printed " + cntAbs + " more shares, so a share fell further still: "
+                        + sPct(m.priceChg) + ". The printing cost about " + money(cost) + " a share on top of the fall"
+                        + " — with the count flat, this price would be ~" + moneyCf(m.cfPrice) + " today, not " + m.endPriceTxt + ".";
+                } else if (m.capChg >= 0.02) {
+                    verdict = company + " — but it printed " + cntAbs + " more shares, so a share "
+                        + (m.priceChg >= 0 ? "gained less than the company: " + sPct(m.priceChg) : "actually fell: " + sPct(m.priceChg))
+                        + ". Printing those shares cost about " + money(cost) + " a share"
+                        + " — with the count flat, this price would be ~" + moneyCf(m.cfPrice) + " today, not " + m.endPriceTxt + ".";
+                } else {
+                    verdict = company + " — but it printed " + cntAbs + " more shares, so a share fell " + aPct(m.priceChg)
+                        + ": the printing cost about " + money(cost) + " a share"
+                        + " — with the count flat, this price would be ~" + moneyCf(m.cfPrice) + " today, not " + m.endPriceTxt + ".";
+                }
+            } else {
+                // Inside the ±2% neutral band the count is not the
+                // story — the price is the company's own.
+                verdict = "The share count barely moved " + spanFull + " (" + sPct(m.cntChg) + ") — so the price is the company's own story: it "
+                    + companyMove() + ", and a share followed at " + sPct(m.priceChg) + ".";
+            }
+            var lines = [];
+            // The split: the price move decomposed exactly, in
+            // start-price points — company points plus count
+            // points sum to the price move, so the sentence can
+            // say "of the move, X came from…".
+            var countPts = ((1 + m.priceChg) - (1 + m.capChg)) * 100;
+            if (Math.abs(countPts) >= 3) {
+                lines.push("Of the " + sPct(m.priceChg) + " move in the price, " + sPts(m.capChg * 100) + " points came from the company itself and "
+                    + sPts(countPts) + " points from the " + (m.cntChg < 0 ? "shrinking" : "growing") + " share count.");
+            }
+            // The holder's translation: the slice, felt.
+            if (Math.abs(m.slice) > 0.02) {
+                lines.push(m.slice > 0
+                    ? "Held 100 shares the whole way? You now own ~" + aPct(m.slice) + " more of the company — without buying another share."
+                    : "Held 100 shares the whole way? You now own ~" + aPct(m.slice) + " less of the company — without selling a share.");
+            }
+            // The recent trend — only when the last year's count
+            // move parts materially from the window's own pace.
+            if (m.recentCountChg != null && m.spanYears > 0) {
+                var pace = Math.pow(1 + m.cntChg, 1 / m.spanYears) - 1;
+                var rec = m.recentCountChg;
+                var trend = null;
+                if (Math.abs(m.cntChg) <= 0.02 && Math.abs(rec) >= 0.02) {
+                    trend = "After years of little change, the count has started moving — " + (rec > 0 ? "up " : "down ") + aPct(rec) + " in the last year.";
+                } else if (m.cntChg < -0.02 || m.cntChg > 0.02) {
+                    var shrinking = m.cntChg < 0;
+                    if ((shrinking && rec >= 0.01) || (!shrinking && rec <= -0.01)) {
+                        trend = "Lately the count has turned — it is " + (rec > 0 ? "up " : "down ") + aPct(rec) + " in the last year, after years of " + (shrinking ? "shrinking" : "growing") + ".";
+                    } else if (Math.abs(rec) <= 0.005 && Math.abs(pace) >= 0.01) {
+                        trend = shrinking
+                            ? "Lately the buyback has stalled — the count is about where it was a year ago."
+                            : "Lately the printing has stalled — the count is about where it was a year ago.";
+                    } else if (rec !== 0 && (rec < 0) === shrinking && Math.abs(rec) >= Math.abs(pace) + 0.01 && Math.abs(rec) >= 1.5 * Math.abs(pace)) {
+                        trend = (shrinking ? "The buyback is speeding up — the count fell " : "The dilution is speeding up — the count rose ")
+                            + aPct(rec) + " in the last year, against an average of " + aPct(pace) + " a year over the window.";
+                    } else if (rec !== 0 && (rec < 0) === shrinking && Math.abs(rec) <= Math.abs(pace) - 0.01 && Math.abs(rec) <= 0.6 * Math.abs(pace)) {
+                        trend = (shrinking ? "The buyback has slowed — the count fell " : "The dilution has slowed — the count rose ")
+                            + aPct(rec) + " in the last year, against an average of " + aPct(pace) + " a year over the window.";
+                    }
+                }
+                if (trend) lines.push(trend);
+            }
+            // The overhang, promoted from footnote to takeaway
+            // once the promised shares reach 2%.
+            if (m.overhang != null && m.overhang >= 0.02) {
+                lines.push("Another ~" + aPct(m.overhang) + " of shares are already promised in options, unvested stock and convertibles — future dilution that hasn't happened yet.");
+            }
+            return { verdict: verdict, lines: lines };
+        }
+        // [dil-takeaways:end]
 
         function render(t) {
             if (!state.dil || !state.daily) { state.ticker = t; return; }
@@ -17372,32 +17537,39 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var span = state.view.spanYears >= state.win - 0.15
                 ? "the last " + state.win + " years"
                 : "since " + dstr(state.view.startIso);
-            var slice = state.view.slice;
-            var verdict;
-            // The slice's yearly pace over the window's actual
-            // length — the rate a holder feels year after year.
-            var pace = Math.abs((Math.pow(s0.shares / sN.shares, 1 / state.view.spanYears) - 1) * 100).toFixed(1);
-            if (slice > 0.02) verdict = "Buybacks at work — your slice of the company grew " + Math.abs(slice * 100).toFixed(1) + "% over " + span + " — about " + pace + "% a year.";
-            else if (slice < -0.02) verdict = "Dilution — your slice of the company shrank " + Math.abs(slice * 100).toFixed(1) + "% over " + span + " — about " + pace + "% a year.";
-            else verdict = "Share count roughly flat — the price line is the company's own story.";
-            if (slice > 0.02 || slice < -0.02) {
-                // The counterfactual price: what today's price would
-                // be if the share count had stayed where the window
-                // started — the gap between the company line and the
-                // price line, stated as one number.
-                var cfPrice = sN.price * (sN.shares / s0.shares);
-                if (slice > 0.02) verdict += " Buybacks added ~$" + Math.round(sN.price - cfPrice) + " to this price — without them it would be ~$" + Math.round(cfPrice) + ", not " + fmtPrice(sN.price) + ".";
-                else verdict += " If the share count had stayed flat, this price would be ~$" + Math.round(cfPrice) + " today, not " + fmtPrice(sN.price) + ".";
-                // The ghost line's own end label in the price
-                // panel's header — the same number, where the eye
-                // already is.
-                endEls.price.innerHTML += "<span class=\"dil-start dil-extra\"> · ~$" + Math.round(cfPrice) + (slice > 0.02 ? " without buybacks" : " if shares stayed flat") + "</span>";
-            }
-            verdictEl.textContent = verdict;
-            // The overhang, stated once, under the share panel:
-            // how many more shares the diluted count says could
-            // still be created. Under 1% it is noise — no line.
-            if (state.view.hasDiluted && state.view.overhang >= 0.01) {
+            // The verdict + takeaways, from the same numbers the
+            // panels draw. The counterfactual price — what today's
+            // price would be if the share count had stayed where
+            // the window started — is the ghost line's end; the
+            // verdict states it in sentence form, so the price
+            // panel's head no longer repeats it as a fragment.
+            var built = buildTakeaways({
+                capChg: sN.cap / s0.cap - 1,
+                cntChg: sN.shares / s0.shares - 1,
+                priceChg: sN.price / s0.price - 1,
+                slice: state.view.slice,
+                cfPrice: sN.price * (sN.shares / s0.shares),
+                endPrice: sN.price,
+                endPriceTxt: fmtPrice(sN.price),
+                spanText: span,
+                spanYears: state.view.spanYears,
+                recentCountChg: state.view.recentCountChg,
+                overhang: (state.view.hasDiluted && state.view.overhang >= 0.02)
+                    ? state.view.overhang : null
+            });
+            verdictEl.textContent = built.verdict;
+            takeEl.innerHTML = "";
+            built.lines.forEach(function (line) {
+                var p = document.createElement("p");
+                p.className = "dil-take-line";
+                p.textContent = line;
+                takeEl.appendChild(p);
+            });
+            // The overhang, stated once: at 2% or more it is a
+            // takeaway and lives in the verdict block above; at
+            // 1–2% it stays the note under the share panel; under
+            // 1% it is noise — no line.
+            if (state.view.hasDiluted && state.view.overhang >= 0.01 && state.view.overhang < 0.02) {
                 overhangEl.hidden = false;
                 overhangEl.textContent = "Options, unvested stock and convertibles could add ~" + (state.view.overhang * 100).toFixed(1) + "% more shares — the dashed line is the diluted count.";
             } else {
