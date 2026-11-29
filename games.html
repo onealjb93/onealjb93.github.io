@@ -629,7 +629,43 @@
         .uv-caption-close svg { width: 16px; height: 16px; display: block; }
         .uv-controls {
             display: flex; flex-wrap: wrap; align-items: center;
-            gap: 8px; margin-top: 10px;
+            gap: 6px; margin-top: 10px;
+        }
+        /* Minimal bar (Johnny, 2026-11-28): "It has to be minimal so
+           almost all the screen is universe." At rest the bar is ONE
+           slim row — Hold to fly, the Speed slider, More controls —
+           and everything else (tour, Demo, Labels, Disc/Starman,
+           Lock) lives in the More-controls panel's main row. On
+           phone widths the slider's word gives its room to the
+           slider itself; the control keeps its name as its
+           aria-label and the HUD's top line reads "Speed: …"
+           throughout. */
+        .uv-controls .uv-more-btn { padding: 8px 12px; }
+        /* the bar's buttons never shrink — the slider is the one
+           flexible member and gives up whatever room is needed */
+        .uv-controls .uv-btn { flex: 0 0 auto; }
+        .uv-controls .uv-speed-wrap { min-width: 0; }
+        @media (max-width: 560px) {
+            /* one row, always: the row never wraps — the slider
+               is the flexible member and gives up the room */
+            .uv-controls { flex-wrap: nowrap; }
+            .uv-controls .uv-fly-btn { padding: 8px 14px; }
+            .uv-controls .uv-more-btn { padding: 8px 10px; }
+            .uv-controls .uv-speed-wrap { flex-basis: 72px; }
+            .uv-speed-wrap > span { display: none; }
+            .uv-speed { min-width: 36px; }
+        }
+        @media (max-width: 380px) {
+            .uv-controls { gap: 4px; }
+            .uv-controls .uv-fly-btn { padding: 8px 12px; }
+            .uv-controls .uv-more-btn { padding: 8px 9px; }
+            .uv-section.gr-frame .uv-controls { left: 6px; right: 6px; padding: 8px; }
+        }
+        /* the panel's main row: the flight controls that used to
+           crowd the bar, in their old order, one tap from rest */
+        .uv-panel-mainrow {
+            display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+            margin: 0 0 10px;
         }
         .uv-btn {
             min-height: 44px; padding: 8px 16px; border-radius: 999px;
@@ -1816,13 +1852,17 @@
                 <div class="demo-caption" id="uv-demo-caption" hidden></div>
                 <div class="uv-panel" id="uv-panel" hidden>
                     <div class="uv-panel-bar"><button type="button" class="uv-btn uv-panel-close">Close</button></div>
+                    <div class="uv-panel-mainrow">
+                        <button type="button" class="uv-btn uv-tour-btn">▶ Fly the tour</button>
+                        <button type="button" class="uv-btn demo-btn" id="uv-demo-btn" aria-pressed="false">Demo</button>
+                        <label class="uv-labels-bar"><input type="checkbox" class="uv-labels-toggle" checked> Labels</label>
+                    </div>
                     <div class="uv-search-row">
                         <label for="uv-search-input">Jump to</label>
                         <input id="uv-search-input" class="uv-search" type="text" list="uv-datalist" placeholder="Sirius, Andromeda, Betelgeuse…" autocomplete="off">
                         <datalist id="uv-datalist" class="uv-datalist"></datalist>
                         <button type="button" class="uv-btn uv-search-go">Go</button>
                     </div>
-                    <label class="uv-check"><input type="checkbox" class="uv-labels-toggle" checked> Show names</label>
                     <label class="uv-check"><input type="checkbox" class="uv-cloud-toggle" checked> Show the deep galaxy cloud</label>
                     <button type="button" class="uv-btn uv-mouse-btn">Mouse flight</button>
                     <button type="button" class="uv-btn uv-reset-btn">Back to Earth</button>
@@ -1845,9 +1885,6 @@
             <div class="uv-controls">
                 <button type="button" class="uv-btn uv-fly-btn">Hold to fly</button>
                 <label class="uv-speed-wrap"><span>Speed</span><input type="range" class="uv-speed" min="0" max="1" step="0.001" value="0.373" style="--uv-fill: 37.3%" aria-label="Flight speed"></label>
-                <button type="button" class="uv-btn uv-tour-btn">▶ Fly the tour</button>
-                <button type="button" class="uv-btn demo-btn" id="uv-demo-btn" aria-pressed="false">Demo</button>
-                <label class="uv-labels-bar"><input type="checkbox" class="uv-labels-toggle-bar" checked> Labels</label>
                 <button type="button" class="uv-btn uv-more-btn" aria-expanded="false" aria-controls="uv-panel">More controls ▾</button>
             </div>
         </div>
@@ -6531,11 +6568,13 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
     </script>
 
     <script>
-    // Universe primary-bar extras (2026-11-18): a Labels switch in the
-    // main control row, kept in agreement with the one in More controls
-    // (the panel switch stays the one the engine listens to — the bar
-    // switch mirrors it and re-fires its change), and the full-screen
-    // button, which lives in the game's title row. Full screen takes
+    // Universe primary-bar extras (2026-11-18; Labels revised
+    // 2026-11-28): the Labels switch that began in the main control
+    // row now lives in the More-controls panel as the panel's own
+    // switch — the one the engine listens to — so there is exactly
+    // one Labels switch and no mirror to keep in agreement. What
+    // remains here is the full-screen button, which lives in the
+    // game's title row. Full screen takes
     // the game's whole block — title row, stage and control bar
     // together — so the button stays on screen and works as the exit.
     // It uses the Fullscreen API where the browser offers it; where it
@@ -6546,18 +6585,6 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
         var stage = document.querySelector('.uv-stage');
         var section = document.querySelector('.uv-section');
         if (!stage || !section) return;
-        var panelToggle = stage.querySelector('.uv-panel .uv-labels-toggle');
-        var barToggle = stage.querySelector('.uv-labels-toggle-bar');
-        if (panelToggle && barToggle) {
-            barToggle.checked = panelToggle.checked;
-            barToggle.addEventListener('change', function () {
-                panelToggle.checked = barToggle.checked;
-                panelToggle.dispatchEvent(new Event('change'));
-            });
-            panelToggle.addEventListener('change', function () {
-                barToggle.checked = panelToggle.checked;
-            });
-        }
         var fsBtn = section.querySelector('.uv-fs-btn');
         if (!fsBtn) return;
         var fsLabel = fsBtn.querySelector('.uv-fs-label');

@@ -3979,7 +3979,9 @@ export function initUniverse(stage) {
             });
         }
     }
-    /* Segmented two-slot craft control in the game's own control row, built
+    /* Segmented two-slot craft control in the More-controls panel's main
+       row (moved out of the control bar 2026-11-28, when the bar went
+       minimal — Johnny: "almost all the screen is universe"), built
        here so the whole feature ships inside universe.js. Chrome mirrors
        .uv-btn and the demo button's pressed state, in the page's theme
        variables, so it reads identically in light and dark. */
@@ -4016,8 +4018,12 @@ export function initUniverse(stage) {
             b.addEventListener('click', function () { shipApplyCraft(name); });
             seg.appendChild(b);
         });
-        var moreBtn = controls.querySelector('.uv-more-btn');
-        if (moreBtn) controls.insertBefore(seg, moreBtn); else controls.appendChild(seg);
+        var mainRow = stage.querySelector('.uv-panel-mainrow');
+        if (mainRow) mainRow.appendChild(seg);
+        else {
+            var moreBtn = controls.querySelector('.uv-more-btn');
+            if (moreBtn) controls.insertBefore(seg, moreBtn); else controls.appendChild(seg);
+        }
         shipToggleEl = seg;
     }
     function updateShipRig(dt, tSec) {
@@ -4650,8 +4656,12 @@ export function initUniverse(stage) {
         lockBtn.setAttribute('aria-pressed', 'false');
         lockBtn.setAttribute('aria-label', 'Lock on to the nearest object');
         lockBtn.addEventListener('click', function () { dismissCaption(); lockToggle(); });
-        var more = controls.querySelector('.uv-more-btn');
-        if (more) controls.insertBefore(lockBtn, more); else controls.appendChild(lockBtn);
+        var mainRow = stage.querySelector('.uv-panel-mainrow');
+        if (mainRow) mainRow.appendChild(lockBtn);
+        else {
+            var more = controls.querySelector('.uv-more-btn');
+            if (more) controls.insertBefore(lockBtn, more); else controls.appendChild(lockBtn);
+        }
         window.__uvHD = { table: TILE_COVERAGE, has: bodyHasHD };
         window.__uvLock = {
             toggle: lockToggle, set: lockSet,
