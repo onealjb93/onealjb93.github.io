@@ -2289,10 +2289,63 @@ html.jv-framed body { padding-top: 0 !important; }
         // card while history is being browsed, and otherwise the
         // deck's waiting head — the very card a fresh draw deals,
         // so the card that slides in is the card that was
-        // previewed. fwdJump marks the one case where a fresh
-        // draw may land on another pool (All mode): the strip
-        // does not slide there, the draw fires at once, exactly
-        // as the retired button behaved.
+        // previewed. fwdJump once marked All mode as the case
+        // where a fresh draw might land on another pool, so the
+        // strip did not slide and the draw fired at once; since
+        // the All-mode roll (2026-11-28, below) the forward card
+        // in All mode is the rolled entry itself — it may live
+        // in another pool, like a Loved walk card, and the strip
+        // slides it in exactly the same — so fwdJump now stands
+        // only as the no-roll fallback.
+        // THE ALL-MODE ROLL (root fix, 2026-11-28): in All mode
+        // the next draw used to be decided at the release of the
+        // swipe — a uniformly random pool picked inside rgDraw —
+        // while the drag had already previewed the CURRENT pool's
+        // waiting head. Seven times in eight the card that arrived
+        // was not the card that slid in (measured in the harness:
+        // 7 of 8 swipes), and the strip could not slide at all:
+        // the draw jumped pools, so the step fired at once and
+        // the section cut. The draw is now decided at REST, the
+        // same moment the waiting card is painted: one roll, kept
+        // until it is consumed, naming the pool and the exact
+        // deck head that pool will deal. The strip paints and
+        // decodes that very entry behind the current card — the
+        // Loved walk's cross-pool waiting card proved the strip
+        // can carry another pool's entry — the slide previews it
+        // honestly, and __rgSwipeForward consumes the roll: it
+        // switches to the rolled pool and deals its head, which
+        // is the rolled entry by construction. Only pools whose
+        // data has landed can be rolled (a lazy pool is ensured
+        // for the next roll instead of waited on), so a swipe
+        // never waits on a data file either.
+        var rgAllRoll = null;
+        function rgAllRollValid() {
+            if (!rgAllRoll || rgSel !== 'all' || lovedOnly || lovedWalk) { return false; }
+            if ((lovedOnly ? 'loved' : 'all') !== rgAllRoll.mode) { return false; }
+            var st = GEN[rgAllRoll.pool];
+            if (!st || !st.decks[rgAllRoll.mode].length) { return false; }
+            return st.decks[rgAllRoll.mode][0] === rgAllRoll.id;
+        }
+        function rgAllRollNew() {
+            var cands = RG_PREFIXES.filter(function (p) { return !!(GEN[p] && effIds(GEN[p]).length); });
+            // Lazy pools not yet loaded join the NEXT roll, not
+            // this one: kick their data off now.
+            RG_PREFIXES.forEach(function (p) {
+                if (!GEN[p] && RG_ENSURE[p]) { RG_ENSURE[p](function () {}); }
+            });
+            if (!cands.length) { rgAllRoll = null; return null; }
+            var t = cands[Math.floor(Math.random() * cands.length)];
+            var st = GEN[t];
+            var mode = lovedOnly ? 'loved' : 'all';
+            if (!st.decks[mode].length) {
+                st.decks[mode] = weightedDeck(st, effIds(st));
+                seamGuard(st, mode, st.decks[mode]);
+                st.bagOrder[mode] = st.decks[mode].slice();
+            }
+            var id = st.decks[mode][0];
+            rgAllRoll = { pool: t, id: id, mode: mode };
+            return rgAllRoll;
+        }
         function walkEntryOf(key) {
             var cut = key.indexOf(':');
             var pfx = walkPrefixOf(key.slice(0, cut));
@@ -2319,9 +2372,23 @@ html.jv-framed body { padding-top: 0 !important; }
             if (st.histPos > 0) { out.back = st.byId[st.hist[st.histPos - 1]] || null; }
             if (st.histPos < st.hist.length - 1) {
                 out.fwd = st.byId[st.hist[st.histPos + 1]] || null;
+            } else if (rgSel === 'all') {
+                // All mode: the waiting card is the ROLL's entry
+                // (see rgAllRollNew) — the exact card the next
+                // forward step deals, whichever pool holds it —
+                // so the strip slides it in and it arrives. Only
+                // if no roll can stand (no pool ready) does the
+                // old jump behaviour remain as the fallback.
+                if (!rgAllRollValid()) { rgAllRollNew(); }
+                if (rgAllRollValid()) {
+                    out.fwd = GEN[rgAllRoll.pool].byId[rgAllRoll.id] || null;
+                    out.fwdJump = false;
+                } else {
+                    out.fwd = st.behindId ? (st.byId[st.behindId] || null) : null;
+                    out.fwdJump = true;
+                }
             } else {
                 out.fwd = st.behindId ? (st.byId[st.behindId] || null) : null;
-                out.fwdJump = (rgSel === 'all');
             }
             return out;
         };
@@ -2329,6 +2396,28 @@ html.jv-framed body { padding-top: 0 !important; }
             if (lovedWalk) { lovedWalkStep(1); return; }
             var st = GEN[prefix];
             if (!lovedOnly && st && st.histPos < st.hist.length - 1) { histStep(prefix, 1); return; }
+            // All mode: consume the roll the strip previewed —
+            // switch to its pool and deal its head, which is the
+            // rolled entry itself. The roll is spent either way;
+            // the next rest rolls again. A pool that has never
+            // dealt has no current entry, and showGen's
+            // restoreGen deals its head itself — the rolled card
+            // — so the explicit draw runs only for a pool already
+            // presenting one; drawing again would deal the NEXT
+            // card over the rolled one (the double deal rgDraw's
+            // jump never had to answer for, because its preview
+            // promised nothing).
+            if (rgAllRollValid()) {
+                var roll = rgAllRoll;
+                rgAllRoll = null;
+                if (roll.pool === prefix) { draw(prefix); return; }
+                var rollSt = GEN[roll.pool];
+                var rollFresh = !(rollSt && rollSt.cur[lovedOnly ? 'loved' : 'all']);
+                showGen(roll.pool, true);
+                if (!rollFresh) { draw(roll.pool); }
+                return;
+            }
+            rgAllRoll = null;
             rgDraw(prefix);
         };
         window.__rgSwipeBack = function (prefix) {
@@ -3678,34 +3767,45 @@ html.jv-framed body { padding-top: 0 !important; }
             if (rgMenuOpen() && (e.key === 'Escape' || e.key === 'Esc')) { closeCatMenu(); }
         });
         window.addEventListener('resize', closeCatMenu);
-        // First paint: a #pool deep link still lands on its pool with
-        // the selection set to match. With no hash the page opens on
-        // Animals and deals an animal (2026-11-20; "All" stays in the
-        // menu, one tap away). A #share/… doorway is left to the
-        // share block below: the opener sets the shared pool's
-        // selection and shows its section WITHOUT dealing and
-        // without touching the hash, so the share block's own read
-        // of location.hash still finds #share/… and presents the
-        // shared entry exactly as the doorway intends. (The All
-        // opener this replaces rewrote the hash to the dealt pool
-        // before the share block ran, so doorway links never
-        // presented anything.) If the doorway's entry never lands —
+        // First paint (OPENS IN ALL, Johnny 2026-11-28: "when
+        // someone opens Johnny's View it needs to be in all
+        // categories"): every fresh open starts in All — the
+        // selection is 'all' and the first card is dealt from
+        // the mixed pools, never from a single category. A #pool
+        // deep link still LANDS on its pool's section and a
+        // #share/… doorway still presents its entry (the share
+        // block below reads location.hash itself and calls
+        // __rgSharePresent), but the selection behind them is
+        // All, so the very next swipe mixes categories again; a
+        // visitor's later explicit pick in the menu is their
+        // choice and stands. The hash is never rewritten here —
+        // the 2026-11-20 All opener this lineage replaces
+        // rewrote the hash to the dealt pool before the share
+        // block ran, so doorway links never presented anything;
+        // this one shows the dealt pool's section WITHOUT
+        // touching the hash. If a doorway's entry never lands —
         // an unknown id — the share block calls the fallback and
-        // the page degrades to this same Animals opener.
+        // the page degrades to this same All opener.
         window.__rgOpenerFallback = function () {
-            rgSel = 'animals';
-            showGen('animals', false);
-            draw('animals');
+            rgSel = 'all';
+            var cands = RG_PREFIXES.filter(function (p) {
+                var st = GEN[p];
+                return !!(st && effIds(st).length);
+            });
+            if (!cands.length) { showGen('animals', false); draw('animals'); return; }
+            var t = cands[Math.floor(Math.random() * cands.length)];
+            showGen(t, false);
+            draw(t);
         };
         (function () {
             var sm = (location.hash || '').match(/^#share\/(sea|animals|art|arch|space|quotes|engineering|websites|scifi)\/(.+)$/);
             if (sm) {
-                rgSel = sm[1] === 'sea' ? 'animals' : sm[1];
-                showGen(rgSel, false);
+                rgSel = 'all';
+                showGen(sm[1] === 'sea' ? 'animals' : sm[1], false);
                 return;
             }
             var fromHash = GEN_FROM_HASH[(location.hash || '').slice(1)];
-            if (fromHash) { rgSel = fromHash; showGen(fromHash, false); return; }
+            if (fromHash) { rgSel = 'all'; showGen(fromHash, false); return; }
             window.__rgOpenerFallback();
         })();
 
@@ -4323,6 +4423,17 @@ html.jv-framed body { padding-top: 0 !important; }
         var dragDims = { w: 0, h: 0 }; // dealt face's size, cached at drag begin (perf pass, 2026-11-27: layoutDrag read offsetWidth/offsetHeight on every move — a layout read inside the gesture; the size cannot change mid-drag, so it is read once, at begin)
         var stripBusy = {};     // prefix -> true while a slide/settle owns that stage's strip
         var fsBusy = false;     // the same, for the viewer's strip
+        // ONE OWNER (root fix, 2026-11-28): a step fired while a
+        // strip is still settling never starts a second flight on
+        // it — it queues here, one deep per strip (a newer intent
+        // replaces an older queued one), and restStripNow runs it
+        // the moment the strip rests. Two flights owning one
+        // strip was the mechanism behind the pile-up in Johnny's
+        // recordings: the first step's settle could rest the
+        // strip mid-drag of the second gesture, snapping the
+        // card home under the finger and repainting its
+        // neighbours over the drag.
+        var pendingSteps = {};  // 'fs' or prefix -> { kind, args }
         var SWIPED_KEY = 'jbo-jv-swiped-v1';
 
         function viewMode() { return lovedOnly ? 'loved' : 'all'; }
@@ -4798,6 +4909,27 @@ html.jv-framed body { padding-top: 0 !important; }
             return st.shownStage === imgEl.getAttribute('data-stage');
         }
 
+        // Snapshot every pool's shown id before a step fires,
+        // and judge the landing on the pool that is VISIBLE when
+        // the settle ticks (root fix, 2026-11-28): a step may
+        // land on another pool than the one gestured on — the
+        // All-mode roll and the Loved walk both cross pools —
+        // and the old watch read only the gestured pool, whose
+        // shownId never changes on a cross-pool step, so every
+        // such step rested on the settle poll's 1.6s cap with
+        // the strip held busy long after the new card had
+        // already committed on its own stage.
+        function shownMap() {
+            var m = {};
+            PREFIXES.forEach(function (p) { m[p] = GEN[p] ? GEN[p].shownId : null; });
+            return m;
+        }
+        function stepLanded(prefix, beforeMap) {
+            var vp = visiblePrefix() || prefix;
+            var before = (vp in beforeMap) ? beforeMap[vp] : null;
+            return stepCommitted(vp, before);
+        }
+
         // After a step fires, wait for the stage's atomic commit
         // (see stepCommitted) — then rest the strip on the new
         // card and repaint its neighbours. While the wait runs,
@@ -4830,13 +4962,25 @@ html.jv-framed body { padding-top: 0 !important; }
             if (landFace) {
                 setTimeout(function () { landFace.classList.remove('rg-swipe-land'); }, 80);
             }
+            // Run a step that queued while this strip was busy
+            // (see pendingSteps): the strip has rested and its
+            // neighbours are repainted, so the queued flight
+            // starts from a clean rest, exactly as if its flick
+            // had landed now.
+            var pdKey = isFs ? 'fs' : prefix;
+            var pd = pendingSteps[pdKey];
+            if (pd) {
+                delete pendingSteps[pdKey];
+                if (pd.kind === 'throw') { throwStep.apply(null, pd.args); }
+                else { albumStep.apply(null, pd.args); }
+            }
         }
 
-        function settlePoll(isFs, prefix, before, faces, landFace) {
+        function settlePoll(isFs, prefix, beforeMap, faces, landFace) {
             var tries = 0;
             var iv = setInterval(function () {
                 tries++;
-                if (!stepCommitted(prefix, before) && tries <= 32) { return; }
+                if (!stepLanded(prefix, beforeMap) && tries <= 32) { return; }
                 clearInterval(iv);
                 restStripNow(isFs, prefix, faces, landFace || null);
             }, 50);
@@ -4850,15 +4994,18 @@ html.jv-framed body { padding-top: 0 !important; }
         // and the image-error surface, which has no card to
         // slide).
         function albumStep(isFs, prefix, dir, state, plain) {
-            var st = GEN[prefix];
-            var before = st ? st.shownId : null;
+            var beforeMap = shownMap();
             var sec = document.getElementById('gen-' + prefix);
             var noSlide = plain || reduceMotion || (dir > 0 && state.fwdJump) ||
                 (!isFs && sec && sec.classList.contains('deep-open'));
+            if (isFs ? fsBusy : stripBusy[prefix]) {
+                pendingSteps[isFs ? 'fs' : prefix] = { kind: 'album', args: [isFs, prefix, dir, state, plain] };
+                return;
+            }
             if (isFs) { fsBusy = true; } else { stripBusy[prefix] = true; }
             if (noSlide) {
                 fireStep(isFs, prefix, dir);
-                settlePoll(isFs, prefix, before, null);
+                settlePoll(isFs, prefix, beforeMap, null);
                 return;
             }
             var faces = facesFor(isFs, prefix);
@@ -4876,9 +5023,9 @@ html.jv-framed body { padding-top: 0 !important; }
             if (isFs) { layoutFsStrip(dir > 0 ? -step : step); } else { layoutStrip(prefix, dir > 0 ? -step : step); }
             var faceEl = isFs ? fsFace() : faceOf(prefix);
             fireOnArrive(faceEl, pairFace(inc), 450, function () {
-                var cancel = settlePoll(isFs, prefix, before, faces, faceEl);
+                var cancel = settlePoll(isFs, prefix, beforeMap, faces, faceEl);
                 fireStep(isFs, prefix, dir);
-                if (stepCommitted(prefix, before)) {
+                if (stepLanded(prefix, beforeMap)) {
                     cancel();
                     restStripNow(isFs, prefix, faces, faceEl);
                 }
@@ -4902,15 +5049,18 @@ html.jv-framed body { padding-top: 0 !important; }
         // reduced motion, the image-error surface) fire at once,
         // exactly as albumStep's do.
         function throwStep(isFs, prefix, dir, ux, uy, state, plain, fromX, fromY, speed) {
-            var st = GEN[prefix];
-            var before = st ? st.shownId : null;
+            var beforeMap = shownMap();
             var sec = document.getElementById('gen-' + prefix);
             var noSlide = plain || reduceMotion || (dir > 0 && state.fwdJump) ||
                 (!isFs && sec && sec.classList.contains('deep-open'));
+            if (isFs ? fsBusy : stripBusy[prefix]) {
+                pendingSteps[isFs ? 'fs' : prefix] = { kind: 'throw', args: [isFs, prefix, dir, ux, uy, state, plain, fromX, fromY, speed] };
+                return;
+            }
             if (isFs) { fsBusy = true; } else { stripBusy[prefix] = true; }
             if (noSlide) {
                 fireStep(isFs, prefix, dir);
-                settlePoll(isFs, prefix, before, null);
+                settlePoll(isFs, prefix, beforeMap, null);
                 return;
             }
             var face = isFs ? fsFace() : faceOf(prefix);
@@ -4948,11 +5098,11 @@ html.jv-framed body { padding-top: 0 !important; }
             setPairVis(other, 'hidden');
             setXY(face, fromX + ux * exit, fromY + uy * exit);
             fireOnArrive(face, pairFace(trail), flyMs + 150, function () {
-                var cancel = settlePoll(isFs, prefix, before, faces, face);
+                var cancel = settlePoll(isFs, prefix, beforeMap, faces, face);
                 fireStep(isFs, prefix, dir);
                 // A warm commit lands NOW, in this same task —
                 // the poll remains only for a card still loading.
-                if (stepCommitted(prefix, before)) {
+                if (stepLanded(prefix, beforeMap)) {
                     cancel();
                     restStripNow(isFs, prefix, faces, face);
                 }
@@ -5161,6 +5311,13 @@ html.jv-framed body { padding-top: 0 !important; }
                 if (opt.isFs) { refreshFsNeighbours(); } else { refreshNeighbours(prefix); }
                 g = {
                     id: pid, src: src, ptype: ptype, prefix: prefix, el: el, plain: !!opt.plain,
+                    // A gesture that begins while a step still owns
+                    // the strip tracks and classifies as usual, but
+                    // never moves the strip (move() stands down)
+                    // and never settles it (finish() stands down):
+                    // its release verdict reaches throwStep, which
+                    // queues it behind the owner (see pendingSteps).
+                    queued: (opt.isFs ? fsBusy : !!stripBusy[prefix]),
                     x0: x, y0: y, dx: 0, dy: 0, tx: 0, ty: 0, trailSide: null,
                     dragging: false, shownBefore: st.shownId, mode: null, lastY: y,
                     state: window.__rgSwipeState ? window.__rgSwipeState(prefix) : { back: null, fwd: null, fwdJump: false },
@@ -5391,7 +5548,7 @@ html.jv-framed body { padding-top: 0 !important; }
                 var rightward = g.dx > 0 && Math.abs(g.dx) >= Math.abs(g.dy);
                 g.trailSide = rightward ? (g.state.back ? 'back' : null)
                     : (g.state.fwd ? 'fwd' : null);
-                layoutDrag(opt.isFs, g.prefix, tx, ty, g.trailSide);
+                if (!g.queued) { layoutDrag(opt.isFs, g.prefix, tx, ty, g.trailSide); }
             }
             el.addEventListener('pointermove', function (e) {
                 if (g && g.src === 'ptr' && e.pointerId === g.id) { move(e.clientX, e.clientY); }
@@ -5478,7 +5635,7 @@ html.jv-framed body { padding-top: 0 !important; }
                 var target = dir > 0 ? done.state.fwd : done.state.back;
                 var commit = !cancelled && !!target &&
                     (dist >= COMMIT_DIST || (dist >= TAP_DIST && speed >= FLICK_VEL));
-                if (!commit) { settleStrip(opt.isFs, done.prefix); return; }
+                if (!commit) { if (!done.queued) { settleStrip(opt.isFs, done.prefix); } return; }
                 markSwiped();
                 // The throw's direction: the flick's velocity
                 // when the release was a flick and its direction
