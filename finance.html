@@ -493,6 +493,28 @@
     .fin-dot-bubble[hidden] { display: none; }
     .fin-dot-bubble .fdb-head { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--subtext-color); margin-bottom: 1px; }
     .fin-dot-bubble .fdb-sec + .fdb-sec { margin-top: 7px; }
+
+    /* The expandable strips (2026-11-30, Johnny's bubbles): each
+       sub-pane carries a small "+" chip at the plot's right edge —
+       a 20px circular chip on a 44px-class hit area — that opens
+       the strip at twice its height as a glass bubble over the
+       price pane. The bubble is pointer-transparent, like the dot
+       bubble above: a touch on the glass lands on the canvas
+       beneath, so a drag still scrubs (the bubble tracks it) and
+       the chart's touch arbitration is never intercepted. The
+       glass recipe is the approved mock's: dark — rgba(31,40,54,
+       .48), blur 14px + saturate 1.3, a bright hairline, radius
+       16, a soft deep shadow with an inset top highlight; the
+       light recipe is the mock's own light glass. */
+    .fin-strip-chip { position: absolute; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 0; margin: 0; background: transparent; border: none; border-radius: 999px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .fin-strip-chip[hidden] { display: none; }
+    .fin-strip-chip .g { width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--badge-bg); border: 1px solid var(--border-color); color: var(--subtext-color); font-size: 13px; line-height: 1; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+    .fin-strip-chip.on .g { background: var(--badge-bg); background: color-mix(in srgb, var(--accent-color) 20%, var(--badge-bg)); color: var(--accent-color); border-color: var(--accent-color); font-size: 16px; font-weight: 600; }
+    .fin-strip-chip:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
+    .fin-strip-bubble { position: absolute; z-index: 5; left: 14px; right: 72px; box-sizing: border-box; border-radius: 16px; overflow: hidden; pointer-events: none; background: rgba(31,40,54,.48); border: 1px solid rgba(233,237,243,.22); box-shadow: 0 12px 32px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.09); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); }
+    body.light-mode .fin-strip-bubble { background: rgba(255,253,247,.62); border-color: rgba(29,26,20,.10); box-shadow: 0 12px 32px rgba(29,26,20,.18), inset 0 1px 0 rgba(255,255,255,.5); }
+    .fin-strip-bubble[hidden] { display: none; }
+    .fin-strip-bubble canvas { display: block; width: 100%; height: 100%; }
     .chart-controls { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 1rem; }
     .chart-controls .chip-row { margin: 0; }
     .chart-controls .selector-group label { display: block; font-size: 0.8rem; line-height: 1.3; color: var(--subtext-color); margin-bottom: 0.2rem; }
@@ -3252,7 +3274,7 @@
             <div class="chip-row" id="chartColorRow" role="group" aria-label="Readings color">
                 <button type="button" class="filter-pill" id="finColorPill" aria-pressed="false">Color the readings<span class="fin-color-dots" aria-hidden="true"><span class="fin-dot o"></span><span class="fin-dot b"></span><span class="fin-dot p"></span></span></button>
             </div>
-            </div><p class="fin-chart-status" id="finChartStatus" hidden></p><div class="pol-curve-bar" id="polCurveBar" hidden><span class="pol-curve-bar-text" id="polCurveBarText"></span><button type="button" class="filter-pill" id="polCurveExit">Back to <span id="polCurveBackName">the chart</span></button></div><div class="fin-span-ind" id="finSpanInd" aria-hidden="true"></div><div class="fin-dot-bubble glass-bubble" id="finDotBubble" hidden></div><canvas id="jboChartCanvas" aria-label="Daily price chart with 200-day and 50-day moving averages, volume, daily RSI and an optional P/E pane"></canvas></div>
+            </div><p class="fin-chart-status" id="finChartStatus" hidden></p><div class="pol-curve-bar" id="polCurveBar" hidden><span class="pol-curve-bar-text" id="polCurveBarText"></span><button type="button" class="filter-pill" id="polCurveExit">Back to <span id="polCurveBackName">the chart</span></button></div><div class="fin-span-ind" id="finSpanInd" aria-hidden="true"></div><div class="fin-dot-bubble glass-bubble" id="finDotBubble" hidden></div><div class="fin-strip-bubble" id="finStripBubble" hidden role="dialog" aria-label=""><canvas id="finStripBubbleCanvas" aria-hidden="true"></canvas></div><button type="button" class="fin-strip-chip" id="finChipVol" aria-label="Expand Volume" aria-expanded="false" hidden><span class="g" aria-hidden="true">+</span></button><button type="button" class="fin-strip-chip" id="finChipRsi" aria-label="Expand RSI" aria-expanded="false" hidden><span class="g" aria-hidden="true">+</span></button><button type="button" class="fin-strip-chip" id="finChipPe" aria-label="Expand P/E" aria-expanded="false" hidden><span class="g" aria-hidden="true">+</span></button><canvas id="jboChartCanvas" aria-label="Daily price chart with 200-day and 50-day moving averages, volume, daily RSI and an optional P/E pane"></canvas></div>
         <p class="jbo-chart-note" id="jboChartNote" hidden></p>
         <p class="jbo-chart-note fin-ind-btcnote" id="finIndBtcNote" hidden>A deeper Bitcoin indicator lives on the <a href="bitcoin.html">Bitcoin page</a>.</p>
         </div>
@@ -10918,6 +10940,22 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var volH = (volOn && v.hasVolume) ? Math.round(plotH * 0.11) : 0;
             var rsiH = rsiOn ? Math.round(plotH * 0.13) : 0;
             var peH = peOn ? Math.round(plotH * 0.13) : 0;
+            // The resting floors (2026-11-30, the bubbles pass,
+            // from the approved mock): outside full screen the
+            // three strips rest at a fixed 26px — their smallest
+            // usable height, ladder-tested in the mock — and the
+            // price pane, already the remainder below, takes
+            // everything else at every canvas size. Full screen
+            // keeps its proportions and the caps in the next
+            // block exactly as they were. The P/E note floor
+            // further down still applies on top of this: a pane
+            // carrying the plain note instead of a line keeps
+            // the height the note's three lines need.
+            if (!fsOn) {
+                if (volH > 0) volH = 26;
+                if (rsiH > 0) rsiH = 26;
+                if (peH > 0) peH = 26;
+            }
             // Full screen only: the sub-panes keep the heights
             // they have at the chart's ordinary size instead of
             // growing with the taller canvas — every extra pixel
@@ -11537,6 +11575,19 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     ctx.restore();
                 });
             }
+            // The expandable strips (2026-11-30): publish this
+            // frame's pane geometry and scale numbers, then sync
+            // the chips and the bubble — the chips sit on their
+            // panes, and an open bubble re-renders from this same
+            // frame's numbers, so it can never drift from the
+            // chart it floats over.
+            stripGeom = { W: W, H: H, plotW: plotW, priceY: priceY, priceH: priceH,
+                volY: volY, volH: volH, rsiY: rsiY, rsiH: rsiH, peY: peY, peH: peH,
+                start: v.start, end: v.end, nX: nX, hover: hover,
+                maxV: (typeof maxV === "number" ? maxV : 0),
+                fbSkip: (typeof fbSkip !== "undefined" ? fbSkip : null),
+                peLo: peLo, peHi: peHi, textC: textC, subC: subC, gridC: gridC };
+            finStripSync();
         }
 
         // ---- controls ----
@@ -12980,6 +13031,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var frame = document.getElementById("jboChartFrame");
             var cv = document.getElementById("jboChartCanvas");
             if (!frame || !cv || !curveData) return;
+            finStripHideAll();
             var W = frame.clientWidth, H = frame.clientHeight;
             if (!W || !H || W < 60) return;
             var dpr = window.devicePixelRatio || 1;
@@ -13414,6 +13466,265 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (fsOn && (e.key === "Escape" || e.key === "Esc" || e.keyCode === 27)) exitFs();
         });
         syncFs();
+        // ---- the expandable strips ("bubbles", 2026-11-30) ----
+        // Johnny's design, from the approved mock: the price pane
+        // is the chart; the Volume, RSI and P/E strips rest at
+        // their smallest usable height (26px, set in draw above),
+        // each carrying a "+" chip at the plot's right edge. A tap
+        // on a chip opens that strip at twice its resting height
+        // as a liquid-glass bubble floating over the price pane's
+        // lower part — the chart stays visible above and around
+        // it, nothing on the page moves or resizes, and the
+        // bubble re-renders inside draw() from the same frame's
+        // numbers, so its crosshair and value track the scrub
+        // exactly. One bubble at a time; opening another strip's
+        // replaces it. The exits are structural — the open
+        // strip's own chip (its face now "−", on the resting strip
+        // below, never covered), a tap anywhere outside, or Esc —
+        // there is no close button. The bubble is pointer-
+        // transparent: a touch that starts on the glass lands on
+        // the canvas beneath it, so a drag there scrubs the chart
+        // (and the bubble tracks), and a tap there closes the
+        // bubble like any chart-area tap.
+        var stripOpen = ""; // "", "vol", "rsi", "pe"
+        var stripGeom = null;
+        var stripEls = {
+            vol: document.getElementById("finChipVol"),
+            rsi: document.getElementById("finChipRsi"),
+            pe: document.getElementById("finChipPe")
+        };
+        var stripBubble = document.getElementById("finStripBubble");
+        var stripBubbleCv = document.getElementById("finStripBubbleCanvas");
+        var STRIP_NAMES = { vol: "Volume", rsi: "RSI", pe: "P/E" };
+        function finStripSetOpen(which) {
+            if (!stripEls) return;
+            stripOpen = which;
+            ["vol", "rsi", "pe"].forEach(function (k) {
+                var chip = stripEls[k];
+                if (!chip) return;
+                var on = (stripOpen === k);
+                chip.classList.toggle("on", on);
+                chip.setAttribute("aria-expanded", on ? "true" : "false");
+                chip.setAttribute("aria-label", (on ? "Collapse " : "Expand ") + STRIP_NAMES[k]);
+                var g = chip.querySelector(".g");
+                if (g) g.textContent = on ? "\u2212" : "+";
+            });
+            if (stripBubble) {
+                stripBubble.hidden = !stripOpen;
+                if (stripOpen) stripBubble.setAttribute("aria-label", STRIP_NAMES[stripOpen] + ", expanded");
+            }
+            if (stripOpen) finStripSync();
+        }
+        function finStripHideAll() {
+            if (!stripEls) return;
+            if (stripOpen) finStripSetOpen("");
+            ["vol", "rsi", "pe"].forEach(function (k) { if (stripEls[k]) stripEls[k].hidden = true; });
+            if (stripBubble) stripBubble.hidden = true;
+        }
+        function finStripSync() {
+            if (!stripEls) return;
+            var g = stripGeom;
+            if (!g) return;
+            var panes = {
+                vol: { y: g.volY, h: g.volH },
+                rsi: { y: g.rsiY, h: g.rsiH },
+                pe: { y: g.peY, h: g.peH }
+            };
+            // A strip whose pane has gone away — switched off in
+            // Chart tools, or a series with nothing to draw —
+            // takes its bubble with it.
+            if (stripOpen && !(panes[stripOpen].h > 0)) finStripSetOpen("");
+            ["vol", "rsi", "pe"].forEach(function (k) {
+                var chip = stripEls[k], p = panes[k];
+                if (!chip) return;
+                if (!(p.h > 0)) { chip.hidden = true; return; }
+                chip.hidden = false;
+                // The hit area is 44px wide; vertically the areas
+                // tile — a strip's area spans its pane plus half
+                // the gap on each side (32px at the 26px rest),
+                // capped at 44 — so neighbouring chips can never
+                // overlap and steal each other's taps. The visible
+                // chip is the mock's 20px circle, centred.
+                var hitH = Math.min(44, p.h + 6);
+                chip.style.left = (6 + g.plotW - 44) + "px";
+                chip.style.top = (p.y + p.h / 2 - hitH / 2) + "px";
+                chip.style.width = "44px";
+                chip.style.height = hitH + "px";
+            });
+            if (stripOpen) finStripDrawBubble();
+        }
+        function finStripDrawBubble() {
+            var g = stripGeom, b = stripBubble, cv = stripBubbleCv;
+            if (!g || !b || !cv || !view || !stripOpen) return;
+            var paneH = { vol: g.volH, rsi: g.rsiH, pe: g.peH }[stripOpen];
+            if (!(paneH > 0)) return;
+            // Twice the strip's resting height (52px at the 26px
+            // rest), its bottom edge 10px above the price pane's
+            // bottom — both from the approved mock.
+            var bh = paneH * 2;
+            b.style.height = bh + "px";
+            b.style.bottom = (g.H - (g.priceY + g.priceH) + 10) + "px";
+            var W = b.clientWidth, H = b.clientHeight;
+            if (!W || !H) return;
+            var dpr = window.devicePixelRatio || 1;
+            var pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+            if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+            var ctx = null;
+            try { ctx = cv.getContext && cv.getContext("2d"); } catch (e) { ctx = null; }
+            if (!ctx) return;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, W, H);
+            var v = view, bars = v.s.bars, nX = g.nX, i;
+            var subC = g.subC, textC = g.textC, gridC = g.gridC;
+            function BX(idx) { return nX <= 1 ? W / 2 : (idx - g.start) / (nX - 1) * W; }
+            var hov = (g.hover >= g.start && g.hover <= g.end) ? g.hover : -1;
+            var idx = hov >= 0 ? hov : g.end;
+            var FONT = "11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            function header(name, value, scale) {
+                ctx.font = FONT; ctx.fillStyle = subC; ctx.textAlign = "left";
+                ctx.fillText(name, 10, 17);
+                var nw = ctx.measureText(name).width;
+                ctx.font = "700 " + FONT; ctx.fillStyle = textC;
+                ctx.fillText(value, 10 + nw + 8, 17);
+                if (scale) {
+                    ctx.font = "10px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+                    ctx.fillStyle = subC; ctx.textAlign = "right";
+                    ctx.fillText(scale, W - 10, 17);
+                    ctx.font = FONT; ctx.textAlign = "left";
+                }
+            }
+            function crosshair(dotY, dotC) {
+                if (hov < 0) return;
+                var hx = BX(hov);
+                ctx.strokeStyle = subC; ctx.lineWidth = 1; ctx.globalAlpha = 0.6;
+                ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx, H); ctx.stroke();
+                ctx.globalAlpha = 1;
+                if (dotY !== null && dotY !== undefined && isFinite(dotY)) {
+                    ctx.fillStyle = dotC;
+                    ctx.beginPath(); ctx.arc(hx, dotY, 3, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+            function line(arr, yFn, color, width) {
+                ctx.save();
+                ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+                ctx.strokeStyle = color; ctx.lineWidth = width;
+                ctx.beginPath();
+                var started = false;
+                for (var i2 = g.start; i2 <= g.end; i2++) {
+                    var val = arr[i2];
+                    if (val === null || val === undefined) { started = false; continue; }
+                    if (!started) { ctx.moveTo(BX(i2), yFn(val)); started = true; }
+                    else ctx.lineTo(BX(i2), yFn(val));
+                }
+                ctx.stroke();
+                ctx.restore();
+            }
+            if (stripOpen === "rsi") {
+                var YB = function (r) { return (100 - r) / 100 * H; };
+                ctx.lineWidth = 1; ctx.strokeStyle = gridC;
+                ctx.beginPath(); ctx.moveTo(0, YB(50)); ctx.lineTo(W, YB(50)); ctx.stroke();
+                [30, 70].forEach(function (lv) {
+                    ctx.strokeStyle = RSI_GUIDE_COLOR; ctx.setLineDash([4, 4]);
+                    ctx.beginPath(); ctx.moveTo(0, YB(lv)); ctx.lineTo(W, YB(lv)); ctx.stroke();
+                    ctx.setLineDash([]);
+                });
+                line(v.rsi, YB, RSI_COLOR, 2);
+                ctx.font = "8.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+                ctx.fillStyle = RSI_GUIDE_COLOR; ctx.textAlign = "left";
+                ctx.fillText("70", 10, YB(70) - 3);
+                ctx.fillText("30", 10, YB(30) + 10);
+                crosshair(v.rsi[hov] === null || v.rsi[hov] === undefined ? null : YB(v.rsi[hov]), RSI_COLOR);
+                var rsiName = v.intra ? "RSI \u00B7 1-min" : (v.fine ? (v.fine.rung === "60" ? "RSI \u00B7 hourly" : "RSI \u00B7 " + v.fine.rung + "-min") : "RSI");
+                header(rsiName, v.rsi[idx] === null || v.rsi[idx] === undefined ? "\u2014" : v.rsi[idx].toFixed(1), "100 50 0");
+            } else if (stripOpen === "vol") {
+                var maxV = g.maxV;
+                if (maxV > 0) {
+                    var vw = Math.max(1, W / nX * 0.7);
+                    ctx.fillStyle = subC; ctx.globalAlpha = 0.55;
+                    for (i = g.start; i <= g.end; i++) {
+                        if (g.fbSkip && g.fbSkip[i]) continue;
+                        var vh = bars[i][5] / maxV * H;
+                        if (vh > 0) ctx.fillRect(BX(i) - vw / 2, H - vh, vw, vh);
+                    }
+                    ctx.globalAlpha = 0.6;
+                    line(v.volMa, function (val) { return H - val / maxV * H; }, textC, 1.5);
+                    ctx.globalAlpha = 1;
+                }
+                crosshair(null, null);
+                header("Volume", fmtVol(bars[idx][5]), maxV > 0 ? fmtVol(maxV) : "");
+            } else if (stripOpen === "pe") {
+                if (g.peLo !== null && g.peHi !== null && v.pe) {
+                    var YPB = function (p) { return (g.peHi - p) / (g.peHi - g.peLo) * H; };
+                    ctx.lineWidth = 1; ctx.strokeStyle = gridC;
+                    [0, 0.5, 1].forEach(function (f) {
+                        var ly = H * (1 - f);
+                        ctx.beginPath(); ctx.moveTo(0, ly); ctx.lineTo(W, ly); ctx.stroke();
+                    });
+                    if (v.peMedian !== null && v.peMedian >= g.peLo && v.peMedian <= g.peHi) {
+                        ctx.strokeStyle = PE_GUIDE_COLOR; ctx.setLineDash([4, 4]);
+                        ctx.beginPath(); ctx.moveTo(0, YPB(v.peMedian)); ctx.lineTo(W, YPB(v.peMedian)); ctx.stroke();
+                        ctx.setLineDash([]);
+                    }
+                    line(v.pe, YPB, PE_COLOR, 2);
+                    crosshair(v.pe[hov] === null || v.pe[hov] === undefined ? null : YPB(v.pe[hov]), PE_COLOR);
+                    header("P/E", v.pe[idx] === null || v.pe[idx] === undefined ? "\u2014" : fmtPE(v.pe[idx]), fmtPE(g.peHi));
+                } else {
+                    // The note state: the bubble carries the same
+                    // plain words the pane carries, at twice the
+                    // height — the reason the pane floors at 48px
+                    // when it holds them.
+                    var pnote = v.pe ? "No P/E in this stretch \u2014 the trailing earnings were not positive." : peNoteText(v);
+                    ctx.font = FONT; ctx.fillStyle = subC; ctx.textAlign = "left";
+                    var words = pnote.split(" "), plines = [], pline = "";
+                    words.forEach(function (w) {
+                        var t = pline ? pline + " " + w : w;
+                        if (pline && ctx.measureText(t).width > W - 20) { plines.push(pline); pline = w; }
+                        else { pline = t; }
+                    });
+                    if (pline) plines.push(pline);
+                    plines.forEach(function (ln, li) {
+                        if (16 + li * 13 < H - 2) ctx.fillText(ln, 10, 16 + li * 13);
+                    });
+                    header("P/E", "", "");
+                }
+            }
+        }
+        ["vol", "rsi", "pe"].forEach(function (k) {
+            var chip = stripEls[k];
+            if (chip) chip.addEventListener("click", function () {
+                finStripSetOpen(stripOpen === k ? "" : k);
+            });
+        });
+        // Esc dismisses the bubble first (capture phase, so full
+        // screen's own Esc below sees the event only when no
+        // bubble is open).
+        document.addEventListener("keydown", function (e) {
+            if (stripOpen && (e.key === "Escape" || e.key === "Esc" || e.keyCode === 27)) {
+                finStripSetOpen("");
+                e.stopPropagation();
+            }
+        }, true);
+        // A tap on a non-interactive area — the canvas, the page
+        // around the chart — closes the bubble; a drag does not
+        // (a scrub that starts with the bubble open keeps it open
+        // and tracking, which is the point of it). Taps on
+        // controls are not dismissals: a range button, the stock
+        // picker, a toggle does its own job and the bubble
+        // follows the state it makes, re-rendering in place —
+        // the mock's rule that changing range or stock
+        // re-renders the bubble rather than ending it.
+        var stripTap = null;
+        document.addEventListener("pointerdown", function (e) {
+            if (!stripOpen) return;
+            if (e.target && e.target.closest && e.target.closest("button, a, input, select, textarea, [role='button'], [role='switch'], [role='option'], [role='listbox']")) return;
+            stripTap = { x: e.clientX, y: e.clientY };
+        }, true);
+        document.addEventListener("pointerup", function (e) {
+            if (!stripTap) return;
+            var dx = e.clientX - stripTap.x, dy = e.clientY - stripTap.y;
+            stripTap = null;
+            if (stripOpen && dx * dx + dy * dy < 36) finStripSetOpen("");
+        }, true);
         var canvas = document.getElementById("jboChartCanvas");
         if (canvas) {
             // Scrub renders coalesce onto the animation frame
