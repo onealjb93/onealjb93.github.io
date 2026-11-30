@@ -1,0 +1,59 @@
+name: Bitcoin State Update
+
+# Dedicated publisher for btc-state.json (+ og-bitcoin.jpg).
+#
+# Why this exists (2026-11-30): btc-state.json used to publish only as
+# one file inside update-market.yml's single all-or-nothing commit.
+# When that run's market-data verification failed four days running
+# (an unpublished SNDK bar, then weekend/mid-session date-agreement
+# legs), the Bitcoin builder's fresh state was computed in the runner
+# and discarded every time, the served file aged past the header
+# dot's 96-hour freshness gate, and the green "Rare buy" dot vanished
+# site-wide. This workflow runs the same fail-safe builder on its own
+# and commits only its own two outputs, so the state can never again
+# be held hostage by an unrelated market-data failure.
+#
+# Schedule: daily 23:30 UTC — after the main Mon-Fri 22:00 UTC run,
+# seven days a week, so weekends and holidays are covered too. The
+# builder exits non-zero and writes nothing on any feed failure, so a
+# failed run here is loud (red) and publishes nothing wrong.
+
+on:
+  schedule:
+    - cron: '30 23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-btc-state:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: pip install requests pillow
+
+      - name: Run Bitcoin golden-state updater
+        run: python update_btc_state.py
+
+      - name: Commit and push changes
+        run: |
+          git config --global user.name "GitHub Actions Bot"
+          git config --global user.email "actions@github.com"
+          git add btc-state.json og-bitcoin.jpg
+          git commit -m "Automated Bitcoin state refresh [skip ci]" || exit 0
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push; then exit 0; fi
+            sleep 20
+          done
+          echo "push failed after 3 attempts" >&2
+          exit 1
