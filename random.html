@@ -1262,14 +1262,14 @@ html.jv-framed body { padding-top: 0 !important; }
         .gen-quote.qlen-4 .gen-quote-text { font-size: clamp(1.08rem, 3.3vw, 1.5rem); line-height: 1.45; }
         .gen-quote-attrib { margin-top: 1rem; font-size: 0.92rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--subtext-color); }
         .gen-fs-quote { margin: 0; padding: 1rem clamp(1rem, 6vw, 4rem); max-width: 48ch; text-align: center; }
-        .gen-fs-quotetext { margin: 0; font-weight: 550; line-height: 1.35; color: #fff; text-wrap: balance; }
+        .gen-fs-quotetext { margin: 0; font-weight: 550; line-height: 1.35; color: var(--text-color); text-wrap: balance; }
         .gen-fs-quotetext::before { content: '\201C'; }
         .gen-fs-quotetext::after { content: '\201D'; }
         .gen-fs-quote.qlen-1 .gen-fs-quotetext { font-size: clamp(2.3rem, 6.5vw, 3.9rem); }
         .gen-fs-quote.qlen-2 .gen-fs-quotetext { font-size: clamp(1.95rem, 5.6vw, 3.2rem); }
         .gen-fs-quote.qlen-3 .gen-fs-quotetext { font-size: clamp(1.65rem, 4.8vw, 2.6rem); }
         .gen-fs-quote.qlen-4 .gen-fs-quotetext { font-size: clamp(1.4rem, 4vw, 2.1rem); line-height: 1.42; }
-        .gen-fs-quoteattrib { margin-top: 1.2rem; font-size: 0.98rem; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255, 255, 255, 0.75); }
+        .gen-fs-quoteattrib { margin-top: 1.2rem; font-size: 0.98rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--subtext-color); }
         .gen-gallery-quote { display: block; padding: 0.7rem 0.7rem 0.25rem; font-size: 0.84rem; font-weight: 550; line-height: 1.45; color: var(--text-color); }
         /* QUOTES BALANCE (2026-11-20): in the wide rail layouts the
            stage's row is the frame's full remaining height, but the
@@ -2869,9 +2869,20 @@ html.jv-framed body { padding-top: 0 !important; }
                 // one task, so the browser paints them together.
                 applyText();
                 img.hidden = false;
+                // POP FIX (2026-11-30): the bitmap's ratio is
+                // stated before the src is assigned, so the box
+                // the engine lays out is final from the first
+                // frame — no intrinsic-size discovery is left for
+                // a later paint to move.
+                if (natW > 0 && natH > 0) { img.style.aspectRatio = natW + ' / ' + natH; }
                 img.src = url;
                 img.classList.remove('fading');
                 capStageImg(prefix, natW, natH);
+                // The caption's tuck is part of the commit, not a
+                // beat after it: the capped marking (which
+                // re-tucks the info against the final frame) runs
+                // inside this same task.
+                if (window.__rgMarkCapped) { window.__rgMarkCapped(); }
             }
             function loadFailed() {
                 if (gen !== st.gen || committed) { return; }
@@ -3045,6 +3056,19 @@ html.jv-framed body { padding-top: 0 !important; }
             fitStagePortrait(prefix, sec, w, h);
             if (window.__rgMarkCapped) { setTimeout(window.__rgMarkCapped, 0); }
         }
+        // FLIGHT-START PRIME (pop fix, 2026-11-30): the swipe
+        // script calls this the moment a flight begins, with the
+        // INCOMING card's dimensions, so the stage takes its final
+        // height as the card flies in. The commit's own
+        // capStageImg recomputes the identical state when the card
+        // lands, so the landing itself changes nothing.
+        window.__rgPrimeStage = function (prefix, w, h) {
+            var sec = document.getElementById('gen-' + prefix);
+            var img = document.getElementById(prefix + '-img');
+            if (!sec || !img || !w || !h) { return; }
+            if (sec.classList.contains('deep-open') || rgRailLayout()) { return; }
+            fitStagePortrait(prefix, sec, w, h);
+        };
         function clearStageGrow(sec) {
             var stg = sec ? sec.querySelector('.gen-stage') : null;
             if (stg) { stg.style.height = ''; stg.style.flex = ''; stg.style.width = ''; }
@@ -4128,6 +4152,7 @@ html.jv-framed body { padding-top: 0 !important; }
             document.body.style.overflow = '';
             fsImg.removeAttribute('src');
             fsImg.hidden = false;
+            if (window.__rgClearFsStagePin) { window.__rgClearFsStagePin(); }
             var fq = document.getElementById('gen-fs-quote');
             if (fq) { fq.hidden = true; }
             var pc = document.getElementById('gen-fs-pcredit');
@@ -4165,6 +4190,13 @@ html.jv-framed body { padding-top: 0 !important; }
             var qc = document.getElementById('gen-fs-qcredit');
             if (qc) { qc.hidden = false; }
             overlay.hidden = false;
+            // POP FIX (2026-11-30): pin the stage to this
+            // quote's own height in the same task that shows the
+            // viewer, so a quote never opens — or lands — inside
+            // a photo's frame and then resizes it. (After the
+            // show: the figure has a layout width to measure
+            // only then.)
+            if (window.__rgPinFsStageQuote) { window.__rgPinFsStageQuote(fq); }
             fsOpen = true;
             fsCur = prefix;
             syncFsNav();
@@ -4230,6 +4262,17 @@ html.jv-framed body { padding-top: 0 !important; }
             var fsfq = document.getElementById('gen-fs-quote');
             if (fsfq) { fsfq.hidden = true; }
             overlay.hidden = false;
+            // POP FIX (2026-11-30): the viewer's frame is final
+            // in the same task that shows it — the stage height
+            // is pinned from the bitmap's known ratio and the
+            // ratio itself is stated on the face, so the open
+            // and every re-read paint the card at its settled
+            // size in one frame. (After the overlay is shown:
+            // the face has a layout width to measure only then.
+            // On a step's re-read this re-pins the value the
+            // flight already set — the same number, no motion.)
+            if (img.naturalWidth > 0 && window.__rgPinFsStagePhoto) { window.__rgPinFsStagePhoto(img.naturalWidth, img.naturalHeight); }
+            if (img.naturalWidth > 0) { fsImg.style.aspectRatio = img.naturalWidth + ' / ' + img.naturalHeight; }
             fsOpen = true;
             fsCur = prefix;
             syncFsNav();
@@ -4292,6 +4335,87 @@ html.jv-framed body { padding-top: 0 !important; }
             if (!img || img.hidden) { return false; }
             return st.shownStage === img.getAttribute('data-stage');
         }
+        // FS STAGE PIN (pop fix, 2026-11-30): the viewer's stage
+        // height is a fact about the card standing in it —
+        // min(img width x bitmap ratio, viewport - 176) for a
+        // photo, the quote figure's own height for a quote — and
+        // the dealt bitmap used to be its only source, so the
+        // stage resized at the re-read, after the card had
+        // landed (Johnny's temple: a small centred rectangle
+        // inside a collapsed stage, then the expansion). The
+        // height is now pinned from the incoming card's known
+        // dimensions when a flight BEGINS and travels with the
+        // flight (the faces' own duration and easing); the
+        // re-read re-pins the identical value inside its task,
+        // so a landing changes the photo and the words, never
+        // the frame.
+        var FS_FLY_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+        function fsStageEl() {
+            var i = document.getElementById('gen-fs-img');
+            return i ? i.parentNode : null;
+        }
+        function fsPhotoStageH(natW, natH) {
+            var img = document.getElementById('gen-fs-img');
+            if (!img || !natW || !natH) { return 0; }
+            return Math.min(img.clientWidth * natH / natW, window.innerHeight - 176);
+        }
+        function fsQuoteStageH(qfig) {
+            if (!qfig || !qfig.clientWidth) { return 0; }
+            var c = qfig.cloneNode(true);
+            c.removeAttribute('id');
+            c.removeAttribute('hidden');
+            c.style.cssText = 'position:absolute; left:-9999px; top:0; visibility:hidden; height:auto; width:' + qfig.clientWidth + 'px;';
+            document.body.appendChild(c);
+            var h = c.offsetHeight;
+            c.remove();
+            return h;
+        }
+        function pinFsStage(h, ms) {
+            var st = fsStageEl();
+            if (!st || !(h > 0)) { return; }
+            var rm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            st.style.transition = (ms > 0 && !rm) ? ('height ' + ms + 'ms ' + FS_FLY_EASE) : 'none';
+            st.style.height = h + 'px';
+        }
+        function fsPinTargetForPair(els) {
+            if (!els) { return 0; }
+            if (els.img && !els.img.hidden && els.img.naturalWidth > 0) { return fsPhotoStageH(els.img.naturalWidth, els.img.naturalHeight); }
+            if (els.quote && !els.quote.hidden) { return fsQuoteStageH(els.quote); }
+            return 0;
+        }
+        function pinFsStageForPair(els, ms) {
+            var h = fsPinTargetForPair(els);
+            if (h > 0) { pinFsStage(h, ms); }
+        }
+        function pinFsStageForPairOnce(els, ms) {
+            var st = fsStageEl();
+            var h = fsPinTargetForPair(els);
+            if (!st || !(h > 0)) { return; }
+            if (Math.abs(parseFloat(st.style.height || '0') - h) > 0.6) { pinFsStage(h, ms); }
+        }
+        function pinFsStageForCurrent() {
+            pinFsStageForPair({ img: document.getElementById('gen-fs-img'), quote: document.getElementById('gen-fs-quote') }, 0);
+        }
+        window.__rgPinFsStageForPair = pinFsStageForPair;
+        window.__rgPinFsStageForPairOnce = pinFsStageForPairOnce;
+        window.__rgPinFsStageForCurrent = pinFsStageForCurrent;
+        window.__rgSnapFsStagePin = function () {
+            var st = fsStageEl();
+            if (st) { st.style.transition = 'none'; }
+        };
+        window.__rgPinFsStagePhoto = function (natW, natH) { pinFsStage(fsPhotoStageH(natW, natH), 0); };
+        window.__rgPinFsStageQuote = function (qfig) { pinFsStage(fsQuoteStageH(qfig), 0); };
+        window.__rgClearFsStagePin = function () {
+            var st = fsStageEl();
+            if (st) { st.style.height = ''; st.style.transition = ''; }
+            var img = document.getElementById('gen-fs-img');
+            if (img) { img.style.aspectRatio = ''; }
+        };
+        window.addEventListener('resize', function () {
+            var ov = document.getElementById('gen-fs');
+            if (!ov || ov.hidden) { return; }
+            pinFsStageForCurrent();
+        });
         function fsRefresh() {
             var np = fsVisiblePrefix();
             if (!np || !fsStageSettled(np)) { return false; }
@@ -5498,20 +5622,30 @@ html.jv-framed body { padding-top: 0 !important; }
             if (landFace) { landFace.classList.add('rg-swipe-land'); }
             if (faces) { faces.forEach(function (el) { if (el) { el.classList.remove('rg-swipe-fly'); el.classList.remove('rg-swipe-incoming'); el.style.transitionDuration = ''; } }); }
             if (isFs) { fsBusy = false; } else { stripBusy[prefix] = false; unlockDeckScroll(); }
-            // In the viewer, re-read the stage NOW: the
-            // face's photo and the credit swap in this same
-            // task as the strip's rest, so the viewer never
-            // rests on a photo its words have not caught up
-            // with.
-            if (isFs) {
-                var ov0 = document.getElementById('gen-fs');
-                if (ov0 && !ov0.hidden && window.__rgFsAfterStep) { window.__rgFsAfterStep(); }
-            }
             refreshNeighbours(prefix);
             if (isFs) {
                 var ov = document.getElementById('gen-fs');
                 if (ov && !ov.hidden) { refreshFsNeighbours(); }
                 else { layoutFsStrip(0); }
+            }
+            // The flight's height travel ends with the landing:
+            // clear the pin's transition in this task, so the
+            // re-read below asserts the final height outright —
+            // no transition tail can trail the commit.
+            if (isFs && window.__rgSnapFsStagePin) { window.__rgSnapFsStagePin(); }
+            // In the viewer, re-read the stage LAST (pop fix,
+            // 2026-11-30): the strip first returns to its rest
+            // transforms and the waiting faces repaint above;
+            // only then does the re-read swap the dealt face's
+            // photo and credit — still inside this one task, so
+            // the landing is a single paint whose geometry was
+            // already final (the stage height was pinned when
+            // the flight began). The re-read used to run first,
+            // which let it land in an earlier frame than the
+            // transform reset — two clocks, and the pop.
+            if (isFs) {
+                var ov0 = document.getElementById('gen-fs');
+                if (ov0 && !ov0.hidden && window.__rgFsAfterStep) { window.__rgFsAfterStep(); }
             }
             if (landFace) {
                 setTimeout(function () { landFace.classList.remove('rg-swipe-land'); }, 80);
@@ -5627,6 +5761,19 @@ html.jv-framed body { padding-top: 0 !important; }
                 return;
             }
             var faces = facesFor(isFs, prefix);
+            // FINAL GEOMETRY AT FLIGHT START (pop fix,
+            // 2026-11-30): before the caption clones are placed,
+            // the frame takes the INCOMING card's final geometry
+            // — the deck stage runs the portrait sizing with the
+            // incoming bitmap's dimensions, the viewer stage is
+            // pinned to the incoming card's height — so the
+            // flight travels inside the frame the card lands in,
+            // and the landing itself resizes nothing.
+            var incPair = dir > 0 ? (isFs ? fsBehind : behind[prefix]) : (isFs ? fsPrev : prevEls[prefix]);
+            if (isFs && window.__rgPinFsStageForPair) { window.__rgPinFsStageForPair(incPair, 300); }
+            else if (incPair && incPair.img && !incPair.img.hidden && incPair.img.naturalWidth > 0 && window.__rgPrimeStage) {
+                window.__rgPrimeStage(prefix, incPair.img.naturalWidth, incPair.img.naturalHeight);
+            }
             if (!isFs) { placeCaps(prefix); }
             var step = stepPx(isFs ? fsFace() : faceOf(prefix));
             var inc = dir > 0 ? (isFs ? fsBehind : behind[prefix]) : (isFs ? fsPrev : prevEls[prefix]);
@@ -5634,6 +5781,13 @@ html.jv-framed body { padding-top: 0 !important; }
             // step's slide also waits for the incoming card's
             // decode (already resolved in practice).
             whenCardReady(inc, function () {
+            // A neighbour too cold to carry dimensions at flight
+            // start is primed/pinned here instead, the moment its
+            // decode lands — still before the first flight frame.
+            if (isFs && window.__rgPinFsStageForPairOnce) { window.__rgPinFsStageForPairOnce(inc, 300); }
+            else if (inc && inc.img && !inc.img.hidden && inc.img.naturalWidth > 0 && window.__rgPrimeStage) {
+                window.__rgPrimeStage(prefix, inc.img.naturalWidth, inc.img.naturalHeight);
+            }
             faces.forEach(function (el) { if (el) { el.classList.add('rg-swipe-fly'); } });
             // The incoming card flies at full treatment from the
             // flight's first frame, exactly as a throw's does
@@ -5653,8 +5807,15 @@ html.jv-framed body { padding-top: 0 !important; }
             }, function () {
                 // The incoming card's decode never landed: the
                 // step is abandoned undealt — the strip never
-                // moved, so only the busy flag clears.
-                if (isFs) { fsBusy = false; resyncFsCredit(prefix); } else { stripBusy[prefix] = false; }
+                // moved, so only the busy flag clears, and the
+                // frame's flight-start geometry goes back to the
+                // card still standing in it.
+                if (isFs) { fsBusy = false; resyncFsCredit(prefix); if (window.__rgPinFsStageForCurrent) { window.__rgPinFsStageForCurrent(); } }
+                else {
+                    stripBusy[prefix] = false;
+                    var cimg = document.getElementById(prefix + '-img');
+                    if (cimg && cimg.naturalWidth > 0 && window.__rgPrimeStage) { window.__rgPrimeStage(prefix, cimg.naturalWidth, cimg.naturalHeight); }
+                }
             });
         }
 
@@ -5710,12 +5871,24 @@ html.jv-framed body { padding-top: 0 !important; }
             var trail = dir > 0 ? R : L;
             var other = dir > 0 ? L : R;
             var faces = facesFor(isFs, prefix);
+            // FINAL GEOMETRY AT FLIGHT START (pop fix,
+            // 2026-11-30): same rule as the album step — the
+            // frame takes the incoming card's final geometry
+            // before the flight's first frame.
+            if (isFs && window.__rgPinFsStageForPair) { window.__rgPinFsStageForPair(trail, flyMs); }
+            else if (trail && trail.img && !trail.img.hidden && trail.img.naturalWidth > 0 && window.__rgPrimeStage) {
+                window.__rgPrimeStage(prefix, trail.img.naturalWidth, trail.img.naturalHeight);
+            }
             if (!isFs) { placeCaps(prefix); }
             // DECODE GATE (perf pass, 2026-11-27): the flight
             // starts only once the incoming card is decoded —
             // in practice already true (see paintCard), so the
             // throw is not delayed; the gate is the guarantee.
             whenCardReady(trail, function () {
+            if (isFs && window.__rgPinFsStageForPairOnce) { window.__rgPinFsStageForPairOnce(trail, flyMs); }
+            else if (trail && trail.img && !trail.img.hidden && trail.img.naturalWidth > 0 && window.__rgPrimeStage) {
+                window.__rgPrimeStage(prefix, trail.img.naturalWidth, trail.img.naturalHeight);
+            }
             faces.forEach(function (el) { if (el) { el.classList.add('rg-swipe-fly'); el.style.transitionDuration = flyMs + 'ms'; } });
             if (trail) {
                 [trail.img, trail.quote].forEach(function (el) { if (el) { el.classList.add('rg-swipe-incoming'); } });
@@ -5738,8 +5911,15 @@ html.jv-framed body { padding-top: 0 !important; }
             }, function () {
                 // The incoming card's decode never landed: the
                 // throw is abandoned undealt and the strip
-                // settles home on the current card, whole.
-                if (isFs) { fsBusy = false; resyncFsCredit(prefix); } else { stripBusy[prefix] = false; }
+                // settles home on the current card, whole — the
+                // frame's flight-start geometry goes back to the
+                // card still standing in it.
+                if (isFs) { fsBusy = false; resyncFsCredit(prefix); if (window.__rgPinFsStageForCurrent) { window.__rgPinFsStageForCurrent(); } }
+                else {
+                    stripBusy[prefix] = false;
+                    var cimg2 = document.getElementById(prefix + '-img');
+                    if (cimg2 && cimg2.naturalWidth > 0 && window.__rgPrimeStage) { window.__rgPrimeStage(prefix, cimg2.naturalWidth, cimg2.naturalHeight); }
+                }
                 settleStrip(isFs, prefix);
             });
         }
