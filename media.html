@@ -492,7 +492,7 @@
 
     <div class="media-pillzone">
     <nav class="media-pillbar" aria-label="Books and podcasts sections">
-        <a href="#books" data-spy="books" class="active">Books</a>
+        <a href="#books" data-spy="books" class="active" aria-current="true">Books</a>
         <a href="#podcasts" data-spy="podcasts">Podcasts</a>
     </nav>
     </div>
@@ -773,14 +773,16 @@
     <script src="script.js"></script>
     <script>
         // Filtering and Sorting Logic for Books: a live search over
-        // book titles and authors (the podcast search's mirror, added
-        // 2026-11-17 so the two columns carry the same controls), a
-        // genre filter, plus a sort. Search and filter compose: a
-        // book shows only if it matches both.
+        // book titles, authors, genre and summary (the podcast
+        // search's mirror, added 2026-11-17 so the two columns carry
+        // the same controls), a genre filter, plus a sort. Search
+        // and filter compose: a book shows only if it matches both.
         function filterAndSortBooks() {
             const genreFilter = document.getElementById('genre-filter').value;
             const sortOrder = document.getElementById('sort-order').value;
             const query = document.getElementById('book-search').value.trim().toLowerCase();
+            const genreLabels = {};
+            document.querySelectorAll('#genre-filter option').forEach(opt => { genreLabels[opt.value] = opt.textContent; });
             const list = document.getElementById('book-list');
             const items = Array.from(list.getElementsByTagName('li'));
             let visible = 0;
@@ -790,12 +792,22 @@
                 // author — the bare text node that follows the link
                 // inside .bk-main. The stars and the Amazon link live
                 // in child elements, so they never enter the haystack.
+                // The book's own filing and summary ride along (the
+                // genre word and its filter label, and the data-pop
+                // summary): a topic word — nutrition, health, money —
+                // finds the books that are ABOUT it, not only the
+                // ones carrying it in the title. Matching is word by
+                // word, the top search's rule: every word of the
+                // query must appear somewhere in the book's own text,
+                // so any query that matched before still matches.
                 const main = item.querySelector('.bk-main');
                 let haystack = main.querySelector('a').textContent;
                 main.childNodes.forEach(node => {
                     if (node.nodeType === 3) { haystack += node.textContent; }
                 });
-                const matchesSearch = !query || haystack.toLowerCase().indexOf(query) !== -1;
+                haystack += ' ' + (itemGenre || '') + ' ' + (genreLabels[itemGenre] || '') + ' ' + (item.getAttribute('data-pop') || '');
+                const hay = haystack.toLowerCase();
+                const matchesSearch = !query || query.split(/\s+/).every(word => hay.indexOf(word) !== -1);
                 if ((genreFilter === 'all' || itemGenre === genreFilter) && matchesSearch) {
                     item.style.display = '';
                     visible++;
@@ -833,16 +845,33 @@
         // the row elements, so the episode links are never disturbed;
         // the cap class lives on the container, so filtering and
         // sorting never disturb it either.
+        // One topic per show, in the page's genre vocabulary —
+        // the filing the top search reads too (it takes this map
+        // from window.jboShowTopic): a topic word finds a show's
+        // episodes the way a genre word finds books.
+        var jboShowTopic = {
+            'ben gilbert and david rosenthal': 'Business',
+            'tucker carlson network': 'Business',
+            'dr. saifedean ammous': 'Business',
+            "the investor's podcast network": 'Business',
+            'bg2pod': 'Tech',
+            'anthony pompliano': 'Business',
+            'btc inc': 'Business',
+            'natalie brunell': 'Business'
+        };
         function filterAndSortPodcasts() {
             const query = document.getElementById('podcast-search').value.trim().toLowerCase();
             const showFilter = document.getElementById('podcast-show-filter').value;
             const sortOrder = document.getElementById('podcast-sort').value;
+            const genreLabels = {};
+            document.querySelectorAll('#genre-filter option').forEach(opt => { genreLabels[opt.value] = opt.textContent; });
             const list = document.getElementById('episode-list');
             const items = Array.from(list.getElementsByTagName('li'));
             let visible = 0;
             items.forEach(item => {
-                const haystack = item.getAttribute('data-title') + ' ' + item.getAttribute('data-show');
-                const matchesSearch = !query || haystack.indexOf(query) !== -1;
+                const topic = jboShowTopic[item.getAttribute('data-show')] || '';
+                const haystack = (item.getAttribute('data-title') + ' ' + item.getAttribute('data-show') + ' ' + topic + ' ' + (genreLabels[topic] || '')).toLowerCase();
+                const matchesSearch = !query || query.split(/\s+/).every(word => haystack.indexOf(word) !== -1);
                 const matchesShow = showFilter === 'all' || item.getAttribute('data-show') === showFilter;
                 if (matchesSearch && matchesShow) {
                     item.style.display = '';
@@ -1422,19 +1451,54 @@
         var pills = Array.prototype.slice.call(zone.querySelectorAll('a[data-spy]'));
         var sections = pills.map(function (a) { return document.getElementById(a.getAttribute('data-spy')); });
         function stackH() { return parseFloat(getComputedStyle(root).getPropertyValue('--pin-stack')) || 0; }
+        var active = pills.findIndex(function (a) { return a.classList.contains('active'); });
+        function setActive(i) {
+            if (i === active) { return; }
+            active = i;
+            pills.forEach(function (a, j) {
+                a.classList.toggle('active', j === active);
+                if (j === active) { a.setAttribute('aria-current', 'true'); }
+                else { a.removeAttribute('aria-current'); }
+            });
+        }
+        // A tap states the visitor's intent: light the tapped pill
+        // at once, and hold the spy off until the tap's own scroll
+        // lands (a 2s safety covers a scroll that never moves), so
+        // the spy never talks over the choice just made. (Before
+        // this, the tap only scrolled and the spy alone lit pills —
+        // and side by side the spy can never light Podcasts, so the
+        // bar read as dead on desktop.)
+        var holdTarget = null, holdUntil = 0;
         pills.forEach(function (a, i) {
             a.addEventListener('click', function (e) {
                 var sec = sections[i];
                 if (!sec) { return; }
                 e.preventDefault();
-                var y = sec.getBoundingClientRect().top + window.scrollY - stackH();
+                setActive(i);
+                var y = Math.max(0, sec.getBoundingClientRect().top + window.scrollY - stackH());
+                holdTarget = y;
+                holdUntil = Date.now() + 2000;
                 var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                window.scrollTo({ top: Math.max(0, y), behavior: reduce ? 'auto' : 'smooth' });
+                window.scrollTo({ top: y, behavior: reduce ? 'auto' : 'smooth' });
                 try { history.replaceState(null, '', '#' + sec.id); } catch (err) {}
             });
         });
-        var active = -1;
         function spy() {
+            if (holdTarget !== null) {
+                if (Math.abs(window.scrollY - holdTarget) > 2 && Date.now() < holdUntil) { return; }
+                holdTarget = null;
+            }
+            // Side by side (the desktop pair), the two sections
+            // share a top and are on screen together: visibility
+            // cannot tell them apart (their visible heights tie,
+            // and a tie always fell to Books), so the spy stands
+            // down and the last tap — or the load hash — keeps the
+            // light. Stacked, the spy arbitrates as before.
+            if (sections[0] && sections[1]) {
+                var t0 = sections[0].getBoundingClientRect().top;
+                var t1 = sections[1].getBoundingClientRect().top;
+                if (Math.abs(t0 - t1) < 4) { return; }
+            }
             var line = stackH();
             var best = -1, bestVis = -1;
             sections.forEach(function (sec, i) {
@@ -1443,10 +1507,7 @@
                 var vis = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, line);
                 if (vis > bestVis) { bestVis = vis; best = i; }
             });
-            if (best !== -1 && best !== active) {
-                active = best;
-                pills.forEach(function (a, i) { a.classList.toggle('active', i === active); });
-            }
+            if (best !== -1) { setActive(best); }
         }
         var spyQueued = false;
         function spySchedule() {
@@ -1456,6 +1517,10 @@
         }
         window.addEventListener('scroll', spySchedule, { passive: true });
         window.addEventListener('resize', spySchedule);
+        // A load on a section hash (#podcasts) lights that pill
+        // from the first paint; the spy then keeps it honestly.
+        var hashIdx = pills.findIndex(function (a) { return '#' + a.getAttribute('data-spy') === window.location.hash; });
+        if (hashIdx !== -1) { setActive(hashIdx); }
         spy();
     })();
     </script>
@@ -1463,8 +1528,9 @@
     // Top search (2026-11-25): the site pattern — one field over BOTH
     // lists, live from the first letter. A row matches when every word
     // of the term appears in what the page shows for it: the title,
-    // the author (books) or show (podcasts) line, and each side's
-    // category as the page's own filter names it — a book's genre,
+    // the author (books) or show (podcasts) line, each side's
+    // category as the page's own filter names it, and a book's own
+    // summary (data-pop) — a book's genre,
     // and for an episode the topic of its show (showTopic below: the
     // shows are the podcasts' categories, the way genres are the
     // books', so a topic word finds episodes the way a genre word
@@ -1506,7 +1572,7 @@
         // Google Do?") under that same genre, which is where the
         // Google episode's show belongs. BG2's displayed episode is
         // NVIDIA, OpenAI and the future of compute — Technology.
-        var showTopic = {
+        var showTopic = window.jboShowTopic || {
             'ben gilbert and david rosenthal': 'Business',
             'tucker carlson network': 'Business',
             'dr. saifedean ammous': 'Business',
@@ -1526,6 +1592,11 @@
             if (isBook) {
                 var g = row.getAttribute('data-genre') || '';
                 hay += ' ' + g + ' ' + (genreLabel[g] || '');
+                // The book's own summary (data-pop) rides along, so
+                // a topic word — nutrition, health, money — finds
+                // the books that are about it, not only the ones
+                // carrying it in the title or the filing.
+                hay += ' ' + (row.getAttribute('data-pop') || '');
             } else {
                 var t = showTopic[row.getAttribute('data-show') || ''] || '';
                 if (t) hay += ' ' + t + ' ' + (genreLabel[t] || '');
