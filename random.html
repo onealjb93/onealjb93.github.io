@@ -7801,17 +7801,64 @@ html.jv-framed body { padding-top: 0 !important; }
             if (e.key === 'Escape' && openState) { e.stopPropagation(); closeNotes(); }
         }, true);
         // Keep the widget on the site's theme when the toggle flips,
-        // through the same setConfig channel the message board uses.
+        // through the same setConfig channel the message board uses —
+        // and, like the board (2026-11-30), never trust a send until
+        // the widget acknowledges it by posting a message afterwards:
+        // a send that races the widget's boot is re-sent on a short
+        // timer until the widget proves it heard, and focus and
+        // visibility returns re-assert the theme. Theme integrity:
+        // no embedded surface may render in the opposite theme from
+        // the page, at load or after a toggle.
+        var sentTheme = null;
+        var themeAcked = true;
+        var lastSendAt = 0;
+        var themeRetries = 0;
+        var themeRetryTimer = null;
+        function notesFrame() { return embed.querySelector('iframe.giscus-frame'); }
+        function stopThemeRetry() {
+            if (themeRetryTimer) { clearInterval(themeRetryTimer); themeRetryTimer = null; }
+        }
+        function syncNotesTheme() {
+            var f = notesFrame();
+            if (!f || !f.contentWindow) return;
+            var t = siteTheme();
+            if (t === sentTheme && themeAcked) return;
+            f.contentWindow.postMessage({ giscus: { setConfig: { theme: t } } }, 'https://giscus.app');
+            sentTheme = t;
+            themeAcked = false;
+            lastSendAt = Date.now();
+            themeRetries = 0;
+            stopThemeRetry();
+            themeRetryTimer = setInterval(function () {
+                if (themeAcked || ++themeRetries > 40) { stopThemeRetry(); return; }
+                var fr = notesFrame();
+                if (!fr || !fr.contentWindow) { stopThemeRetry(); return; }
+                var now = siteTheme();
+                fr.contentWindow.postMessage({ giscus: { setConfig: { theme: now } } }, 'https://giscus.app');
+                sentTheme = now;
+                lastSendAt = Date.now();
+            }, 1200);
+        }
+        window.addEventListener('message', function (event) {
+            if (event.origin !== 'https://giscus.app') return;
+            if (!event.data || !event.data.giscus) return;
+            if (!themeAcked && Date.now() - lastSendAt > 250) {
+                themeAcked = true;
+                stopThemeRetry();
+            }
+            syncNotesTheme();
+        });
+        window.addEventListener('focus', syncNotesTheme);
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) syncNotesTheme();
+        });
         var lastTheme = siteTheme();
         if ('MutationObserver' in window && document.body) {
             new MutationObserver(function () {
                 var t = siteTheme();
                 if (t === lastTheme) return;
                 lastTheme = t;
-                var f = embed.querySelector('iframe.giscus-frame');
-                if (f && f.contentWindow) {
-                    f.contentWindow.postMessage({ giscus: { setConfig: { theme: t } } }, 'https://giscus.app');
-                }
+                syncNotesTheme();
             }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
         }
     })();
