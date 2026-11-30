@@ -2693,7 +2693,7 @@
     }
     /* The frame's header strip and the readout inside it */
     .fin-frame-head { position: absolute; top: 0; left: 0; right: 0; height: 34px; z-index: 3; background: var(--card-bg); border-bottom: 1px solid var(--border-color); }
-    #jboChartFrame .fin-readout { display: flex; flex-wrap: nowrap; overflow-x: auto; align-items: center; gap: 4px 16px; margin: 0; padding: 0 10px; height: 34px; border-bottom: none; scrollbar-width: none; }
+    #jboChartFrame .fin-readout { display: flex; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; align-items: center; gap: 4px 16px; margin: 0; padding: 0 10px; height: 34px; border-bottom: none; scrollbar-width: none; }
     #jboChartFrame .fin-readout::-webkit-scrollbar { display: none; }
     #jboChartFrame .fin-readout[hidden] { display: none; }
     #jboChartFrame .fin-stat { flex: none; flex-direction: row; align-items: baseline; gap: 6px; }
@@ -8879,6 +8879,19 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             });
             canvas.addEventListener("pointerup", function (e) { if (sigArb && e.pointerId === sigArb.id) sigArb = null; });
             canvas.addEventListener("pointercancel", function (e) { if (sigArb && e.pointerId === sigArb.id) sigArb = null; });
+            // WebKit hardening (2026-11-30, Fix B2): touch-action:
+            // none is only a request, and WebKit does not reliably
+            // honour it on canvas — it seized a latched one-finger
+            // scrub on the main chart mid-gesture and momentum-
+            // flung the page. The veto WebKit has always honoured
+            // is a non-passive touchmove preventDefault, applied
+            // here to every touchmove on the canvas from the
+            // gesture's first move: the browser can never scroll,
+            // chain, or build momentum out of a chart touch, and
+            // the arbitration above owns all movement (inspection,
+            // or a page scroll driven by the finger's own travel).
+            canvas.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
+            canvas.addEventListener("gesturestart", function (e) { e.preventDefault(); });
             var rT;
             window.addEventListener("resize", function () { clearTimeout(rT); rT = setTimeout(drawChart, 120); });
             if (window.MutationObserver) {
@@ -13946,22 +13959,32 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 // ruling above, 2026-11-20).
                 if (e.pointerType === "mouse" && hover !== -1) { hover = -1; render(); }
             });
-            // With two fingers down, the gesture belongs to the
-            // chart, never to the page, in both views: the canvas's
-            // touch-action (none, 2026-11-30) already hands every
-            // gesture to the handlers; these listeners stay as the
-            // belt to that brace — without them Safari could still
-            // claim the pinch for the page and cancel the chart's
-            // pointers. One finger is arbitrated above — a
-            // horizontal drag inspects, a vertical drag scrolls
-            // the page by the finger.
+            // Every touch drag on this canvas is vetoed from
+            // becoming a browser scroll, in both views (hardened
+            // 2026-11-30, Fix B2): touch-action (none, above) asks
+            // the browser to claim nothing, but WebKit does not
+            // reliably honour that on canvas — it seized a latched
+            // one-finger scrub mid-gesture on Johnny's phone and
+            // momentum-flung the page (recording, 2026-11-30).
+            // The veto WebKit has always honoured is a non-passive
+            // touchmove preventDefault, so every touchmove here is
+            // prevented, from the gesture's first move: the
+            // browser can never scroll, chain, or build momentum
+            // out of a chart touch. The arbitration above owns all
+            // movement instead — a horizontal drag inspects, a
+            // vertical drag scrolls the page by the finger's own
+            // travel — and pointer events keep flowing precisely
+            // because the default was prevented. Two fingers were
+            // already vetoed (the pinch belongs to the chart,
+            // never the page); one finger is the same law,
+            // completed.
             canvas.addEventListener("touchstart", function (e) {
                 if (curveMode) return;
                 if (e.touches && e.touches.length >= 2) e.preventDefault();
             }, { passive: false });
             canvas.addEventListener("touchmove", function (e) {
                 if (curveMode) return;
-                if (e.touches && e.touches.length >= 2) e.preventDefault();
+                if (e.touches && e.touches.length >= 1) e.preventDefault();
             }, { passive: false });
             canvas.addEventListener("gesturestart", function (e) { e.preventDefault(); });
             // ---- mouse wheel + trackpad: the scroll contract ----
@@ -15980,20 +16003,26 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             sbGestureEnd(sbPtrId(e));
             sbClearHover();
         });
-        // With two fingers down, the gesture belongs to the
-        // chart, never to the page: without these, Safari claims
-        // the pinch for the page and cancels the chart's pointers
-        // mid-gesture (until this fix, that cancel was the whole
-        // story — it landed on sbClearHover and wiped the
-        // readout). One finger is arbitrated above (2026-11-30):
-        // a horizontal drag inspects, a vertical drag scrolls
-        // the page by the finger (the canvas is touch-action:
-        // none, so the browser claims neither).
+        // Every touch drag on this canvas is vetoed from
+        // becoming a browser scroll (hardened 2026-11-30,
+        // Fix B2): WebKit does not reliably honour touch-action:
+        // none on canvas — it seized a latched one-finger scrub
+        // on the main chart mid-gesture and momentum-flung the
+        // page — so every touchmove here is preventDefaulted
+        // from the gesture's first move, the veto WebKit has
+        // always honoured. The arbitration above owns all
+        // movement (a horizontal drag inspects, a vertical drag
+        // scrolls the page by the finger's own travel), and two
+        // fingers stay vetoed as before: without that, Safari
+        // claims the pinch for the page and cancels the chart's
+        // pointers mid-gesture (until that fix, the cancel was
+        // the whole story — it landed on sbClearHover and
+        // wiped the readout).
         canvas.addEventListener("touchstart", function (e) {
             if (e.touches && e.touches.length >= 2) e.preventDefault();
         }, { passive: false });
         canvas.addEventListener("touchmove", function (e) {
-            if (e.touches && e.touches.length >= 2) e.preventDefault();
+            if (e.touches && e.touches.length >= 1) e.preventDefault();
         }, { passive: false });
         canvas.addEventListener("gesturestart", function (e) { e.preventDefault(); });
         function buildChips() {
@@ -19376,6 +19405,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             dilArb = null;
             if (state.scrub !== -1) { state.scrub = -1; updateReadout(); drawAll(); }
         });
+        // WebKit hardening (2026-11-30, Fix B2): touch-action:
+        // none is only a request, and WebKit does not reliably
+        // honour it on canvas — it seized a latched one-finger
+        // scrub on the main chart mid-gesture and momentum-flung
+        // the page. The veto WebKit has always honoured is a
+        // non-passive touchmove preventDefault, applied here to
+        // every touchmove on the panels from the gesture's first
+        // move: the browser can never scroll, chain, or build
+        // momentum out of a chart touch, and the arbitration
+        // above owns all movement (scrubbing, or a page scroll
+        // driven by the finger's own travel).
+        panelsEl.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
 
         sel.addEventListener("change", function () { if (sel.value) render(sel.value); });
         winRow.addEventListener("click", function (e) {
