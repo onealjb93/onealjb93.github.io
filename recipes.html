@@ -905,6 +905,12 @@
     .jbo-search-clear { position: absolute; right: 0.25rem; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; padding: 0; border: none; border-radius: 50%; background: none; color: var(--subtext-color); font-size: 1.05rem; line-height: 1; cursor: pointer; }
     .jbo-search-clear:hover { color: var(--link-color); }
     .recipe-search-count { color: var(--subtext-color); font-size: 0.85rem; white-space: nowrap; }
+    .sub-shelf { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem 0.8rem; margin: 0 0 0.9rem; scroll-margin-top: calc(55px + var(--head-unit-h, 120px) + 16px); }
+    .sub-shelf[hidden] { display: none; }
+    .sub-shelf-name { font-weight: 600; }
+    .sub-shelf-count { color: var(--subtext-color); font-size: 0.85rem; white-space: nowrap; }
+    .sub-shelf-exit { font-family: inherit; background: var(--badge-bg); color: var(--text-color); border: 1px solid var(--border-color); padding: 5px 11px; border-radius: 20px; font-size: 0.8rem; font-weight: 500; cursor: pointer; }
+    .sub-shelf-exit:hover { border-color: var(--link-color); }
     .recipe-search-empty, .combiner-search-empty { font-size: 0.9rem; color: var(--subtext-color); margin: 4px 0 0; }
     /* Leave out (2026-11-24): dietary exclusion chips. They live in the
        Filter panel as one group under the category pills (restyled the
@@ -1309,6 +1315,7 @@
     html[data-textscale="4"] { --rts: 1.50; }
     html[data-textscale]:not([data-textscale="1"]) .recipe-content { font-size: calc(0.82rem * var(--rts)); }
     html[data-textscale]:not([data-textscale="1"]) .recipe-content .recipe-meta { font-size: calc(0.76rem * var(--rts)); }
+    .recipe-submitted { font-size: calc(0.76rem * var(--rts)); color: var(--subtext-color); margin: 0.2rem 0 0; }
     html[data-textscale]:not([data-textscale="1"]) .recipe-content .recipe-section-title { font-size: calc(1.15rem * var(--rts)); }
     html[data-textscale]:not([data-textscale="1"]) .recipe-content .recipe-notes { font-size: calc(0.76rem * var(--rts)); }
     html[data-textscale]:not([data-textscale="1"]) .recipe-content .recipe-source { font-size: calc(0.75rem * var(--rts)); }
@@ -2195,6 +2202,7 @@
                 <div class="submit-field">
                     <label for="srName">Your name <span class="submit-opt">(optional)</span></label>
                     <input type="text" id="srName" autocomplete="name">
+                    <p class="submit-hint">Your name appears with your recipe when it’s added to the page.</p>
                 </div>
                 <div class="submit-field">
                     <label for="srNote">Note <span class="submit-opt">(optional)</span></label>
@@ -9224,7 +9232,10 @@
         function wrapperHaystack(w) {
             if (w.__jboHay) return w.__jboHay;
             var title = w.querySelector('.recipe-card-title');
-            var text = window.__jboRecipeHaystack(w.querySelector('.recipe-content'), title ? title.textContent : '');
+            var content = w.querySelector('.recipe-content');
+            var text = window.__jboRecipeHaystack(content, title ? title.textContent : '');
+            var subName = content ? content.getAttribute('data-sub-name') : null;
+            if (subName) text += ' submitted by ' + subName.toLowerCase();
             w.__jboHay = text;
             return text;
         }
@@ -9449,7 +9460,10 @@
         function haystackOf(w) {
             if (w.__jboHay) return w.__jboHay;
             var title = w.querySelector('.recipe-card-title');
-            var text = window.__jboRecipeHaystack(w.querySelector('.recipe-content'), title ? title.textContent : '');
+            var content = w.querySelector('.recipe-content');
+            var text = window.__jboRecipeHaystack(content, title ? title.textContent : '');
+            var subName = content ? content.getAttribute('data-sub-name') : null;
+            if (subName) text += ' submitted by ' + subName.toLowerCase();
             w.__jboHay = text;
             return text;
         }
@@ -17253,8 +17267,9 @@
     })();
     </script>
     <script>
-    /* Submit a recipe (2026-11-26): one system on the Home page and
-       the Cooking page. The header's Submit recipe group opens the
+    /* Submit a recipe (2026-11-26): the Cooking page's own panel —
+       the only one; the Home page has no submit panel and links
+       here instead. The header's Submit recipe group opens the
        panel in place under the header — the toggle never moves and
        the scroll never moves (Δ=0, restored in the same frame if the
        browser's own anchoring shifts it). Send posts through
@@ -18279,6 +18294,125 @@
             var content = btn.closest('.recipe-content');
             if (content) openPlayer(content, btn);
         });
+    })();
+    </script>
+    <script>
+    /* Contributor shelves (2026-11-29): a recipe approved from a
+       submission can carry its submitter on .recipe-content as
+       data-sub-name / data-sub-slug, with the credit line
+       <p class="recipe-submitted">Submitted by …</p> right after
+       .recipe-meta. Searching a contributor's name finds their
+       recipes (the haystack builders append the name); this layer
+       owns the personal link — recipes.html?by=<slug> opens the
+       shelf filtered to that contributor, under a banner that names
+       whose shelf it is. Like the Leave-out layer, it only adds
+       hiding on top of the state the category pills and the search
+       leave, and re-applies after either changes the grid. An
+       unknown slug — or no parameter — leaves the page exactly as
+       it was. On arrival the layer opens the Recipes front door
+       through its own button when it is closed, so the shelf is
+       what the link's visitor sees. The banner's "Show all recipes" is the way back: it
+       undoes this layer's hiding and strips the parameter, so a
+       visitor is never trapped in a filtered shelf. */
+    (function () {
+        'use strict';
+        var slug = null;
+        try { slug = new URLSearchParams(window.location.search).get('by'); } catch (e) { slug = null; }
+        if (!slug) return;
+        slug = String(slug).trim().toLowerCase();
+        if (!slug) return;
+        var grid = document.getElementById('recipe-grid');
+        if (!grid) return;
+        var wrappers = Array.prototype.slice.call(grid.querySelectorAll('.recipe-wrapper'));
+        var members = [];
+        var memberName = null;
+        wrappers.forEach(function (w) {
+            var c = w.querySelector('.recipe-content');
+            var s = c ? c.getAttribute('data-sub-slug') : null;
+            if (s && s.toLowerCase() === slug) {
+                members.push(w);
+                if (!memberName) memberName = c.getAttribute('data-sub-name');
+            }
+        });
+        if (!members.length || !memberName) return;
+        var active = true;
+        var banner = document.createElement('div');
+        banner.className = 'sub-shelf';
+        var nameEl = document.createElement('span');
+        nameEl.className = 'sub-shelf-name';
+        nameEl.textContent = 'Recipes submitted by ' + memberName;
+        var countEl = document.createElement('span');
+        countEl.className = 'sub-shelf-count';
+        countEl.setAttribute('role', 'status');
+        var exitBtn = document.createElement('button');
+        exitBtn.type = 'button';
+        exitBtn.className = 'sub-shelf-exit';
+        exitBtn.textContent = 'Show all recipes';
+        banner.appendChild(nameEl);
+        banner.appendChild(countEl);
+        banner.appendChild(exitBtn);
+        grid.parentNode.insertBefore(banner, grid);
+        function refresh(fromBase) {
+            if (!active) return;
+            wrappers.forEach(function (w) {
+                if (w.__subHidden) { if (!fromBase) w.style.display = ''; w.__subHidden = false; }
+            });
+            var n = 0;
+            wrappers.forEach(function (w) {
+                if (w.style.display !== 'none' && members.indexOf(w) === -1) { w.style.display = 'none'; w.__subHidden = true; }
+                if (w.style.display !== 'none') n++;
+            });
+            countEl.textContent = n + ' of ' + wrappers.length + ' recipes';
+        }
+        function exitShelf() {
+            if (!active) return;
+            active = false;
+            wrappers.forEach(function (w) {
+                if (w.__subHidden) { w.style.display = ''; w.__subHidden = false; }
+            });
+            banner.hidden = true;
+            try {
+                var url = new URL(window.location.href);
+                url.searchParams.delete('by');
+                window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+            } catch (e) {}
+        }
+        exitBtn.addEventListener('click', exitShelf);
+        /* Re-apply after the category pills or the search change the
+           grid — the same hooks the Leave-out layer uses; these
+           listeners register after the page's own, so the base state
+           is already settled when they run. */
+        document.addEventListener('click', function (e) {
+            var pill = e.target && e.target.closest ? e.target.closest('.recipe-filters .filter-pill') : null;
+            if (pill) refresh(true);
+        });
+        var searchEl = document.getElementById('recipe-search');
+        if (searchEl) searchEl.addEventListener('input', function () { refresh(true); });
+        var clearEl = document.getElementById('recipe-search-clear');
+        if (clearEl) clearEl.addEventListener('click', function () { refresh(true); });
+        /* A pair link names a recipe to open: if this shelf hides it,
+           leave the shelf first (capture phase, before the page's own
+           pair handler runs) — the Leave-out layer's reset, mirrored. */
+        document.addEventListener('click', function (e) {
+            var a = e.target && e.target.closest ? e.target.closest('.pair-link') : null;
+            if (!a || !active) return;
+            var target = document.getElementById(a.getAttribute('data-pair'));
+            var wrap = target && target.closest ? target.closest('.recipe-wrapper') : null;
+            if (wrap && wrap.__subHidden) exitShelf();
+        }, true);
+        refresh(true);
+        /* Arrival: the shelf lives behind the Recipes front door, so
+           open that door through its own button (the page's real
+           control) when it is closed, then put the banner in view —
+           the ready-on-arrival treatment the page gives a #search
+           arrival. */
+        function arrive() {
+            var door = document.getElementById('doorRecipes');
+            if (door && door.getAttribute('aria-expanded') !== 'true') door.click();
+            if (banner.scrollIntoView) banner.scrollIntoView({ block: 'start' });
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arrive);
+        else arrive();
     })();
     </script>
 </body>
