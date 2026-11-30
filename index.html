@@ -213,6 +213,13 @@
         #btcPick #btcRanges { flex: 1 1 100%; flex-wrap: nowrap; margin: 2px 0 0; }
         #btcRanges .filter-pill { padding-top: 10px; padding-bottom: 10px; }
         #btcRanges[hidden] { display: none; }
+        #btcPick #btcRanges { gap: 0; align-items: stretch; height: 48px; background: var(--badge-bg); border: 1px solid var(--border-color); border-radius: 14px; overflow: hidden; }
+        #btcPick #btcRanges .filter-pill { flex: 1 1 0; min-width: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 2px; border: 0; border-radius: 0; background: transparent; }
+        #btcPick #btcRanges .filter-pill + .filter-pill { border-left: 1px solid var(--border-color); }
+        #btcPick #btcRanges .filter-pill:hover { background: var(--hover-bg); }
+        #btcPick #btcRanges .filter-pill.active, #btcPick #btcRanges .filter-pill.active:hover { background: color-mix(in srgb, #f7931a 16%, var(--badge-bg)); color: #f7931a; font-weight: 700; }
+        body.light-mode #btcPick #btcRanges .filter-pill.active, body.light-mode #btcPick #btcRanges .filter-pill.active:hover { background: color-mix(in srgb, #a35c06 14%, var(--badge-bg)); color: #a35c06; }
+        .btc-chart-card:fullscreen #btcPick #btcRanges, .btc-chart-card.btc-fs-fallback #btcPick #btcRanges { height: 40px; }
         @media (max-width: 640px) {
             /* one line at phone widths, the Finance row's own
                trims tightened a step: the homepage copy's column
@@ -491,7 +498,7 @@
     body.light-mode .pl-zoom button { background: rgba(243, 238, 223, 0.92); color: #1e293b; border-color: rgba(0, 0, 0, 0.12); }
     .pl-chart-wrap canvas { display: block; width: 100%; height: 420px; touch-action: none; cursor: grab; }
     .pl-zoom { position: absolute; top: 9px; right: 10px; display: flex; gap: 6px; z-index: 6; }
-    .pl-zoom button { appearance: none; -webkit-appearance: none; border: 1px solid #334155; background: rgba(2, 6, 23, 0.82); color: #f1f5f9; font-size: 16px; font-weight: 600; line-height: 1; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
+    .pl-zoom button { appearance: none; -webkit-appearance: none; border: 1px solid #334155; background: rgba(2, 6, 23, 0.82); color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; font-size: 16px; font-weight: 600; line-height: 1; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
     .pl-zoom button:hover { background: rgba(30, 41, 59, 0.92); }
     .pl-zoom button:focus-visible { outline: 2px solid #f7931a; outline-offset: 1px; }
     .pl-zoom .pl-zreset { font-size: 12.5px; letter-spacing: 0.02em; }
@@ -958,6 +965,10 @@
         body.light-mode .pl-sw-mayer { background: #0284c7; }
         body.light-mode .pl-sw-mvrv { background: #7c3aed; }
         .mm-state { margin: -4px 2px 16px; font-size: 0.95rem; }
+    /* The live where-it-stands line under the power-law chart:
+       the model's reading of today, computed instead of frozen
+       in prose, with its closing sentence kept. */
+    .pl-reading-line { margin: 10px 2px 0; font-size: 0.9rem; line-height: 1.5; min-height: 1.5em; }
     .pl-fine { font-size: 0.85rem; color: var(--text-muted, #94a3b8); margin-top: 14px; }
     @media (max-width: 768px) {
         .pl-chart-wrap canvas { height: 360px; }
@@ -3711,14 +3722,11 @@ if (THREE) {
 
     // Gestures — the one system every chart on the site runs
     // (window.BTC_TOUCH arbitrates the touch layer): one finger
-    // orbits on a sideways drag — the model turning under the
-    // finger is this view's primary interaction — two fingers
-    // pinch to zoom, a tap inspects, and a vertical one-finger
-    // drag is the page's own native scroll: never scrolled by
-    // hand, never decided by a bespoke lock of this view's own.
-    // In fullscreen there is no page to scroll, so the same drags
-    // orbit on both axes — one code path for both modes. The
-    // mouse keeps the pointer handlers below: drag orbits on both
+    // orbits — the model turning under the finger is this view's
+    // primary interaction — two fingers pinch to zoom, a tap
+    // inspects, and the page never scrolls from a touch that
+    // starts on the chart. The mouse keeps the pointer handlers
+    // below: drag orbits on both
     // axes, hover inspects, a click inspects and stays.
     const el = renderer.domElement;
     let mDrag = null, pinchD = 0;
@@ -4059,8 +4067,7 @@ function taWireInspect(zv, seriesList, X, Y) {
         } else { cursor.setAttribute('opacity', 0); showLatest(); }
     }
     // Gestures — the one system every chart on the site runs:
-    // one finger (or a resting mouse) inspects only; a vertical
-    // one-finger drag is the page's own native scroll; a mouse
+    // one finger (or a resting mouse) inspects only; a mouse
     // drag pans; two fingers pinch to zoom and drag to pan; the
     // wheel zooms toward the cursor. Touch is arbitrated by
     // window.BTC_TOUCH (wired below the wheel handler); the
@@ -5058,6 +5065,18 @@ window.BTC_FINE = (function () {
             if (dn) { dn.textContent = ''; dn.style.color = ''; }
             (window.BTC_ZONE = window.BTC_ZONE || {}).powerlaw = { dist: (SPOT.price / fl - 1) * 100, pos: (Math.log10(SPOT.price) - Math.log10(fl)) / (Math.log10(ce) - Math.log10(fl)) * 100, inZone: SPOT.price <= fl };
             if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
+            /* The live "where it stands now" line under the chart:
+               the model's reading of today, computed from these same
+               numbers instead of frozen in prose, with its closing
+               sentence kept. */
+            var rState = SPOT.price <= fl ? 'support' : (SPOT.price < fv ? 'below' : 'above');
+            var devAbs = Math.abs(devPct).toFixed(0);
+            var stand = rState === 'support'
+                ? 'spot ' + money(SPOT.price) + ' is at or below the floor, ' + devAbs + '% below the typical price.'
+                : rState === 'below'
+                ? 'spot ' + money(SPOT.price) + ' is in the lower half of the model\'s range, ' + devAbs + '% below the typical price.'
+                : 'spot ' + money(SPOT.price) + ' is in the upper half of the model\'s range, ' + devAbs + '% above the typical price.';
+            set('pl-reading-line', 'Where it stands now — ' + stand + ' The model says how stretched price is, never when it will move.');
         }
         renderReadout();
 
@@ -5408,6 +5427,7 @@ window.BTC_FINE = (function () {
             ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.fill();
             ctx.strokeStyle = cRim; ctx.lineWidth = 2;
             ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.stroke();
+
             ctx.restore();
 
             /* today label, only while the point itself is in view */
@@ -5738,6 +5758,7 @@ window.BTC_FINE = (function () {
                     }
                     restore(pinchStart.view);
                     if (d > 0 && pinchStart.dist > 0) zoomViewAtXY(pinchStart.midX, pinchStart.midY, pinchStart.w, pinchStart.h, pinchAxis(pinchStart.sx, Math.abs(pts[0].x - pts[1].x)), pinchAxisY(pinchStart.sy, Math.abs(pts[0].y - pts[1].y)));
+                    /* no pan (gesture law, 2026-11-24): the pinch moves the span only, anchored at the gesture's start centroid — two-finger translation changes nothing */
                     clampView();
                     draw();
                     return;
@@ -5798,10 +5819,9 @@ window.BTC_FINE = (function () {
            readout up until the next interaction */
         cv.addEventListener('pointerleave', function (e) { if (!nPointers && e.pointerType === 'mouse') hideTip(); });
 
-        /* touch runs the one system (window.BTC_TOUCH): a sideways
-           one-finger drag inspects, a vertical one is the page's own
-           native scroll, two fingers pinch — the pointer handlers
-           above are the mouse's from here on */
+        /* touch runs the one system (window.BTC_TOUCH): a one-finger
+           drag inspects and only inspects, two fingers pinch — the
+           pointer handlers above are the mouse's from here on */
         var tPinch = null;
         if (window.BTC_TOUCH) window.BTC_TOUCH(cv, {
             tap: function (x, y) { showTip({ clientX: x, clientY: y }); },
@@ -5830,6 +5850,7 @@ window.BTC_FINE = (function () {
                 }
                 restore(tPinch.view);
                 if (d > 0 && tPinch.dist > 0) zoomViewAtXY(tPinch.midX, tPinch.midY, tPinch.w, tPinch.h, pinchAxis(tPinch.sx, Math.abs(a.x - b.x)), pinchAxisY(tPinch.sy, Math.abs(a.y - b.y)));
+                /* no pan (gesture law, 2026-11-24): the pinch moves the span only, anchored at the gesture's start centroid — two-finger translation changes nothing */
                 clampView();
                 draw();
             },
@@ -5923,7 +5944,6 @@ window.BTC_FINE = (function () {
                 return { spanDays: Math.pow(10, VX1) - Math.pow(10, VX0), endDay: Math.pow(10, VX1), vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
             }
         };
-
 
         var rt;
         window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(draw, 120); });
@@ -6203,6 +6223,22 @@ window.BTC_FINE = (function () {
             if (dn) { dn.textContent = ''; dn.style.color = ''; }
             (window.BTC_ZONE = window.BTC_ZONE || {}).cost = { dist: devPct, pos: (SPOT.price / c - 1) / (PEAK_RATIO - 1) * 100, inZone: devPct <= 0 };
             if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
+            /* The "where it stands now" line under the chart — the
+               same form as the power-law view's line, computed from
+               these same numbers: today's position in the model's
+               range (the zone scale's own range, cost to the peak
+               price-to-cost ratio since 2016) and the distance from
+               the cost. The closing sentence is this view's own. */
+            var pos = (SPOT.price / c - 1) / (PEAK_RATIO - 1) * 100;
+            var devAbs = Math.abs(devPct).toFixed(0);
+            var stand = devPct <= 0
+                ? 'spot ' + money(SPOT.price) + ' is ' + devAbs + '% below the production cost.'
+                : pos <= 5
+                ? 'spot ' + money(SPOT.price) + ' is in the bottom 5% of the model\u2019s range, ' + devAbs + '% above the production cost.'
+                : pos <= 50
+                ? 'spot ' + money(SPOT.price) + ' is in the lower half of the model\u2019s range, ' + devAbs + '% above the production cost.'
+                : 'spot ' + money(SPOT.price) + ' is in the upper half of the model\u2019s range, ' + devAbs + '% above the production cost.';
+            set('pc-state', 'Where it stands now \u2014 ' + stand + ' The model says what a bitcoin costs to make, never what it must sell for.');
         }
         renderReadout();
 
@@ -6765,6 +6801,7 @@ window.BTC_FINE = (function () {
                     }
                     restore(pinchStart.view);
                     if (d > 0 && pinchStart.dist > 0) zoomViewAtXY(pinchStart.midX, pinchStart.midY, pinchStart.w, pinchStart.h, pinchAxis(pinchStart.sx, Math.abs(pts[0].x - pts[1].x)), pinchAxisY(pinchStart.sy, Math.abs(pts[0].y - pts[1].y)));
+                    /* no pan (gesture law, 2026-11-24): the pinch moves the span only, anchored at the gesture's start centroid — two-finger translation changes nothing */
                     viewTouched = true;
                     clampView();
                     draw();
@@ -6827,10 +6864,9 @@ window.BTC_FINE = (function () {
            readout up until the next interaction */
         cv.addEventListener('pointerleave', function (e) { if (!nPointers && e.pointerType === 'mouse') hideTip(); });
 
-        /* touch runs the one system (window.BTC_TOUCH): a sideways
-           one-finger drag inspects, a vertical one is the page's own
-           native scroll, two fingers pinch — the pointer handlers
-           above are the mouse's from here on */
+        /* touch runs the one system (window.BTC_TOUCH): a one-finger
+           drag inspects and only inspects, two fingers pinch — the
+           pointer handlers above are the mouse's from here on */
         var tPinch = null;
         if (window.BTC_TOUCH) window.BTC_TOUCH(cv, {
             tap: function (x, y) { showTip({ clientX: x, clientY: y }); },
@@ -6859,6 +6895,7 @@ window.BTC_FINE = (function () {
                 }
                 restore(tPinch.view);
                 if (d > 0 && tPinch.dist > 0) zoomViewAtXY(tPinch.midX, tPinch.midY, tPinch.w, tPinch.h, pinchAxis(tPinch.sx, Math.abs(a.x - b.x)), pinchAxisY(tPinch.sy, Math.abs(a.y - b.y)));
+                /* no pan (gesture law, 2026-11-24): the pinch moves the span only, anchored at the gesture's start centroid — two-finger translation changes nothing */
                 viewTouched = true;
                 clampView();
                 draw();
@@ -6962,7 +6999,6 @@ window.BTC_FINE = (function () {
                 return { spanDays: VX1 - VX0, endDay: VX1, vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
             }
         };
-
 
         var rt;
         window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(draw, 120); });
@@ -7745,6 +7781,7 @@ window.BTC_FINE = (function () {
                     }
                     restore(pinchStart.view);
                     if (d > 0 && pinchStart.dist > 0) zoomViewAtXY(pinchStart.midX, pinchStart.midY, pinchStart.w, pinchStart.h, pinchAxis(pinchStart.sx, Math.abs(pts[0].x - pts[1].x)), pinchAxisY(pinchStart.sy, Math.abs(pts[0].y - pts[1].y)));
+                    /* no pan (gesture law, 2026-11-24): the pinch moves the span only, anchored at the gesture's start centroid — two-finger translation changes nothing */
                     viewTouched = true;
                     clampView();
                     draw();
@@ -7807,10 +7844,9 @@ window.BTC_FINE = (function () {
            readout up until the next interaction */
         cv.addEventListener('pointerleave', function (e) { if (!nPointers && e.pointerType === 'mouse') hideTip(); });
 
-        /* touch runs the one system (window.BTC_TOUCH): a sideways
-           one-finger drag inspects, a vertical one is the page's own
-           native scroll, two fingers pinch — the pointer handlers
-           above are the mouse's from here on */
+        /* touch runs the one system (window.BTC_TOUCH): a one-finger
+           drag inspects and only inspects, two fingers pinch — the
+           pointer handlers above are the mouse's from here on */
         var tPinch = null;
         if (window.BTC_TOUCH) window.BTC_TOUCH(cv, {
             tap: function (x, y) { showTip({ clientX: x, clientY: y }); },
@@ -7839,6 +7875,7 @@ window.BTC_FINE = (function () {
                 }
                 restore(tPinch.view);
                 if (d > 0 && tPinch.dist > 0) zoomViewAtXY(tPinch.midX, tPinch.midY, tPinch.w, tPinch.h, pinchAxis(tPinch.sx, Math.abs(a.x - b.x)), pinchAxisY(tPinch.sy, Math.abs(a.y - b.y)));
+                /* no pan (gesture law, 2026-11-24): the pinch moves the span only, anchored at the gesture's start centroid — two-finger translation changes nothing */
                 viewTouched = true;
                 clampView();
                 draw();
@@ -7918,7 +7955,6 @@ window.BTC_FINE = (function () {
                 return { spanDays: VX1 - VX0, endDay: VX1, vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
             }
         };
-
 
         var rt;
         window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(draw, 120); });
@@ -8755,6 +8791,7 @@ window.BTC_FINE = (function () {
                     }
                     restore(pinchStart.view);
                     if (d > 0 && pinchStart.dist > 0) zoomViewAtXY(pinchStart.midX, pinchStart.midY, pinchStart.w, pinchStart.h, pinchAxis(pinchStart.sx, Math.abs(pts[0].x - pts[1].x)), pinchAxisY(pinchStart.sy, Math.abs(pts[0].y - pts[1].y)));
+                    /* no pan (gesture law, 2026-11-24): the pinch moves the span only, anchored at the gesture's start centroid — two-finger translation changes nothing */
                     viewTouched = true;
                     clampView();
                     draw();
@@ -8817,10 +8854,9 @@ window.BTC_FINE = (function () {
            readout up until the next interaction */
         cv.addEventListener('pointerleave', function (e) { if (!nPointers && e.pointerType === 'mouse') hideTip(); });
 
-        /* touch runs the one system (window.BTC_TOUCH): a sideways
-           one-finger drag inspects, a vertical one is the page's own
-           native scroll, two fingers pinch — the pointer handlers
-           above are the mouse's from here on */
+        /* touch runs the one system (window.BTC_TOUCH): a one-finger
+           drag inspects and only inspects, two fingers pinch — the
+           pointer handlers above are the mouse's from here on */
         var tPinch = null;
         if (window.BTC_TOUCH) window.BTC_TOUCH(cv, {
             tap: function (x, y) { showTip({ clientX: x, clientY: y }); },
@@ -8849,6 +8885,7 @@ window.BTC_FINE = (function () {
                 }
                 restore(tPinch.view);
                 if (d > 0 && tPinch.dist > 0) zoomViewAtXY(tPinch.midX, tPinch.midY, tPinch.w, tPinch.h, pinchAxis(tPinch.sx, Math.abs(a.x - b.x)), pinchAxisY(tPinch.sy, Math.abs(a.y - b.y)));
+                /* no pan (gesture law, 2026-11-24): the pinch moves the span only, anchored at the gesture's start centroid — two-finger translation changes nothing */
                 viewTouched = true;
                 clampView();
                 draw();
@@ -8928,7 +8965,6 @@ window.BTC_FINE = (function () {
                 return { spanDays: VX1 - VX0, endDay: VX1, vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
             }
         };
-
 
         var rt;
         window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(draw, 120); });
@@ -10282,19 +10318,25 @@ window.BTC_FINE = (function () {
     </script>
 
         <script>
-    /* Bitcoin chart switcher: the picker in the Featured Projects
-       Bitcoin card chooses between the Power Law chart, the Production
-       Cost chart, the Mayer Multiple chart, the MVRV Z-Score
-       chart and the Bitcoin Spiral chart. (The indicator's own chart view was removed on
-       2026-11-19 — the indicator is the overlay on the four charts,
-       not a fifth chart; a stored 'score' choice now lands on the
-       Power Law chart.) Default is the Power Law
-       chart; the last choice is remembered in localStorage
-       ('btc-chart-view'). (The plain TradingView graph view was removed
-       on 2026-11-17; a stored 'graph' choice now lands on the Power Law
+    /* Bitcoin chart switcher: the picker above the chart chooses
+       between the Power Law chart, the Production Cost chart, the
+       Mayer Multiple chart and the MVRV Z-Score chart — the same
+       picker as the homepage's Bitcoin card. (The indicator's own
+       chart view was removed on 2026-11-19 — the indicator is the
+       overlay on the four charts, not a fifth chart; a stored
+       'score' choice now lands on the Power Law chart. The score
+       history returned as a fifth picker view on 2026-11-21 and
+       was removed again the same day, at Johnny's word.) The "How to read it / Honest limitations" explainer below
+       the card switches with the view the same way — one .btc-explain
+       block per view, toggled in the same reveal() as the panels. Default is the Power Law chart; the last choice is
+       remembered in localStorage ('btc-chart-view'), shared with the
+       homepage. (The plain TradingView graph view was removed on
+       2026-11-17; a stored 'graph' choice now lands on the Power Law
        chart.) Each view's code is only executed the first time its view
-       is picked. The container height animates between the views so
-       nothing jumps. */
+       is picked (all sit inert in text/plain blocks above until then).
+       The container height animates between the views so nothing jumps;
+       a tap that lands mid-animation finishes the running animation
+       instantly, so the last tap always wins. */
     (function () {
         var KEY = 'btc-chart-view';
         var root = document.getElementById('btcPick');
@@ -10308,7 +10350,11 @@ window.BTC_FINE = (function () {
         var vMayer = document.getElementById('btc-view-mayer');
         var vMvrv = document.getElementById('btc-view-mvrv');
         var vSpiral = document.getElementById('btc-view-spiral');
-        if (!root || !face || !panel || !anim || !vPl || !vCost || !vMayer || !vMvrv ) return;
+        var ePl = document.querySelector('[data-explain="powerlaw"]');
+        var eCost = document.querySelector('[data-explain="cost"]');
+        var eMayer = document.querySelector('[data-explain="mayer"]');
+        var eMvrv = document.querySelector('[data-explain="mvrv"]');
+        if (!root || !face || !panel || !anim || !vPl || !vCost || !vMayer || !vMvrv) return;
         var LABELS = { powerlaw: 'Bitcoin power law', cost: 'Production cost', mayer: 'Mayer Multiple', mvrv: 'MVRV Z-Score', spiral: 'Bitcoin Spiral' };
         var current = 'powerlaw', plLoaded = false, costLoaded = false, mayerLoaded = false, mvrvLoaded = false, animating = false, finishAnim = null;
         var open = false;
@@ -10368,6 +10414,10 @@ window.BTC_FINE = (function () {
                 /* the Spiral's description starts collapsed on every
                    entry into the view (2026-11-22) */
                 if (view === 'spiral') { var sk = document.getElementById('spiralKey'); if (sk) sk.removeAttribute('open'); }
+                if (ePl) ePl.hidden = view !== 'powerlaw';
+                if (eCost) eCost.hidden = view !== 'cost';
+                if (eMayer) eMayer.hidden = view !== 'mayer';
+                if (eMvrv) eMvrv.hidden = view !== 'mvrv';
                 if (view === 'powerlaw') loadPowerLaw();
                 if (view === 'cost') loadCost();
                 if (view === 'mayer') loadMayer();
@@ -10400,20 +10450,23 @@ window.BTC_FINE = (function () {
             anim.style.transition = 'height 0.45s ease';
             anim.style.height = endH + 'px';
             var done = function () {
+                anim.removeEventListener('transitionend', h);
                 anim.style.height = '';
                 anim.style.transition = '';
                 animating = false;
+                finishAnim = null;
                 window.dispatchEvent(new Event('resize'));
                 keepAnchor();
                 if (window.requestAnimationFrame) requestAnimationFrame(keepAnchor);
                 setTimeout(keepAnchor, 120);
             };
-            anim.addEventListener('transitionend', function h(ev) {
+            var h = function (ev) {
                 if (ev.propertyName !== 'height') return;
-                anim.removeEventListener('transitionend', h);
                 done();
-            });
-            setTimeout(function () { if (animating) done(); }, 600);
+            };
+            anim.addEventListener('transitionend', h);
+            finishAnim = done;
+            setTimeout(function () { if (finishAnim === done) done(); }, 600);
         }
 
         face.addEventListener('click', function () { setOpen(!open); });
@@ -10424,7 +10477,7 @@ window.BTC_FINE = (function () {
                 var v = b.getAttribute('data-view');
                 setOpen(false);
                 if (v === current) return;
-            if (animating) { setOpen(false); return; }
+            if (animating && finishAnim) finishAnim();
                 save(v);
                 applyView(v, true);
             });
