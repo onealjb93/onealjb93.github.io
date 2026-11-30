@@ -2137,17 +2137,22 @@
          Muse's mailbox. Nothing auto-publishes: Johnny reviews
          every submission before it joins the page.
          Recipe cover (2026-11-28): one file, a photo or a short
-         video, rides along as the recipe-cover part — the card's
-         face. A video rides only when the whole submission stays
-         under FormSubmit's 10 MB cap; the recipe sends with or
-         without it, and the visitor is told on pick — never after a
-         failed send — when a clip is too big to ride along.
+         video — the card's face. A photo rides along as the
+         recipe-cover part; a video uploads directly (below).
          Recipe video (2026-11-29): the video of the recipe being
-         made, by link (recipe-video-link) or by file (the
-         recipe-video-file part) — a different thing from the cover
-         clip: this one is watched, in full, from the recipe's own
-         page. The file rides under the same 10 MB whole-submission
-         cap and the same on-pick honesty; a link always rides. -->
+         made, by link (recipe-video-link) or by file — a different
+         thing from the cover clip: this one is watched, in full,
+         from the recipe's own page. A link always rides.
+         Direct upload (2026-11-29): a picked video file — cover
+         clip or recipe video — no longer rides the email at all.
+         FormSubmit caps the whole submission at 10 MB and a minute
+         of phone video is 40–100 MB, so the file uploads straight
+         from the browser to Johnny's private Cloudflare bucket in
+         parts, through presigned URLs minted by the
+         recipe-video-upload Worker, and only a reference (the
+         recipe-cover-upload / recipe-video-upload fields) rides
+         the submission. The workup downloads the original and
+         fixes it to spec; Johnny approves the fixed version. -->
     <section class="submit-panel" id="submitRecipePanel" hidden aria-label="Submit a recipe">
         <div class="submit-panel-inner">
             <div class="submit-panel-head">
@@ -17314,27 +17319,35 @@
         var rvPlayer = document.getElementById('srRvPlayer');
         var rvRemove = document.getElementById('srRvRemove');
         var rvNote = document.getElementById('srRvNote');
-        /* Cover video (2026-11-28): one optional clip. FormSubmit's
-           cap is 10 MB for the WHOLE submission, so a clip bigger
-           than that can never ride along, and at send time the clip
-           only rides if the downscaled photos plus the clip stay
-           under the send budget — the recipe itself always sends. */
-        var VIDEO_MAX_BYTES = 10 * 1024 * 1024;
-        var SEND_BUDGET_BYTES = 10300000;
+        /* Cover video (2026-11-28): one optional clip. It used to
+           ride the email under FormSubmit's 10 MB whole-submission
+           cap; since 2026-11-29 it uploads directly instead (see
+           UPLOAD_API above) and only its reference rides — the
+           recipe itself always sends. */
+        /* Direct upload (2026-11-29): a picked video file no longer
+           rides the form's email path at all — FormSubmit caps the
+           whole submission at 10 MB, smaller than a minute of phone
+           video. The file uploads straight from the browser to
+           Johnny's private Cloudflare bucket in parts, through
+           presigned URLs minted by the recipe-video-upload Worker;
+           only a small reference rides the submission. The one
+           refusal left is the upload service's own 2 GB ceiling. */
+        var UPLOAD_API = 'https://recipe-video-upload.johnbryantoneal.workers.dev';
+        var UPLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024;
         var videoFile = null;   /* the picked File, or null */
         var videoUrl = null;    /* object URL for the preview */
-        var videoFits = false;  /* small enough to be sendable at all */
+        var videoFits = false;  /* its direct upload finished — the reference rides */
         var videoDur = null;    /* seconds, once metadata lands */
-        var videoDropped = false; /* this send left a fitting clip behind (over budget) */
+        var videoUp = { state: 'idle', key: null, token: null, pct: 0, xhr: null, run: 0 }; /* the clip's upload */
         /* Recipe video (2026-11-29): the video of the recipe being
            made — a link, a file, or both. The link always rides;
-           the file rides under the same 10 MB whole-submission cap
-           as the cover clip, with the same on-pick honesty. */
+           the file uploads directly (see UPLOAD_API) and its
+           reference rides, with the same on-pick honesty. */
         var rvFile = null;      /* the picked File, or null */
         var rvUrl = null;       /* object URL for the preview */
-        var rvFits = false;     /* small enough to be sendable at all */
+        var rvFits = false;     /* its direct upload finished — the reference rides */
         var rvDur = null;       /* seconds, once metadata lands */
-        var rvDropped = false;  /* this send left a fitting file behind (over budget) */
+        var rvUp = { state: 'idle', key: null, token: null, pct: 0, xhr: null, run: 0 }; /* the video's upload */
         var files = []; /* {file, url} in the visitor's order */
         var sending = false;
 
@@ -17371,7 +17384,8 @@
         }
         function refresh() {
             var ready = (linkEl.value || '').trim() !== '' || files.length > 0 || (textEl.value || '').trim() !== '' || !!coverPhoto || !!(videoFile && videoFits) || (rvLinkEl.value || '').trim() !== '' || !!(rvFile && rvFits);
-            sendBtn.disabled = !ready || sending;
+            var uploading = (videoFile && videoUp.state === 'uploading') || (rvFile && rvUp.state === 'uploading');
+            sendBtn.disabled = !ready || sending || uploading;
             need.hidden = ready;
             thumbs.hidden = files.length === 0;
             if (saveBtn) saveBtn.textContent = (videoFile || rvFile) ? 'Save photos & video' : 'Save photos';
@@ -17401,15 +17415,17 @@
             });
         }
         /* Cover video: the pick answers immediately, in plain words.
-           A clip that fits shows its length and size in a ready
-           state; a clip over FormSubmit's cap says so at once —
+           The clip uploads directly (see UPLOAD_API); while it
+           uploads, the note shows its progress, and when it lands
+           the note shows its length in the same ready state as
+           always. A failed upload says so at once and simply
+           doesn't ride along; a clip over the 2 GB ceiling says so
            with its real size and the one easy fix (trim it in the
-           Photos app) — and simply doesn't ride along. It is never
-           attached silently, never fails at send, and never blocks
-           the recipe itself. No compression or conversion is ever
-           asked of the visitor: the workup trims and polishes every
-           accepted clip to the card spec (≤10 s seamless loop, 720p,
-           MP4 + WebM, poster from the recipe's photo). */
+           Photos app). It never blocks the recipe itself. No
+           compression or conversion is ever asked of the visitor:
+           the workup trims and polishes every accepted clip to the
+           card spec (≤10 s seamless loop, 720p, MP4 + WebM, poster
+           from the recipe's photo). */
         function isVideo(f) {
             if (!f) return false;
             if (f.type && f.type.indexOf('video/') === 0) return true;
@@ -17424,6 +17440,120 @@
             var s = Math.round(sec);
             return s + (s === 1 ? ' second' : ' seconds');
         }
+        /* Direct upload: the picked file goes straight from the
+           browser to Johnny's private bucket, in 8 MB parts,
+           through presigned URLs minted by the recipe-video-upload
+           Worker; only a reference rides the submission. States:
+           idle → uploading → done | failed, or toobig (over the
+           2 GB ceiling — the one refusal left). Removing or
+           replacing the pick aborts the session server-side. A
+           failure is stated in plain words in the field's note and
+           never blocks the recipe itself. */
+        function guessVideoType(f) {
+            if (f && f.type) return f.type;
+            var n = ((f && f.name) || '').toLowerCase();
+            if (/\.mov$/.test(n)) return 'video/quicktime';
+            if (/\.webm$/.test(n)) return 'video/webm';
+            if (/\.3gp$/.test(n)) return 'video/3gpp';
+            return 'video/mp4';
+        }
+        function abortUploadSession(token) {
+            if (!token) return;
+            try {
+                fetch(UPLOAD_API + '/abort', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: token }),
+                    keepalive: true
+                }).catch(function () {});
+            } catch (e) {}
+        }
+        function stopUpload(up) {
+            up.run += 1;
+            if (up.xhr) { try { up.xhr.abort(); } catch (e) {} up.xhr = null; }
+            if (up.state === 'uploading' && up.token) abortUploadSession(up.token);
+            up.state = 'idle';
+            up.key = null;
+            up.token = null;
+            up.pct = 0;
+        }
+        function startUpload(kind, file, up, onChange) {
+            up.run += 1;
+            var run = up.run;
+            up.state = 'uploading';
+            up.pct = 0;
+            up.key = null;
+            up.token = null;
+            onChange();
+            fetch(UPLOAD_API + '/init', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ kind: kind, filename: file.name || '', size: file.size, contentType: guessVideoType(file) })
+            }).then(function (r) {
+                return r.json().then(function (j) {
+                    if (!r.ok) throw new Error((j && j.error) || 'init');
+                    return j;
+                });
+            }).then(function (init) {
+                if (up.run !== run) { abortUploadSession(init.token); return; }
+                up.key = init.key;
+                up.token = init.token;
+                var etags = {};
+                var loadedByPart = {};
+                var idx = 0;
+                function fail() {
+                    if (up.run !== run) return;
+                    up.state = 'failed';
+                    onChange();
+                }
+                function next() {
+                    if (up.run !== run) return;
+                    if (idx >= init.partUrls.length) {
+                        fetch(UPLOAD_API + '/complete', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ token: up.token, parts: init.partUrls.map(function (p) { return { partNumber: p.partNumber, etag: etags[p.partNumber] || '' }; }) })
+                        }).then(function (r) {
+                            if (!r.ok) throw new Error('complete');
+                            if (up.run !== run) return;
+                            up.state = 'done';
+                            up.pct = 100;
+                            onChange();
+                        }).catch(fail);
+                        return;
+                    }
+                    var p = init.partUrls[idx];
+                    idx += 1;
+                    var start = (p.partNumber - 1) * init.partSize;
+                    var blob = file.slice(start, Math.min(start + init.partSize, file.size));
+                    var xhr = new XMLHttpRequest();
+                    up.xhr = xhr;
+                    xhr.open('PUT', p.url);
+                    xhr.upload.onprogress = function (e) {
+                        if (up.run !== run) return;
+                        loadedByPart[p.partNumber] = e.loaded;
+                        var sum = 0;
+                        for (var k in loadedByPart) sum += loadedByPart[k];
+                        up.pct = Math.min(99, Math.round(sum / file.size * 100));
+                        onChange();
+                    };
+                    xhr.onload = function () {
+                        if (xhr.status >= 200 && xhr.status < 300) {
+                            etags[p.partNumber] = xhr.getResponseHeader('ETag') || '';
+                            loadedByPart[p.partNumber] = blob.size;
+                            next();
+                        } else { fail(); }
+                    };
+                    xhr.onerror = fail;
+                    xhr.send(blob);
+                }
+                next();
+            }).catch(function () {
+                if (up.run !== run) return;
+                up.state = 'failed';
+                onChange();
+            });
+        }
         function videoNoteShow(msg, isBig) {
             videoNote.textContent = msg || '';
             videoNote.hidden = !msg;
@@ -17432,10 +17562,19 @@
         function renderVideoNote() {
             if (!videoFile) { videoNoteShow('', false); return; }
             var sizeTxt = fmtSize(videoFile.size);
-            if (!videoFits) {
-                videoNoteShow('That clip is ' + sizeTxt + ' — too big to send here. The limit is 10 MB, about a 10-second clip. Trim it to the best few seconds in your Photos app, then pick it again. The recipe itself can still be sent without it.', true);
+            if (videoUp.state === 'toobig') {
+                videoNoteShow('That clip is ' + sizeTxt + ' — over the 2 GB limit for one upload. Trim it in your Photos app, then pick it again. The recipe itself can still be sent without it.', true);
                 return;
             }
+            if (videoUp.state === 'uploading') {
+                videoNoteShow('Uploading your clip… ' + videoUp.pct + '% — you can send the recipe when it finishes.', false);
+                return;
+            }
+            if (videoUp.state === 'failed') {
+                videoNoteShow('The upload didn\'t go through — your connection may have dropped. Pick the clip again to retry, or send the recipe without it.', true);
+                return;
+            }
+            if (!videoFits) { videoNoteShow('Uploading your clip…', false); return; }
             if (!videoDur) {
                 videoNoteShow('Ready to send. We\'ll trim and polish it before it joins the page.', false);
             } else if (videoDur > 10.5) {
@@ -17445,12 +17584,12 @@
             }
         }
         function clearVideo() {
+            stopUpload(videoUp);
             if (videoUrl) URL.revokeObjectURL(videoUrl);
             videoUrl = null;
             videoFile = null;
             videoFits = false;
             videoDur = null;
-            videoDropped = false;
             try { videoPlayer.pause(); videoPlayer.removeAttribute('src'); videoPlayer.load(); } catch (e) {}
             videoPreview.hidden = true;
             videoNoteShow('', false);
@@ -17459,7 +17598,9 @@
             clearVideo();
             clearCoverPhoto();
             videoFile = f;
-            videoFits = f.size <= VIDEO_MAX_BYTES;
+            videoFits = false;
+            if (f.size > UPLOAD_MAX_BYTES) { videoUp.state = 'toobig'; }
+            else { startUpload('cover', f, videoUp, function () { videoFits = (videoUp.state === 'done'); renderVideoNote(); refresh(); }); }
             videoUrl = URL.createObjectURL(f);
             videoPlayer.src = videoUrl;
             videoPreview.hidden = false;
@@ -17476,10 +17617,11 @@
             return all;
         }
         /* Recipe video file: the cover clip's pick honesty, in the
-           same voice. A file that fits says its length and where it
-           lands; a file over the cap says so at once — with the one
-           route that always works for a long video (paste it as a
-           link) — and simply doesn't ride along. */
+           same voice. The file uploads directly (see UPLOAD_API);
+           while it uploads the note shows its progress, and when it
+           lands it says its length and where it lands. A failed
+           upload, or a file over the 2 GB ceiling, says so at once
+           and simply doesn't ride along. */
         function rvNoteShow(msg, isBig) {
             rvNote.textContent = msg || '';
             rvNote.hidden = !msg;
@@ -17487,10 +17629,19 @@
         }
         function renderRvNote() {
             if (!rvFile) { rvNoteShow('', false); return; }
-            if (!rvFits) {
-                rvNoteShow('That video is ' + fmtSize(rvFile.size) + ' — too big to send here. The limit is 10 MB for the whole submission, and longer videos ride better as a link: paste it above instead. Or trim it in your Photos app, then pick it again. The recipe itself can still be sent without it.', true);
+            if (rvUp.state === 'toobig') {
+                rvNoteShow('That video is ' + fmtSize(rvFile.size) + ' — over the 2 GB limit for one upload. Trim it in your Photos app, then pick it again. The recipe itself can still be sent without it.', true);
                 return;
             }
+            if (rvUp.state === 'uploading') {
+                rvNoteShow('Uploading your video… ' + rvUp.pct + '% — you can send the recipe when it finishes.', false);
+                return;
+            }
+            if (rvUp.state === 'failed') {
+                rvNoteShow('The upload didn\'t go through — your connection may have dropped. Pick the video again to retry, or send the recipe without it.', true);
+                return;
+            }
+            if (!rvFits) { rvNoteShow('Uploading your video…', false); return; }
             if (!rvDur) {
                 rvNoteShow('Ready to send — it joins the recipe as its watch video.', false);
             } else {
@@ -17498,12 +17649,12 @@
             }
         }
         function clearRv() {
+            stopUpload(rvUp);
             if (rvUrl) URL.revokeObjectURL(rvUrl);
             rvUrl = null;
             rvFile = null;
             rvFits = false;
             rvDur = null;
-            rvDropped = false;
             try { rvPlayer.pause(); rvPlayer.removeAttribute('src'); rvPlayer.load(); } catch (e) {}
             rvPreview.hidden = true;
             rvNoteShow('', false);
@@ -17511,7 +17662,9 @@
         function setRv(f) {
             clearRv();
             rvFile = f;
-            rvFits = f.size <= VIDEO_MAX_BYTES;
+            rvFits = false;
+            if (f.size > UPLOAD_MAX_BYTES) { rvUp.state = 'toobig'; }
+            else { startUpload('recipe', f, rvUp, function () { rvFits = (rvUp.state === 'done'); renderRvNote(); refresh(); }); }
             rvUrl = URL.createObjectURL(f);
             rvPlayer.src = rvUrl;
             rvPreview.hidden = false;
@@ -17755,15 +17908,7 @@
             if (activeForm) { activeForm.remove(); activeForm = null; }
             sending = false;
             if (ok) {
-                var sentMsg = 'Sent ✓ — thank you. Every recipe is reviewed before it joins the page.';
-                if (videoDropped && rvDropped) {
-                    sentMsg += ' The cover clip and the recipe video didn\'t ride along — the whole submission passed 10 MB — so drop them in chat with Muse and they will be added from there.';
-                } else if (videoDropped) {
-                    sentMsg += ' The video didn\'t ride along — the whole submission passed 10 MB — so drop the clip in chat with Muse and it will be added from there.';
-                } else if (rvDropped) {
-                    sentMsg += ' The recipe video didn\'t ride along — the whole submission passed 10 MB — so drop it in chat with Muse and it will be added from there.';
-                }
-                status.textContent = sentMsg;
+                status.textContent = 'Sent ✓ — thank you. Every recipe is reviewed before it joins the page.';
                 fallback.hidden = true;
                 linkEl.value = ''; textEl.value = ''; nameEl.value = ''; noteEl.value = ''; rvLinkEl.value = '';
                 files.forEach(function (entry) { URL.revokeObjectURL(entry.url); });
@@ -17788,8 +17933,6 @@
         sendBtn.addEventListener('click', function () {
             if (sending || sendBtn.disabled) return;
             sending = true;
-            videoDropped = false;
-            rvDropped = false;
             sendBtn.disabled = true;
             status.textContent = 'Sending…';
             fallback.hidden = true;
@@ -17821,41 +17964,33 @@
                     if ((textEl.value || '').trim()) addField('recipe-text', textEl.value.trim());
                     if ((nameEl.value || '').trim()) addField('name', nameEl.value.trim());
                     if ((noteEl.value || '').trim()) addField('note', noteEl.value.trim());
-                    /* The clip rides only if the whole submission stays
-                       under FormSubmit's 10 MB cap; when it can't, the
-                       recipe still sends and the visitor is told the
-                       one step that gets the clip in (chat). */
-                    var photoBytes = blobs.reduce(function (n, b) { return n + (b && b.size ? b.size : 0); }, 0);
-                    var sendVideo = null;
-                    if (videoFile && videoFits) {
-                        if (photoBytes + videoFile.size <= SEND_BUDGET_BYTES) { sendVideo = videoFile; }
-                        else { videoDropped = true; }
-                    }
+                    /* Videos no longer ride the email at all: a picked
+                       clip or recipe video has already uploaded
+                       directly (see UPLOAD_API), and only its
+                       reference rides here. A pick whose upload
+                       failed, or that passed the 2 GB ceiling, is
+                       described honestly — the recipe still sends. */
                     if (coverPhoto) {
                         addField('cover', 'Photo attached as the recipe-cover part: ' + (coverPhoto.file.name || 'cover photo'));
                     } else if (videoFile && videoFits) {
-                        addField('cover', sendVideo
-                            ? 'Video attached as the recipe-cover part: ' + (videoFile.name || 'cover video')
-                            : 'Video picked, but the whole submission passed 10 MB, so it did not ride along — the visitor was told to drop the clip in chat.');
+                        addField('cover', 'Video uploaded directly: ' + (videoFile.name || 'cover video') + ' (' + fmtSize(videoFile.size) + ') — its reference rides as the recipe-cover-upload field.');
+                        addField('recipe-cover-upload', videoUp.key);
+                        addField('recipe-cover-upload-name', videoFile.name || 'cover video');
+                        addField('recipe-cover-upload-size', String(videoFile.size));
+                    } else if (videoFile && videoUp.state === 'failed') {
+                        addField('cover', 'Video picked, but its upload did not go through — the visitor was told to pick it again, or send the recipe without it.');
                     } else if (videoFile) {
-                        addField('cover', 'Video picked, but at ' + fmtSize(videoFile.size) + ' it was too big to send here — the visitor was told to trim it, or drop it in chat.');
-                    }
-                    /* The recipe video's file rides after the photos
-                       and the cover have taken their share of the
-                       same budget; its link, when given, always
-                       rides as the recipe-video-link field above. */
-                    var rvSend = null;
-                    if (rvFile && rvFits) {
-                        var usedBytes = photoBytes + (coverBlob ? coverBlob.size : 0) + (sendVideo ? sendVideo.size : 0);
-                        if (usedBytes + rvFile.size <= SEND_BUDGET_BYTES) { rvSend = rvFile; }
-                        else { rvDropped = true; }
+                        addField('cover', 'Video picked, but at ' + fmtSize(videoFile.size) + ' it was over the 2 GB upload limit — the visitor was told to trim it and pick it again.');
                     }
                     if (rvFile && rvFits) {
-                        addField('recipe-video', rvSend
-                            ? 'Video file attached as the recipe-video-file part: ' + (rvFile.name || 'recipe video')
-                            : 'Video file picked, but the whole submission passed 10 MB, so it did not ride along — the visitor was told to drop it in chat.');
+                        addField('recipe-video', 'Video uploaded directly: ' + (rvFile.name || 'recipe video') + ' (' + fmtSize(rvFile.size) + ') — its reference rides as the recipe-video-upload field.');
+                        addField('recipe-video-upload', rvUp.key);
+                        addField('recipe-video-upload-name', rvFile.name || 'recipe video');
+                        addField('recipe-video-upload-size', String(rvFile.size));
+                    } else if (rvFile && rvUp.state === 'failed') {
+                        addField('recipe-video', 'Video file picked, but its upload did not go through — the visitor was told to pick it again, or send the recipe without it.');
                     } else if (rvFile) {
-                        addField('recipe-video', 'Video file picked, but at ' + fmtSize(rvFile.size) + ' it was too big to send here — the visitor was told to paste it as a link instead, trim it, or drop it in chat.');
+                        addField('recipe-video', 'Video file picked, but at ' + fmtSize(rvFile.size) + ' it was over the 2 GB upload limit — the visitor was told to trim it and pick it again.');
                     }
                     blobs.forEach(function (blob, i) {
                         var photoInput = document.createElement('input');
@@ -17886,24 +18021,6 @@
                         coverTransfer.items.add(coverFileObj);
                         coverPart.files = coverTransfer.files;
                         form.appendChild(coverPart);
-                    }
-                    if (sendVideo) {
-                        var videoPart = document.createElement('input');
-                        videoPart.type = 'file';
-                        videoPart.name = 'recipe-cover';
-                        var videoTransfer = new DataTransfer();
-                        videoTransfer.items.add(sendVideo);
-                        videoPart.files = videoTransfer.files;
-                        form.appendChild(videoPart);
-                    }
-                    if (rvSend) {
-                        var rvPart = document.createElement('input');
-                        rvPart.type = 'file';
-                        rvPart.name = 'recipe-video-file';
-                        var rvTransfer = new DataTransfer();
-                        rvTransfer.items.add(rvSend);
-                        rvPart.files = rvTransfer.files;
-                        form.appendChild(rvPart);
                     }
                     panel.appendChild(form);
                     activeForm = form;
