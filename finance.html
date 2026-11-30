@@ -9444,6 +9444,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var hover = -1; // full-series index under the pointer; -1 = latest bar
         var lastPtr = { type: "mouse", y: 0 }; // last pointer spot inside the frame (touch tooltip placement)
         var view = null, layout = null;
+        var dotPin = null; // the tap-selected marker's pin (2026-11-30): {key, date, kind}
         // The frame's header strip (2026-11-29 chart chrome
         // pass): the readout lives in a 34px strip at the
         // frame's top now, and every pane layout below starts
@@ -9853,7 +9854,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     }).join("; ") });
                 }
             }
-            updateDotBubble(dotSecs, idx);
+            var pinR = resolvePin();
+            if (pinR) updateDotBubble(pinR.secs, pinR.idx);
+            else updateDotBubble(dotSecs, idx);
             var sig = rows.map(function (r) { return r[0]; }).join("|");
             if (sig !== tipSig || strip.childElementCount !== rows.length) {
                 var KEY_BY_LABEL = { "Close": "close", "Live": "close", "200-day": "ma200", "50-day": "ma50", "RSI": "rsi", "P/E": "pe", "Volume": "vol" };
@@ -10206,6 +10209,432 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 el.style.left = nl + "px"; el.style.top = nt + "px";
             }
         }
+        // ---- indicator dot attribution (2026-11-30) ----
+        // The dots themselves are the pipeline's (fetch_chart_data.py
+        // computes the date lists in finance-chart-daily.json). WHY a
+        // given dot fired is recomputed here from the same file's own
+        // arrays — the bars, the P/E array and the VIX series — with
+        // the builder's own formulas ported line for line: Wilder
+        // RSI(14); drawdown against the trailing 504-bar high; the
+        // 200-week average as the mean of the last 1,000 closes; PEG
+        // from the P/E array (EPS = close / P/E, growth the mean of
+        // the three 252-day year-over-year rates, capped at 25); the
+        // VIX aligned point-in-time (last VIX close on or before the
+        // day). The port is verified against the served file for
+        // every series: the gate's buy set never exceeds the file's,
+        // every file sell day sits in the gate's pre-veto run set,
+        // and the score sets match exactly. Two honest limits, by
+        // construction: the good-print door (B1) reads earnings prints
+        // that are not in this file, so on the 19 earnings-universe
+        // names a buy day the gate cannot explain is B1's — the union
+        // has exactly two sources — and its card states the door's
+        // print condition in words, never invented figures; and the
+        // S4 / R2 vetoes only ever REMOVE sell episodes, so no
+        // surviving sell dot was shaped by them.
+        var SIG_NO_PEG_KEYS = { SPX: 1, IXIC: 1, GOLD: 1, BTC: 1, DOW: 1, RUT: 1, TNX: 1, DOLLAR: 1, EURO: 1, SILVER: 1, COPPER: 1, OIL: 1, BRENT: 1, NATGAS: 1, CORN: 1, WHEAT: 1, STRC: 1, SATS: 1 };
+        var SIG_INDEX_KEYS = { SPX: 1, IXIC: 1 };
+        var SIG_PREF_KEYS = { STRC: 1, SATS: 1 };
+        var SIG_EARN_KEYS = { GOOGL: 1, ASST: 1, CIFR: 1, SPCX: 1, NBIS: 1, IREN: 1, AAOI: 1, NVDA: 1, AMD: 1, PLTR: 1, MU: 1, TSLA: 1, MSTR: 1, TSM: 1, LLY: 1, WM: 1, COST: 1, JPM: 1, WMT: 1 };
+        function sigMa200w(closes) {
+            var out = new Array(closes.length), total = 0, i;
+            for (i = 0; i < closes.length; i++) {
+                total += closes[i];
+                if (i >= 1000) total -= closes[i - 1000];
+                out[i] = i >= 999 ? total / 1000 : null;
+            }
+            return out;
+        }
+        function sigDrawdown(closes) {
+            var out = new Array(closes.length), win = [], i, v;
+            for (i = 0; i < closes.length; i++) {
+                v = closes[i];
+                while (win.length && closes[win[win.length - 1]] <= v) win.pop();
+                win.push(i);
+                if (win[0] <= i - 504) win.shift();
+                out[i] = v / closes[win[0]] - 1;
+            }
+            return out;
+        }
+        function sigRsi(closes) {
+            var n = closes.length, out = new Array(n), i, d;
+            for (i = 0; i < n; i++) out[i] = null;
+            if (n <= 14) return out;
+            var gain = [], loss = [];
+            for (i = 1; i < n; i++) {
+                d = closes[i] - closes[i - 1];
+                gain.push(d > 0 ? d : 0); loss.push(d < 0 ? -d : 0);
+            }
+            var ag = 0, al = 0;
+            for (i = 0; i < 14; i++) { ag += gain[i]; al += loss[i]; }
+            ag /= 14; al /= 14;
+            function r(a, l) { return l === 0 ? 100 : 100 - 100 / (1 + a / l); }
+            out[14] = r(ag, al);
+            for (i = 14; i < gain.length; i++) {
+                ag = (ag * 13 + gain[i]) / 14; al = (al * 13 + loss[i]) / 14;
+                out[i + 1] = r(ag, al);
+            }
+            return out;
+        }
+        function sigPeg(bars, pe) {
+            var n = bars.length, out = new Array(n), i;
+            for (i = 0; i < n; i++) out[i] = null;
+            if (!pe || pe.length !== n) return out;
+            var eps = new Array(n);
+            for (i = 0; i < n; i++) {
+                var p = pe[i];
+                eps[i] = (p !== null && p !== undefined && p > 0) ? bars[i][4] / p : null;
+            }
+            var Y = 252;
+            for (i = 3 * Y; i < n; i++) {
+                var e0 = eps[i], e1 = eps[i - Y], e2 = eps[i - 2 * Y], e3 = eps[i - 3 * Y];
+                if (e0 === null || e1 === null || e2 === null || e3 === null || e0 <= 0 || e1 <= 0 || e2 <= 0 || e3 <= 0) continue;
+                var g = ((e0 / e1 - 1) + (e1 / e2 - 1) + (e2 / e3 - 1)) / 3 * 100;
+                if (g <= 0) continue;
+                if (g > 25) g = 25;
+                var pp = pe[i];
+                if (pp === null || pp === undefined || pp <= 0) continue;
+                out[i] = pp / g;
+            }
+            return out;
+        }
+        function sigBisectRight(arr, x) {
+            var lo = 0, hi = arr.length;
+            while (lo < hi) { var mid = (lo + hi) >> 1; if (arr[mid] <= x) lo = mid + 1; else hi = mid; }
+            return lo;
+        }
+        // The gate itself, ported from compute_indicator_signals
+        // (its B1 union and S4/R2 vetoes live outside the gate: B1
+        // only adds buys on the earnings names, the vetoes only
+        // remove whole sell episodes).
+        function sigGate(key, bars, pe, vixDates, vixCloses) {
+            var dates = bars.map(function (b) { return b[0]; });
+            var closes = bars.map(function (b) { return parseFloat(b[4]); });
+            var n = closes.length, i;
+            var ma = sigMa200w(closes), rsi = sigRsi(closes), dd = sigDrawdown(closes);
+            var noPeg = !!SIG_NO_PEG_KEYS[key];
+            var peg = noPeg ? null : sigPeg(bars, pe);
+            var buyDoor = {}, sellRun = {}, readings = new Array(n);
+            for (i = 0; i < n; i++) {
+                var j0 = sigBisectRight(vixDates, dates[i]) - 1;
+                readings[i] = { rsi: rsi[i], vix: j0 >= 0 ? vixCloses[j0] : null, dd: dd[i], peg: noPeg ? null : peg[i], ma: ma[i] };
+            }
+            var run = 0;
+            for (i = 0; i < n; i++) {
+                if (ma[i] === null || rsi[i] === null) { run = 0; continue; }
+                var j = sigBisectRight(vixDates, dates[i]) - 1;
+                if (j < 0) { run = 0; continue; }
+                var vix = vixCloses[j], isBuy = false, isSell = false, door = null;
+                if (noPeg) {
+                    var line = SIG_INDEX_KEYS[key] ? -0.25 : -0.30;
+                    isBuy = rsi[i] <= 30 && vix >= 25 && dd[i] <= line;
+                    if (isBuy) door = SIG_INDEX_KEYS[key] ? "index" : "bench";
+                    isSell = rsi[i] > 70 && vix < 15 && closes[i] >= ma[i] * 1.50;
+                } else {
+                    var pegI = peg[i], pegOk;
+                    if (pegI !== null) {
+                        pegOk = pegI <= 1;
+                        isSell = (rsi[i] > 70 && vix < 15 && closes[i] >= ma[i] * 1.50 && pegI >= 2);
+                    } else { pegOk = dd[i] <= -0.40; isSell = false; }
+                    isBuy = (rsi[i] <= 30 && vix >= 25 && dd[i] <= -0.30 && pegOk);
+                    if (isBuy) door = pegI !== null ? "main" : "standin";
+                    if (!isBuy && pegI !== null && pegI <= 2.0) {
+                        isBuy = (rsi[i] <= 30 && vix >= 25 && dd[i] <= -0.20 && closes[i] < ma[i]);
+                        if (isBuy) door = "quality";
+                    }
+                }
+                if (isBuy) buyDoor[i] = door;
+                run = isSell ? run + 1 : 0;
+                if (run >= 5) sellRun[i] = run;
+            }
+            return { dates: dates, closes: closes, buyDoor: buyDoor, sellRun: sellRun, readings: readings };
+        }
+        // The Buy Opportunity Score, ported from
+        // compute_score_buy_days (the value rides along; the set is
+        // what the file's score_buys carries, minus the buy days).
+        function sigScore(key, bars, pe, vixDates, vixCloses) {
+            var out = {};
+            if (SIG_PREF_KEYS[key]) return out;
+            var closes = bars.map(function (b) { return parseFloat(b[4]); });
+            var dates = bars.map(function (b) { return b[0]; });
+            var n = closes.length, i;
+            var ma = sigMa200w(closes), rsi = sigRsi(closes), dd = sigDrawdown(closes);
+            var noPeg = !!SIG_NO_PEG_KEYS[key];
+            var peg = noPeg ? null : sigPeg(bars, pe);
+            for (i = 0; i < n; i++) {
+                if (ma[i] === null || rsi[i] === null) continue;
+                var depth = -dd[i], pDd, pRsi, pVal, pDev, pVix;
+                if (depth >= 0.40) pDd = 30; else if (depth >= 0.35) pDd = 25; else if (depth >= 0.30) pDd = 20;
+                else if (depth >= 0.25) pDd = 15; else if (depth >= 0.20) pDd = 10; else if (depth >= 0.15) pDd = 5; else pDd = 0;
+                var r = rsi[i];
+                if (r <= 25) pRsi = 20; else if (r <= 30) pRsi = 17; else if (r <= 35) pRsi = 13;
+                else if (r <= 40) pRsi = 8; else if (r <= 50) pRsi = 4; else pRsi = 0;
+                if (noPeg || peg[i] === null) pVal = depth >= 0.40 ? 22 : 0;
+                else if (peg[i] <= 0.75) pVal = 25; else if (peg[i] <= 1.00) pVal = 22; else if (peg[i] <= 1.25) pVal = 18;
+                else if (peg[i] <= 1.50) pVal = 14; else if (peg[i] <= 2.00) pVal = 8; else pVal = 3;
+                var dev = closes[i] / ma[i] - 1;
+                if (dev <= -0.30) pDev = 15; else if (dev <= -0.20) pDev = 13; else if (dev <= -0.10) pDev = 10;
+                else if (dev <= 0.10) pDev = 5; else if (dev <= 0.25) pDev = 2; else pDev = 0;
+                var j = sigBisectRight(vixDates, dates[i]) - 1;
+                if (j < 0) pVix = 0;
+                else { var v = vixCloses[j]; pVix = v >= 30 ? 10 : v >= 25 ? 8 : v >= 20 ? 5 : v >= 15 ? 2 : 0; }
+                var total = pDd + pRsi + pVal + pDev + pVix;
+                if (total >= 85) out[i] = total;
+            }
+            return out;
+        }
+        // The preferreds' zone state machine, ported from
+        // _preferred_zone_buys: {date: [zone names entered that day]}.
+        function sigZones(bars) {
+            var rules = [
+                { entry: 99, name: "Shallow", rearm: function (c) { return c >= 100; } },
+                { entry: 95, name: "Deep", rearm: function (c) { return c > 99; } },
+                { entry: 85, name: "Distress", rearm: function (c) { return c > 95; } }
+            ];
+            var out = {};
+            rules.forEach(function (rule) {
+                var armed = true;
+                for (var i = 0; i < bars.length; i++) {
+                    var c = parseFloat(bars[i][4]);
+                    if (armed) { if (c <= rule.entry) { (out[bars[i][0]] = out[bars[i][0]] || []).push(rule.name); armed = false; } }
+                    else if (rule.rearm(c)) armed = true;
+                }
+            });
+            return out;
+        }
+        // Attribution for every dot the file carries for one series:
+        // { 'YYYY-MM-DD': {kind, door, close, rsi, vix, dd, peg, ma,
+        // run, score, zones} } — built from the file's own dot lists,
+        // so it can only ever describe dots that exist.
+        function sigAttrCompute(key, s, vixBars) {
+            if (!s || !s.bars || !s.bars.length || !vixBars || !vixBars.length) return null;
+            var bars = s.bars;
+            var vixDates = vixBars.map(function (b) { return b[0]; });
+            var vixCloses = vixBars.map(function (b) { return parseFloat(b[4]); });
+            var g = sigGate(key, bars, s.pe || null, vixDates, vixCloses);
+            var idxOf = {};
+            g.dates.forEach(function (d, i) { idxOf[d] = i; });
+            var zones = SIG_PREF_KEYS[key] ? sigZones(bars) : {};
+            var byDate = {};
+            (s.buy || []).forEach(function (d) {
+                var i = idxOf[d]; if (i === undefined) return;
+                var r = g.readings[i] || {};
+                var rec = { kind: "buy", close: bars[i][4], rsi: r.rsi, vix: r.vix, dd: r.dd, peg: r.peg, ma: r.ma };
+                if (SIG_PREF_KEYS[key]) { rec.door = "zone"; rec.zones = zones[d] || []; }
+                else if (g.buyDoor[i]) rec.door = g.buyDoor[i];
+                else if (SIG_EARN_KEYS[key]) rec.door = "b1";
+                else rec.door = "unknown";
+                byDate[d] = rec;
+            });
+            (s.sell || []).forEach(function (d) {
+                var i = idxOf[d]; if (i === undefined) return;
+                var r = g.readings[i] || {};
+                byDate[d] = { kind: "sell", close: bars[i][4], rsi: r.rsi, vix: r.vix, dd: r.dd, peg: r.peg, ma: r.ma, run: g.sellRun[i] || 0 };
+            });
+            var sc = sigScore(key, bars, s.pe || null, vixDates, vixCloses);
+            (s.score_buys || []).forEach(function (d) {
+                var i = idxOf[d]; if (i === undefined) return;
+                var r = g.readings[i] || {};
+                byDate[d] = { kind: "score", close: bars[i][4], rsi: r.rsi, vix: r.vix, dd: r.dd, peg: r.peg, ma: r.ma, score: sc[i] || null };
+            });
+            return byDate;
+        }
+        // The tapped dot (2026-11-30): a tap on the price pane
+        // selects the nearest marker — an indicator dot, a
+        // score ring, a Congress ring or an insider diamond —
+        // and pins the glass bubble to it, so an indicator dot
+        // carries the same identity the other markers already
+        // had (Johnny's recording, 2026-11-29: the rings and
+        // diamonds could be selected; the dots could not). The
+        // pin is keyed by DATE, the page's own reckoning for
+        // dots on every rung (first bar of the date), and it
+        // survives range and picker changes only while its day
+        // still resolves in the view; the exits are structural
+        // — tap anywhere else, press Esc, tap another marker,
+        // or the dot leaving the view. No Close button (the
+        // deletion principle). WHY an indicator dot fired is recomputed
+        // from the daily file's own arrays by the port above;
+        // the Congress and Insider pins speak with the very
+        // sentences the scrub bubble already uses.
+        function pinBarDate(i) {
+            var b = view.s.bars[i];
+            return (typeof b[0] === "number") ? etClock(b[0]).date : b[0];
+        }
+        var sigAttrCache = {};
+        function sigAttrFor(key) {
+            if (!dailyData || !dailyData.series) return null;
+            var s = dailyData.series[key], vixS = dailyData.series.VIX;
+            if (!s || !vixS || !vixS.bars) return null;
+            var c = sigAttrCache[key];
+            if (c && c.src === s) return c.attr;
+            var a = null;
+            try { a = sigAttrCompute(key, s, vixS.bars); } catch (e) { a = null; }
+            sigAttrCache[key] = { src: s, attr: a };
+            return a;
+        }
+        function sigF2(x) { return (x === null || x === undefined || !isFinite(x)) ? "—" : x.toFixed(2); }
+        function sigDd(dd) { return Math.abs(dd * 100).toFixed(1) + "%"; }
+        function sigCardSecs(rec, dateISO, name) {
+            var head = "Johnny's indicator", lead = fmtDate(dateISO) + " — closed at " + fmtNum(rec.close) + ". ", t = "";
+            if (rec.kind === "buy") {
+                head += " · Buy";
+                var legs = "RSI " + sigF2(rec.rsi) + " (at or under 30), VIX " + sigF2(rec.vix) + " (at or over 25)";
+                if (rec.door === "main") t = "The main door: " + legs + ", down " + sigDd(rec.dd) + " from the two-year high (30% or more) and PEG " + sigF2(rec.peg) + " (at or under 1) — all on the same day.";
+                else if (rec.door === "standin") t = "The −40% stand-in: PEG can't be calculated for " + name + ", so the drawdown stands in for the PEG leg — " + legs + " and down " + sigDd(rec.dd) + " from the two-year high (40% or more), all on the same day.";
+                else if (rec.door === "quality") t = "The Quality Door: " + legs + ", down " + sigDd(rec.dd) + " from the two-year high (20% or more), below its 200-week average (closed at " + fmtNum(rec.close) + " against an average of " + fmtNum(rec.ma) + ") and PEG " + sigF2(rec.peg) + " (at or under 2) — all on the same day.";
+                else if (rec.door === "index") t = "The index rule: " + legs + " and down " + sigDd(rec.dd) + " from the two-year high (25% or more), all on the same day. The indexes carry no PEG, so no PEG leg applies.";
+                else if (rec.door === "bench") t = legs + " and down " + sigDd(rec.dd) + " from the two-year high (30% or more), all on the same day. " + name + " carries no PEG, so no PEG leg applies.";
+                else if (rec.door === "zone") {
+                    var zent = { Shallow: 99, Deep: 95, Distress: 85 };
+                    var zl = (rec.zones || []).map(function (z) { return "the " + z + " zone (at or under $" + zent[z] + ")"; });
+                    t = "The preferred's discount zones under its $100 stated value: the close entered " + (zl.length ? zl.join(" and ") : "a zone") + " — each zone entry fires once, and the zone re-arms only after the close climbs back above it.";
+                }
+                else if (rec.door === "b1") t = "The good-print door: a strong earnings print — earnings and revenue both up on the year — within the last 90 trading days, on a day with " + legs + " and down " + sigDd(rec.dd) + " from the two-year high (20% or more).";
+                else t = "A buy day under Johnny's indicator.";
+            } else if (rec.kind === "sell") {
+                head += " · Sell";
+                var mult = (rec.ma && rec.ma > 0) ? (rec.close / rec.ma).toFixed(2) : "—";
+                t = "The sell conditions, held for five straight days — this is day " + rec.run + " of the run: RSI " + sigF2(rec.rsi) + " (over 70), VIX " + sigF2(rec.vix) + " (under 15)"
+                    + ((rec.peg !== null && rec.peg !== undefined) ? ", PEG " + sigF2(rec.peg) + " (2 or more)" : "")
+                    + " and the price at least 50% above its 200-week average (it closed at " + mult + "× that average).";
+            } else {
+                head += " · Score day";
+                t = "The Buy Opportunity Score reached " + rec.score + " of 100 — the strong tier starts at 85. No buy door fired this day. Its readings: RSI " + sigF2(rec.rsi) + ", VIX " + sigF2(rec.vix) + ", down " + sigDd(rec.dd) + " from the two-year high.";
+            }
+            return [{ label: head, text: lead + t }];
+        }
+        // The marker layers' own reckoning, shared by the hit
+        // test, the pin and the halo: a trade day maps to the
+        // first bar of its date or the first bar after it (a
+        // trade dated on a non-trading day rides the next
+        // session), and a day outside the window maps nowhere.
+        function barOnOrAfter(d) {
+            if (!view || !view.s || !view.s.bars.length) return -1;
+            if (d < pinBarDate(view.start) || d > pinBarDate(view.end)) return -1;
+            for (var i = view.start; i <= view.end; i++) if (pinBarDate(i) >= d) return i;
+            return -1;
+        }
+        function markerR2(v) { return Math.min(8, Math.max(3.5, 3.5 + 0.003 * Math.sqrt(Math.max(0, v || 0)))); }
+        function resolvePin() {
+            if (!dotPin || !view || !view.s || !view.s.bars.length) return null;
+            if (dotPin.key !== cur.key) { dotPin = null; return null; }
+            var idx = -1, secs = null, i;
+            if (dotPin.kind === "pol") {
+                if (!polOn || !window.__polDots || !window.__polTradesOn) { dotPin = null; return null; }
+                var pds = window.__polDots(cur.key) || [], pd = null;
+                for (i = 0; i < pds.length; i++) if (pds[i].d === dotPin.date) { pd = pds[i]; break; }
+                var pt = window.__polTradesOn(cur.key, dotPin.date) || [];
+                var pidx = pd ? barOnOrAfter(dotPin.date) : -1;
+                if (!pd || !pt.length || pidx < 0) { dotPin = null; return null; }
+                idx = pidx;
+                secs = [{ label: "Congress", text: pt.map(function (t) {
+                    return t.name + " — " + (t.s ? "sold" : "bought") + " " + t.range.replace(/&ndash;/g, "–") + " · traded " + t.traded + " · filed " + t.filed
+                        + (t.tag ? " · Sits on " + t.tag[0] + ", which oversees " + t.tag[1] : "");
+                }).join("; ") }];
+            } else if (dotPin.kind === "ins") {
+                if (!insOn || !window.__insDots || !window.__insTradesOn) { dotPin = null; return null; }
+                var ids = window.__insDots(cur.key) || [], idd = null;
+                for (i = 0; i < ids.length; i++) if (ids[i].d === dotPin.date) { idd = ids[i]; break; }
+                var it = window.__insTradesOn(cur.key, dotPin.date) || [];
+                var iidx = idd ? barOnOrAfter(dotPin.date) : -1;
+                if (!idd || !it.length || iidx < 0) { dotPin = null; return null; }
+                idx = iidx;
+                secs = [{ label: "Insiders", text: it.map(function (t) {
+                    return t.name + " (" + t.role + ") — " + (t.s ? "sold" : "bought") + " " + Number(t.shares).toLocaleString("en-US") + " shares at $" + Number(t.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                }).join("; ") }];
+            } else {
+                if (!indOn) { dotPin = null; return null; }
+                var set = dotPin.kind === "buy" ? view.buySet : dotPin.kind === "sell" ? view.sellSet : view.scoreSet;
+                if (!set) { dotPin = null; return null; }
+                for (i = view.start; i <= view.end; i++) { if (set[i] && pinBarDate(i) === dotPin.date) { idx = i; break; } }
+                if (idx < 0) { dotPin = null; return null; }
+                var attr = sigAttrFor(cur.key), rec = attr ? attr[dotPin.date] : null;
+                if (rec && rec.kind === dotPin.kind) secs = sigCardSecs(rec, dotPin.date, view.s.name);
+                else secs = [{ label: "Johnny's indicator · " + (dotPin.kind === "buy" ? "Buy" : dotPin.kind === "sell" ? "Sell" : "Score day"), text: fmtDate(dotPin.date) + " — closed at " + fmtNum(view.s.bars[idx][4]) + "." }];
+            }
+            if (idx < view.start || idx > view.end) { dotPin = null; return null; }
+            return { secs: secs, idx: idx };
+        }
+        function dotHitTest(clientX, clientY) {
+            if (!layout || !view || !view.s || !view.s.bars.length || curveMode) return null;
+            var cv = document.getElementById("jboChartCanvas");
+            if (!cv) return null;
+            var rect = cv.getBoundingClientRect();
+            var mx = clientX - rect.left, my = clientY - rect.top;
+            if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) return null;
+            var L = layout;
+            function X(i) { return 6 + (i - L.start) / L.span * L.plotW; }
+            function YP(p) { return L.priceY + (L.hi - p) / (L.hi - L.lo) * L.priceH; }
+            var best = null;
+            function consider(kind, date, cx, cy) {
+                var dx = mx - cx, dy = my - cy, d2 = dx * dx + dy * dy;
+                if (d2 <= 900 && (!best || d2 < best.d2)) best = { d2: d2, kind: kind, date: date };
+            }
+            var v = view, i;
+            if (indOn) {
+                if (v.buySet) for (i = v.start; i <= v.end; i++) if (v.buySet[i]) consider("buy", pinBarDate(i), X(i), YP(v.closes[i]));
+                if (v.sellSet) for (i = v.start; i <= v.end; i++) if (v.sellSet[i]) consider("sell", pinBarDate(i), X(i), YP(v.closes[i]));
+                if (v.scoreSet) for (i = v.start; i <= v.end; i++) if (v.scoreSet[i]) consider("score", pinBarDate(i), X(i), YP(v.closes[i]));
+            }
+            if (polOn && window.__polDots) {
+                var pds3 = window.__polDots(cur.key) || [];
+                for (i = 0; i < pds3.length; i++) {
+                    var pd3 = pds3[i], pidx3 = barOnOrAfter(pd3.d);
+                    if (pidx3 < 0) continue;
+                    var pr3 = markerR2(pd3.m);
+                    consider("pol", pd3.d, Math.max(6 + pr3 + 1, Math.min(6 + L.plotW - pr3 - 1, X(pidx3))), YP(v.closes[pidx3]));
+                }
+            }
+            if (insOn && window.__insDots) {
+                var ids3 = window.__insDots(cur.key) || [];
+                for (i = 0; i < ids3.length; i++) {
+                    var id3 = ids3[i], iidx3 = barOnOrAfter(id3.d);
+                    if (iidx3 < 0) continue;
+                    var ir3 = markerR2(id3.v);
+                    consider("ins", id3.d, Math.max(6 + ir3 + 1, Math.min(6 + L.plotW - ir3 - 1, X(iidx3))), YP(v.closes[iidx3]));
+                }
+            }
+            return best;
+        }
+        (function () {
+            var cv = document.getElementById("jboChartCanvas");
+            if (!cv) return;
+            var cand = null, activePtrs = 0;
+            function nowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+            cv.addEventListener("pointerdown", function (e) {
+                activePtrs++;
+                cand = { x: e.clientX, y: e.clientY, t: nowMs(), id: e.pointerId, type: e.pointerType, multi: activePtrs > 1 };
+            });
+            cv.addEventListener("pointermove", function (e) {
+                if (!cand || e.pointerId !== cand.id) return;
+                var dx = e.clientX - cand.x, dy = e.clientY - cand.y;
+                if (dx * dx + dy * dy > (cand.type === "mouse" ? 64 : 196)) cand = null;
+            });
+            function endTap(e, cancelled) {
+                if (activePtrs > 0) activePtrs--;
+                if (!cand) return;
+                if (e.pointerId !== cand.id) return;
+                var c = cand; cand = null;
+                if (cancelled || c.multi || activePtrs > 0) return;
+                if (nowMs() - c.t > 800) return;
+                var dx = e.clientX - c.x, dy = e.clientY - c.y;
+                if (dx * dx + dy * dy > (c.type === "mouse" ? 64 : 196)) return;
+                var hit = dotHitTest(c.x, c.y);
+                if (hit) {
+                    dotPin = { key: cur.key, date: hit.date, kind: hit.kind };
+                    var r = resolvePin();
+                    if (r) { hover = r.idx; render(); return; }
+                    dotPin = null;
+                    updateTip();
+                    return;
+                }
+                if (dotPin) { dotPin = null; updateTip(); }
+            }
+            cv.addEventListener("pointerup", function (e) { endTap(e, false); });
+            cv.addEventListener("pointercancel", function (e) { endTap(e, true); });
+            document.addEventListener("keydown", function (e) {
+                if ((e.key === "Escape" || e.key === "Esc") && dotPin) { dotPin = null; updateTip(); }
+            });
+        })();
         // The span indicator (2026-11-23): the overlay in the
         // chart frame's top-left corner naming the visible
         // window. Full view: "All · 2016 – 2026". A window:
@@ -10741,6 +11170,33 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 }
             }
             ctx.restore();
+            // The pinned dot's halo (2026-11-30): the
+            // tap-selected marker wears a ring in the text
+            // colour, so the dot the bubble speaks for is never
+            // in doubt; drawn over every marker layer, clipped
+            // to the price pane like the markers themselves.
+            if (dotPin && dotPin.key === cur.key) {
+                var hx = null, hy = null, hi2;
+                if ((dotPin.kind === "buy" || dotPin.kind === "sell" || dotPin.kind === "score") && indOn) {
+                    var pset = dotPin.kind === "buy" ? v.buySet : dotPin.kind === "sell" ? v.sellSet : v.scoreSet;
+                    if (pset) for (hi2 = v.start; hi2 <= v.end; hi2++) {
+                        if (pset[hi2] && pinBarDate(hi2) === dotPin.date) { hx = X(hi2); hy = YP(v.closes[hi2]); break; }
+                    }
+                } else if (dotPin.kind === "pol" && polOn) {
+                    var hb = barOnOrAfter(dotPin.date);
+                    if (hb >= 0) { hx = X(hb); hy = YP(v.closes[hb]); }
+                } else if (dotPin.kind === "ins" && insOn) {
+                    var hb2 = barOnOrAfter(dotPin.date);
+                    if (hb2 >= 0) { hx = X(hb2); hy = YP(v.closes[hb2]); }
+                }
+                if (hx !== null) {
+                    ctx.save();
+                    ctx.beginPath(); ctx.rect(0, priceY, W, priceH); ctx.clip();
+                    ctx.beginPath(); ctx.arc(hx, hy, 10, 0, Math.PI * 2);
+                    ctx.strokeStyle = textC; ctx.globalAlpha = 0.85; ctx.lineWidth = 2; ctx.stroke();
+                    ctx.restore();
+                }
+            }
             // The live tail itself (2026-11-29): at the slot past
             // the last completed bar — in line style a segment from
             // that bar's close to the live price; on the daily view
