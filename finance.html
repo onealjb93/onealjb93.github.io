@@ -9742,9 +9742,24 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var idx = (hover >= view.start && hover <= view.end) ? hover : view.end;
             var b = view.s.bars[idx];
             var rows = [];
-            if (view.intra || view.fine) rows.push(["Time", fmtIntraStamp(b)]);
-            else rows.push(["Date", fmtDate(b[0])]);
-            tipRows(view, idx).forEach(function (r) { rows.push([r.label, r.value]); });
+            // At rest with a live tail (2026-11-29), the strip
+            // rests on the forming bar, not the last completed
+            // one: its date and its price lead, named for what
+            // they are — a live price, never a "Close" — and the
+            // gauges behind them stay the last completed bar's
+            // published gauges, unrecomputed. Inspecting any real
+            // bar takes the strip back to that bar, untouched.
+            var tailPt = (hover >= view.start && hover <= view.end) ? null : tailForView(view);
+            if (tailPt) {
+                if (view.intra || view.fine) { var tec = etClock(tailPt.qt); rows.push(["Time", fmtDate(tec.date) + " · " + tec.label]); }
+                else rows.push(["Date", fmtDate(tailPt.dateISO)]);
+                rows.push(["Live", fmtNum(tailPt.price)]);
+                tipRows(view, view.end).forEach(function (r) { if (r.label !== "Close" && r.label !== "Volume") rows.push([r.label, r.value]); });
+            } else {
+                if (view.intra || view.fine) rows.push(["Time", fmtIntraStamp(b)]);
+                else rows.push(["Date", fmtDate(b[0])]);
+                tipRows(view, idx).forEach(function (r) { rows.push([r.label, r.value]); });
+            }
             // Politicians' trades on the inspected day
             // (2026-11-27): while the layer is on, a day carrying
             // disclosed trades names each one: who, which way,
@@ -9761,7 +9776,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // (Johnny's recording, 2026-11-27). The sentences
             // are byte-for-byte the ones the strip carried.
             var dotSecs = [];
-            if (polOn && window.__polTradesOn) {
+            if (!tailPt && polOn && window.__polTradesOn) {
                 var pday = (typeof b[0] === "number") ? etClock(b[0]).date : b[0];
                 var ptrades = window.__polTradesOn(cur.key, pday) || [];
                 if (ptrades.length) {
@@ -9777,7 +9792,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // Form 4 (labelled as filed by the chart key's line:
             // insiders report exact figures, Congress ranges) —
             // and the same glass bubble carries them.
-            if (insOn && window.__insTradesOn) {
+            if (!tailPt && insOn && window.__insTradesOn) {
                 var iday = (typeof b[0] === "number") ? etClock(b[0]).date : b[0];
                 var itrades = window.__insTradesOn(cur.key, iday) || [];
                 if (itrades.length) {
@@ -9789,7 +9804,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             updateDotBubble(dotSecs, idx);
             var sig = rows.map(function (r) { return r[0]; }).join("|");
             if (sig !== tipSig || strip.childElementCount !== rows.length) {
-                var KEY_BY_LABEL = { "Close": "close", "200-day": "ma200", "50-day": "ma50", "RSI": "rsi", "P/E": "pe", "Volume": "vol" };
+                var KEY_BY_LABEL = { "Close": "close", "Live": "close", "200-day": "ma200", "50-day": "ma50", "RSI": "rsi", "P/E": "pe", "Volume": "vol" };
                 strip.textContent = "";
                 tipValSpans = [];
                 rows.forEach(function (r) {
@@ -9815,6 +9830,198 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (s && s.textContent !== r[1]) s.textContent = r[1];
             });
         }
+        // ---- the live tail (2026-11-29) ----
+        // The published record never moves: every bar, dot and
+        // gauge on this chart comes from the nightly files alone.
+        // What rides here is one forming bar for today, held in
+        // memory only — seeded and widened by the page's own live
+        // feeds, drawn at the slot past the last completed bar,
+        // and gone the moment the nightly file publishes the real
+        // bar (tailForView's date rule: a tail exists only while
+        // its date is strictly after the file's last bar date).
+        // Feeds: the band's seventeen instruments ride the futures
+        // strip's own poll — the very numbers its cells paint,
+        // handed over on jbo:strip-quotes, Bitcoin included from
+        // its Coinbase feed — so a band tail can never disagree
+        // with its strip cell. Every other series rides the
+        // futures Worker's /quote route, asked for by the series'
+        // own symbol from the daily file, on the same 5-second
+        // beat, only while that series is on the chart, the tab
+        // is visible and the chart is on or near the screen.
+        // Freshness is judged at read time, on the quote's own
+        // trading day: a feed that has not spoken in 25 seconds,
+        // or a quote whose day is not today, leaves NO tail —
+        // a closed market's standing price never dresses as a
+        // forming bar, and a failed feed leaves the chart simply
+        // resting on its record.
+        var tailBandQ = {};      // chart key -> { price, qt, sym, at }
+        var tailForm = null;     // { key, src, dateISO, open, hi, lo, price, qt, at }
+        var tailFitMem = null;   // the price fit's expand-only memory, per view
+        var tailVisible = false; // the chart frame is on or near the screen
+        var tailAbort = null, tailQuoteKey = null;
+        var TAIL_FRESH_MS = 25000;
+        function tailEtParts(ms) {
+            var p = null;
+            try {
+                p = {};
+                new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" })
+                    .formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = x.value; });
+            } catch (e) { p = null; }
+            return p;
+        }
+        function tailEtISO(ms) {
+            var p = tailEtParts(ms);
+            return p ? (p.year + "-" + p.month + "-" + p.day) : null;
+        }
+        function tailShiftISO(iso, days) {
+            var d = new Date(iso + "T12:00:00Z");
+            d.setUTCDate(d.getUTCDate() + days);
+            return d.toISOString().slice(0, 10);
+        }
+        // The forming bar's date is the quote's own trading day.
+        // A weekend futures trade belongs to Monday's bar — the
+        // bar the nightly file will publish — and Bitcoin's day
+        // is Coinbase's, the UTC day its daily candles keep.
+        function tailFormISO(key, qtSec) {
+            if (key === "BTC") return new Date(qtSec * 1000).toISOString().slice(0, 10);
+            var p = tailEtParts(qtSec * 1000);
+            if (!p) return null;
+            var iso = p.year + "-" + p.month + "-" + p.day;
+            if (p.weekday === "Sat") iso = tailShiftISO(iso, 2);
+            else if (p.weekday === "Sun") iso = tailShiftISO(iso, 1);
+            return iso;
+        }
+        function tailLastClose(key) {
+            var s = dailyData && dailyData.series ? dailyData.series[key] : null;
+            return (s && s.bars && s.bars.length) ? s.bars[s.bars.length - 1][4] : null;
+        }
+        function tailSeed(key, src, dateISO, openRef, price, hi, lo) {
+            tailForm = { key: key, src: src, dateISO: dateISO, open: openRef, price: price, qt: 0, at: 0,
+                hi: Math.max(hi, price, openRef), lo: Math.min(lo, price, openRef) };
+        }
+        function tailWiden(price, hi, lo) {
+            tailForm.price = price;
+            if (typeof hi === "number" && hi > tailForm.hi) tailForm.hi = hi;
+            if (typeof lo === "number" && lo < tailForm.lo) tailForm.lo = lo;
+            if (price > tailForm.hi) tailForm.hi = price;
+            if (price < tailForm.lo) tailForm.lo = price;
+        }
+        function tailAcceptBand(key, q) {
+            // A band quote without its own trade time cannot be
+            // judged fresh, so it cannot form a bar.
+            if (typeof q.price !== "number" || !(q.price > 0)) return;
+            if (typeof q.qt !== "number" || !(q.qt > 0)) return;
+            var dateISO = tailFormISO(key, q.qt);
+            if (!dateISO) return;
+            var src = q.sym || key;
+            if (!tailForm || tailForm.key !== key || tailForm.src !== src || tailForm.dateISO !== dateISO) {
+                var openRef = tailLastClose(key);
+                tailSeed(key, src, dateISO, openRef === null ? q.price : openRef, q.price, q.price, q.price);
+            } else tailWiden(q.price, null, null);
+            tailForm.qt = q.qt; tailForm.at = Date.now();
+            if (key === cur.key) tailKick();
+        }
+        document.addEventListener("jbo:strip-quotes", function (e) {
+            var quotes = e.detail && e.detail.quotes;
+            if (!quotes) return;
+            Object.keys(quotes).forEach(function (k) {
+                var q = quotes[k];
+                if (!q) return;
+                tailBandQ[k] = { price: q.price, qt: q.qt, sym: q.sym, at: Date.now() };
+                tailAcceptBand(k, q);
+            });
+        });
+        function tailAcceptQuote(key, j) {
+            if (!j || typeof j.price !== "number" || !(j.price > 0) || typeof j.quote_time !== "number") return;
+            var dateISO = tailFormISO(key, j.quote_time);
+            if (!dateISO) return;
+            var sym = j.symbol || key;
+            var dayHi = (typeof j.day_high === "number" && j.day_high > 0) ? j.day_high : null;
+            var dayLo = (typeof j.day_low === "number" && j.day_low > 0) ? j.day_low : null;
+            if (!tailForm || tailForm.key !== key || tailForm.src !== sym || tailForm.dateISO !== dateISO) {
+                var openRef = (typeof j.prev_close === "number" && j.prev_close > 0) ? j.prev_close : tailLastClose(key);
+                tailSeed(key, sym, dateISO, openRef === null ? j.price : openRef, j.price,
+                    dayHi === null ? j.price : dayHi, dayLo === null ? j.price : dayLo);
+            } else tailWiden(j.price, dayHi, dayLo);
+            tailForm.qt = j.quote_time; tailForm.at = Date.now();
+            if (key === cur.key) tailKick();
+        }
+        function tailQuoteFetch(key) {
+            var s = dailyData && dailyData.series ? dailyData.series[key] : null;
+            var sym = (s && s.symbol) || (chartData && chartData.series && chartData.series[key] ? chartData.series[key].symbol : null) || key;
+            if (tailAbort) { try { tailAbort.abort(); } catch (e) {} tailAbort = null; }
+            var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+            tailAbort = ctl;
+            fetch(QUOTE_API_URL + "?symbol=" + encodeURIComponent(sym), { cache: "no-store", signal: ctl ? ctl.signal : undefined })
+                .then(function (r) { if (!r.ok) throw new Error("quote " + r.status); return r.json(); })
+                .then(function (j) { if (cur.key === key) tailAcceptQuote(key, j); })
+                .catch(function () { /* a failed quote forms no bar — the chart rests on its record */ });
+        }
+        function tailQuoteSync() {
+            if (document.hidden || !tailVisible) return;
+            if (BAND_KEYS.indexOf(cur.key) >= 0) { tailQuoteKey = null; return; }
+            tailQuoteKey = cur.key;
+            tailQuoteFetch(cur.key);
+        }
+        function tailKick() {
+            if (document.hidden || !tailVisible) return;
+            // The chart's own refresh pair, in its own order —
+            // the same two calls its render path ends with.
+            draw(); updateTip();
+        }
+        function tailCurrent() {
+            var f = tailForm;
+            if (!f || f.key !== cur.key) return null;
+            if (Date.now() - f.at > TAIL_FRESH_MS) return null;
+            if (!(f.qt > 0) || tailEtISO(f.qt * 1000) !== tailEtISO(Date.now())) return null;
+            return f;
+        }
+        // The forming point for a view, or null. The window must
+        // reach the series' right edge; on the daily view the
+        // forming date must still be unpublished; on an intraday
+        // or fine view the last published bar must belong to the
+        // forming day itself — the point extends a live session,
+        // never a stale one.
+        function tailForView(v) {
+            var f = tailCurrent();
+            if (!f || !v || !v.s || !v.s.bars || !v.s.bars.length) return null;
+            var lastI = v.s.bars.length - 1;
+            if (v.end !== lastI) return null;
+            if (v.intra || v.fine) {
+                var lb = v.s.bars[lastI];
+                var lec = (typeof lb[0] === "number") ? etClock(lb[0]) : null;
+                if (!lec || lec.date !== f.dateISO) return null;
+                return { price: f.price, hi: f.price, lo: f.price, dateISO: f.dateISO, qt: f.qt };
+            }
+            var lastDate = v.s.bars[lastI][0];
+            if (typeof lastDate !== "string" || f.dateISO <= lastDate) return null;
+            return f;
+        }
+        document.addEventListener("jbo:chart-key", function () {
+            // A new series starts with no forming bar and no fit
+            // memory; its first feed answer seeds both.
+            tailForm = null; tailFitMem = null; tailQuoteKey = null;
+            tailQuoteSync();
+        });
+        document.addEventListener("visibilitychange", function () {
+            if (!document.hidden) { tailQuoteSync(); tailKick(); }
+        });
+        if (typeof IntersectionObserver !== "undefined") {
+            var tailFrameEl = document.getElementById("jboChartFrame");
+            if (tailFrameEl) {
+                new IntersectionObserver(function (entries) {
+                    var was = tailVisible;
+                    tailVisible = !!(entries[0] && entries[0].isIntersecting);
+                    if (tailVisible && !was) { tailQuoteSync(); tailKick(); }
+                }, { rootMargin: "100%" }).observe(tailFrameEl);
+            } else tailVisible = true;
+        } else tailVisible = true;
+        setInterval(function () {
+            if (document.hidden) return;
+            if (BAND_KEYS.indexOf(cur.key) < 0) tailQuoteSync();
+            else if (tailForm && tailForm.key === cur.key) tailKick();
+        }, 5000);
+
         // ---- the dot bubble (2026-11-27) ----
         // Johnny's liquid-glass bubble for the dot words: the
         // Congress and Insiders sentences for the inspected day,
@@ -10124,6 +10331,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 gridC = varc("--border-color", "rgba(128,128,128,0.25)"),
                 upC = varc("--pass-text", "#3fb950"), downC = varc("--fail-text", "#ff7b72");
             var v = view, bars = v.s.bars, n = v.end - v.start + 1, i;
+            // The live tail (2026-11-29): when a forming bar rides
+            // this view, the index domain gains ONE slot past the
+            // last completed bar for it — every published bar keeps
+            // its own index, its own dot sets and its own gauges;
+            // the slot is the tail's alone.
+            var tailPt = tailForView(v);
+            var nX = n + (tailPt ? 1 : 0);
             var axisW = 58, axisH = 20, plotW = W - axisW - 12;
             var plotH = H - axisH - CHART_HEAD_H;
             // Sub-pane heights: the RSI and P/E panes are slimmer
@@ -10171,7 +10385,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (rsiH > 0) { rsiY = yCur + 6; yCur = rsiY + rsiH; }
             if (peH > 0) { peY = yCur + 6; yCur = peY + peH; }
             var botY = peH > 0 ? peY + peH : (rsiH > 0 ? rsiY + rsiH : (polVolH > 0 ? polVolY + polVolH : (volH > 0 ? volY + volH : priceY + priceH)));
-            layout = { plotW: plotW, start: v.start, end: v.end, W: W, H: H, priceY: priceY, priceH: priceH, peY: peY, peH: peH, hi: null, lo: null };
+            layout = { plotW: plotW, start: v.start, end: v.end, W: W, H: H, priceY: priceY, priceH: priceH, peY: peY, peH: peH, hi: null, lo: null, span: (v.end - v.start) + (tailPt ? 1 : 0), tail: !!tailPt };
             var lo = Infinity, hi = -Infinity;
             for (i = v.start; i <= v.end; i++) {
                 var b = bars[i];
@@ -10195,6 +10409,26 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // same thing.
             if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1; }
             if (!(hi > lo)) { var fm = hi || 1; lo = fm * 0.995; hi = fm * 1.005; }
+            // The forming bar joins the fit the way a bar does —
+            // its close in line style, its range in candles — and
+            // the fit then holds the widest reach it has taken
+            // while this tail shows (the axis rule, 2026-11-23
+            // spec): a live price running past the frame eases the
+            // axis out once and it stays, never breathing in and
+            // out on the 5-second beat.
+            if (tailPt) {
+                var tbl = cur.style === "candles" ? tailPt.lo : tailPt.price;
+                var tbh = cur.style === "candles" ? tailPt.hi : tailPt.price;
+                if (tbl < lo) lo = tbl;
+                if (tbh > hi) hi = tbh;
+                var tfk = cur.key + "|" + v.start + "|" + v.end + "|" + (v.intra ? "i" : (v.fine ? "f" : "d"));
+                if (!tailFitMem || tailFitMem.k !== tfk) tailFitMem = { k: tfk, lo: lo, hi: hi };
+                else {
+                    if (tailFitMem.lo < lo) lo = tailFitMem.lo;
+                    if (tailFitMem.hi > hi) hi = tailFitMem.hi;
+                    tailFitMem.lo = lo; tailFitMem.hi = hi;
+                }
+            }
             // The data's own floor, before the headroom below:
             // when the data itself sits far above zero (the S&P's
             // whole history does), the fitted domain can still
@@ -10222,7 +10456,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             for (var tm = Math.ceil(lo / yStep) * yStep; tm <= hi + 1e-9; tm += yStep) yTicks.push(tm);
             if (!yTicks.length) yTicks = [lo, hi];
             layout.hi = hi; layout.lo = lo;
-            function X(idx) { return 6 + (n <= 1 ? plotW / 2 : (idx - v.start) / (n - 1) * plotW); }
+            function X(idx) { return 6 + (nX <= 1 ? plotW / 2 : (idx - v.start) / (nX - 1) * plotW); }
             function YP(p) { return priceY + (hi - p) / (hi - lo) * priceH; }
             function YR(r) { return rsiY + (100 - r) / 100 * rsiH; }
             // P/E scale: the visible non-null values, padded; stays
@@ -10246,7 +10480,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // under the gridlines so every number stays on top.
             if ((v.intra && v.intra.shade) || (v.fine && v.fine.shade)) {
                 ctx.fillStyle = document.body.classList.contains("light-mode") ? "rgba(101, 80, 20, 0.055)" : "rgba(148, 178, 255, 0.055)";
-                var pitch = n > 1 ? plotW / (n - 1) : plotW;
+                var pitch = nX > 1 ? plotW / (nX - 1) : plotW;
                 (v.intra ? v.intra.shade : v.fine.shade).forEach(function (sp) {
                     var sa = Math.max(sp.a, v.start), sb = Math.min(sp.b, v.end);
                     if (sb < sa) return;
@@ -10314,7 +10548,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             ctx.beginPath(); ctx.rect(6, priceY, plotW, priceH); ctx.clip();
             // price: candles or the close line
             if (cur.style === "candles") {
-                var bw = Math.max(1, plotW / n * 0.7);
+                var bw = Math.max(1, plotW / nX * 0.7);
                 ctx.lineWidth = 1;
                 for (i = v.start; i <= v.end; i++) {
                     var cb = bars[i], cx = X(i), col = cb[4] >= cb[1] ? upC : downC;
@@ -10455,6 +10689,40 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 }
             }
             ctx.restore();
+            // The live tail itself (2026-11-29): at the slot past
+            // the last completed bar — in line style a segment from
+            // that bar's close to the live price; on the daily view
+            // in candle style the forming candle (the day's range
+            // so far, seeded and widened by the feed, never by the
+            // record); and over it the haloed point, the one point
+            // on the chart drawn alive. Its clip reaches 12px past
+            // the plot's right edge so the halo — centred on the
+            // edge slot — draws whole; the pane seams below are
+            // untouched, and the volume pane draws nothing at this
+            // slot: a forming bar has no volume to show.
+            if (tailPt) {
+                var tx = X(v.end + 1), tyc = YP(tailPt.price);
+                ctx.save();
+                ctx.beginPath(); ctx.rect(6, priceY, plotW + 12, priceH); ctx.clip();
+                if (cur.style === "candles" && !v.intra && !v.fine) {
+                    var tbw2 = Math.max(1, plotW / nX * 0.7);
+                    var tcol = tailPt.price >= tailPt.open ? upC : downC;
+                    ctx.strokeStyle = tcol; ctx.lineWidth = 1;
+                    ctx.beginPath(); ctx.moveTo(tx, YP(tailPt.hi)); ctx.lineTo(tx, YP(tailPt.lo)); ctx.stroke();
+                    ctx.fillStyle = tcol;
+                    var yt2 = YP(Math.max(tailPt.open, tailPt.price)), yb2 = YP(Math.min(tailPt.open, tailPt.price));
+                    ctx.fillRect(tx - tbw2 / 2, yt2, tbw2, Math.max(1, yb2 - yt2));
+                } else {
+                    ctx.strokeStyle = textC; ctx.lineWidth = 1.8;
+                    ctx.beginPath(); ctx.moveTo(X(v.end), YP(v.closes[v.end])); ctx.lineTo(tx, tyc); ctx.stroke();
+                }
+                ctx.fillStyle = textC;
+                ctx.globalAlpha = 0.25;
+                ctx.beginPath(); ctx.arc(tx, tyc, 10, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = 1;
+                ctx.beginPath(); ctx.arc(tx, tyc, 4, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+            }
             // Congress volume pane (2026-11-27): the disclosed
             // trading weight behind the dots — range midpoints
             // summed per week, an estimate — present only while
@@ -10507,7 +10775,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         ctx.fillStyle = subC; ctx.textAlign = "left";
                         ctx.fillText(fmtVol(maxV * f), 10 + plotW, axisY(vy + 3, volY, volY + volH));
                     });
-                    var vw = Math.max(1, plotW / n * 0.7);
+                    var vw = Math.max(1, plotW / nX * 0.7);
                     ctx.fillStyle = subC; ctx.globalAlpha = 0.55;
                     for (i = v.start; i <= v.end; i++) {
                         if (fbSkip && fbSkip[i]) continue;
@@ -12573,8 +12841,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (!rect.width) return;
                 lastPtr = { type: e.pointerType || "mouse", y: e.clientY - rect.top };
                 var frac = (e.clientX - rect.left - 6) / layout.plotW;
-                var i = layout.start + Math.round(frac * (layout.end - layout.start));
-                i = Math.max(layout.start, Math.min(layout.end, i));
+                var span = (typeof layout.span === "number") ? layout.span : (layout.end - layout.start);
+                var i = layout.start + Math.round(frac * span);
+                // The slot past the last bar is the forming bar's:
+                // pointing at it rests the chart (the strip shows
+                // the forming bar, the crosshair stands down) —
+                // there is no published bar there to inspect.
+                if (layout.tail && i > layout.end) i = -1;
+                else i = Math.max(layout.start, Math.min(layout.end, i));
                 if (i !== hover) { hover = i; scheduleRender(); }
                 else { updateTip(); } // same week, new pointer spot: the bubble still follows (a touch finger moving within one week must never end up under it)
             }
@@ -16883,7 +17157,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     ddQuotes[ck] = {
                         price: q.price, pct: q.change_pct,
                         decimals: typeof q.decimals === 'number' ? q.decimals : 2,
-                        unit: q.unit || null
+                        unit: q.unit || null,
+                        // The chart's live tail (2026-11-29) reads
+                        // the same dispatch: the quote's own trade
+                        // time and symbol ride along so it can judge
+                        // freshness and re-seed when a mode switch
+                        // changes the instrument under a key. Every
+                        // earlier listener ignores the extra fields.
+                        qt: typeof q.quote_time === 'number' ? q.quote_time : null,
+                        sym: q.symbol || null
                     };
                 }
             });
@@ -17025,7 +17307,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 quotes.BTC = {
                     price: c.target,
                     pct: (c.target - c.prevClose) / c.prevClose * 100,
-                    decimals: 0, unit: null
+                    decimals: 0, unit: null,
+                    // The live tail's freshness fields: Coinbase's
+                    // spot carries no trade stamp of its own here,
+                    // so the fetch's arrival is the quote time.
+                    qt: Math.floor(Date.now() / 1000), sym: "BTC-USD"
                 };
                 document.dispatchEvent(new CustomEvent('jbo:strip-quotes', { detail: { quotes: quotes } }));
             }
