@@ -2813,6 +2813,11 @@ html.jv-framed body { padding-top: 0 !important; }
                 qfig.className = 'gen-quote ' + quoteLenClass(entry.quote.length);
                 document.getElementById(prefix + '-quoteattrib').textContent = '— ' + entry.name;
                 qfig.hidden = false;
+                // The quote commit decides its caption fit here,
+                // synchronously — it was the one commit path with
+                // no decision of its own, fitted later by a
+                // deferred observer run (pop fix #2, 2026-11-30).
+                if (window.__rgMarkCapped) { window.__rgMarkCapped(); }
                 return;
             }
             // Swap only when ready (2026-11-16): the incoming stage
@@ -2847,6 +2852,7 @@ html.jv-framed body { padding-top: 0 !important; }
                 applyText();
                 img.classList.remove('fading');
                 capStageImg(prefix);
+                if (window.__rgMarkCapped) { window.__rgMarkCapped(); }
                 return;
             }
             if (!st.shownStage) { img.classList.add('fading'); }
@@ -2901,6 +2907,7 @@ html.jv-framed body { padding-top: 0 !important; }
                     applyText();
                     img.hidden = true;
                     err.hidden = false;
+                    if (window.__rgMarkCapped) { window.__rgMarkCapped(); }
                 } else if (relaxed) {
                     // Websites: a forbidden hotlink must not make
                     // the draw look dead — the dealt card still
@@ -2914,6 +2921,7 @@ html.jv-framed body { padding-top: 0 !important; }
                     applyText();
                     img.hidden = true;
                     err.hidden = false;
+                    if (window.__rgMarkCapped) { window.__rgMarkCapped(); }
                     restoreStageAttrs();
                 } else {
                     // With a photo on stage, the failed draw changes
@@ -2986,6 +2994,7 @@ html.jv-framed body { padding-top: 0 !important; }
                     img.src = stage;
                     img.classList.remove('fading');
                     capStageImg(prefix);
+                    if (window.__rgMarkCapped) { window.__rgMarkCapped(); }
                     img.onerror = function () {
                         if (gen !== st.gen) { return; }
                         img.hidden = true;
@@ -3054,7 +3063,14 @@ html.jv-framed body { padding-top: 0 !important; }
             // height as the photo's height.
             img.style.height = '';
             fitStagePortrait(prefix, sec, w, h);
-            if (window.__rgMarkCapped) { setTimeout(window.__rgMarkCapped, 0); }
+            // ONE DECISION PER COMMIT (pop fix #2, 2026-11-30):
+            // no deferred markCapped is scheduled from here. The
+            // caption's fit is decided once, synchronously, by the
+            // commit itself as its last act (see renderEntry's
+            // paths); a setTimeout re-decision ran in a later task
+            // than the landing, re-measured the landed card, and
+            // any divergence from the commit's own decision
+            // painted as a pop after the card had landed.
         }
         // FLIGHT-START PRIME (pop fix, 2026-11-30): the swipe
         // script calls this the moment a flight begins, with the
@@ -4059,15 +4075,15 @@ html.jv-framed body { padding-top: 0 !important; }
         }
         var markCappedBase = markCapped;
         markCapped = function () { markCappedBase(); fitInfo(); };
-        if (window.MutationObserver) {
-            PREFIXES.forEach(function (p) {
-                var info = document.getElementById(p + '-info');
-                if (info) {
-                    new MutationObserver(function () { setTimeout(fitInfo, 0); })
-                        .observe(info, { childList: true, subtree: true, characterData: true });
-                }
-            });
-        }
+        // NO DEFERRED RE-DECISION (pop fix #2, 2026-11-30): a
+        // MutationObserver on each -info used to schedule one more
+        // fitInfo a task after every commit — applyText's own
+        // mutations triggered it — so the landed card's tuck was
+        // re-decided from fresh measurements after the landing,
+        // in a task of its own that a paint could precede. Every
+        // commit path in renderEntry now runs this decision
+        // synchronously as its last act, which is the only run a
+        // landing gets: what the commit decides is what stays.
         window.__rgMarkCapped = markCapped;
         function markSoon() { setTimeout(markCapped, 0); }
         PREFIXES.forEach(function (p) {
@@ -7308,7 +7324,7 @@ html.jv-framed body { padding-top: 0 !important; }
             renderEntry(prefix, entry);
             if (window.__rgLovedWalkStart && pos !== -1) { window.__rgLovedWalkStart(keys, pos); }
             if (window.__rgSwipePresent) { window.__rgSwipePresent(prefix); }
-            if (window.__rgMarkCapped) { setTimeout(window.__rgMarkCapped, 0); }
+            if (window.__rgMarkCapped) { window.__rgMarkCapped(); }
             window.scrollTo(0, 0);
         }
 
