@@ -58,19 +58,14 @@ function initNavDropdown() {
         menu.classList.remove('open');
         toggle.setAttribute('aria-expanded', 'false');
     }
-    /* Exit sweep (2026-11-28): the menu carries its own labeled
-       Close row, appended here so every page gets it from the one
-       shared script — a menu you open must show you the way out,
-       not only close on an outside tap or Esc. */
-    if (!menu.querySelector('.site-nav-close')) {
-        var navClose = document.createElement('button');
-        navClose.type = 'button';
-        navClose.className = 'site-nav-close';
-        navClose.textContent = '✕ Close';
-        navClose.setAttribute('aria-label', 'Close the page menu');
-        navClose.addEventListener('click', function () { closeMenu(); toggle.focus(); });
-        menu.appendChild(navClose);
-    }
+    /* Deletion principle (Johnny, 2026-11-29): no Close row in this
+       menu. The toggle stays visible and reachable while the menu is
+       open, so the exits are structural — press the toggle again, tap
+       anywhere outside, press Esc, or pick a page. A labeled exit
+       belongs only where opening something covers its opener or a
+       panel holds state over other work. (The 2026-11-28 exit-sweep
+       Close button appended here was removed on this ruling; the
+       three exits below are verified by real taps on every page.) */
     toggle.addEventListener('click', function (e) {
         e.stopPropagation();
         var open = menu.classList.toggle('open');
