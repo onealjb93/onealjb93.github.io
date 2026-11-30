@@ -69,6 +69,24 @@ jobs:
   # current prices. continue-on-error is deliberate: a holdings
   # failure must never block the market data pipeline — the
   # previous committee-holdings.json stays live.
+  # Investor Committee 13F watch (2026-11-29): watch_13f.py compares
+  # each tracked filer's latest EDGAR 13F-HR period/accession with
+  # committee-holdings-source.json and, on a newer filing, rebuilds
+  # that filer's rows from the filing (exits drop, adds/cuts update,
+  # entry traces follow in the holdings builder below). This closes
+  # the hole where Q3 2026 positions sat unreflected for two weeks
+  # because nothing watched EDGAR. It runs after the chart updater
+  # (it reads finance-chart-daily.json quarter-end closes to detect
+  # each filer's reported-value unit) and before the holdings
+  # builder. continue-on-error is deliberate: a watch failure must
+  # never block the market data pipeline — the previous source stays
+  # live, the step shows failed, and the issue step below files the
+  # alarm (plus a staleness alarm if any filer's served period ends
+  # up >7 days behind EDGAR's latest filing for that CIK).
+      - name: Run 13F watch (Investor Committee holdings source)
+        continue-on-error: true
+        run: python watch_13f.py
+
       - name: Run committee holdings builder (Holdings & Cost Basis)
         continue-on-error: true
         run: python build_holdings_data.py
@@ -109,7 +127,7 @@ jobs:
         run: |
           git config --global user.name "GitHub Actions Bot"
           git config --global user.email "actions@github.com"
-          git add finance-data.json finance-history.json finance-chart-data.json finance-chart-daily.json dilution-data.json committee-holdings.json treasury-lens.json finance-intraday.json finance-chart-first.json btc-state.json s og-recipes.jpg og-sustainability.jpg og-random.jpg share-refresh-state.json grades-history.json og-bitcoin.jpg og-finance.jpg scoreboard-stocks.json fine30 fine60 fine15 fine5 verification-report.json
+          git add finance-data.json finance-history.json finance-chart-data.json finance-chart-daily.json dilution-data.json committee-holdings.json committee-holdings-source.json treasury-lens.json finance-intraday.json finance-chart-first.json btc-state.json s og-recipes.jpg og-sustainability.jpg og-random.jpg share-refresh-state.json grades-history.json og-bitcoin.jpg og-finance.jpg scoreboard-stocks.json fine30 fine60 fine15 fine5 verification-report.json
           git add finance-context.json insider-purchases.json || true
           git add og-finance-*.jpg || true
           git commit -m "Automated daily financial data refresh via API [skip ci]" || exit 0
@@ -189,4 +207,96 @@ jobs:
                      "--body", body)
               print("Opened hold issue: %s"
                     % (r.stdout or r.stderr).strip())
+          PYEOF
+
+  # 13F watch issues (2026-11-29): after a successful commit, file
+  # the watch's news as GitHub issues — one per changed filer
+  # (exits / new positions / big moves in that filer's quarter) and
+  # one alarm issue if the watch errored or any filer is stale
+  # (served period >7 days behind EDGAR's latest). An already-open
+  # issue with the same title gets a comment instead of a duplicate.
+  # continue-on-error: the data is already committed and verified;
+  # a failure to file must not paint the run red — it prints loudly.
+      - name: File issues for 13F watch results
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, subprocess
+          try:
+              rep = json.load(open("13f-watch-report.json"))
+          except Exception as e:
+              print("No 13F watch report to file:", e)
+              raise SystemExit(0)
+          def gh(*args):
+              return subprocess.run(["gh"] + list(args),
+                                    capture_output=True, text=True)
+          def file_issue(title, body):
+              found = gh("issue", "list", "--state", "open",
+                         "--search", title, "--json", "number,title")
+              existing = None
+              if found.returncode == 0:
+                  try:
+                      for issue in json.loads(found.stdout or "[]"):
+                          if issue.get("title") == title:
+                              existing = issue["number"]
+                              break
+                  except Exception:
+                      existing = None
+              if existing:
+                  r = gh("issue", "comment", str(existing), "--body", body)
+                  print(("Commented on issue #%s." % existing)
+                        if r.returncode == 0
+                        else "FAILED to comment: %s" % r.stderr)
+              else:
+                  r = gh("issue", "create", "--title", title, "--body", body)
+                  print("Opened issue: %s" % (r.stdout or r.stderr).strip())
+          NAMES = {}
+          try:
+              srcj = json.load(open("committee-holdings-source.json"))
+              NAMES = {i["id"]: i["name"] for i in srcj["investors"]}
+          except Exception:
+              pass
+          for inv, d in (rep.get("changed") or {}).items():
+              name = NAMES.get(inv, inv)
+              title = "13F update: %s - %s" % (name, d["period_to"])
+              lines = ["The nightly 13F watch rebuilt %s's holdings from "
+                       "the filer's %s 13F (filed %s). Rows %s -> %s."
+                       % (name, d["period_to"], d["filed"],
+                          d["rows_from"], d["rows_to"]), ""]
+              if d["exits"]:
+                  lines.append("**Exits:** " + "; ".join(
+                      "%s (%s, was $%sM%s)" % (e["company"], e["ticker"] or "-",
+                                               e["was_m"],
+                                               ", " + e["form"] if e["form"] != "Stock" else "")
+                      for e in d["exits"]))
+              if d["adds"]:
+                  lines.append("**New positions:** " + "; ".join(
+                      "%s (%s, $%sM)" % (a["company"], a["ticker"] or "-",
+                                         a["value_m"]) for a in d["adds"]))
+              if d["newopts"]:
+                  lines.append("**New options rows:** " + "; ".join(
+                      "%s %s options ($%sM)" % (n["company"], n["pc"], n["value_m"])
+                      for n in d["newopts"]))
+              if d["big_moves"]:
+                  lines.append("**Big share moves (>=25%):** " + "; ".join(
+                      "%s %+s%%" % (b["company"], b["pct"])
+                      for b in d["big_moves"]))
+              file_issue(title, "\n".join(lines))
+          problems = []
+          for inv, e in (rep.get("errors") or {}).items():
+              problems.append("- Watch error, %s: %s" % (inv, e))
+          for s in (rep.get("stale") or []):
+              problems.append("- STALE: %s serving %s; EDGAR latest %s "
+                              "filed %s (%s days ago)."
+                              % (s["filer"], s["served_period"],
+                                 s["edgar_period"], s["filed"], s["days"]))
+          if problems:
+              file_issue("13F watch alarm",
+                         "The nightly 13F watch needs attention:\n\n"
+                         + "\n".join(problems))
+          if not rep.get("changed") and not problems:
+              print("13F watch: no changes, errors, or staleness - no issues.")
           PYEOF
