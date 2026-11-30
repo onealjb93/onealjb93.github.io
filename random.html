@@ -2484,6 +2484,7 @@ html.jv-framed body { padding-top: 0 !important; }
         var warmIdleTimer = null;
         var warmIdleTries = 0;
         var warmFullSeen = {};  // full-res url -> 1 (dwell warm started)
+        var warmFullHeld = {};  // full-res url -> the dwell warmer's Image, __ready once decoded (finishing pass, 2026-11-30)
         var warmFullTimer = null;
         function warmForget(url) {
             var h = warmHeld[url];
@@ -2700,7 +2701,9 @@ html.jv-framed body { padding-top: 0 !important; }
                 warmFullTimer = setTimeout(function () {
                     warmFullSeen[full] = 1;
                     var im = new Image();
+                    warmFullHeld[full] = im;
                     try { im.fetchPriority = 'low'; } catch (e2) {}
+                    im.onload = function () { im.__ready = true; };
                     im.src = full;
                 }, 900);
             }
@@ -4150,28 +4153,32 @@ html.jv-framed body { padding-top: 0 !important; }
             var img = document.getElementById(prefix + '-img');
             if (!img || img.hidden || !img.getAttribute('src')) { return false; }
             var mySeq = ++fsSeq;
-            fsImg.src = img.currentSrc || img.src;
             fsImg.alt = img.alt || '';
-            // Full-res upgrade (2026-11-16): the stage now carries a
-            // right-sized image, so fullscreen opens with it (already
-            // loaded — instant) and swaps in the stored full-res URL
-            // once it arrives, only if this same view is still open.
             var full = img.getAttribute('data-full');
             var stageSrc = img.getAttribute('data-stage');
+            // FINAL AT THE FIRST FRAME (finishing pass,
+            // 2026-11-30): the viewer used to open on the stage
+            // file and swap in the full-res file whenever it
+            // decoded — a second change on a card that had
+            // already arrived, and the mutation log caught that
+            // swap landing mid-flight and during rests, twice on
+            // one card (Johnny: "they land and then pop and
+            // glitch"). The viewer now opens directly on the
+            // full-res file whenever that bitmap is already
+            // decoded on the device — the dwell warmer's held
+            // copy, or a waiting face's (the viewer's own pairs
+            // carry the full file, so after any swipe the landed
+            // card's final bitmap is exactly that) — and when it
+            // is not ready, the stage file stands for the whole
+            // view. No late swap, ever: a card in the viewer is
+            // final at its first frame.
+            var fullReady = false;
             if (full && stageSrc && full !== stageSrc) {
-                var up = new Image();
-                up.onload = function () {
-                    // Decode before swapping, so the viewer never
-                    // flashes a half-painted full-res frame; the stage
-                    // bitmap stays up until the upgrade is paint-ready.
-                    var swapUp = function () {
-                        if (mySeq === fsSeq && fsOpen && !overlay.hidden) { fsImg.src = full; }
-                    };
-                    if (up.decode) { up.decode().then(swapUp, swapUp); }
-                    else { swapUp(); }
-                };
-                up.src = full;
+                var wf = warmFullHeld[full];
+                if (wf && wf.__ready) { fullReady = true; }
+                else if (typeof window.__rgFaceBitmap === 'function' && window.__rgFaceBitmap(prefix, full)) { fullReady = true; }
             }
+            fsImg.src = fullReady ? full : (img.currentSrc || img.src);
             var src = document.getElementById(prefix + '-source');
             fsCredit.textContent = src ? src.textContent : '';
             fsCredit.href = src ? src.href : '#';
@@ -4526,12 +4533,13 @@ html.jv-framed body { padding-top: 0 !important; }
         var dragDims = { w: 0, h: 0 }; // dealt face's size, cached at drag begin (perf pass, 2026-11-27: layoutDrag read offsetWidth/offsetHeight on every move — a layout read inside the gesture; the size cannot change mid-drag, so it is read once, at begin)
         var stripBusy = {};     // prefix -> true while a slide/settle owns that stage's strip
         var fsBusy = false;     // the same, for the viewer's strip
+        var fsGestureLive = false; // a live viewer gesture (a drag in progress, not just a flight) also owns the viewer's faces (finishing pass, 2026-11-30)
         // The main script's viewer re-read (fsRefresh) asks here
         // before repainting the viewer's faces: while a flight
         // owns them, a repaint would swap a flying face's
         // content mid-flight and show the incoming card twice
         // (glitch fix, 2026-11-30).
-        window.__rgFsBusy = function () { return fsBusy; };
+        window.__rgFsBusy = function () { return fsBusy || fsGestureLive; };
         // ONE OWNER (root fix, 2026-11-28): a step fired while a
         // strip is still settling never starts a second flight on
         // it — it queues here, one deep per strip (a newer intent
@@ -4567,7 +4575,14 @@ html.jv-framed body { padding-top: 0 !important; }
                 els.quote.hidden = false;
             } else {
                 els.quote.hidden = true;
-                var u = stageUrl(e.img);
+                // The viewer's pairs carry the FULL file, not
+                // the stage thumb (finishing pass, 2026-11-30):
+                // a card in the viewer must be final when it
+                // lands, so the flight's decode gate waits for
+                // the final bitmap itself, and the re-read in
+                // openFS takes that same file from the trail
+                // face — no post-landing upgrade swap exists.
+                var u = fs ? e.img : stageUrl(e.img);
                 var srcChanged = els.img.getAttribute('src') !== u;
                 if (srcChanged) { els.img.src = u; }
                 els.img.hidden = false;
@@ -4589,6 +4604,25 @@ html.jv-framed body { padding-top: 0 !important; }
                     els.ready = els.img.decode().then(
                         function () { els.readyDone = true; },
                         function () { els.readyDone = true; });
+                }
+                // A repaint onto a pair that is on show (a rest
+                // repaint; the viewer's pairs when the stage
+                // steps behind it) re-judges the reveal against
+                // the NEW card: it stays shown only if that card
+                // is itself ready (finishing pass, 2026-11-30).
+                if (els.wantVis !== undefined) { showPair(els, els.wantVis); }
+                // The clone's tuck, judged with THIS entry's own
+                // photo (see tuckCapClone): now if its dimensions
+                // are already known, otherwise when its decode
+                // lands — and only if the pair still carries the
+                // entry it was scheduled under.
+                if (els.cap) {
+                    var tuckSrc = els.img.getAttribute('src');
+                    var judgeTuck = function () {
+                        if (els.img.getAttribute('src') === tuckSrc) { tuckCapClone(els, e, els.cap); }
+                    };
+                    if (els.img.naturalWidth) { judgeTuck(); }
+                    else if (els.ready) { els.ready.then(judgeTuck, judgeTuck); }
                 }
             }
         }
@@ -4714,19 +4748,54 @@ html.jv-framed body { padding-top: 0 !important; }
             if (!els) { return; }
             [els.img, els.quote].forEach(function (el) { if (el) { el.style.visibility = vis; } });
         }
+        // REVEAL ONLY WHEN READY (finishing pass, 2026-11-30):
+        // flights already wait for the incoming card's decode
+        // (whenCardReady), but a drag showed the trailing pair
+        // the moment it arbitrated — so on a cold card (a
+        // category switch, a flick chain outrunning the
+        // downloads, a slow connection) the visitor dragged in
+        // a card whose photo was still arriving, and it painted
+        // in strips and snapped whole when the decode landed
+        // (Johnny's recording: a tower as a sliver, a galaxy as
+        // a thin band). A pair now becomes visible only when
+        // its card is fully loaded and decoded; if that lands
+        // mid-drag the pair appears then — whole, in the space
+        // the dealt card is vacating, exactly as the peek
+        // always appeared. The dealt card is never gated: it
+        // is the card in hand.
+        function pairReady(els) {
+            if (!els || !els.img) { return true; }
+            if (!els.img.hidden) { return !!(els.readyDone || (els.img.complete && els.img.naturalWidth > 0)); }
+            return true; // the quote face is the card: type needs no decode
+        }
+        function showPair(els, show) {
+            if (!els) { return; }
+            els.wantVis = !!show;
+            if (!show) { setPairVis(els, 'hidden'); return; }
+            if (pairReady(els)) { setPairVis(els, ''); return; }
+            setPairVis(els, 'hidden');
+            if (els.ready && !els.revealArmed) {
+                els.revealArmed = true;
+                var arm = function () {
+                    els.revealArmed = false;
+                    if (els.wantVis && pairReady(els)) { setPairVis(els, ''); }
+                };
+                els.ready.then(arm, arm);
+            }
+        }
         function layoutStrip(prefix, dx) {
             var step = stepPx(faceOf(prefix));
             setX(faceOf(prefix), dx);
             var R = behind[prefix], L = prevEls[prefix];
-            if (R) { setX(R.img, step + dx); setX(R.quote, step + dx); setPairVis(R, ''); }
-            if (L) { setX(L.img, -step + dx); setX(L.quote, -step + dx); setPairVis(L, ''); }
+            if (R) { setX(R.img, step + dx); setX(R.quote, step + dx); showPair(R, true); }
+            if (L) { setX(L.img, -step + dx); setX(L.quote, -step + dx); showPair(L, true); }
             layoutCapsStrip(prefix, dx);
         }
         function layoutFsStrip(dx) {
             var step = stepPx(fsFace());
             setX(fsFace(), dx);
-            setX(fsBehind.img, step + dx); setX(fsBehind.quote, step + dx); setPairVis(fsBehind, '');
-            setX(fsPrev.img, -step + dx); setX(fsPrev.quote, -step + dx); setPairVis(fsPrev, '');
+            setX(fsBehind.img, step + dx); setX(fsBehind.quote, step + dx); showPair(fsBehind, true);
+            setX(fsPrev.img, -step + dx); setX(fsPrev.quote, -step + dx); showPair(fsPrev, true);
         }
         // FREE 2D DRAG LAYOUT (2026-11-27, Johnny's model: "drag
         // it anywhere freely"): the dealt card rides at the
@@ -4756,8 +4825,8 @@ html.jv-framed body { padding-top: 0 !important; }
             var sep = Math.abs(ux) * (dragDims.w || face.offsetWidth) + Math.abs(uy) * (dragDims.h || face.offsetHeight) + GAP;
             var trail = trailSide === 'back' ? L : (trailSide === 'fwd' ? R : null);
             if (trail) { setPairXY(trail, tx - ux * sep, ty - uy * sep); }
-            setPairVis(R, trail === R ? '' : 'hidden');
-            setPairVis(L, trail === L ? '' : 'hidden');
+            showPair(R, trail === R);
+            showPair(L, trail === L);
             if (!isFs) { layoutCapsDrag(prefix, tx, ty, trailSide, ux, uy, sep); }
         }
         // THE CAPTION RIDES ITS CARD (transition truth,
@@ -4790,6 +4859,49 @@ html.jv-framed body { padding-top: 0 !important; }
         // rail layouts (the caption is a side column there) and
         // the Deep Overview reading state.
         var capEls = {};
+        function capClip(c, faceW) {
+            // TRAVEL CLIP (finishing pass, 2026-11-30): while
+            // the caption track travels, every caption — the
+            // real one and both clones — is clipped to the
+            // FACE's width. A caption is wider than its face by
+            // the peek, so unclipped the outgoing caption's edge
+            // and the incoming clone's edge share a band the
+            // caption's whole height, and their texts overprint
+            // there (Johnny's Wawel/Pisa frame: two cards'
+            // words in one space — measured at 3,358px^2 of
+            // overlap). Clipped to the face's width, the
+            // captions keep the faces' own separation — exactly
+            // the GAP — at every moment of the travel. The words
+            // still move as one rigid unit with the photo: same
+            // transform, same timing; only the overprint band
+            // is cut away. The clip lifts at rest, where the
+            // caption's full width is the settled look.
+            if (!c || !faceW) { return; }
+            [c.main, c.behind, c.prev].forEach(function (el) {
+                // The clip state lives on the element, not the
+                // track: the first clip pass of a gesture can
+                // reach a clone still at display:none (zero
+                // layout width — measured: the main caption
+                // clipped, the travelling clone unclipped), and
+                // a track-level cache blessed it as done for the
+                // whole gesture. An element with no layout width
+                // is never cached, so every clone is judged when
+                // it shows — including one that becomes the
+                // trail on a mid-drag reversal.
+                if (!el || el._clipW === faceW || !el.offsetWidth) { return; }
+                el._clipW = faceW;
+                var over = el.offsetWidth - faceW;
+                el.style.clipPath = over > 0 ? ('inset(0 ' + over + 'px 0 0)') : '';
+            });
+        }
+        function capUnclip(c) {
+            if (!c) { return; }
+            [c.main, c.behind, c.prev].forEach(function (el) {
+                if (!el) { return; }
+                el._clipW = 0;
+                el.style.clipPath = '';
+            });
+        }
         function capSuppressed(prefix) {
             if (rgRailLayout()) { return true; }
             var sec = document.getElementById('gen-' + prefix);
@@ -4855,6 +4967,66 @@ html.jv-framed body { padding-top: 0 !important; }
                 c.det.appendChild(li);
             });
             c.src.textContent = e.credit || (els.capPool === 'scifi' ? '' : 'Wikimedia Commons');
+            // Quotes are tucked here (their tuck needs no photo
+            // height); photo entries are tucked from paintCard's
+            // tail, where the entry's OWN image is in hand —
+            // paintCap runs before the pair's image is set, so
+            // its dimensions here would be the previous card's.
+            if (e.quote) { tuckCapClone(els, e, c); }
+        }
+        // THE CLONE CARRIES THE RESTING TUCK (finishing pass,
+        // 2026-11-30): fitInfo tucks the resting caption's
+        // details, then its overview, when the photo leaves too
+        // little room in the sealed frame (phone layouts only) —
+        // but the travelling clone was painted untucked, so at
+        // the landing swap the incoming card's words collapsed
+        // from the full brief to the tucked one: a change at
+        // arrival in the caption band (measured: the clone stood
+        // 211px where the resting caption stands 119px). The
+        // clone now takes the same tuck the entry's own caption
+        // will take, computed with fitInfo's own arithmetic: the
+        // room the section's body leaves under its top bar,
+        // minus the height this entry's photo will render at —
+        // its natural aspect at the frame's width, with the
+        // portrait growth the frame itself will make. The
+        // measurement lays the clone out at the main caption's
+        // width; the clone is absolutely positioned, so
+        // measuring it never reflows the page.
+        function tuckCapClone(els, e, c) {
+            c.det.classList.remove('rg-tucked');
+            c.ov.classList.remove('rg-tucked');
+            var prefix = els.capPool;
+            if (!prefix || prefix === 'websites' || !c.root) { return; }
+            if (window.matchMedia('(min-width: 900px)').matches ||
+                window.matchMedia('(max-height: 560px) and (min-width: 640px)').matches) { return; }
+            var sec = document.getElementById('gen-' + prefix);
+            var body = sec ? sec.querySelector('.gen-body') : null;
+            var top = document.getElementById(prefix + '-topbar');
+            var main = capEls[prefix] ? capEls[prefix].main : null;
+            if (!sec || !body || !top || !main || sec.classList.contains('deep-open')) { return; }
+            var photoH = 0;
+            if (!e.quote) {
+                if (!els.img || els.img.hidden || !els.img.naturalWidth || !els.img.naturalHeight) { return; }
+                var stg = sec.querySelector('.gen-stage');
+                if (!stg || !stg.clientWidth) { return; }
+                var stageW = stg.clientWidth;
+                var frameH = stageW * 2 / 3;
+                var natH = stageW * (els.img.naturalHeight / els.img.naturalWidth);
+                photoH = natH > frameH ? Math.min(natH, Math.round(window.innerHeight * 0.8)) : natH;
+            }
+            var infoMax = body.clientHeight - top.offsetHeight - photoH;
+            var mainW = main.offsetWidth;
+            if (!mainW || infoMax <= 0) { return; }
+            var root = c.root;
+            var prevDisp = root.style.display, prevVis = root.style.visibility, prevW = root.style.width;
+            root.style.width = mainW + 'px';
+            root.style.display = 'block';
+            root.style.visibility = 'hidden';
+            if (root.offsetHeight > infoMax) { c.det.classList.add('rg-tucked'); }
+            if (root.offsetHeight > infoMax) { c.ov.classList.add('rg-tucked'); }
+            root.style.display = prevDisp;
+            root.style.visibility = prevVis;
+            root.style.width = prevW;
         }
         function placeCaps(prefix) {
             var c = capEls[prefix];
@@ -4875,6 +5047,7 @@ html.jv-framed body { padding-top: 0 !important; }
             // time and land in the same instant (glitch fix,
             // 2026-11-30 — see THE CAPTION RIDES ITS CARD).
             var step = stepPx(faceOf(prefix));
+            capClip(c, step - GAP);
             setX(c.main, dx);
             if (c.behind) { setX(c.behind, step + dx); }
             if (c.prev) { setX(c.prev, -step + dx); }
@@ -4882,6 +5055,7 @@ html.jv-framed body { padding-top: 0 !important; }
         function layoutCapsRest(prefix) {
             var c = capEls[prefix];
             if (!c) { return; }
+            capUnclip(c);
             if (c.main) { c.main.style.transform = ''; }
             [c.behind, c.prev].forEach(function (cap) {
                 if (cap) { cap.style.display = 'none'; cap.style.transform = ''; }
@@ -4890,6 +5064,7 @@ html.jv-framed body { padding-top: 0 !important; }
         function layoutCapsDrag(prefix, tx, ty, trailSide, ux, uy, sep) {
             var c = capEls[prefix];
             if (!c || !c.main || capSuppressed(prefix)) { return; }
+            capClip(c, dragDims.w || 0);
             // The caption follows the finger in 2D, exactly as
             // its face does — and the trailing clone rides at
             // the FACE's separation (layoutDrag's own, passed
@@ -4918,6 +5093,8 @@ html.jv-framed body { padding-top: 0 !important; }
         function capThrow(prefix, dir, ux, uy, fromX, fromY, exit) {
             var c = capEls[prefix];
             if (!c || !c.main || capSuppressed(prefix)) { return; }
+            var cf = faceOf(prefix);
+            capClip(c, cf ? cf.offsetWidth : 0);
             // The outgoing caption exits along the throw's own
             // vector, from the release point — the face's exact
             // motion. The incoming caption lands at centre in
@@ -5077,7 +5254,9 @@ html.jv-framed body { padding-top: 0 !important; }
             }
             refreshNeighbours(prefix);
         }
-        window.__rgSwipePresent = function (prefix) { dealBehind(prefix); };
+        var navArrows = {};
+        var navFs = null;
+        window.__rgSwipePresent = function (prefix) { dealBehind(prefix); syncNavArrows(); };
 
         // Neighbour elements, built here so the eight sections
         // keep their markup untouched: a next pair and a previous
@@ -5316,6 +5495,9 @@ html.jv-framed body { padding-top: 0 !important; }
             // neighbours are repainted, so the queued flight
             // starts from a clean rest, exactly as if its flick
             // had landed now.
+            // The nav arrows mirror the rested ends (finishing
+            // pass, 2026-11-30 — see buildNavArrows below).
+            syncNavArrows();
             var pdKey = isFs ? 'fs' : prefix;
             var pd = pendingSteps[pdKey];
             if (pd) {
@@ -5327,11 +5509,50 @@ html.jv-framed body { padding-top: 0 !important; }
 
         function settlePoll(isFs, prefix, beforeMap, faces, landFace) {
             var started = Date.now();
+            var paintGate = null;
             var iv = setInterval(function () {
                 if (stepLanded(prefix, beforeMap)) {
-                    clearInterval(iv);
-                    restStripNow(isFs, prefix, faces, landFace || null);
-                    return;
+                    // PAINT-READY REST (finishing pass,
+                    // 2026-11-30): the commit predicate flips
+                    // when the stage swaps the photo in
+                    // (swapIn), but the swap is a src assignment
+                    // — the dealt element paints the new bitmap
+                    // when its own decode settles, which can lag
+                    // the swap by a beat on a phone. Resting
+                    // inside that beat resets the transforms
+                    // around a face still showing the old photo:
+                    // the card lands, then pops. The strip now
+                    // rests only when the dealt photo is
+                    // paint-ready too — the commit, completed.
+                    // (The viewer's form of this is structural:
+                    // its re-read takes the trail face's own
+                    // decoded bitmap — see openFS.)
+                    if (!isFs && paintGate === null) {
+                        paintGate = true;
+                        var vp = visiblePrefix() || prefix;
+                        var vst = GEN[vp];
+                        var ve = vst && vst.byId ? vst.byId[vst.shownId] : null;
+                        if (ve && !ve.quote) {
+                            var vim = document.getElementById(vp + '-img');
+                            // A commit that took a waiting face's
+                            // decoded bitmap is paint-ready by
+                            // construction — no wait. The wait
+                            // remains only for a commit that
+                            // swapped in an unproven file.
+                            var viaBitmap = false;
+                            try { viaBitmap = !!(vim && vim.currentSrc && window.__rgFaceBitmap && window.__rgFaceBitmap(vp, vim.currentSrc)); } catch (e) {}
+                            if (!viaBitmap && vim && !vim.hidden && vim.decode) {
+                                paintGate = false;
+                                var pdone = function () { paintGate = true; };
+                                vim.decode().then(pdone, pdone);
+                            }
+                        }
+                    }
+                    if (isFs || paintGate) {
+                        clearInterval(iv);
+                        restStripNow(isFs, prefix, faces, landFace || null);
+                        return;
+                    }
                 }
                 // ATOMIC REST (glitch fix, 2026-11-30): the
                 // strip rests ONLY on the commit. The 32-try cap
@@ -5472,10 +5693,10 @@ html.jv-framed body { padding-top: 0 !important; }
             faces.forEach(function (el) { if (el) { el.classList.add('rg-swipe-fly'); el.style.transitionDuration = flyMs + 'ms'; } });
             if (trail) {
                 [trail.img, trail.quote].forEach(function (el) { if (el) { el.classList.add('rg-swipe-incoming'); } });
-                setPairVis(trail, '');
+                showPair(trail, true);
                 setPairXY(trail, 0, 0);
             }
-            setPairVis(other, 'hidden');
+            showPair(other, false);
             setXY(face, fromX + ux * exit, fromY + uy * exit);
             if (!isFs) { capThrow(prefix, dir, ux, uy, fromX, fromY, exit); }
             fireOnArrive(face, pairFace(trail), flyMs + 150, function () {
@@ -5737,6 +5958,7 @@ html.jv-framed body { padding-top: 0 !important; }
                 // layer for the gesture's duration, so drags and
                 // the flights they become run on composited
                 // transforms only. Both are undone in finish().
+                if (opt.isFs) { fsGestureLive = true; }
                 var bface = opt.isFs ? fsFace() : faceOf(prefix);
                 g.faceEl = bface;
                 dragDims.w = bface ? bface.offsetWidth : 0;
@@ -5764,6 +5986,7 @@ html.jv-framed body { padding-top: 0 !important; }
                     pinchBlock = true;
                     if (g && g.src === 'touch') {
                         var live = g; g = null;
+                        if (opt.isFs) { fsGestureLive = false; }
                         if (live.faceEl) { live.faceEl.style.willChange = ''; }
                         dragDims.w = 0; dragDims.h = 0;
                         // Any followed drag settles home — 'card'
@@ -5991,6 +6214,7 @@ html.jv-framed body { padding-top: 0 !important; }
                 if (!g) { return; }
                 var done = g;
                 g = null;
+                if (opt.isFs) { fsGestureLive = false; }
                 if (done.faceEl) { done.faceEl.style.willChange = ''; }
                 dragDims.w = 0; dragDims.h = 0;
                 if (cancelled && !opt.isFs && done.ptype !== 'mouse' && cancelledFlick(done, x, y)) { return; }
@@ -6154,7 +6378,9 @@ html.jv-framed body { padding-top: 0 !important; }
             return true;
         }
         document.addEventListener('keydown', function (e) {
-            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') { return; }
+            var isArrow = e.key === 'ArrowRight' || e.key === 'ArrowLeft';
+            var isSpace = e.key === ' ' || e.key === 'Spacebar';
+            if (!isArrow && !isSpace) { return; }
             var t = e.target;
             if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) { return; }
             var gal = document.getElementById('gen-gallery');
@@ -6163,8 +6389,150 @@ html.jv-framed body { padding-top: 0 !important; }
             if (m1 && !m1.hidden) { return; }
             var m2 = document.getElementById('gen-fs-cat-menu');
             if (m2 && !m2.hidden) { return; }
-            if (stepFromKeys(e.key === 'ArrowRight' ? 1 : -1)) { e.preventDefault(); }
+            // A control keeps its own keys (finishing pass,
+            // 2026-11-30): a button's Space is its press, and
+            // the dealt card's Space/Enter opens the viewer by
+            // its own handler — the stepper never takes a key
+            // another control already owns. One exception: when
+            // the viewer stands open and the focused element is
+            // the deck's card behind it, that card's Space
+            // already did its work (it opened the viewer) and
+            // inside the viewer Space belongs to the stepper.
+            var ov = document.getElementById('gen-fs');
+            var fsOpen = !!(ov && !ov.hidden);
+            if (isSpace && t && (t.tagName === 'BUTTON' || (t.getAttribute && t.getAttribute('role') === 'button'))) {
+                if (!fsOpen || (ov && ov.contains(t))) { return; }
+            }
+            if (!fsOpen) {
+                // On the deck, the keys are full citizens only
+                // when the deck owns the interaction: focus
+                // inside the visible section, or the section was
+                // the last thing pressed and focus has not moved
+                // to another control. Everywhere else the keys
+                // keep their ordinary page meaning — the stepper
+                // never hijacks page scrolling, and a visitor
+                // whose mouse is broken still reaches the deck
+                // by Tab (the dealt card and the arrows are Tab
+                // stops) and steps from there.
+                var vp = visiblePrefix();
+                var sec = vp ? document.getElementById('gen-' + vp) : null;
+                var inDeck = !!(sec && t && sec.contains(t));
+                var lastDeck = !!(vp && keyDeckPrefix === vp && (t === document.body || t === document.documentElement));
+                if (!inDeck && !lastDeck) { return; }
+            }
+            if (stepFromKeys(isArrow ? (e.key === 'ArrowRight' ? 1 : -1) : 1)) { e.preventDefault(); }
         });
+        // DESKTOP NAVIGATION (finishing pass, 2026-11-30):
+        // prev/next glass arrows flanking the card, in the deck
+        // and in the viewer — the mouse visitor's road, in the
+        // stage's own glass-circle language (the shared glass
+        // tokens, so both themes wear the site's own material,
+        // cream-correct in light mode). They are built here,
+        // like the waiting faces and the caption clones, so no
+        // section markup changes; the injected stylesheet keeps
+        // them off touch widths entirely — the phone keeps its
+        // clean swipe-only surface, unchanged. Each arrow
+        // mirrors the deck's own ends at every rest: where
+        // there is no card that way, the arrow is not shown —
+        // never a dead button. A press runs the same albumStep
+        // a key press runs: the same decode-gated flight, the
+        // same atomic commit. No instruction text anywhere —
+        // the arrows explain themselves; the labels are
+        // aria-only.
+        var keyDeckPrefix = null;
+        function setArrow(btn, show) {
+            if (!btn) { return; }
+            var h = !show;
+            if (btn.hidden !== h) { btn.hidden = h; }
+        }
+        function syncNavArrows() {
+            if (typeof navArrows === 'undefined' || !navArrows) { return; }
+            PREFIXES.forEach(function (p) {
+                var b = navArrows[p];
+                if (!b) { return; }
+                var st = null;
+                try { st = window.__rgSwipeState(p); } catch (e) {}
+                setArrow(b.prev, !!(st && st.back));
+                setArrow(b.next, !!(st && st.fwd));
+            });
+            if (navFs) {
+                var vp = visiblePrefix();
+                var fst = null;
+                try { fst = vp ? window.__rgSwipeState(vp) : null; } catch (e) {}
+                setArrow(navFs.prev, !!(fst && fst.back));
+                setArrow(navFs.next, !!(fst && fst.fwd));
+            }
+        }
+        function makeNavArrow(dir, label) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'jv-nav ' + (dir > 0 ? 'jv-nav-next' : 'jv-nav-prev');
+            btn.setAttribute('aria-label', label);
+            btn.innerHTML = dir > 0
+                ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>'
+                : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+            return btn;
+        }
+        function navPress(isFs, prefix, dir) {
+            if (!prefix) { return; }
+            var state = window.__rgSwipeState ? window.__rgSwipeState(prefix) : { back: null, fwd: null };
+            if (dir > 0 && !state.fwd) { return; }
+            if (dir < 0 && !state.back) { return; }
+            markSwiped();
+            keyDeckPrefix = prefix;
+            albumStep(isFs, prefix, dir, state, false);
+        }
+        (function buildNavArrows() {
+            var css = document.createElement('style');
+            css.textContent = [
+                '.jv-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--border-color); background: var(--glass-bg); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.25); backdrop-filter: blur(var(--glass-blur)) saturate(1.25); box-shadow: var(--glass-shadow); color: var(--text-color); cursor: pointer; z-index: 40; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }',
+                '.jv-nav svg { width: 20px; height: 20px; display: block; }',
+                '.jv-nav:hover { color: var(--link-color); }',
+                '.jv-nav:active { transform: translateY(-50%) scale(0.96); }',
+                '.jv-nav:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }',
+                '.jv-nav[hidden] { display: none !important; }',
+                '.jv-nav-prev { left: 12px; }',
+                '.jv-nav-next { right: 12px; }',
+                '@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .jv-nav { background: var(--glass-bg-solid); } }',
+                '@media (max-width: 1023px) { .jv-nav { display: none !important; } }'
+            ].join('\n');
+            document.head.appendChild(css);
+            PREFIXES.forEach(function (p) {
+                var img = document.getElementById(p + '-img');
+                var stage = img ? img.parentNode : null;
+                if (!stage) { return; }
+                var prev = makeNavArrow(-1, 'Previous card');
+                var next = makeNavArrow(1, 'Next card');
+                prev.addEventListener('click', function () { navPress(false, p, -1); });
+                next.addEventListener('click', function () { navPress(false, p, 1); });
+                stage.appendChild(prev);
+                stage.appendChild(next);
+                navArrows[p] = { prev: prev, next: next };
+            });
+            var fsImg = document.getElementById('gen-fs-img');
+            var fsStage = fsImg ? fsImg.parentNode : null;
+            if (fsStage) {
+                var fprev = makeNavArrow(-1, 'Previous card');
+                var fnext = makeNavArrow(1, 'Next card');
+                // The viewer's tap-anywhere exit reads any
+                // click that bubbles to the overlay as a leave:
+                // these clicks stop at the button, like every
+                // other control the viewer carries.
+                fprev.addEventListener('click', function (e) { e.stopPropagation(); navPress(true, visiblePrefix(), -1); });
+                fnext.addEventListener('click', function (e) { e.stopPropagation(); navPress(true, visiblePrefix(), 1); });
+                fsStage.appendChild(fprev);
+                fsStage.appendChild(fnext);
+                navFs = { prev: fprev, next: fnext };
+            }
+            syncNavArrows();
+        })();
+        document.addEventListener('pointerdown', function (e) {
+            var t = e.target;
+            if (!t || !t.closest) { return; }
+            var sec = t.closest('.gen-section');
+            if (sec && sec.id.indexOf('gen-') === 0) { keyDeckPrefix = sec.id.slice(4); return; }
+            if (!t.closest('.gen-fs')) { keyDeckPrefix = null; }
+        }, true);
         var wheelLockUntil = 0;
         function onWheel(e, isFs) {
             var now = Date.now();
@@ -7433,64 +7801,17 @@ html.jv-framed body { padding-top: 0 !important; }
             if (e.key === 'Escape' && openState) { e.stopPropagation(); closeNotes(); }
         }, true);
         // Keep the widget on the site's theme when the toggle flips,
-        // through the same setConfig channel the message board uses —
-        // and, like the board (2026-11-30), never trust a send until
-        // the widget acknowledges it by posting a message afterwards:
-        // a send that races the widget's boot is re-sent on a short
-        // timer until the widget proves it heard, and focus and
-        // visibility returns re-assert the theme. Theme integrity:
-        // no embedded surface may render in the opposite theme from
-        // the page, at load or after a toggle.
-        var sentTheme = null;
-        var themeAcked = true;
-        var lastSendAt = 0;
-        var themeRetries = 0;
-        var themeRetryTimer = null;
-        function notesFrame() { return embed.querySelector('iframe.giscus-frame'); }
-        function stopThemeRetry() {
-            if (themeRetryTimer) { clearInterval(themeRetryTimer); themeRetryTimer = null; }
-        }
-        function syncNotesTheme() {
-            var f = notesFrame();
-            if (!f || !f.contentWindow) return;
-            var t = siteTheme();
-            if (t === sentTheme && themeAcked) return;
-            f.contentWindow.postMessage({ giscus: { setConfig: { theme: t } } }, 'https://giscus.app');
-            sentTheme = t;
-            themeAcked = false;
-            lastSendAt = Date.now();
-            themeRetries = 0;
-            stopThemeRetry();
-            themeRetryTimer = setInterval(function () {
-                if (themeAcked || ++themeRetries > 40) { stopThemeRetry(); return; }
-                var fr = notesFrame();
-                if (!fr || !fr.contentWindow) { stopThemeRetry(); return; }
-                var now = siteTheme();
-                fr.contentWindow.postMessage({ giscus: { setConfig: { theme: now } } }, 'https://giscus.app');
-                sentTheme = now;
-                lastSendAt = Date.now();
-            }, 1200);
-        }
-        window.addEventListener('message', function (event) {
-            if (event.origin !== 'https://giscus.app') return;
-            if (!event.data || !event.data.giscus) return;
-            if (!themeAcked && Date.now() - lastSendAt > 250) {
-                themeAcked = true;
-                stopThemeRetry();
-            }
-            syncNotesTheme();
-        });
-        window.addEventListener('focus', syncNotesTheme);
-        document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) syncNotesTheme();
-        });
+        // through the same setConfig channel the message board uses.
         var lastTheme = siteTheme();
         if ('MutationObserver' in window && document.body) {
             new MutationObserver(function () {
                 var t = siteTheme();
                 if (t === lastTheme) return;
                 lastTheme = t;
-                syncNotesTheme();
+                var f = embed.querySelector('iframe.giscus-frame');
+                if (f && f.contentWindow) {
+                    f.contentWindow.postMessage({ giscus: { setConfig: { theme: t } } }, 'https://giscus.app');
+                }
             }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
         }
     })();
