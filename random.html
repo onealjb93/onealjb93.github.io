@@ -4175,6 +4175,27 @@ html.jv-framed body { padding-top: 0 !important; }
             var src = document.getElementById(prefix + '-source');
             fsCredit.textContent = src ? src.textContent : '';
             fsCredit.href = src ? src.href : '#';
+            // The photo credit line is this view's line: after
+            // a quote stood in the viewer (openQuoteFS hid it
+            // and showed the quote's line), restore both flags
+            // — until now only closing the viewer did, so a
+            // photo stepped to from a quote stood under the
+            // quote's Source line indefinitely (glitch fix,
+            // 2026-11-30).
+            var fspc = document.getElementById('gen-fs-pcredit');
+            if (fspc) { fspc.hidden = false; }
+            var fsqc = document.getElementById('gen-fs-qcredit');
+            if (fsqc) { fsqc.hidden = true; }
+            // The same omission one element up: openQuoteFS
+            // also hid this photo face and showed the quote
+            // figure, and the photo path restored neither —
+            // a photo stepped to from a quote left the quote's
+            // face standing in the viewer. Restore both faces
+            // with the lines (finishing-pass completion of E7,
+            // 2026-11-30).
+            fsImg.hidden = false;
+            var fsfq = document.getElementById('gen-fs-quote');
+            if (fsfq) { fsfq.hidden = true; }
             overlay.hidden = false;
             fsOpen = true;
             fsCur = prefix;
@@ -4241,6 +4262,15 @@ html.jv-framed body { padding-top: 0 !important; }
         function fsRefresh() {
             var np = fsVisiblePrefix();
             if (!np || !fsStageSettled(np)) { return false; }
+            // While the viewer's strip owns its faces (a flight
+            // or a settle wait), the re-read stands down:
+            // repainting a flying face swaps its content
+            // mid-flight and shows the incoming card twice —
+            // the dealt face repainted and the trail face
+            // centring on the same entry (glitch fix,
+            // 2026-11-30). restStripNow re-reads in the rest
+            // task itself, the moment the strip rests.
+            if (window.__rgFsBusy && window.__rgFsBusy()) { return false; }
             if (!openFS(np, true)) { return false; }
             return true;
         }
@@ -4496,6 +4526,12 @@ html.jv-framed body { padding-top: 0 !important; }
         var dragDims = { w: 0, h: 0 }; // dealt face's size, cached at drag begin (perf pass, 2026-11-27: layoutDrag read offsetWidth/offsetHeight on every move — a layout read inside the gesture; the size cannot change mid-drag, so it is read once, at begin)
         var stripBusy = {};     // prefix -> true while a slide/settle owns that stage's strip
         var fsBusy = false;     // the same, for the viewer's strip
+        // The main script's viewer re-read (fsRefresh) asks here
+        // before repainting the viewer's faces: while a flight
+        // owns them, a repaint would swap a flying face's
+        // content mid-flight and show the incoming card twice
+        // (glitch fix, 2026-11-30).
+        window.__rgFsBusy = function () { return fsBusy; };
         // ONE OWNER (root fix, 2026-11-28): a step fired while a
         // strip is still settling never starts a second flight on
         // it — it queues here, one deep per strip (a newer intent
@@ -4722,7 +4758,7 @@ html.jv-framed body { padding-top: 0 !important; }
             if (trail) { setPairXY(trail, tx - ux * sep, ty - uy * sep); }
             setPairVis(R, trail === R ? '' : 'hidden');
             setPairVis(L, trail === L ? '' : 'hidden');
-            if (!isFs) { layoutCapsDrag(prefix, tx, ty, trailSide); }
+            if (!isFs) { layoutCapsDrag(prefix, tx, ty, trailSide, ux, uy, sep); }
         }
         // THE CAPTION RIDES ITS CARD (transition truth,
         // 2026-11-28): until now the strip's faces carried only
@@ -4736,13 +4772,15 @@ html.jv-framed body { padding-top: 0 !important; }
         // still black. The caption now belongs to the face: the
         // real .gen-info translates with the dealt face, and
         // each waiting pair carries a faithful caption clone
-        // (buildCaps, below) that translates with its face: in a
-        // strip flight at the caption track's own step (caption
-        // width + GAP — the clone boxes therefore never overlap;
-        // the clone trails its photo by at most the peek width
-        // mid-flight and is exact at rest), and in a drag or a
-        // throw along the face's own 2D vector, with the
-        // caption's box in the face's separation formula.
+        // (buildCaps, below) that translates with its face on
+        // the FACE's own geometry — the same step in a strip
+        // flight, the same separation in a drag or a throw —
+        // so the words and the photo move as one rigid unit.
+        // (Glitch fix, 2026-11-30: the caption track's own step
+        // — caption width + GAP, and a drag separation measured
+        // from the caption's own box — let the words trail the
+        // photo by the peek width in every flight and pull tens
+        // of px away from it on diagonal drags.)
         // Nothing outside the moving
         // units changes during a flight, and the commit still
         // swaps the real block's content in the same task as
@@ -4818,10 +4856,6 @@ html.jv-framed body { padding-top: 0 !important; }
             });
             c.src.textContent = e.credit || (els.capPool === 'scifi' ? '' : 'Wikimedia Commons');
         }
-        function capStepPx(prefix) {
-            var c = capEls[prefix];
-            return (c && c.main) ? (c.main.offsetWidth + GAP) : 0;
-        }
         function placeCaps(prefix) {
             var c = capEls[prefix];
             if (!c || !c.main) { return; }
@@ -4835,7 +4869,12 @@ html.jv-framed body { padding-top: 0 !important; }
         function layoutCapsStrip(prefix, dx) {
             var c = capEls[prefix];
             if (!c || !c.main || capSuppressed(prefix)) { return; }
-            var step = capStepPx(prefix);
+            // The clones ride at the FACE's step, not a step of
+            // their own: a card's words and its photo are one
+            // unit, so they travel the same distance in the same
+            // time and land in the same instant (glitch fix,
+            // 2026-11-30 — see THE CAPTION RIDES ITS CARD).
+            var step = stepPx(faceOf(prefix));
             setX(c.main, dx);
             if (c.behind) { setX(c.behind, step + dx); }
             if (c.prev) { setX(c.prev, -step + dx); }
@@ -4848,35 +4887,24 @@ html.jv-framed body { padding-top: 0 !important; }
                 if (cap) { cap.style.display = 'none'; cap.style.transform = ''; }
             });
         }
-        function layoutCapsDrag(prefix, tx, ty, trailSide) {
+        function layoutCapsDrag(prefix, tx, ty, trailSide, ux, uy, sep) {
             var c = capEls[prefix];
             if (!c || !c.main || capSuppressed(prefix)) { return; }
             // The caption follows the finger in 2D, exactly as
-            // its face does (layoutDrag's own geometry, with the
-            // caption's box in place of the face's): the unit is
-            // indivisible in every direction, not just sideways.
+            // its face does — and the trailing clone rides at
+            // the FACE's separation (layoutDrag's own, passed
+            // in), never a separation measured from the
+            // caption's own box: the unit is indivisible in
+            // every direction, not just sideways. (Glitch fix,
+            // 2026-11-30: the caption-box separation pulled the
+            // incoming card's words away from its photo on
+            // every diagonal drag.)
             setXY(c.main, tx, ty);
             var trail = trailSide === 'back' ? c.prev : (trailSide === 'fwd' ? c.behind : null);
-            var mag = Math.hypot(tx, ty);
-            var ux = mag > 0.001 ? tx / mag : 1;
-            var uy = mag > 0.001 ? ty / mag : 0;
             [c.behind, c.prev].forEach(function (cap) {
                 if (!cap) { return; }
                 if (cap === trail) {
-                    // The separation is measured with the TRAIL
-                    // caption's own box: caption heights differ
-                    // per card (a card with more fact lines is
-                    // taller), and a separation borrowed from the
-                    // main caption's height would let a taller
-                    // incoming caption's box overlap the held
-                    // card's on a vertical or diagonal drag. The
-                    // clone is displayed BEFORE it is measured —
-                    // a display:none box measures 0, and the first
-                    // gate run caught the separation collapsing to
-                    // the bare GAP (the incoming caption sitting
-                    // on the held card's, 8px off, in drags only).
                     cap.style.display = '';
-                    var sep = Math.abs(ux) * cap.offsetWidth + Math.abs(uy) * cap.offsetHeight + GAP;
                     setXY(cap, tx - ux * sep, ty - uy * sep);
                 } else { cap.style.display = 'none'; }
             });
@@ -4949,6 +4977,52 @@ html.jv-framed body { padding-top: 0 !important; }
             ov.classList.toggle('jv-solo', !state.fwd);
             layoutFsStrip(0);
             predecodeNextNext(p);
+        }
+
+        // THE VIEWER'S WORDS RIDE ITS FLIGHT (glitch fix,
+        // 2026-11-30): the fullscreen viewer's credit line is
+        // overlay chrome the strip does not carry, and its
+        // settle-gated re-read (openFS) lands only at rest —
+        // so mid-flight the incoming photo stood over the
+        // outgoing card's credit. At a flight's start the
+        // credit lines are synced from the very entry being
+        // flown to (text, href, and the photo/quote line
+        // flags, mirroring openFS/openQuoteFS); the re-read
+        // at rest reads the same values from the settled
+        // stage, so the sync is a bridge, never a second
+        // source of truth.
+        function fsEntryPool(e) {
+            if (!e) { return null; }
+            for (var i = 0; i < PREFIXES.length; i++) {
+                var st = GEN[PREFIXES[i]];
+                if (st && st.byId && st.byId[e.id] === e) { return PREFIXES[i]; }
+            }
+            return null;
+        }
+        function syncFsCredit(dir, state) {
+            var e = dir > 0 ? (state && state.fwd) : (state && state.back);
+            if (!e) { return; }
+            var pc = document.getElementById('gen-fs-pcredit');
+            var qc = document.getElementById('gen-fs-qcredit');
+            if (e.quote) {
+                var qs = document.getElementById('gen-fs-qsource');
+                if (qs) { qs.textContent = e.credit || ''; qs.href = e.source || '#'; }
+                if (pc) { pc.hidden = true; }
+                if (qc) { qc.hidden = false; }
+            } else {
+                var fc = document.getElementById('gen-fs-credit');
+                if (fc) {
+                    fc.textContent = e.credit || (fsEntryPool(e) === 'scifi' ? '' : 'Wikimedia Commons');
+                    fc.href = e.source || '#';
+                }
+                if (pc) { pc.hidden = false; }
+                if (qc) { qc.hidden = true; }
+            }
+        }
+        function resyncFsCredit(prefix) {
+            var st = GEN[prefix];
+            var cur = st && st.byId ? st.byId[st.shownId] : null;
+            if (cur) { syncFsCredit(1, { fwd: cur, back: null }); }
         }
 
         // Keep the deck's waiting head on record for a pool:
@@ -5252,12 +5326,33 @@ html.jv-framed body { padding-top: 0 !important; }
         }
 
         function settlePoll(isFs, prefix, beforeMap, faces, landFace) {
-            var tries = 0;
+            var started = Date.now();
             var iv = setInterval(function () {
-                tries++;
-                if (!stepLanded(prefix, beforeMap) && tries <= 32) { return; }
-                clearInterval(iv);
-                restStripNow(isFs, prefix, faces, landFace || null);
+                if (stepLanded(prefix, beforeMap)) {
+                    clearInterval(iv);
+                    restStripNow(isFs, prefix, faces, landFace || null);
+                    return;
+                }
+                // ATOMIC REST (glitch fix, 2026-11-30): the
+                // strip rests ONLY on the commit. The 32-try cap
+                // that stood here rested it anyway after ~1.6s —
+                // transforms reset and neighbours repainted
+                // around a dealt face whose commit had not
+                // landed, so the arrived card snapped back under
+                // the old photo and cut in late. A pathological
+                // hang (12s) escapes WITHOUT touching the strip:
+                // the busy state clears and the flight classes
+                // come off, but no transform is reset and nothing
+                // is repainted — the centred trail card (its face
+                // and its caption clone, one whole card) stays
+                // presented, and the late commit's own present
+                // reconciles the deck when it lands.
+                if (Date.now() - started > 12000) {
+                    clearInterval(iv);
+                    if (faces) { faces.forEach(function (el) { if (el) { el.classList.remove('rg-swipe-fly'); el.classList.remove('rg-swipe-incoming'); el.style.transitionDuration = ''; } }); }
+                    if (isFs) { fsBusy = false; } else { stripBusy[prefix] = false; unlockDeckScroll(); }
+                    delete pendingSteps[isFs ? 'fs' : prefix];
+                }
             }, 50);
             return function () { clearInterval(iv); };
         }
@@ -5278,12 +5373,14 @@ html.jv-framed body { padding-top: 0 !important; }
                 return;
             }
             if (isFs) { fsBusy = true; } else { stripBusy[prefix] = true; }
+            if (isFs) { syncFsCredit(dir, state); }
             if (noSlide) {
                 fireStep(isFs, prefix, dir);
                 settlePoll(isFs, prefix, beforeMap, null);
                 return;
             }
             var faces = facesFor(isFs, prefix);
+            if (!isFs) { placeCaps(prefix); }
             var step = stepPx(isFs ? fsFace() : faceOf(prefix));
             var inc = dir > 0 ? (isFs ? fsBehind : behind[prefix]) : (isFs ? fsPrev : prevEls[prefix]);
             // Same decode gate as the throw: a button/keyboard
@@ -5310,7 +5407,7 @@ html.jv-framed body { padding-top: 0 !important; }
                 // The incoming card's decode never landed: the
                 // step is abandoned undealt — the strip never
                 // moved, so only the busy flag clears.
-                if (isFs) { fsBusy = false; } else { stripBusy[prefix] = false; }
+                if (isFs) { fsBusy = false; resyncFsCredit(prefix); } else { stripBusy[prefix] = false; }
             });
         }
 
@@ -5339,6 +5436,7 @@ html.jv-framed body { padding-top: 0 !important; }
                 return;
             }
             if (isFs) { fsBusy = true; } else { stripBusy[prefix] = true; }
+            if (isFs) { syncFsCredit(dir, state); }
             if (noSlide) {
                 fireStep(isFs, prefix, dir);
                 settlePoll(isFs, prefix, beforeMap, null);
@@ -5365,6 +5463,7 @@ html.jv-framed body { padding-top: 0 !important; }
             var trail = dir > 0 ? R : L;
             var other = dir > 0 ? L : R;
             var faces = facesFor(isFs, prefix);
+            if (!isFs) { placeCaps(prefix); }
             // DECODE GATE (perf pass, 2026-11-27): the flight
             // starts only once the incoming card is decoded —
             // in practice already true (see paintCard), so the
@@ -5393,7 +5492,7 @@ html.jv-framed body { padding-top: 0 !important; }
                 // The incoming card's decode never landed: the
                 // throw is abandoned undealt and the strip
                 // settles home on the current card, whole.
-                if (isFs) { fsBusy = false; } else { stripBusy[prefix] = false; }
+                if (isFs) { fsBusy = false; resyncFsCredit(prefix); } else { stripBusy[prefix] = false; }
                 settleStrip(isFs, prefix);
             });
         }
@@ -5610,6 +5709,14 @@ html.jv-framed body { padding-top: 0 !important; }
                 // waiting card is dealt behind it.
                 if (!st.behindId) { dealBehind(prefix); }
                 if (opt.isFs) { refreshFsNeighbours(); } else { refreshNeighbours(prefix); }
+                // The caption clones' base boxes are re-measured
+                // for THIS gesture: a box measured at an earlier
+                // rest can be stale by the time a drag displays
+                // the clone (the deck lock itself shifts layout
+                // at gesture start), and a stale box is how two
+                // cards' words came to paint at once (glitch
+                // fix, 2026-11-30).
+                if (!opt.isFs) { placeCaps(prefix); }
                 g = {
                     id: pid, src: src, ptype: ptype, prefix: prefix, el: el, plain: !!opt.plain,
                     // A gesture that begins while a step still owns
