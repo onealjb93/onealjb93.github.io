@@ -533,7 +533,13 @@
     .stock-dd { position: relative; width: min(21rem, 100%); }
     .stock-dd-face { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; min-height: 44px; padding: 8px 0.8rem; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); font-size: 0.95rem; font-family: inherit; text-align: left; cursor: pointer; }
     .stock-dd-face:hover, .stock-dd-face:focus-visible { border-color: var(--accent-color); }
-    .stock-dd-face-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stock-dd-face-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+    /* Picker value weight (2026-11-30): the face value rides at the
+       stack's value weight — the band prices, readout values and
+       section titles around it are all 700; at 400 the selected
+       stock read smaller than everything it sits among. Size is
+       unchanged (16px, between the readout and band registers) and
+       no row grows: the faces' heights are fixed constructions. */
     .stock-dd-chev { flex: none; font-size: 0.72em; color: var(--subtext-color); }
     .stock-dd-panel { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 40; max-height: min(24rem, 62vh); overflow-y: auto; padding: 0 0 0.35rem; }
     .stock-dd-panel[hidden] { display: none; }
@@ -638,6 +644,19 @@
     .sr-dd-grouplabel { padding: 0.55rem 0.45rem 0.2rem; color: var(--subtext-color); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
     .sr-dd-panel.dd-sheet .sr-dd-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); column-gap: 0.5rem; align-content: start; }
     .sr-dd-panel.dd-sheet .sr-dd-grouplabel { grid-column: 1 / -1; }
+    /* Desktop placeholder fit (2026-11-30): the Stock Review and
+       Dilution picker panels are 320px wide at desktop widths, and
+       their in-bar search input (~140px) clips the placeholder
+       "Search ticker or company" (176px at 16px) — it fit in the old
+       two-row header, and the chart picker (wider bar) fits at every
+       width and is untouched. In these two panels only, and only at
+       desktop widths, the placeholder alone renders at 12px: the
+       typed text stays 16px, the placeholder text is unchanged, and
+       below 700px — full-width panels, where it already fits —
+       nothing changes. */
+    @media (min-width: 700px) {
+      .sr-dd-panel .ch-search input::placeholder { font-size: 12px; }
+    }
     .sr-native-hidden { display: none !important; }
     .chart-section .filter-pill { padding-top: 10px; padding-bottom: 10px; }
     /* Front door (2026-11-16): one plain line above the stage —
@@ -3062,13 +3081,16 @@
                 if (t === 'light') { document.body.classList.add('light-mode'); }
                 document.documentElement.style.colorScheme = (t === 'light') ? 'light' : 'dark';
             } catch (e) { /* storage blocked: stay on the dark default */ }
-            // Readout colours before first paint (2026-11-23): the
-            // stored Mock A toggle choice rides the <html> class, so
-            // a returning visitor who left colours on sees coloured
-            // values from the first frame -- no white flash.
+            // Readout colours before first paint (2026-11-23;
+            // default flipped on, 2026-11-30): colours are ON for
+            // every new visitor -- the stored choice rides the
+            // <html> class, and only a stored "0" (the visitor
+            // turned them off in Chart tools) keeps them off, so a
+            // returning visitor sees their own choice from the
+            // first frame -- no white flash either way.
             try {
-                if (localStorage.getItem('finReadoutColor') === '1') { document.documentElement.classList.add('fin-color-on'); }
-            } catch (e) { /* storage blocked: colours stay off */ }
+                if (localStorage.getItem('finReadoutColor') !== '0') { document.documentElement.classList.add('fin-color-on'); }
+            } catch (e) { /* storage blocked: no stored choice, so the default (on) applies */ document.documentElement.classList.add('fin-color-on'); }
         })();
     </script>
 
@@ -8878,14 +8900,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             vc.addEventListener("click", function () { setView("chart"); });
             var canvas = el("sigChart");
             // One-finger arbitration (2026-11-30, the main chart's
-            // fix carried to every chart the class touches): the
-            // canvas is touch-action: none, so the browser claims
-            // no drag; a lone non-mouse drag that opens vertical-
-            // dominant converts to a page scroll driven by the
-            // finger (window.scrollBy, no browser fling), and
-            // inspection stands down for the rest of that drag.
-            // In full screen the arbitration is disarmed — drags
-            // inspect there.
+            // fix carried to every chart the class touches; latch
+            // geometry corrected the same day, Fix 2): the canvas
+            // is touch-action: none, so the browser claims no
+            // drag; a lone non-mouse drag locks to its dominant
+            // direction at 10px of travel — vertical converts to
+            // a page scroll driven by the finger (window.scrollBy,
+            // the full travel applied at the lock, no browser
+            // fling) and inspection stands down for the rest of
+            // that drag; while undecided, nothing inspects and
+            // nothing scrolls; a touch that lifts undecided was a
+            // tap and inspects on the lift. In full screen the
+            // arbitration is disarmed — drags inspect there.
             var sigArb = null;
             function sigFsOn() {
                 var s = el("backtest");
@@ -8894,8 +8920,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             canvas.addEventListener("pointerdown", function (e) {
                 if (e.pointerType && e.pointerType !== "mouse" && !sigFsOn()) {
                     sigArb = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lastY: e.clientY, mode: "" };
+                } else {
+                    chartInspect(e.clientX);
                 }
-                chartInspect(e.clientX);
             });
             canvas.addEventListener("pointermove", function (e) {
                 if (sigArb && e.pointerId === sigArb.id) {
@@ -8906,26 +8933,35 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     }
                     if (!sigArb.mode) {
                         var sDx = e.clientX - sigArb.x0, sDy = e.clientY - sigArb.y0;
-                        if (Math.abs(sDy) >= 14 && Math.abs(sDy) >= 1.5 * Math.abs(sDx)) { sigArb.mode = "scroll"; sigArb.lastY = e.clientY; return; }
-                        if (Math.abs(sDx) >= 10 && Math.abs(sDx) >= Math.abs(sDy)) sigArb.mode = "scrub";
+                        var sAx = Math.abs(sDx), sAy = Math.abs(sDy);
+                        if (Math.max(sAx, sAy) >= 10 && sAy > sAx) { sigArb.mode = "scroll"; window.scrollBy(0, -sDy); sigArb.lastY = e.clientY; return; }
+                        if (Math.max(sAx, sAy) >= 10 && sAx > sAy) { sigArb.mode = "scrub"; }
+                        else return;
                     }
                     sigArb.lastY = e.clientY;
                 }
                 if (e.buttons) chartInspect(e.clientX);
             });
-            canvas.addEventListener("pointerup", function (e) { if (sigArb && e.pointerId === sigArb.id) sigArb = null; });
+            canvas.addEventListener("pointerup", function (e) {
+                if (sigArb && e.pointerId === sigArb.id) {
+                    if (!sigArb.mode) chartInspect(sigArb.x0);
+                    sigArb = null;
+                }
+            });
             canvas.addEventListener("pointercancel", function (e) { if (sigArb && e.pointerId === sigArb.id) sigArb = null; });
-            // WebKit hardening (2026-11-30, Fix B2): touch-action:
-            // none is only a request, and WebKit does not reliably
-            // honour it on canvas — it seized a latched one-finger
-            // scrub on the main chart mid-gesture and momentum-
-            // flung the page. The veto WebKit has always honoured
-            // is a non-passive touchmove preventDefault, applied
-            // here to every touchmove on the canvas from the
-            // gesture's first move: the browser can never scroll,
-            // chain, or build momentum out of a chart touch, and
-            // the arbitration above owns all movement (inspection,
-            // or a page scroll driven by the finger's own travel).
+            // WebKit hardening (2026-11-30, Fix B2; completed the
+            // same day, Fix 2): touch-action: none is only a
+            // request, and WebKit does not reliably honour it on
+            // canvas — and the touchmove veto alone still lost on
+            // Johnny's phone (recording, 2026-11-30 09:54), so the
+            // veto now starts at touchstart, before WebKit's
+            // scrolling machinery ever sees the touch: the browser
+            // can never scroll, chain, or build momentum out of a
+            // chart touch, and the arbitration above owns all
+            // movement (inspection, or a page scroll driven by the
+            // finger's own travel). The touchmove veto stays as
+            // backstop.
+            canvas.addEventListener("touchstart", function (e) { e.preventDefault(); }, { passive: false });
             canvas.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
             canvas.addEventListener("gesturestart", function (e) { e.preventDefault(); });
             var rT;
@@ -9341,6 +9377,63 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
 </script>
 
 <button type="button" class="back-to-top" id="backToTop" aria-label="Back to top"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 15l7-7 7 7"/></svg></button>
+<script>
+    // The readout strip's own touch contract (2026-11-30, Fix 2): the
+    // strip sits inside the chart frame's head and is a horizontal
+    // scroll container, so a touch starting on it was the one chart
+    // touch the canvas's veto could not reach — it scrolled natively
+    // and could chain into a momentum fling of the whole page. The
+    // strip now runs the chart's arbitration itself, driven from its
+    // touch events (nothing else consumes gestures on the strip):
+    // the touchstart is vetoed, so the browser never claims the
+    // touch; the drag's dominant direction decides early and locks —
+    // a vertical-dominant drag scrolls the PAGE by the finger's own
+    // travel (the full travel from the origin applied at the lock,
+    // per-move deltas after; no momentum), a horizontal-dominant
+    // drag drives the strip's own scrollLeft 1:1, which is its
+    // designed swipe, with no chaining into the page; while
+    // undecided, nothing moves.
+    (function () {
+        var strip = document.getElementById("finReadout");
+        if (!strip) return;
+        var g = null;
+        strip.addEventListener("touchstart", function (e) {
+            e.preventDefault();
+            if (e.touches && e.touches.length === 1) {
+                var t = e.touches[0];
+                g = { id: t.identifier, x0: t.clientX, y0: t.clientY, lastX: t.clientX, lastY: t.clientY, mode: "" };
+            } else {
+                g = null;
+            }
+        }, { passive: false });
+        strip.addEventListener("touchmove", function (e) {
+            e.preventDefault();
+            if (!g || !e.touches || e.touches.length !== 1) return;
+            var t = e.touches[0];
+            if (t.identifier !== g.id) return;
+            if (g.mode === "scroll") {
+                window.scrollBy(0, -(t.clientY - g.lastY));
+            } else if (g.mode === "strip") {
+                strip.scrollLeft -= (t.clientX - g.lastX);
+            } else {
+                var dx = t.clientX - g.x0, dy = t.clientY - g.y0;
+                var ax = Math.abs(dx), ay = Math.abs(dy);
+                if (Math.max(ax, ay) >= 10 && ay > ax) {
+                    g.mode = "scroll";
+                    window.scrollBy(0, -dy);
+                } else if (Math.max(ax, ay) >= 10 && ax > ay) {
+                    g.mode = "strip";
+                    strip.scrollLeft -= dx;
+                }
+            }
+            g.lastX = t.clientX;
+            g.lastY = t.clientY;
+        }, { passive: false });
+        function stripTouchEnd() { g = null; }
+        strip.addEventListener("touchend", stripTouchEnd);
+        strip.addEventListener("touchcancel", stripTouchEnd);
+    })();
+</script>
 <script>
     // Back to top: the floating button appears once the page is scrolled;
     // tapping it returns to the top (instant under reduced-motion).
@@ -13778,20 +13871,29 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // down, that finger is ignored until it lifts, so
             // the crosshair never jumps mid-gesture.
             var ptrs = {}, gest = null, gestBlock = false;
-            // The one-finger arbitration (2026-11-30): with
+            // The one-finger arbitration (2026-11-30; latch
+            // geometry corrected the same day, Fix 2): with
             // touch-action: none the browser no longer decides
             // whether a lone finger's drag is an inspection or a
             // page scroll — this does. Armed at a lone non-mouse
             // pointerdown (never in full screen, where drags
-            // inspect): a vertical-dominant opening (at least
-            // 14px of travel, at least 1.5x the horizontal)
-            // converts the drag to a scroll — the page then
-            // follows the finger's own travel via scrollBy, with
-            // no browser momentum behind it, so a scrub can never
-            // be seized and flung the way the pan-y claim flung
-            // it; a horizontal opening (at least 10px, at least
-            // the vertical) latches the drag as an inspection and
-            // the question is never asked again for that finger.
+            // inspect). The drag's dominant direction decides,
+            // early and for the whole gesture: at the first move
+            // with 10px of travel and one axis strictly ahead,
+            // the drag locks — vertical to a page scroll (the
+            // full travel from the finger's start is applied at
+            // the lock, then the page follows the finger's own
+            // travel via scrollBy, with no browser momentum
+            // behind it), horizontal to an inspection. While
+            // undecided the gesture does NOTHING — the first
+            // version inspected during the undecided moves, so
+            // every scroll attempt opened by scrubbing the
+            // crosshair, and its scroll latch demanded 1.5x
+            // dominance where the scrub latch asked only 1x, so
+            // an arcing thumb could lock a scroll attempt as a
+            // scrub for the whole gesture (Johnny's recording,
+            // 2026-11-30 09:54). A touch that lifts undecided
+            // was a tap: it inspects on the lift (pointerup).
             var arb = null;
             // The pointer family (touch / mouse / pen) that last
             // worked on the canvas — the pointerleave ghost gate
@@ -14165,7 +14267,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (e.pointerType === "mouse" && view) {
                     mDrag = { x: e.clientX, y: e.clientY, start: view.start, end: view.end, zoomed: (view.end - view.start) < (rangeEnd - rangeStart) || !!view.fine, moved: false };
                 }
-                onPointer(e);
+                if (e.pointerType === "mouse" || !(arb && arb.id === id)) onPointer(e);
             });
             canvas.addEventListener("pointermove", function (e) {
                 if (curveMode) return;
@@ -14175,11 +14277,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     ptrs[id].x = e.clientX; ptrs[id].y = e.clientY;
                     if (gest) { gestureMove(); return; }
                     if (gestBlock) return;
-                    // The arbitration (2026-11-30): a converted
-                    // drag scrolls the page by the finger's own
-                    // travel and never inspects; an undecided drag
-                    // converts on a vertical-dominant opening, or
-                    // latches as an inspection on a horizontal one.
+                    // The arbitration (2026-11-30, Fix 2): a
+                    // scroll-locked drag scrolls the page by the
+                    // finger's own travel and never inspects; an
+                    // undecided drag does nothing at all until
+                    // its dominant direction locks it (below); a
+                    // scrub-locked drag inspects.
                     if (arb && arb.id === id && e.pointerType !== "mouse") {
                         if (arb.mode === "scroll") {
                             window.scrollBy(0, -(e.clientY - arb.lastY));
@@ -14188,12 +14291,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         }
                         if (!arb.mode) {
                             var arbDx = e.clientX - arb.x0, arbDy = e.clientY - arb.y0;
-                            if (Math.abs(arbDy) >= 14 && Math.abs(arbDy) >= 1.5 * Math.abs(arbDx)) {
+                            var arbAx = Math.abs(arbDx), arbAy = Math.abs(arbDy);
+                            if (Math.max(arbAx, arbAy) >= 10 && arbAy > arbAx) {
                                 arb.mode = "scroll";
+                                window.scrollBy(0, -arbDy);
                                 arb.lastY = e.clientY;
                                 return;
                             }
-                            if (Math.abs(arbDx) >= 10 && Math.abs(arbDx) >= Math.abs(arbDy)) arb.mode = "scrub";
+                            if (Math.max(arbAx, arbAy) >= 10 && arbAx > arbAy) {
+                                arb.mode = "scrub";
+                            } else {
+                                return;
+                            }
                         }
                         arb.lastY = e.clientY;
                     }
@@ -14237,6 +14346,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 onPointer(e);
             });
             canvas.addEventListener("pointerup", function (e) {
+                if (e.pointerType !== "mouse" && arb && arb.id === ptrId(e) && !arb.mode) {
+                    onPointer({ pointerType: e.pointerType || "touch", clientX: arb.x0, clientY: arb.y0 });
+                }
                 gestureEnd(ptrId(e));
                 if (e.pointerType === "mouse") { mDrag = null; canvas.style.cursor = ""; }
             });
@@ -14284,28 +14396,31 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 // ruling above, 2026-11-20).
                 if (e.pointerType === "mouse" && hover !== -1) { hover = -1; render(); }
             });
-            // Every touch drag on this canvas is vetoed from
-            // becoming a browser scroll, in both views (hardened
-            // 2026-11-30, Fix B2): touch-action (none, above) asks
-            // the browser to claim nothing, but WebKit does not
-            // reliably honour that on canvas — it seized a latched
-            // one-finger scrub mid-gesture on Johnny's phone and
-            // momentum-flung the page (recording, 2026-11-30).
-            // The veto WebKit has always honoured is a non-passive
-            // touchmove preventDefault, so every touchmove here is
-            // prevented, from the gesture's first move: the
-            // browser can never scroll, chain, or build momentum
-            // out of a chart touch. The arbitration above owns all
-            // movement instead — a horizontal drag inspects, a
-            // vertical drag scrolls the page by the finger's own
-            // travel — and pointer events keep flowing precisely
-            // because the default was prevented. Two fingers were
-            // already vetoed (the pinch belongs to the chart,
-            // never the page); one finger is the same law,
-            // completed.
+            // Every touch on this canvas is vetoed from becoming
+            // a browser scroll, in both views (hardened 2026-11-30,
+            // Fix B2; completed the same day, Fix 2): touch-action
+            // (none, above) asks the browser to claim nothing, but
+            // WebKit does not reliably honour that on canvas — and
+            // B2's touchmove veto still lost on Johnny's phone
+            // (recording, 2026-11-30 09:54): WebKit makes its
+            // scroll decision from the touch's opening moments,
+            // and a main thread busy with this page's own work
+            // can miss the first touchmove, after which the claim
+            // is final — pointercancel and a momentum fling. So
+            // the veto now starts at touchstart: a non-passive
+            // touchstart preventDefault, which WebKit acts on
+            // before its scrolling machinery ever sees the touch.
+            // No claim, no race, no momentum — and pointer events
+            // keep flowing precisely because the default was
+            // prevented, so the arbitration above owns all
+            // movement: a horizontal drag inspects, a vertical
+            // drag scrolls the page by the finger's own travel.
+            // The touchmove veto stays as backstop. The canvas
+            // has no click behaviour to lose; the pinch belongs
+            // to the chart, never the page, as before.
             canvas.addEventListener("touchstart", function (e) {
                 if (curveMode) return;
-                if (e.touches && e.touches.length >= 2) e.preventDefault();
+                e.preventDefault();
             }, { passive: false });
             canvas.addEventListener("touchmove", function (e) {
                 if (curveMode) return;
@@ -16275,7 +16390,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     sbLastTap = { t: now, x: e.clientX, y: e.clientY };
                 }
             }
-            sbPointer(e);
+            if (e.pointerType === "mouse" || !(sbArb && sbArb.id === id)) sbPointer(e);
         });
         canvas.addEventListener("pointermove", function (e) {
             var id = sbPtrId(e);
@@ -16283,11 +16398,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 sbPtrs[id].x = e.clientX; sbPtrs[id].y = e.clientY;
                 if (sbGest) { sbGestureMove(); return; }
                 if (sbGestBlock) return;
-                // The arbitration (2026-11-30): a converted drag
-                // scrolls the page by the finger's own travel and
-                // never inspects; an undecided drag converts on a
-                // vertical-dominant opening, or latches as an
-                // inspection on a horizontal one.
+                // The arbitration (2026-11-30, Fix 2): a
+                // scroll-locked drag scrolls the page by the
+                // finger's own travel and never inspects; an
+                // undecided drag does nothing at all until its
+                // dominant direction locks it; a scrub-locked
+                // drag inspects.
                 if (sbArb && sbArb.id === id && e.pointerType !== "mouse") {
                     if (sbArb.mode === "scroll") {
                         window.scrollBy(0, -(e.clientY - sbArb.lastY));
@@ -16296,19 +16412,30 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     }
                     if (!sbArb.mode) {
                         var sbDx = e.clientX - sbArb.x0, sbDy = e.clientY - sbArb.y0;
-                        if (Math.abs(sbDy) >= 14 && Math.abs(sbDy) >= 1.5 * Math.abs(sbDx)) {
+                        var sbAx = Math.abs(sbDx), sbAy = Math.abs(sbDy);
+                        if (Math.max(sbAx, sbAy) >= 10 && sbAy > sbAx) {
                             sbArb.mode = "scroll";
+                            window.scrollBy(0, -sbDy);
                             sbArb.lastY = e.clientY;
                             return;
                         }
-                        if (Math.abs(sbDx) >= 10 && Math.abs(sbDx) >= Math.abs(sbDy)) sbArb.mode = "scrub";
+                        if (Math.max(sbAx, sbAy) >= 10 && sbAx > sbAy) {
+                            sbArb.mode = "scrub";
+                        } else {
+                            return;
+                        }
                     }
                     sbArb.lastY = e.clientY;
                 }
             }
             sbPointer(e);
         });
-        canvas.addEventListener("pointerup", function (e) { sbGestureEnd(sbPtrId(e)); });
+        canvas.addEventListener("pointerup", function (e) {
+            if (e.pointerType !== "mouse" && sbArb && sbArb.id === sbPtrId(e) && !sbArb.mode) {
+                sbPointer({ pointerType: e.pointerType || "touch", clientX: sbArb.x0, clientY: sbArb.y0 });
+            }
+            sbGestureEnd(sbPtrId(e));
+        });
         canvas.addEventListener("pointerleave", function (e) {
             // Same gate as the price chart: a lifted touch finger
             // fires pointerleave too, and a tap's readout must stay
@@ -16328,23 +16455,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             sbGestureEnd(sbPtrId(e));
             sbClearHover();
         });
-        // Every touch drag on this canvas is vetoed from
-        // becoming a browser scroll (hardened 2026-11-30,
-        // Fix B2): WebKit does not reliably honour touch-action:
-        // none on canvas — it seized a latched one-finger scrub
-        // on the main chart mid-gesture and momentum-flung the
-        // page — so every touchmove here is preventDefaulted
-        // from the gesture's first move, the veto WebKit has
-        // always honoured. The arbitration above owns all
+        // Every touch on this canvas is vetoed from becoming
+        // a browser scroll (hardened 2026-11-30, Fix B2;
+        // completed the same day, Fix 2): WebKit does not
+        // reliably honour touch-action: none on canvas, and the
+        // touchmove veto alone still lost on Johnny's phone
+        // (recording, 2026-11-30 09:54) — so the veto now starts
+        // at touchstart, before WebKit's scrolling machinery
+        // ever sees the touch. The arbitration above owns all
         // movement (a horizontal drag inspects, a vertical drag
-        // scrolls the page by the finger's own travel), and two
-        // fingers stay vetoed as before: without that, Safari
-        // claims the pinch for the page and cancels the chart's
-        // pointers mid-gesture (until that fix, the cancel was
-        // the whole story — it landed on sbClearHover and
-        // wiped the readout).
+        // scrolls the page by the finger's own travel); the
+        // touchmove veto stays as backstop; and the pinch stays
+        // the chart's: without the veto, Safari claims it for
+        // the page and cancels the chart's pointers mid-gesture.
         canvas.addEventListener("touchstart", function (e) {
-            if (e.touches && e.touches.length >= 2) e.preventDefault();
+            e.preventDefault();
         }, { passive: false });
         canvas.addEventListener("touchmove", function (e) {
             if (e.touches && e.touches.length >= 1) e.preventDefault();
@@ -19687,18 +19812,22 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
 
         // One-finger arbitration (2026-11-30, the main chart's
-        // fix carried to every chart the class touches): the
-        // canvases are touch-action: none, so the browser claims
-        // no drag; a lone non-mouse drag that opens vertical-
-        // dominant converts to a page scroll driven by the
-        // finger (window.scrollBy, no browser fling), and
-        // scrubbing stands down for the rest of that drag.
+        // fix carried to every chart the class touches; latch
+        // geometry corrected the same day, Fix 2): the canvases
+        // are touch-action: none, so the browser claims no drag;
+        // a lone non-mouse drag locks to its dominant direction
+        // at 10px of travel — vertical converts to a page scroll
+        // driven by the finger (window.scrollBy, the full travel
+        // applied at the lock, no browser fling) and scrubbing
+        // stands down for the rest of that drag; while undecided,
+        // nothing scrubs and nothing scrolls.
         var dilArb = null;
         panelsEl.addEventListener("pointerdown", function (e) {
             if (e.pointerType && e.pointerType !== "mouse") {
                 dilArb = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lastY: e.clientY, mode: "" };
+            } else {
+                scrubTo(e.clientX);
             }
-            scrubTo(e.clientX);
             if (panelsEl.setPointerCapture) {
                 try { panelsEl.setPointerCapture(e.pointerId); } catch (err) {}
             }
@@ -19712,8 +19841,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 }
                 if (!dilArb.mode) {
                     var dDx = e.clientX - dilArb.x0, dDy = e.clientY - dilArb.y0;
-                    if (Math.abs(dDy) >= 14 && Math.abs(dDy) >= 1.5 * Math.abs(dDx)) { dilArb.mode = "scroll"; dilArb.lastY = e.clientY; return; }
-                    if (Math.abs(dDx) >= 10 && Math.abs(dDx) >= Math.abs(dDy)) dilArb.mode = "scrub";
+                    var dAx = Math.abs(dDx), dAy = Math.abs(dDy);
+                    if (Math.max(dAx, dAy) >= 10 && dAy > dAx) { dilArb.mode = "scroll"; window.scrollBy(0, -dDy); dilArb.lastY = e.clientY; return; }
+                    if (Math.max(dAx, dAy) >= 10 && dAx > dAy) { dilArb.mode = "scrub"; }
+                    else return;
                 }
                 dilArb.lastY = e.clientY;
             }
@@ -19730,17 +19861,19 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             dilArb = null;
             if (state.scrub !== -1) { state.scrub = -1; updateReadout(); drawAll(); }
         });
-        // WebKit hardening (2026-11-30, Fix B2): touch-action:
-        // none is only a request, and WebKit does not reliably
-        // honour it on canvas — it seized a latched one-finger
-        // scrub on the main chart mid-gesture and momentum-flung
-        // the page. The veto WebKit has always honoured is a
-        // non-passive touchmove preventDefault, applied here to
-        // every touchmove on the panels from the gesture's first
-        // move: the browser can never scroll, chain, or build
-        // momentum out of a chart touch, and the arbitration
-        // above owns all movement (scrubbing, or a page scroll
-        // driven by the finger's own travel).
+        // WebKit hardening (2026-11-30, Fix B2; completed the
+        // same day, Fix 2): touch-action: none is only a
+        // request, and WebKit does not reliably honour it on
+        // canvas — and the touchmove veto alone still lost on
+        // Johnny's phone (recording, 2026-11-30 09:54), so the
+        // veto now starts at touchstart, before WebKit's
+        // scrolling machinery ever sees the touch: the browser
+        // can never scroll, chain, or build momentum out of a
+        // chart touch, and the arbitration above owns all
+        // movement (scrubbing, or a page scroll driven by the
+        // finger's own travel). The touchmove veto stays as
+        // backstop.
+        panelsEl.addEventListener("touchstart", function (e) { e.preventDefault(); }, { passive: false });
         panelsEl.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
 
         sel.addEventListener("change", function () { if (sel.value) render(sel.value); });
