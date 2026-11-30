@@ -2970,7 +2970,7 @@
     .ff-title { display: block; line-height: 1.25; }
     .ff-sub { display: block; font-size: 0.78rem; font-weight: 500; color: var(--subtext-color); margin-top: 1px; }
     .ff-group-head { padding: 0.75rem 0.8rem 0.25rem; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--subtext-color); }
-    .ff-sub-head { padding: 0.3rem 0.8rem 0; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--subtext-color); }
+    .ff-sub-head { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 34px; padding: 0.45rem 0.8rem 0.2rem; background: none; border: none; font-family: inherit; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--subtext-color); text-align: left; cursor: pointer; box-sizing: border-box; }
     .ff-group-note { padding: 0 0.8rem 0.35rem; color: var(--subtext-color); font-size: 0.8rem; line-height: 1.4; }
     .ff-plain { padding: 0.5rem 0.8rem; color: var(--subtext-color); font-size: 0.86rem; border-top: 1px solid var(--border-color); }
     .ff-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 0.8rem; background: none; border: none; border-top: 1px solid var(--border-color); color: var(--text-color); font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
@@ -2992,6 +2992,29 @@
        two-line rows throughout, so nothing ever paints over
        anything else (the old roster grid's overprint dies here). */
     #polFilterPanel.dd-sheet .ff-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); column-gap: 18px; }
+    /* Finder refinement (2026-11-30): the sub-heads are fold
+       toggles — the caret turns with the state, a folded body
+       leaves the flow entirely, and the header keeps the count. */
+    .ff-caret { flex: none; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; transition: transform 0.18s ease; }
+    .ff-fold-btn[aria-expanded="false"] .ff-caret { transform: rotate(-90deg); }
+    .ff-fold-btn:hover, .ff-fold-btn:focus-visible { background: var(--hover-bg); }
+    .ff-fold-body.ff-closed { display: none; }
+    /* A name never splits across lines: it holds one line, and
+       when name + kind tag cannot share the measure (the Most
+       Watched rows, where the rank column narrows it) the tag
+       wraps beneath the name whole. Ellipsis is the last resort
+       for a name longer than the whole measure. */
+    .ff-name { flex-wrap: wrap; row-gap: 4px; }
+    .ff-nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Scroll-smear guard: the panel is a backdrop-filtered glass
+       scroller whose sticky head carries a solid background —
+       WebKit can double-paint scrolling text when the scroller
+       and its sticky child share the filter's compositing group.
+       The panel gets its own layer, so every paint lands in
+       exactly one place. (Sheet mode keeps its own transform,
+       so the rule stands down there.) */
+    #polFilterPanel:not(.dd-sheet) { transform: translateZ(0); }
+    @media (prefers-reduced-motion: reduce) { .ff-caret { transition: none; } }
 </style>
 
     <style>
@@ -3433,33 +3456,32 @@
             <div class="fin-dots-panel glass-bubble" id="polFilterPanel" hidden>
                 <div class="ff-top">
                     <div class="fin-dots-head ff-head"><span class="ff-title">Find people<span class="ff-sub">Politicians and insiders &mdash; one place, every layer.</span></span><span class="dd-bar-btns"><button type="button" class="dd-expand-btn" id="polFilterExpand" aria-label="Expand the filter list" aria-pressed="false"><svg class="dd-ico-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg class="dd-ico-exit" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M20 9h-4a1 1 0 0 1-1-1V4"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M4 15h4a1 1 0 0 1 1 1v4"/></svg></button><button type="button" class="sb-panel-close" id="polFilterClose" aria-label="Close the politicians filter">&times;</button></span></div>
-                </div>
-                <div class="ff-group-head" id="ffStockHead">In this stock</div>
-                <div class="ff-group-note">Only people who actually traded the stock on screen &mdash; most trades first, so the stock&rsquo;s own traders lead.</div>
-                <div class="ff-sub-head">Politicians</div>
-                <div class="ff-cols" id="ffStockPol"></div>
-                <div class="ff-sub-head">Insiders</div>
-                <div class="ff-cols" id="ffStockIns"></div>
-                <div class="ff-group-head">Most watched</div>
-                <div class="ff-group-note">The discovery door &mdash; ranked by money moved, from the filings data itself.</div>
-                <div class="ff-sub-head">Top politicians</div>
-                <div class="ff-group-note" id="ffPolWinNote">By disclosed volume, trailing 12 months, ranges at their midpoints.</div>
-                <div class="ff-cols" id="ffTopPol"></div>
-                <div class="ff-sub-head">Top insiders</div>
-                <div class="ff-group-note" id="ffInsWinNote">By transaction value, trailing 12 months.</div>
-                <div class="ff-cols" id="ffTopIns"></div>
                 <div class="ff-group-head">Search anyone</div>
                 <div class="ff-group-note">The drill-down door &mdash; a name, a ticker, or a company.</div>
                 <div class="ff-search">
                     <input type="search" id="ffSearchInput" placeholder="Search a name, ticker, or company" aria-label="Search politicians and insiders by name, ticker, or company" autocomplete="off">
                     <button type="button" class="pol-search-clear" id="ffSearchClear" aria-label="Clear the search" hidden>&times;</button>
                 </div>
-                <div id="ffResults"></div>
                 <div class="ff-foot">
                     <button type="button" id="ffAllPol">All politicians</button>
                     <button type="button" id="ffAllIns">All insiders</button>
                     <button type="button" id="ffClear">Clear</button>
                 </div>
+                </div>
+                <div id="ffResults"></div>
+                <div class="ff-group-head" id="ffStockHead">In this stock</div>
+                <div class="ff-group-note">Only people who actually traded the stock on screen &mdash; most trades first, so the stock&rsquo;s own traders lead.</div>
+                <button type="button" class="ff-sub-head ff-fold-btn" data-ff-fold="stockPol" aria-expanded="true" aria-controls="ffStockPolBody"><span class="ff-caret" aria-hidden="true"></span><span>Politicians<span class="ff-count" data-ff-count="stockPol"></span></span></button>
+                <div class="ff-fold-body" data-ff-fold-body="stockPol" id="ffStockPolBody"><div class="ff-cols" id="ffStockPol"></div></div>
+                <button type="button" class="ff-sub-head ff-fold-btn" data-ff-fold="stockIns" aria-expanded="true" aria-controls="ffStockInsBody"><span class="ff-caret" aria-hidden="true"></span><span>Insiders<span class="ff-count" data-ff-count="stockIns"></span></span></button>
+                <div class="ff-fold-body" data-ff-fold-body="stockIns" id="ffStockInsBody"><div class="ff-cols" id="ffStockIns"></div></div>
+                <div class="ff-group-head">Most watched</div>
+                <div class="ff-group-note">The discovery door &mdash; ranked by money moved, from the filings data itself.</div>
+                <button type="button" class="ff-sub-head ff-fold-btn" data-ff-fold="topPol" aria-expanded="true" aria-controls="ffTopPolBody"><span class="ff-caret" aria-hidden="true"></span><span>Top politicians<span class="ff-count" data-ff-count="topPol"></span></span></button>
+                <div class="ff-fold-body" data-ff-fold-body="topPol" id="ffTopPolBody"><div class="ff-group-note" id="ffPolWinNote">By disclosed volume, trailing 12 months, ranges at their midpoints.</div><div class="ff-cols" id="ffTopPol"></div></div>
+                <button type="button" class="ff-sub-head ff-fold-btn" data-ff-fold="topIns" aria-expanded="true" aria-controls="ffTopInsBody"><span class="ff-caret" aria-hidden="true"></span><span>Top insiders<span class="ff-count" data-ff-count="topIns"></span></span></button>
+                <div class="ff-fold-body" data-ff-fold-body="topIns" id="ffTopInsBody"><div class="ff-group-note" id="ffInsWinNote">By transaction value, trailing 12 months.</div><div class="ff-cols" id="ffTopIns"></div></div>
+
             </div>
         </div>
         <button type="button" class="filter-pill fin-mark-pill" id="insIndBtn" aria-haspopup="true" aria-expanded="false" aria-controls="polFilterPanel" aria-checked="false" aria-label="Insiders — choose whose trades the chart shows" title="Choose whose insider trades the chart shows"><span class="ins-dd-text" id="insIndBtnText">Insiders</span><span class="fin-cue" aria-hidden="true"></span></button>
@@ -13698,6 +13720,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             insSetOn(false);
             syncInsStatus(); syncFinderChecks(); render();
         }
+        function ffSetCount(k, n) {
+            var el = document.querySelector('[data-ff-count="' + k + '"]');
+            if (el) el.textContent = (n === null || n === undefined) ? "" : " \u00B7 " + n;
+        }
         function buildFinder() {
             var head = document.getElementById("ffStockHead");
             var polBox = document.getElementById("ffStockPol");
@@ -13710,6 +13736,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var fd = window.__polFinderData ? window.__polFinderData() : null;
             // In this stock — politicians.
             polBox.textContent = "";
+            ffSetCount("stockPol", null);
             if (!fd) polBox.appendChild(ffPlain("Loading the filings\u2026"));
             else {
                 var counts = window.__polMemberCounts ? window.__polMemberCounts(cur.key) : {};
@@ -13719,6 +13746,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     .map(function (k) { return byI[k]; })
                     .sort(function (a, b) { return (counts[b.i] - counts[a.i]) || (a.name < b.name ? -1 : 1); });
                 if (!rows.length) polBox.appendChild(ffPlain("No politicians traded " + cur.key + " in the data."));
+                ffSetCount("stockPol", rows.length);
                 rows.forEach(function (m) {
                     var c = counts[m.i];
                     polBox.appendChild(ffRow("pol", m.i, m.name, "Politician",
@@ -13727,6 +13755,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }
             // In this stock — insiders.
             insBox.textContent = "";
+            ffSetCount("stockIns", null);
             if (!insData) insBox.appendChild(ffPlain("Loading the filings\u2026"));
             else {
                 var st = insStats();
@@ -13734,6 +13763,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 Object.keys(st.persons).forEach(function (nm) { if (st.persons[nm].per[cur.key]) irows.push(st.persons[nm]); });
                 irows.sort(function (a, b) { return (b.per[cur.key].n - a.per[cur.key].n) || (a.name < b.name ? -1 : 1); });
                 if (!irows.length) insBox.appendChild(ffPlain("No insiders traded " + cur.key + " in the data."));
+                ffSetCount("stockIns", irows.length);
                 irows.forEach(function (p) {
                     var c = p.per[cur.key].n;
                     insBox.appendChild(ffRow("ins", p.name, p.name, "Insider",
@@ -13744,6 +13774,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var pw = document.getElementById("ffPolWinNote");
             if (pw && fd) pw.textContent = "By disclosed volume, trailing 12 months (" + fd.winLabel + "), ranges at their midpoints.";
             topPol.textContent = "";
+            ffSetCount("topPol", fd ? fd.top.length : null);
             if (!fd) topPol.appendChild(ffPlain("Loading the filings\u2026"));
             else fd.top.forEach(function (m, ix) {
                 topPol.appendChild(ffRow("pol", m.i, m.name, "Politician",
@@ -13753,6 +13784,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var st2 = insStats();
             if (iw && st2) iw.textContent = "By transaction value, trailing 12 months (" + st2.winLabel + ").";
             topIns.textContent = "";
+            ffSetCount("topIns", st2 ? st2.top.length : null);
             if (!st2) topIns.appendChild(ffPlain("Loading the filings\u2026"));
             else st2.top.forEach(function (p, ix) {
                 topIns.appendChild(ffRow("ins", p.name, p.name, "Insider",
@@ -13798,7 +13830,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (clear) clear.hidden = !q;
             res.textContent = "";
             if (!q) {
-                var d = ffPlain("Start typing \u2014 or pick from the groups above.");
+                var d = ffPlain("Start typing \u2014 or pick from the groups below.");
                 d.style.borderTop = "none";
                 res.appendChild(d);
                 return;
@@ -13816,7 +13848,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         window.__polSearchRefresh = function () { buildFinder(); renderPolSearchResults(); syncInsStatus(); };
         var ffSearchInputEl = document.getElementById("ffSearchInput");
-        if (ffSearchInputEl) ffSearchInputEl.addEventListener("input", renderPolSearchResults);
+        if (ffSearchInputEl) ffSearchInputEl.addEventListener("input", function () {
+            renderPolSearchResults();
+            // Results render at the top of the panel's scroll,
+            // directly under the pinned search — bring them into
+            // view while a query is being typed.
+            var ffPanelEl = document.getElementById("polFilterPanel");
+            if (ffPanelEl) ffPanelEl.scrollTop = 0;
+        });
         var ffSearchClearEl = document.getElementById("ffSearchClear");
         if (ffSearchClearEl) ffSearchClearEl.addEventListener("click", function () {
             if (ffSearchInputEl) { ffSearchInputEl.value = ""; ffSearchInputEl.focus(); }
@@ -13830,6 +13869,40 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         if (ffClearEl) ffClearEl.addEventListener("click", ffClearPeople);
         var ffStatusClearEl = document.getElementById("ffStatusClear");
         if (ffStatusClearEl) ffStatusClearEl.addEventListener("click", ffClearPeople);
+        // Group folds (finder refinement, 2026-11-30): each
+        // sub-head toggles its group's rows; the header keeps
+        // the count, so a folded group still says what it
+        // holds. State persists across opens and visits, in
+        // the tour flag's pattern, and is applied before the
+        // panel is ever opened.
+        var ffFoldState = { stockPol: true, stockIns: true, topPol: true, topIns: true };
+        try {
+            var ffFoldRaw = window.localStorage.getItem("jbo-finder-folds-v1");
+            if (ffFoldRaw) {
+                var ffFoldParsed = JSON.parse(ffFoldRaw);
+                Object.keys(ffFoldState).forEach(function (k) {
+                    if (typeof ffFoldParsed[k] === "boolean") ffFoldState[k] = ffFoldParsed[k];
+                });
+            }
+        } catch (e) {}
+        function ffApplyFolds() {
+            Object.keys(ffFoldState).forEach(function (k) {
+                var body = document.querySelector('[data-ff-fold-body="' + k + '"]');
+                var btn = document.querySelector('[data-ff-fold="' + k + '"]');
+                if (body) body.classList.toggle("ff-closed", !ffFoldState[k]);
+                if (btn) btn.setAttribute("aria-expanded", ffFoldState[k] ? "true" : "false");
+            });
+        }
+        var ffFoldBtns = document.querySelectorAll("[data-ff-fold]");
+        for (var ffi = 0; ffi < ffFoldBtns.length; ffi++) {
+            ffFoldBtns[ffi].addEventListener("click", function () {
+                var k = this.getAttribute("data-ff-fold");
+                ffFoldState[k] = !ffFoldState[k];
+                try { window.localStorage.setItem("jbo-finder-folds-v1", JSON.stringify(ffFoldState)); } catch (e) {}
+                ffApplyFolds();
+            });
+        }
+        ffApplyFolds();
         // The finder follows the stock on screen while it is
         // open: group one is that stock's traders.
         document.addEventListener("jbo:chart-key", function () { if (polFilterOpenState) buildFinder(); });
