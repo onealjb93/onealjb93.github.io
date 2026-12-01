@@ -1038,7 +1038,11 @@ def _failover_candidate(key, symbol, day, merged, ctx):
                  ticker tolerance): Yahoo's own short-window
                  answer first (the long-range response is the
                  one that nulls split-restated days), then
-                 Stooq's close
+                 Yahoo's intraday last close, then Stooq's close,
+                 then the instrument's primary source (the
+                 issuer's own published history — see the
+                 primary-source witness tier below) at the same
+                 0.5%
       VIX        CBOE's own history, admitted when FRED VIXCLS
                  agrees within 1%
       TNX        FRED DGS10 x10, admitted when Stooq agrees
@@ -1061,7 +1065,14 @@ def _failover_candidate(key, symbol, day, merged, ctx):
         return None, "no source has the day", None
     if _is_us_listed(symbol):
         nas = ctx.get("nas") or {}
+        prim = ctx.get("prim") or {}
         if day not in nas:
+            if day in prim:
+                return None, "no exchange bar for the day; " \
+                    "the primary source (%s) has it (close " \
+                    "%.4f) but a lone source cannot admit" \
+                    % (ctx.get("prim_label") or "issuer", prim[day]), \
+                    None
             return None, "no source has the day", None
         close = nas[day][4]
         yahoo = ctx.get("yahoo") or {}
@@ -1079,6 +1090,11 @@ def _failover_candidate(key, symbol, day, merged, ctx):
                 _close_agrees(close, stq[day][4], 0.005):
             return nas[day], "Nasdaq official history", \
                 "Stooq close agreement (0.5%)"
+        if day in prim and _close_agrees(close, prim[day],
+                                         0.005):
+            return nas[day], "Nasdaq official history", \
+                "%s close agreement (0.5%%)" \
+                % (ctx.get("prim_label") or "primary source")
         bits = ["Yahoo %s" % ("close %.4f" % yahoo[day][4]
                               if day in yahoo else "no bar"),
                 "Yahoo intraday %s" % (
@@ -1087,7 +1103,11 @@ def _failover_candidate(key, symbol, day, merged, ctx):
                 "Stooq %s" % ("close %.4f" % stq[day][4]
                               if stq is not None and day in stq
                               else "unreachable" if stq is None
-                              else "no bar")]
+                              else "no bar"),
+                "primary source %s" % (
+                    "close %.4f" % prim[day] if day in prim
+                    else "browser-only (not polled)"
+                    if ctx.get("prim_entry") else "no bar")]
         return None, "cross-check failed for Nasdaq close " \
             "%.4f: %s" % (close, "; ".join(bits)), None
     if key == "VIX":
@@ -1168,6 +1188,265 @@ def _failover_candidate(key, symbol, day, merged, ctx):
         "(tracking-ETF return)", None
 
 
+# --- Primary-source witness tier (2026-12-01) -------------------
+# Johnny's ruling (2026-12-01 17:52-17:53): for any stock, fund,
+# or anything, when the aggregator/exchange feeds fail or
+# disagree, the issuer's own published source is consulted
+# immediately — the company's investor-relations quote/history
+# page, the fund sponsor's official page, the exchange — so no
+# instrument can sit stuck for days again. He pointed at
+# SanDisk's IR page himself after a week of SNDK failures.
+#
+# The registry (primary_sources.json, beside this script) maps
+# an instrument to its issuer's source: URL(s), source type,
+# what it can witness (daily / weekly / quote), and whether a
+# script can poll it. The tier adds WITNESSES, never loosens
+# admission: a primary-source close admits a Nasdaq bar only by
+# agreeing with it within the same 0.5% every other equity
+# witness must meet, and a primary-source weekly bar ships
+# only when an independent aggregation of Nasdaq's daily bars
+# agrees with its close at the same 0.5%. A source a script
+# cannot poll (browser-only) is never silently skipped: the
+# run log escalates it by name the same day, so the gap
+# surfaces instead of sitting stuck.
+PRIMARY_REGISTRY_FILE = "primary_sources.json"
+_PRIMARY_REGISTRY = None  # None = not loaded yet; tests may set
+
+# Every weekly bar this tier filled, with provenance, in the
+# FILLS shape. (The weekly file carries no "filled" map today;
+# these live in the run log the watchdog reads, exactly like
+# the daily fills' log lines.)
+WEEKLY_FILLS = []
+
+
+def load_primary_sources():
+    """The primary-source registry: {key: entry}. Loaded once
+    per run from primary_sources.json beside this script (the
+    repo root in production), falling back to the working
+    directory. A missing or unreadable registry leaves the
+    tier inert — and says so in the log, never silently."""
+    global _PRIMARY_REGISTRY
+    if _PRIMARY_REGISTRY is not None:
+        return _PRIMARY_REGISTRY
+    reg = {}
+    for path in (
+            os.path.join(os.path.dirname(os.path.abspath(
+                __file__)), PRIMARY_REGISTRY_FILE),
+            os.path.join(os.getcwd(), PRIMARY_REGISTRY_FILE)):
+        try:
+            with open(path) as fh:
+                reg = (json.load(fh) or {}).get(
+                    "instruments") or {}
+            break
+        except Exception:
+            continue
+    if not reg:
+        log("  PRIMARY-SOURCE registry: no entries loaded "
+            "(%s not found beside the script or in the working "
+            "directory) — witness tier inert this run"
+            % PRIMARY_REGISTRY_FILE)
+    _PRIMARY_REGISTRY = reg
+    return reg
+
+
+def primary_entry(key, symbol):
+    """The registry entry for an instrument, or None. The
+    registry grows one entry per instrument as gaps appear."""
+    reg = load_primary_sources()
+    return reg.get(key) or reg.get(symbol)
+
+
+def _primary_browser_only(entry):
+    """True when the entry has source(s) but none a script can
+    poll — the escalation case."""
+    srcs = (entry or {}).get("sources") or []
+    return bool(srcs) and not any(
+        (s.get("access") or {}).get("mode") == "script-pollable"
+        for s in srcs)
+
+
+def _primary_first_url(entry):
+    srcs = (entry or {}).get("sources") or []
+    return srcs[0].get("url") if srcs else None
+
+
+def _primary_csv_history(url):
+    """{iso_date: [iso_date, o, h, l, c, v]} from a CSV history
+    in the Date,Open,High,Low,Close,Volume shape (the shape
+    sponsor/IR history downloads publish). Raises on any bad
+    answer — treated as unreachable, never as empty history.
+    Same parsing conventions as the Stooq reader."""
+    resp = requests.get(url, headers=HEADERS, timeout=30)
+    resp.raise_for_status()
+    text = resp.text or ""
+    head = text.split("\n", 1)[0]
+    if "Date" not in head or "Close" not in head:
+        raise ValueError("primary source answered a non-CSV "
+                         "body")
+    out = {}
+    for row in csv.DictReader(io.StringIO(text)):
+        try:
+            d = (row.get("Date") or "").strip()
+            close = float(row.get("Close") or "")
+            if not d or close <= 0:
+                continue
+
+            def _f(name):
+                v = row.get(name)
+                return float(v) if v not in (None, "", "null") \
+                    else close
+
+            vol = row.get("Volume")
+            out[d] = [d, round(_f("Open"), 4),
+                      round(_f("High"), 4), round(_f("Low"), 4),
+                      round(close, 4),
+                      int(float(vol)) if vol not in (None, "",
+                                                    "null") else 0]
+        except (ValueError, TypeError):
+            continue
+    if not out:
+        raise ValueError("primary source returned no bars")
+    return out
+
+
+def fetch_primary_bars(key, symbol, entry):
+    """{iso_date: bar} from the instrument's script-pollable
+    primary source, or None when no source can be polled from
+    here: browser-only entries, an adapter this build does not
+    carry, or a fetch that failed (unreachable — never an
+    empty history). Adapters are keyed by the registry entry's
+    access.adapter; an entry whose endpoint the browser
+    investigation has not yet identified stays browser-only
+    and escalates instead (see failover_fill /
+    primary_weekly_fill)."""
+    for src in (entry or {}).get("sources") or []:
+        acc = src.get("access") or {}
+        if acc.get("mode") != "script-pollable":
+            continue
+        url = (acc.get("endpoint") or src.get("url") or "")
+        url = url.replace("{symbol}", symbol)
+        try:
+            if acc.get("adapter") == "csv-history":
+                return _primary_csv_history(url)
+        except Exception:
+            continue
+    return None
+
+
+def _aggregate_week(bars_by_date, friday_iso):
+    """One weekly bar [friday, o, h, l, c, v] aggregated from
+    daily-shaped bars whose week (by week_friday) is the given
+    Friday, or None when the week has no bars. A source that
+    serves weekly bars directly contributes its single bar for
+    the week unchanged in shape: open of the first day, max
+    high, min low, close of the last day, summed volume — the
+    construction Yahoo's own weekly bars carry."""
+    days = sorted(d for d in bars_by_date
+                  if week_friday(date.fromisoformat(d))
+                  .isoformat() == friday_iso)
+    if not days:
+        return None
+    rows = [bars_by_date[d] for d in days]
+    return [friday_iso, rows[0][1],
+            max(r[2] for r in rows), min(r[3] for r in rows),
+            rows[-1][4], int(sum(r[5] for r in rows))]
+
+
+def primary_weekly_fill(key, symbol, bars, through_iso):
+    """Primary-source tier for a truncated weekly series.
+
+    A weekly series Yahoo truncates (SNDK's post-split weeks)
+    skips no week internally, so the date guard cannot see it:
+    the series simply stops early and the file publishes
+    around it. For every completed Friday the series is
+    missing, the tier consults the issuer's own source before
+    the series may be declared stuck: a pollable source's week
+    is admitted only when an independent aggregation of
+    Nasdaq's daily bars for the same week agrees with its
+    close within 0.5% — the equity admission tolerance,
+    unchanged. A browser-only source, an unanswering source,
+    or no registered source at all is logged by name with the
+    missing weeks, the same day. Returns (bars, filled)."""
+    if not bars or bars[-1][0] >= through_iso:
+        return bars, []
+    have = {b[0] for b in bars}
+    missing = []
+    fri = week_friday(date.fromisoformat(bars[-1][0])) \
+        + timedelta(days=7)
+    while fri.isoformat() <= through_iso:
+        if fri.isoformat() not in have:
+            missing.append(fri.isoformat())
+        fri += timedelta(days=7)
+    if not missing:
+        return bars, []
+    entry = primary_entry(key, symbol)
+    label = (entry or {}).get("label") \
+        or (entry or {}).get("issuer") or key
+    if entry is None:
+        log("  PRIMARY %s weekly: series ends %s — missing "
+            "completed week(s) %s and no primary source is "
+            "registered for it; the gap stands until one is "
+            "(registry: %s)"
+            % (key, bars[-1][0], ", ".join(missing),
+               PRIMARY_REGISTRY_FILE))
+        return bars, []
+    pbars = fetch_primary_bars(key, symbol, entry)
+    if not pbars:
+        if _primary_browser_only(entry):
+            log("  PRIMARY-SOURCE ESCALATION %s weekly: "
+                "primary source browser-only — needs a live "
+                "read (%s; %s; missing week(s): %s)"
+                % (key, label, _primary_first_url(entry),
+                   ", ".join(missing)))
+        else:
+            log("  PRIMARY %s weekly: primary source (%s) did "
+                "not answer — missing week(s) %s stand for "
+                "the guard to judge"
+                % (key, label, ", ".join(missing)))
+        return bars, []
+    log("  PRIMARY %s weekly: %s polled — %d bars on hand "
+        "for missing week(s) %s"
+        % (key, label, len(pbars), ", ".join(missing)))
+    merged = {b[0]: b for b in bars}
+    filled = []
+    for friday in missing:
+        cand = _aggregate_week(pbars, friday)
+        if cand is None:
+            log("  PRIMARY %s weekly %s: the primary source "
+                "has no bar for the week — unfilled"
+                % (key, friday))
+            continue
+        try:
+            ref = _nasdaq_cached(
+                symbol,
+                (date.fromisoformat(friday)
+                 - timedelta(days=7)).isoformat(), friday)
+        except Exception:
+            ref = {}
+        wit = _aggregate_week(ref, friday)
+        if wit and _close_agrees(cand[4], wit[4], 0.005):
+            merged[friday] = cand
+            filled.append(friday)
+            WEEKLY_FILLS.append({
+                "key": key, "date": friday, "cadence": "weekly",
+                "source": "%s (issuer primary source)" % label,
+                "check": "Nasdaq daily aggregation close "
+                         "agreement (0.5%)",
+                "close": cand[4]})
+            log("  FILL %s weekly %s: close %.4f from %s "
+                "(cross-check: Nasdaq daily aggregation close "
+                "agreement (0.5%%))"
+                % (key, friday, cand[4], label))
+        else:
+            log("  PRIMARY %s weekly %s: primary close %.4f "
+                "not admitted — %s"
+                % (key, friday, cand[4],
+                   "Nasdaq aggregation close %.4f disagrees"
+                   % wit[4] if wit else
+                   "no Nasdaq witness for the week"))
+    return [merged[k] for k in sorted(merged)], filled
+
+
 def failover_fill(key, symbol, bars, want_dates, first_iso,
                   last_iso, replace=False):
     """Fill missing daily bars from the failover sources.
@@ -1246,6 +1525,28 @@ def failover_fill(key, symbol, bars, want_dates, first_iso,
                     symbol)
             except Exception:
                 ctx["iwit"] = {}
+            # Primary-source witness tier (2026-12-01): the
+            # issuer's own published source, consulted before
+            # the series can be declared stuck. A pollable
+            # source joins the witness set; a browser-only
+            # source is remembered so an unfilled day escalates
+            # by name below instead of sitting silent.
+            _pentry = primary_entry(key, symbol)
+            if _pentry:
+                _pbars = fetch_primary_bars(key, symbol,
+                                             _pentry)
+                if _pbars:
+                    ctx["prim"] = {d: b[4] for d, b in
+                                   _pbars.items()}
+                    ctx["prim_label"] = _pentry.get("label") \
+                        or _pentry.get("issuer") \
+                        or "primary source"
+                    log("  PRIMARY %s: %s polled — %d bars "
+                        "on hand as witness"
+                        % (key, ctx["prim_label"],
+                           len(_pbars)))
+                elif _primary_browser_only(_pentry):
+                    ctx["prim_entry"] = _pentry
         else:
             if key == "IXIC":
                 try:
@@ -1269,9 +1570,15 @@ def failover_fill(key, symbol, bars, want_dates, first_iso,
         if bar is not None:
             merged[day] = bar
             filled.append(day)
-            FILLS.append({"key": key, "date": day,
-                          "source": source, "check": check,
-                          "close": bar[4]})
+            # The same hole can be filled twice in one run
+            # (the in-loop fill and the post-loop pass walk
+            # overlapping series states); the provenance map
+            # names each filled bar once.
+            if not any(f["key"] == key and f["date"] == day
+                       for f in FILLS):
+                FILLS.append({"key": key, "date": day,
+                              "source": source, "check": check,
+                              "close": bar[4]})
             log("  FILL %s %s: close %.4f from %s "
                 "(cross-check: %s)"
                 % (key, day, bar[4], source, check))
@@ -1283,6 +1590,14 @@ def failover_fill(key, symbol, bars, want_dates, first_iso,
         log("  UNFILLED %s: %d day(s): %s%s"
             % (key, len(unfilled), shown,
                " …" if len(unfilled) > 4 else ""))
+    if unfilled and ctx.get("prim_entry"):
+        _pe = ctx["prim_entry"]
+        log("  PRIMARY-SOURCE ESCALATION %s: primary source "
+            "browser-only — needs a live read (%s; %s; "
+            "unfilled: %s)"
+            % (key, _pe.get("label") or _pe.get("issuer")
+               or key, _primary_first_url(_pe),
+               ", ".join(d for d, _r in unfilled[:4])))
     return [merged[k] for k in sorted(merged)], filled, \
         [d for d, _r in unfilled]
 
@@ -3431,6 +3746,57 @@ def main():
         log("NO DATA for %s — leaving the previous %s untouched."
             % (", ".join(missing), out_path))
         return 1
+
+    # ---- Primary-source weekly pass (2026-12-01) ----
+    # A weekly series Yahoo truncates (SNDK's post-split weeks)
+    # skips no week internally, so the date guard below cannot
+    # see it: the series simply stops early and the file would
+    # publish around it. Before the guards run, any series
+    # ending before the run's completed Friday gets the
+    # primary-source tier (primary_weekly_fill): the issuer's
+    # own source may fill the missing completed weeks under
+    # the same two-source admission as every other fill, and a
+    # browser-only source escalates by name in this log the
+    # same day. Series kept whole from the previous file are
+    # left verbatim, exactly as in the daily failover pass —
+    # filling them would mix two runs' data.
+    for key, symbol, name in ALL_INSTRUMENTS:
+        if key in kept_old:
+            continue
+        entry = series.get(key)
+        if not entry or not entry.get("bars"):
+            continue
+        new_bars, w_filled = primary_weekly_fill(
+            key, symbol, entry["bars"], through.isoformat())
+        if w_filled:
+            entry["bars"] = new_bars
+            # P/E realign, mirroring the daily failover pass:
+            # recompute from the refilled bars; carry the
+            # previous array only when it aligns with the
+            # refilled prefix, else drop it.
+            try:
+                pe = pe_for(key, symbol, new_bars)
+            except Exception as exc:
+                log("  P/E FAILED for %s after primary weekly "
+                    "fill (%s)" % (key, exc))
+                pe = None
+            if pe is None and key in previous:
+                prev = previous[key]
+                prev_bars = prev.get("bars") or []
+                prev_pe = prev.get("pe")
+                if prev_pe and len(prev_pe) == len(prev_bars) \
+                        and [b[0] for b in prev_bars] == \
+                        [b[0] for b in new_bars[:len(prev_bars)]]:
+                    pe = list(prev_pe) + [None] * (
+                        len(new_bars) - len(prev_pe))
+                    log("  P/E carried over from the previous "
+                        "file for %s" % key)
+            if pe is not None:
+                entry["pe"] = pe
+            elif "pe" in entry:
+                del entry["pe"]
+            log("  PRIMARY: %s weekly filled %d week(s) (%s)"
+                % (key, len(w_filled), ", ".join(w_filled)))
 
     last_dates = [s["bars"][-1][0] for s in series.values() if s.get("bars")]
     output = {
