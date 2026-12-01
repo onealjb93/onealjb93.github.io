@@ -1,0 +1,114 @@
+# Alert shadow — Combined email (audit + The Wire combiner, 11:00 + 12:45 ET)
+# Part of the send-path failover (Johnny, 2026-12-01): GitHub Actions
+# runs the alert chain in SHADOW — the scripts compose exactly as a
+# live run would, the Buttondown shim (alert-chain/custom-connectors/
+# custom.buttondown/bin/buttondown.py) records every would-be send to
+# a log instead of sending, and post-run state is uploaded as a run
+# artifact, never committed. The local systemd timers remain the only
+# live senders until the written cutover is executed.
+# Schedules mirror the local timers (America/New_York). GitHub cron
+# is UTC-only and DST-blind, so each ET slot is listed at both its
+# EST (UTC-5) and EDT (UTC-4) hours and the slot guard runs the chain
+# only when the current ET time matches one of this workflow's slots.
+name: Alert shadow — Combined
+
+on:
+  schedule:
+    - cron: '0 15,16 * * *' # 11:00 ET
+    - cron: '45 16,17 * * *' # 12:45 ET
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alert-shadow-combined
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: America/New_York
+      RUN_CHAIN: "true"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: ET slot guard (scheduled runs only)
+        if: github.event_name == 'schedule'
+        run: |
+          now=$(TZ=America/New_York date +%H:%M)
+          h=$((10#$(echo "$now" | cut -d: -f1))); m=$((10#$(echo "$now" | cut -d: -f2)))
+          mins=$((h * 60 + m)); ok=0
+          for slot in 11:00 12:45; do
+            sh=$((10#$(echo "$slot" | cut -d: -f1))); sm=$((10#$(echo "$slot" | cut -d: -f2)))
+            s=$((sh * 60 + sm))
+            if [ $mins -ge $((s - 5)) ] && [ $mins -lt $((s + 40)) ]; then ok=1; fi
+          done
+          if [ $ok -eq 0 ]; then
+            echo "Not one of this workflow's ET slots (now $now ET) — standing down."
+            echo "RUN_CHAIN=false" >> "$GITHUB_ENV"
+          else
+            echo "ET slot match (now $now ET) — running the chain."
+          fi
+
+      - name: Recreate the local layout (symlinks into alert-chain/)
+        if: env.RUN_CHAIN == 'true'
+        run: |
+          sudo mkdir -p /home/hatch/workspace/custom-connectors
+          sudo ln -s "$GITHUB_WORKSPACE/alert-chain/buttondown-build" /home/hatch/workspace/buttondown-build
+          sudo ln -s "$GITHUB_WORKSPACE/alert-chain/finance-alert-build" /home/hatch/workspace/finance-alert-build
+          sudo ln -s "$GITHUB_WORKSPACE/alert-chain/politicians-alerts" /home/hatch/workspace/politicians-alerts
+          sudo ln -s "$GITHUB_WORKSPACE/alert-chain/insiders-alert-build" /home/hatch/workspace/insiders-alert-build
+          sudo ln -s "$GITHUB_WORKSPACE/alert-chain/combined-alert-build" /home/hatch/workspace/combined-alert-build
+          sudo ln -s "$GITHUB_WORKSPACE/alert-chain/alert-accuracy-audit" /home/hatch/workspace/alert-accuracy-audit
+          sudo ln -s "$GITHUB_WORKSPACE/alert-chain/custom-connectors/custom.buttondown" /home/hatch/workspace/custom-connectors/custom.buttondown
+          mkdir -p alert-chain/combined-alert-build/outbox alert-chain/combined-alert-build/ledger alert-chain/combined-alert-build/shadow alert-chain/combined-alert-build/runs artifacts
+
+      - name: Set up Python
+        if: env.RUN_CHAIN == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        if: env.RUN_CHAIN == 'true'
+        run: pip install pillow
+
+      - name: Accuracy audit (verdict recorded; enforcement stays with the guard layer)
+        if: env.RUN_CHAIN == 'true'
+        continue-on-error: true
+        run: |
+          set +e
+          python3 alert-chain/alert-accuracy-audit/audit.py 2>&1 | tee artifacts/audit.log
+          echo "audit exit code: $?" >> artifacts/audit.log
+
+      - name: Run the combined email (shadow mode — compositions only, nothing sent)
+        if: env.RUN_CHAIN == 'true'
+        env:
+          BUTTONDOWN_API_KEY: ${{{{ secrets.BUTTONDOWN_API_KEY }}}}
+          BUTTONDOWN_SHIM_MODE: shadow
+          BUTTONDOWN_SHIM_LOG: ${{{{ github.workspace }}}}/artifacts/buttondown-shadow-log.jsonl
+        run: |
+          python3 /home/hatch/workspace/combined-alert-build/work/combined_alert.py 2>&1 | tee artifacts/run.log
+          echo "--- shadow compositions ---"
+          for f in alert-chain/combined-alert-build/shadow/*/sub_*.json; do
+            [ -f "$f" ] && python3 -c "import json,sys; d=json.load(open('$f')); print(d['subscriber'], '|', d['subject'])"
+          done
+
+      - name: Upload shadow artifacts
+        if: always() && env.RUN_CHAIN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: alert-shadow-combined-${{ github.run_id }}
+          path: |
+            artifacts/
+            alert-chain/combined-alert-build/outbox/
+            alert-chain/combined-alert-build/shadow/
+            alert-chain/combined-alert-build/runs/
+            alert-chain/combined-alert-build/ledger/
+            alert-chain/alert-accuracy-audit/verdict-latest.json
+            alert-chain/alert-accuracy-audit/verdicts/
+          if-no-files-found: warn
