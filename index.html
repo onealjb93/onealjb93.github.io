@@ -11572,10 +11572,21 @@ window.BTC_FINE = (function () {
             document.documentElement.classList.add('btc-fs-lock');
             sync(); redraw();
         }
+        function fsRestoreScroll() {
+            // Close returns the reader to where they were
+            // (S-draft H): the snapshot either door took on
+            // entry, shared on the card element itself.
+            if (card.dataset.jboFsY == null) return;
+            var y = Number(card.dataset.jboFsY);
+            delete card.dataset.jboFsY;
+            requestAnimationFrame(function () { window.scrollTo(window.scrollX, y); });
+            setTimeout(function () { window.scrollTo(window.scrollX, y); }, 250);
+        }
         function exitFallback() {
             card.classList.remove('btc-fs-fallback');
             document.documentElement.classList.remove('btc-fs-lock');
             sync(); redraw();
+            fsRestoreScroll();
         }
         btn.addEventListener('click', function () {
             if (fallbackOn()) { exitFallback(); return; }
@@ -11584,6 +11595,7 @@ window.BTC_FINE = (function () {
                 if (exit) { exit.call(document); }
                 return;
             }
+            if (card.dataset.jboFsY == null) card.dataset.jboFsY = String(window.scrollY);
             var req = card.requestFullscreen || card.webkitRequestFullscreen;
             if (req) {
                 try {
@@ -11592,8 +11604,8 @@ window.BTC_FINE = (function () {
                 } catch (e) { enterFallback(); }
             } else { enterFallback(); }
         });
-        document.addEventListener('fullscreenchange', function () { sync(); redraw(); });
-        document.addEventListener('webkitfullscreenchange', function () { sync(); redraw(); });
+        document.addEventListener('fullscreenchange', function () { sync(); redraw(); if (!isOn()) fsRestoreScroll(); });
+        document.addEventListener('webkitfullscreenchange', function () { sync(); redraw(); if (!isOn()) fsRestoreScroll(); });
         window.addEventListener('orientationchange', function () { if (isOn()) { redraw(); } });
         document.addEventListener('keydown', function (e) {
             if ((e.key === 'Escape' || e.key === 'Esc') && fallbackOn()) { exitFallback(); }
@@ -11662,6 +11674,7 @@ window.BTC_FINE = (function () {
             document.dispatchEvent(new Event('fullscreenchange'));
         }
         function enter() {
+            if (card.dataset.jboFsY == null) card.dataset.jboFsY = String(window.scrollY);
             var req = card.requestFullscreen || card.webkitRequestFullscreen;
             if (req) {
                 try {

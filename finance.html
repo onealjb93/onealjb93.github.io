@@ -10247,11 +10247,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     if (document.fullscreenElement) document.exitFullscreen();
                     else exitFallback();
                 } else if (sec.requestFullscreen) {
+                    savedY = window.scrollY || 0;
                     sec.requestFullscreen().then(function () { sync(true); }, enterFallback);
                 } else enterFallback();
             });
             document.addEventListener("fullscreenchange", function () {
-                if (!document.fullscreenElement && on && !sec.classList.contains("sig-fs")) sync(false);
+                if (!document.fullscreenElement && on && !sec.classList.contains("sig-fs")) {
+                    sync(false);
+                    // Close returns the reader to where they were
+                    // (S-draft H) — the fallback path already
+                    // restores savedY; the native path now does too.
+                    var y = savedY;
+                    requestAnimationFrame(function () { window.scrollTo(0, y); });
+                    setTimeout(function () { window.scrollTo(0, y); }, 250);
+                }
                 if (document.fullscreenElement === sec) sync(true);
             });
             document.addEventListener("keydown", function (e) {
@@ -12481,10 +12490,17 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         // The forming point for a view, or null. The window must
         // reach the series' right edge; on the daily view the
-        // forming date must still be unpublished; on an intraday
-        // or fine view the last published bar must belong to the
-        // forming day itself — the point extends a live session,
-        // never a stale one.
+        // forming date must still be unpublished. On an intraday
+        // or fine view the point rides the same extra slot
+        // whatever the last published bar's date (endpoint
+        // identity, 2026-12-01: a span switch may change the
+        // granularity, never the newest point — when the page
+        // holds a fresher price, every span ends on it; the old
+        // rule refused the point unless the rung's last bar was
+        // already today's, so a stale record left the short
+        // spans days behind the long ones with no marker). The
+        // one refusal left: a record somehow ahead of the
+        // quote's own day never draws backwards.
         function tailForView(v) {
             var f = tailCurrent();
             if (!f || !v || !v.s || !v.s.bars || !v.s.bars.length) return null;
@@ -12493,7 +12509,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (v.intra || v.fine) {
                 var lb = v.s.bars[lastI];
                 var lec = (typeof lb[0] === "number") ? etClock(lb[0]) : null;
-                if (!lec || lec.date !== f.dateISO) return null;
+                if (lec && lec.date > f.dateISO) return null;
                 return { price: f.price, hi: f.price, lo: f.price, dateISO: f.dateISO, qt: f.qt };
             }
             var lastDate = v.s.bars[lastI][0];
@@ -16856,6 +16872,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var fsSection = document.getElementById("chart");
         var fsFallback = false;
         var fsSaved = null;
+        var fsScrollY = null;
         function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
         function syncFsButtons(on) {
             if (fsTitleBtn) {
@@ -16869,6 +16886,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (on === fsOn) { syncFsButtons(on); return; }
             fsOn = on;
             syncFsButtons(on);
+            if (!on && fsScrollY != null) {
+                // Close returns the reader to where they were
+                // (S-draft H): the snapshot taken on entry, put
+                // back once the exit layout settles — and again
+                // a beat later, the wrap-restore discipline, in
+                // case a late reflow moved the page.
+                var y = fsScrollY; fsScrollY = null;
+                requestAnimationFrame(function () { window.scrollTo(window.scrollX, y); });
+                setTimeout(function () { window.scrollTo(window.scrollX, y); }, 250);
+            }
             window.dispatchEvent(new Event("resize"));
         }
         function enterFsFallback() {
@@ -16914,6 +16941,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var toggle = document.querySelector('.section-toggle[data-section="chart"]');
                 if (toggle) toggle.click();
             }
+            if (fsScrollY == null) fsScrollY = window.scrollY;
             var req = fsSection.requestFullscreen || fsSection.webkitRequestFullscreen;
             if (req) {
                 try {
@@ -20411,6 +20439,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var fsOn = false;
         var fsFallback = false;
         var fsSaved = null;
+        var fsScrollY = null;
         function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
         function syncFsButton(on) {
             fsBtn.setAttribute("aria-pressed", on ? "true" : "false");
@@ -20422,6 +20451,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (on === fsOn) { syncFsButton(on); return; }
             fsOn = on;
             syncFsButton(on);
+            if (!on && fsScrollY != null) {
+                // Close returns the reader to where they were
+                // (S-draft H) — same restore as the chart's.
+                var y = fsScrollY; fsScrollY = null;
+                requestAnimationFrame(function () { window.scrollTo(window.scrollX, y); });
+                setTimeout(function () { window.scrollTo(window.scrollX, y); }, 250);
+            }
             window.dispatchEvent(new Event("resize"));
         }
         function enterFsFallback() {
@@ -20457,6 +20493,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         function toggleFs() {
             if (fsOn) { exitFs(); return; }
+            if (fsScrollY == null) fsScrollY = window.scrollY;
             var body = document.getElementById("stockreview-body");
             if (body && body.hidden) {
                 var toggle = document.querySelector('.section-toggle[data-section="stockreview"]');
