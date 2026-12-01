@@ -65,6 +65,7 @@ file is read from ./finance-chart-daily.json (the repo checkout).
 """
 
 import json
+import math
 import os
 import re
 import sys
@@ -200,6 +201,64 @@ def midpoint(lo, hi):
     return (float(lo) + float(hi)) / 2.0
 
 
+# --- ticker hygiene (2026-12-01) ---------------------------------------
+# A missing ticker in the ZipLime feed is a pandas NaN, and NaN is
+# truthy: str(nan) -> "NAN" sailed past the old exclusion set and was
+# published as if it were a real symbol, grouping unrelated companies
+# into one fake ticker (and one fake cluster). Two defences, applied
+# in both loaders of both builder copies:
+#   1. RESOLVE: a row whose ticker is missing is looked up by its
+#      asset name in the feed's own (asset name -> ticker) book,
+#      harvested from the same dataset; a name resolves only when the
+#      book maps it to exactly one ticker.
+#   2. GUARD: whatever is still missing after resolution is excluded
+#      as no_ticker, and the cleaned-ticker test treats every
+#      stringified missing value ("NAN", "<NA>", "NONE", ...) as
+#      missing. main() additionally asserts no such value can appear
+#      in the written file.
+NO_TICKER_STRINGS = {"", "--", "N/A", "NONE", "NAN", "NULL", "<NA>", "NAT"}
+
+_NAME_SUFFIXES = re.compile(r"\b(INC|CORP|CORPORATION|CO|COMPANY|LTD|LIMITED|PLC|THE|"
+                            r"COMMON STOCK|COMMON|STOCK|SHARES|CL A|CL B|CLASS A|CLASS B|CLASS C|"
+                            r"CMN|NEW|HOLDINGS|HOLDING|GROUP|INTERNATIONAL|INTL)\b")
+
+
+def _norm_asset_name(name):
+    s = re.sub(r"[^A-Z0-9 ]", " ", (name or "").upper())
+    s = _NAME_SUFFIXES.sub(" ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def clean_ticker(raw):
+    """The row's ticker, or "" when the source carries none. A real
+    NaN check first (float NaN is truthy and stringifies to 'NAN'),
+    then every stringified missing form is rejected."""
+    if raw is None:
+        return ""
+    if isinstance(raw, float) and math.isnan(raw):
+        return ""
+    s = str(raw).strip().upper()
+    return "" if s in NO_TICKER_STRINGS else s
+
+
+def feed_ticker_book(pairs):
+    """(asset name -> ticker) book from the feed's own rows: a name
+    enters only when every row that names it agrees on one ticker."""
+    by_name = defaultdict(set)
+    for name, raw_ticker in pairs:
+        ticker = clean_ticker(raw_ticker)
+        if ticker and isinstance(name, str) and name.strip():
+            by_name[_norm_asset_name(name)].add(ticker)
+    return {k: next(iter(v)) for k, v in by_name.items() if len(v) == 1}
+
+
+def resolve_ticker(book, asset_name, stats):
+    ticker = book.get(_norm_asset_name(asset_name)) if isinstance(asset_name, str) else None
+    if ticker:
+        stats["ticker_resolved"] += 1
+    return ticker or ""
+
+
 # ---------------------------------------------------------------- feeds
 
 def load_ziplime(path_or_bytes, chamber):
@@ -213,7 +272,10 @@ def load_ziplime(path_or_bytes, chamber):
     rows = []
     stats = Counter()
     doc_stats = defaultdict(Counter)
-    for rec in df.to_dict("records"):
+    records = df.to_dict("records")
+    book = feed_ticker_book((rec.get("asset_name"), rec.get("ticker")) for rec in records
+                            if str(rec.get("source_form")) == "ptr")
+    for rec in records:
         stats["seen"] += 1
         doc_url = str(rec.get("report_url") or "")
         ds = doc_stats[doc_url]
@@ -241,8 +303,10 @@ def load_ziplime(path_or_bytes, chamber):
             stats["not_stock"] += 1
             ds["not_stock"] += 1
             continue
-        ticker = str(rec.get("ticker") or "").strip().upper()
-        if not ticker or ticker in ("--", "N/A", "NONE"):
+        ticker = clean_ticker(rec.get("ticker"))
+        if not ticker:
+            ticker = resolve_ticker(book, rec.get("asset_name"), stats)
+        if not ticker:
             stats["no_ticker"] += 1
             ds["no_ticker"] += 1
             continue
@@ -307,6 +371,7 @@ def load_house_fallback(raw_json, legis_by_name):
     rows = []
     stats = Counter()
     doc_stats = defaultdict(Counter)
+    book = feed_ticker_book((rec.get("asset_description"), rec.get("ticker")) for rec in data)
     for rec in data:
         stats["seen"] += 1
         ds = doc_stats[str(rec.get("source_url") or "")]
@@ -323,8 +388,10 @@ def load_house_fallback(raw_json, legis_by_name):
             stats["not_stock"] += 1
             ds["not_stock"] += 1
             continue
-        ticker = str(rec.get("ticker") or "").strip().upper()
-        if not ticker or ticker in ("--", "N/A"):
+        ticker = clean_ticker(rec.get("ticker"))
+        if not ticker:
+            ticker = resolve_ticker(book, rec.get("asset_description"), stats)
+        if not ticker:
             stats["no_ticker"] += 1
             ds["no_ticker"] += 1
             continue
@@ -930,6 +997,13 @@ def main():
         "curves": curves,
         "congressCurve": congress_curve,
     }
+    # Regression guard (2026-12-01): a missing-value ticker string
+    # ("NAN" and kin) in the output is a build failure, never a
+    # publishable file — see the ticker-hygiene block above.
+    bad_tickers = [r for r in out_rows if not r[1] or r[1] in NO_TICKER_STRINGS]
+    if bad_tickers:
+        fail("regression guard: %d output rows carry a missing-value ticker (first: %r) — refusing to publish"
+             % (len(bad_tickers), bad_tickers[0][1]))
     with open(OUT, "w") as f:
         json.dump(out, f, separators=(",", ":"), ensure_ascii=False)
     log("wrote %s — %d rows, %d members, as-of %s, %.0f KB" % (
