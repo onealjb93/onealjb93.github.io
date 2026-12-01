@@ -98,6 +98,42 @@
         <h1>Health & Biological Performance</h1>
         <p class="subtitle">Curated frameworks, protocols, and educational resources trusted for living long and well.</p>
     </header>
+    <!-- Search all of Health (2026-12-01): one field under the page
+         header, in the site's page-search pattern — pill field, clear
+         button, live results from the first letter. The index is built
+         from this page's own DOM by the script at the end of the body:
+         the four tiers, every tier's guidance, the overarching
+         guidance, every committee member's card, and Products &
+         Services. A result tap opens the exact place; clearing the
+         search restores the page to the state it was in before. -->
+    <style>
+        .hsearch { width: min(1104px, calc(100% - 24px)); margin: 16px auto 0; }
+        .hsearch-field { position: relative; display: block; }
+        .hsearch input[type="search"] { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0.55rem 2.2rem 0.55rem 1rem; border: 1px solid var(--border-color); border-radius: 999px; background: var(--card-bg); color: var(--text-color); font: inherit; font-size: 1rem; outline: none; }
+        .hsearch input[type="search"]::placeholder { color: var(--subtext-color); opacity: 1; }
+        .hsearch input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+        .hsearch input[type="search"]:focus { border-color: var(--feel-chip-text); box-shadow: 0 0 0 3px var(--feel-chip-bg); }
+        .hsearch-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: none; border-radius: 999px; background: transparent; color: var(--subtext-color); font-size: 1.3rem; line-height: 1; cursor: pointer; }
+        .hsearch-clear:hover { color: var(--text-color); }
+        .hsearch-results { margin-top: 8px; border: 1px solid var(--feel-panel-brd); border-radius: 22px; background: var(--feel-panel); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--feel-shadow); padding: 6px; max-height: min(62vh, 520px); overflow: auto; }
+        .hsearch-count { padding: 6px 12px 2px; font-size: 0.78rem; letter-spacing: 0.04em; color: var(--subtext-color); }
+        .hsearch-item { display: block; width: 100%; box-sizing: border-box; text-align: left; border: none; background: transparent; color: var(--text-color); font: inherit; padding: 9px 12px; border-radius: 14px; cursor: pointer; }
+        .hsearch-item:hover, .hsearch-item:focus-visible { background: var(--feel-chip-bg); outline: none; }
+        .hsearch-item-title { display: block; font-weight: 600; font-size: 0.95rem; line-height: 1.35; }
+        .hsearch-item-where { display: block; font-size: 0.78rem; color: var(--feel-chip-text); margin-top: 1px; }
+        .hsearch-item-why { display: block; font-size: 0.82rem; color: var(--subtext-color); margin-top: 2px; line-height: 1.4; }
+        .hsearch-empty { padding: 14px 12px; color: var(--subtext-color); font-size: 0.9rem; line-height: 1.55; }
+        .hsearch-mark { animation: hsearchMark 2.6s ease-out 1; border-radius: 14px; }
+        @keyframes hsearchMark { 0%, 60% { box-shadow: 0 0 0 3px var(--feel-chip-text); } 100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); } }
+        @media (prefers-reduced-motion: reduce) { .hsearch-mark { animation-duration: 0.9s; } }
+    </style>
+    <div class="hsearch" id="healthSearch">
+        <span class="hsearch-field">
+            <input type="search" id="health-search" placeholder="Search all of Health" aria-label="Search all of Health" autocomplete="off" aria-expanded="false" aria-controls="health-search-results">
+            <button type="button" class="hsearch-clear" id="health-search-clear" aria-label="Clear search" hidden>&times;</button>
+        </span>
+        <div class="hsearch-results" id="health-search-results" aria-label="Search results" hidden></div>
+    </div>
 
     <style>
         .experts-tier { color: var(--text-color); font-size: 1.05rem; margin: 0; padding: 1rem 0 0.5rem 0; background: var(--bg-color); box-shadow: 0 1px 0 var(--border-color); }
@@ -2107,5 +2143,409 @@
         if (count) { el.textContent = String(count); }
     })();
 </script>
+    <script>
+        // Search all of Health (2026-12-01): the index is built from
+        // this page's own DOM — the four tiers, each tier's guidance,
+        // the overarching guidance points, every committee member's
+        // card (name, what they're known for, and the card's full
+        // text), and the Products & Services boxes — so it can never
+        // drift from what the page says. Matching is word-based with
+        // one light plural rule; there is no synonym engine. The only
+        // hand-kept data is TOPICS below: a visitor's word the page
+        // doesn't use, admitted for one item only where that item's
+        // own content proves the connection (the probiotic rule from
+        // the Cooking search), each with its proof quoted.
+        // A result tap opens the exact place through the page's own
+        // mechanisms (the door buttons, toggleExplainer, the product
+        // Details toggles, the guidance toggle), so aria state and
+        // stored state stay exactly as a visitor's own taps would
+        // leave them. The first tap snapshots every open state;
+        // clearing the search restores that snapshot exactly.
+        (function () {
+            var input = document.getElementById('health-search');
+            var clearBtn = document.getElementById('health-search-clear');
+            var panel = document.getElementById('health-search-results');
+            if (!input || !clearBtn || !panel) return;
+
+            var TIERS = { physical: 'Physical Health', mental: 'Mental Health', spiritual: 'Spiritual Health', financial: 'Financial Health' };
+            // Probiotic → Dr. Justin Sonnenburg: his card's rule
+            // "Fermented Foods Regularly — Yogurt, kefir, kimchi,
+            // sauerkraut — in his trial, fermented foods increased
+            // microbiome diversity and lowered inflammation markers."
+            // The word "probiotic" appears nowhere on the page; the
+            // live-culture foods and their gut effect are his content.
+            // Cold plunge → Dr. Andrew Huberman (Physical): his rule
+            // "Deliberate Cold — ~11 min of cold exposure per week
+            // total, water uncomfortably cold but safe."
+            var TOPICS = {
+                sonnenburgCard: { terms: ['probiotic'], why: 'Fermented Foods Regularly' },
+                hubermanCard: { terms: ['cold plunge'], why: 'Deliberate Cold' }
+            };
+
+            function norm(s) {
+                return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+            }
+            function stem(w) { return (w.length > 3 && w.charAt(w.length - 1) === 's') ? w.slice(0, -1) : w; }
+            function wordList(s) {
+                var n = norm(s); if (!n) return [];
+                return n.split(' ').map(stem);
+            }
+            function textOf(el) {
+                if (!el) return '';
+                var parts = [];
+                var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                var n;
+                while ((n = walker.nextNode())) {
+                    var v = (n.nodeValue || '').replace(/\s+/g, ' ').trim();
+                    if (v) parts.push(v);
+                }
+                return parts.join(' ');
+            }
+
+            var index = [];
+            function addItem(it) {
+                it.order = index.length;
+                it.nameWords = wordList(it.name);
+                it.nameNorm = norm(it.name);
+                it.tagWords = wordList(it.tagline || '');
+                it.ruleWords = wordList((it.rules || []).join(' '));
+                it.whereWords = wordList(it.where);
+                it.textWords = wordList(it.text);
+                it.textNorm = norm(it.text);
+                it.topicPhrases = (it.topics || []).map(function (t) { return wordList(t); });
+                it.topicWhy = it.topicWhy || '';
+                index.push(it);
+            }
+
+            // Tiers, their guidance, and their member cards.
+            Object.keys(TIERS).forEach(function (key) {
+                var body = document.getElementById('tier-' + key);
+                var door = document.querySelector('[data-tier-btn="' + key + '"]');
+                if (!body || !door) return;
+                var lead = textOf(door.querySelector('.door-card-lead'));
+                var names = textOf(door.querySelector('.door-card-members'));
+                var desc = textOf(body.querySelector('.tier-desc'));
+                addItem({ kind: 'tier', kindLabel: 'Tier', name: TIERS[key], where: 'My Health Committee', tier: key, el: door, tagline: lead, text: lead + ' ' + names + ' ' + desc });
+                Array.prototype.forEach.call(body.querySelectorAll('.agree-block'), function (block) {
+                    var h3 = block.querySelector('h3');
+                    var name;
+                    if (h3) {
+                        var clone = h3.cloneNode(true);
+                        Array.prototype.forEach.call(clone.querySelectorAll('.tier-tag'), function (t) { t.remove(); });
+                        name = textOf(clone);
+                    } else {
+                        name = TIERS[key] + ' guidance';
+                    }
+                    addItem({ kind: 'guidance', kindLabel: 'Guidance', name: name, where: TIERS[key], tier: key, el: block, text: textOf(block), whyFrom: block });
+                });
+                Array.prototype.forEach.call(body.querySelectorAll('.explainer-wrapper'), function (wrap) {
+                    var card = wrap.querySelector('.explainer-card');
+                    var nm = wrap.querySelector('.feel-mcard-name');
+                    if (!card || !nm || !textOf(nm)) return;
+                    var ln = wrap.querySelector('.feel-mcard-line');
+                    var rules = Array.prototype.map.call(card.querySelectorAll('.rule-item strong'), function (s) { return textOf(s); });
+                    addItem({
+                        kind: 'member', kindLabel: 'Member', name: textOf(nm), where: TIERS[key], tier: key,
+                        el: wrap, card: card, tagline: textOf(ln), rules: rules,
+                        text: textOf(ln) + ' ' + textOf(card), topics: TOPICS[card.id] ? TOPICS[card.id].terms : [], topicWhy: TOPICS[card.id] ? TOPICS[card.id].why : '', whyFrom: card
+                    });
+                });
+            });
+
+            // The overarching guidance: one item per numbered point.
+            var win = document.querySelector('.agree-block.guidance-window');
+            if (win) {
+                Array.prototype.forEach.call(win.querySelectorAll('ol > li'), function (li) {
+                    if (li.parentElement && li.parentElement.parentElement !== win && !li.closest('.guidance-more')) return;
+                    var lead = li.querySelector('.g-lead');
+                    var name = lead ? textOf(lead).replace(/^\d+\.\s*/, '') : '';
+                    if (!name) return;
+                    addItem({ kind: 'guidance', kindLabel: 'Guidance', name: name, where: 'All four tiers', el: li, inMore: !!li.closest('.guidance-more'), text: textOf(li), whyFrom: li });
+                });
+            }
+
+            // Products & Services boxes (the section stays a dropdown;
+            // the search only knows what is inside it).
+            var pbody = document.getElementById('products-body');
+            if (pbody) {
+                Array.prototype.forEach.call(pbody.querySelectorAll('.resource-card'), function (card) {
+                    var h3 = card.querySelector('h3');
+                    var name = h3 ? textOf(h3).replace(/\s*↗\s*$/, '') : '';
+                    if (!name) return;
+                    addItem({ kind: 'product', kindLabel: 'Product', name: name, where: 'Products & Services', el: card, text: textOf(card) });
+                });
+            }
+
+            function tokenScore(it, t) {
+                var best = 0;
+                if (it.nameWords.indexOf(t) >= 0) best = 100;
+                else if (it.nameNorm.indexOf(t) >= 0) best = 85;
+                if (best < 66 && it.ruleWords.indexOf(t) >= 0) best = 66;
+                if (best < 60 && it.tagWords.indexOf(t) >= 0) best = 60;
+                if (best < 30 && it.textWords.indexOf(t) >= 0) best = 30;
+                if (best < 25 && it.whereWords.indexOf(t) >= 0) best = 25;
+                return best;
+            }
+            function topicHit(it, qtokens) {
+                for (var i = 0; i < it.topicPhrases.length; i++) {
+                    var ph = it.topicPhrases[i], all = true;
+                    for (var j = 0; j < ph.length; j++) if (qtokens.indexOf(ph[j]) < 0) { all = false; break; }
+                    if (all) return true;
+                }
+                return false;
+            }
+            function snippet(text, qtokens) {
+                var parts = (text || '').split(/(?<=[.!?])\s+/);
+                for (var i = 0; i < parts.length; i++) {
+                    var ws = wordList(parts[i]);
+                    for (var j = 0; j < qtokens.length; j++) if (ws.indexOf(qtokens[j]) >= 0) {
+                        var s = parts[i].trim();
+                        if (s.length <= 96) return s;
+                        // Long run-on (a rule title flowing into its
+                        // body): window around the matched word itself.
+                        var low = norm(s), at = -1;
+                        for (var k = 0; k < qtokens.length; k++) { var p = low.indexOf(qtokens[k]); if (p >= 0 && (at < 0 || p < at)) at = p; }
+                        if (at < 0) at = 0;
+                        var start = 0;
+                        if (at > 48) { var back = s.lastIndexOf(' ', at - 10); if (back > at - 56) start = back + 1; }
+                        var out = s.slice(start, start + 93).trim().replace(/[.,;:]$/, '');
+                        return (start > 0 ? '…' : '') + out + '…';
+                    }
+                }
+                return '';
+            }
+            function whyLine(it, qtokens) {
+                if (it.rules) {
+                    for (var i = 0; i < it.rules.length; i++) {
+                        var ws = wordList(it.rules[i]);
+                        for (var j = 0; j < qtokens.length; j++) if (ws.indexOf(qtokens[j]) >= 0) return it.rules[i];
+                    }
+                }
+                if (it.kind === 'tier') return it.tagline || '';
+                return snippet(it.text, qtokens);
+            }
+            function run(query) {
+                var qtokens = wordList(query);
+                if (!qtokens.length) return [];
+                var qphrase = norm(query);
+                var out = [];
+                index.forEach(function (it) {
+                    var total = 0, ok = true, viaTopic = false;
+                    for (var i = 0; i < qtokens.length; i++) {
+                        var s = tokenScore(it, qtokens[i]);
+                        if (s === 0) { ok = false; break; }
+                        total += s;
+                    }
+                    if (!ok && topicHit(it, qtokens)) { ok = true; viaTopic = true; total = 55 * qtokens.length; }
+                    if (!ok) return;
+                    if (qphrase.length > 2 && it.nameNorm.indexOf(qphrase) >= 0) total += 120;
+                    else if (qphrase.length > 2 && it.textNorm.indexOf(qphrase) >= 0) total += 35;
+                    out.push({ it: it, score: total, why: viaTopic ? (it.topicWhy || whyLine(it, qtokens)) : whyLine(it, qtokens) });
+                });
+                out.sort(function (a, b) { return (b.score - a.score) || (a.it.order - b.it.order); });
+                return out.slice(0, 12);
+            }
+
+            // --- open-state snapshot / restore ---------------------
+            var snap = null;
+            function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+            function lsSet(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+            function snapshot() {
+                if (snap) return;
+                snap = { tiers: {}, cards: {}, products: false, prodCards: [], guidance: false, scrollY: window.pageYOffset, lsTiers: lsGet('health-tiers-v1'), lsProducts: lsGet('health-products-v1') };
+                Object.keys(TIERS).forEach(function (k) { var b = document.getElementById('tier-' + k); snap.tiers[k] = !!(b && !b.hidden); });
+                Array.prototype.forEach.call(document.querySelectorAll('.explainer-card'), function (c) { snap.cards[c.id] = c.classList.contains('active'); });
+                var pb = document.getElementById('products-body');
+                snap.products = !!(pb && !pb.hidden);
+                Array.prototype.forEach.call(document.querySelectorAll('.ps-grid .resource-card'), function (c) { snap.prodCards.push(c.classList.contains('open')); });
+                var gm = document.getElementById('guidance-more');
+                snap.guidance = !!(gm && !gm.hidden);
+            }
+            function setTierDirect(name, open) {
+                var body = document.getElementById('tier-' + name);
+                var btn = document.querySelector('[data-tier-btn="' + name + '"]');
+                if (!body || !btn) return;
+                body.hidden = !open;
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                var arrow = btn.querySelector('.tier-arrow');
+                if (arrow) arrow.textContent = open ? '▼' : '▶';
+                if (!open) Array.prototype.forEach.call(body.querySelectorAll('.explainer-card.active'), function (c) {
+                    c.classList.remove('active');
+                    var a = document.getElementById(c.id.replace('Card', 'Arrow'));
+                    if (a) a.textContent = '▶';
+                });
+            }
+            function setCardDirect(card, active) {
+                if (card.classList.contains('active') === active) return;
+                card.classList.toggle('active', active);
+                var a = document.getElementById(card.id.replace('Card', 'Arrow'));
+                if (a) a.textContent = active ? '▼' : '▶';
+            }
+            function setProductCardDirect(card, open) {
+                if (card.classList.contains('open') === open) return;
+                card.classList.toggle('open', open);
+                var t = card.querySelector('.ps-toggle');
+                if (t) {
+                    t.setAttribute('aria-expanded', open ? 'true' : 'false');
+                    var a = t.querySelector('.ps-arrow');
+                    if (a) a.textContent = open ? '▼' : '▶';
+                }
+            }
+            function restore() {
+                if (!snap) return;
+                var s = snap; snap = null;
+                Object.keys(TIERS).forEach(function (k) { setTierDirect(k, !!s.tiers[k]); });
+                Array.prototype.forEach.call(document.querySelectorAll('.explainer-card'), function (c) { setCardDirect(c, !!s.cards[c.id]); });
+                var pb = document.getElementById('products-body');
+                var pbtn = document.querySelector('[data-products-btn]');
+                if (pb && pbtn) {
+                    pb.hidden = !s.products;
+                    pbtn.setAttribute('aria-expanded', s.products ? 'true' : 'false');
+                    var pa = pbtn.querySelector('.tier-arrow');
+                    if (pa) pa.textContent = s.products ? '▼' : '▶';
+                    if (!s.products) Array.prototype.forEach.call(pb.querySelectorAll('.resource-card.open'), function (c) { setProductCardDirect(c, false); });
+                }
+                if (s.products) Array.prototype.forEach.call(document.querySelectorAll('.ps-grid .resource-card'), function (c, i) { setProductCardDirect(c, !!s.prodCards[i]); });
+                var gm = document.getElementById('guidance-more');
+                var gbtn = document.querySelector('[data-guidance-btn]');
+                if (gm && gbtn) {
+                    gm.hidden = !s.guidance;
+                    gbtn.setAttribute('aria-expanded', s.guidance ? 'true' : 'false');
+                    var ga = gbtn.querySelector('.tier-arrow');
+                    if (ga) ga.textContent = s.guidance ? '▼' : '▶';
+                    var gl = gbtn.querySelector('.guidance-toggle-label');
+                    if (gl) gl.textContent = s.guidance ? 'Show less' : 'Read the full guidance';
+                }
+                lsSet('health-tiers-v1', s.lsTiers);
+                lsSet('health-products-v1', s.lsProducts);
+                window.scrollTo(0, s.scrollY);
+            }
+
+            // --- landing -------------------------------------------
+            var markTimer = null;
+            function mark(el) {
+                el.classList.add('hsearch-mark');
+                if (markTimer) clearTimeout(markTimer);
+                markTimer = setTimeout(function () { el.classList.remove('hsearch-mark'); }, 2700);
+            }
+            function scrollToEl(el) {
+                var stack = 112;
+                try { if (window.__healthStack) { var s = window.__healthStack(); stack = s.nav + s.pair + 14; } } catch (e) {}
+                var y = el.getBoundingClientRect().top + window.pageYOffset - stack;
+                var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                window.scrollTo({ top: Math.max(0, y), behavior: reduce ? 'auto' : 'smooth' });
+            }
+            function openTier(name) {
+                var body = document.getElementById('tier-' + name);
+                if (body && body.hidden) {
+                    var btn = document.querySelector('[data-tier-btn="' + name + '"]');
+                    if (btn) btn.click();
+                }
+            }
+            function land(it) {
+                snapshot();
+                if (it.tier) openTier(it.tier);
+                if (it.inMore) {
+                    var gm = document.getElementById('guidance-more');
+                    if (gm && gm.hidden) {
+                        var gb = document.querySelector('[data-guidance-btn]');
+                        if (gb) gb.click();
+                    }
+                }
+                if (it.kind === 'product') {
+                    var pb = document.getElementById('products-body');
+                    if (pb && pb.hidden) {
+                        var pbtn = document.querySelector('[data-products-btn]');
+                        if (pbtn) pbtn.click();
+                    }
+                    if (!it.el.classList.contains('open')) {
+                        var tg = it.el.querySelector('.ps-toggle');
+                        if (tg) tg.click();
+                    }
+                }
+                if (it.kind === 'member' && it.card && !it.card.classList.contains('active')) {
+                    if (typeof window.toggleExplainer === 'function') window.toggleExplainer(it.card.id, it.card.id.replace('Card', 'Arrow'));
+                }
+                panel.hidden = true;
+                input.setAttribute('aria-expanded', 'false');
+                var target = it.el;
+                setTimeout(function () { scrollToEl(target); mark(target); }, 40);
+                // The shared script's toggle anchor keeper (script.js)
+                // spends ~560ms after any toggle click holding that
+                // toggle still in the viewport — which cancels a deep
+                // landing scroll issued inside its window (a Products
+                // landing crosses the whole page). Re-check after it
+                // has finished and glide again if the target is not
+                // in view; the keeper cancels itself on real wheel /
+                // touch input, so a visitor's own scroll is never
+                // fought.
+                [700, 1400, 2400].forEach(function (ms) {
+                    setTimeout(function () {
+                        var r = target.getBoundingClientRect();
+                        if (r.top < 60 || r.top > window.innerHeight - 60) scrollToEl(target);
+                    }, ms);
+                });
+            }
+
+            // --- rendering -----------------------------------------
+            function closePanel() {
+                panel.hidden = true;
+                panel.innerHTML = '';
+                input.setAttribute('aria-expanded', 'false');
+            }
+            function clearSearch() {
+                input.value = '';
+                clearBtn.hidden = true;
+                closePanel();
+                restore();
+            }
+            function render() {
+                var q = input.value;
+                clearBtn.hidden = !q;
+                if (!q || !norm(q)) { closePanel(); restore(); return; }
+                var results = run(q);
+                panel.innerHTML = '';
+                if (!results.length) {
+                    var empty = document.createElement('div');
+                    empty.className = 'hsearch-empty';
+                    empty.textContent = 'Nothing on this page matches “' + q.trim() + '” — try a word like sauna, sleep, or protein, or a name like Attia.';
+                    panel.appendChild(empty);
+                } else {
+                    var count = document.createElement('div');
+                    count.className = 'hsearch-count';
+                    count.setAttribute('role', 'status');
+                    count.textContent = results.length + (results.length === 1 ? ' result' : ' results');
+                    panel.appendChild(count);
+                    results.forEach(function (r) {
+                        var b = document.createElement('button');
+                        b.type = 'button';
+                        b.className = 'hsearch-item';
+                        var t = document.createElement('span');
+                        t.className = 'hsearch-item-title';
+                        t.textContent = r.it.name;
+                        var w = document.createElement('span');
+                        w.className = 'hsearch-item-where';
+                        w.textContent = r.it.kindLabel + ' · ' + r.it.where;
+                        b.appendChild(t);
+                        b.appendChild(w);
+                        if (r.why) {
+                            var y = document.createElement('span');
+                            y.className = 'hsearch-item-why';
+                            y.textContent = r.why;
+                            b.appendChild(y);
+                        }
+                        b.addEventListener('click', function () { land(r.it); });
+                        panel.appendChild(b);
+                    });
+                }
+                panel.hidden = false;
+                input.setAttribute('aria-expanded', 'true');
+            }
+            input.addEventListener('input', render);
+            input.addEventListener('focus', function () { if (input.value && norm(input.value)) render(); });
+            input.addEventListener('keydown', function (e) { if (e.key === 'Escape') { clearSearch(); } });
+            clearBtn.addEventListener('click', function () { clearSearch(); input.focus(); });
+        })();
+    </script>
 </body>
 </html>
