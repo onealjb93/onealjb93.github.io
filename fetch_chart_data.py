@@ -153,8 +153,11 @@ days the feed happened to timestamp; (2) futures, indexes, the
 dollar and the euro gain a fill source (Stooq's daily history;
 CBOE for the VIX, FRED for the 10-year yield) where before they
 had none; (3) no filled bar ships on one source's say-so — an
-equity fill from Nasdaq must agree with Stooq's close for the
-same day (0.5%, the verify step's own ticker tolerance), a
+equity fill from Nasdaq must agree with an independent close
+for the same day (0.5%, the verify step's own ticker
+tolerance) — Yahoo's own short-window answer (the long-range
+response is the one that nulls split-restated days) or
+Stooq's close — a
 futures/index fill from Stooq must agree with its tracking ETF's
 same-day return from Nasdaq within 1.5 points (the verify step's
 own GOLD standard), the VIX and the euro must agree with FRED
@@ -995,8 +998,12 @@ def _failover_candidate(key, symbol, day, merged, ctx):
     agreement, per class:
 
       BTC        Coinbase (the exchange itself is the source)
-      US-listed  Nasdaq official history, admitted when Stooq's
-                 close agrees within 0.5% (verify's ticker tol.)
+      US-listed  Nasdaq official history, admitted when an
+                 independent close agrees within 0.5% (verify's
+                 ticker tolerance): Yahoo's own short-window
+                 answer first (the long-range response is the
+                 one that nulls split-restated days), then
+                 Stooq's close
       VIX        CBOE's own history, admitted when FRED VIXCLS
                  agrees within 1%
       TNX        FRED DGS10 x10, admitted when Stooq agrees
@@ -1021,13 +1028,25 @@ def _failover_candidate(key, symbol, day, merged, ctx):
         nas = ctx.get("nas") or {}
         if day not in nas:
             return None, "no source has the day", None
+        close = nas[day][4]
+        yahoo = ctx.get("yahoo") or {}
+        if day in yahoo and _close_agrees(close, yahoo[day][4],
+                                          0.005):
+            return nas[day], "Nasdaq official history", \
+                "Yahoo close agreement (0.5%)"
         stq = ctx.get("stq")
         if stq is not None and day in stq and \
-                _close_agrees(nas[day][4], stq[day][4], 0.005):
+                _close_agrees(close, stq[day][4], 0.005):
             return nas[day], "Nasdaq official history", \
                 "Stooq close agreement (0.5%)"
-        return None, "cross-check unavailable or disagrees " \
-            "(Stooq)", None
+        bits = ["Yahoo %s" % ("close %.4f" % yahoo[day][4]
+                              if day in yahoo else "no bar"),
+                "Stooq %s" % ("close %.4f" % stq[day][4]
+                              if stq is not None and day in stq
+                              else "unreachable" if stq is None
+                              else "no bar")]
+        return None, "cross-check failed for Nasdaq close " \
+            "%.4f: %s" % (close, "; ".join(bits)), None
     if key == "VIX":
         try:
             cboe = fetch_cboe_vix_daily()
@@ -1082,7 +1101,9 @@ def _failover_candidate(key, symbol, day, merged, ctx):
         return None, "cross-check unavailable or disagrees " \
             "(FRED NASDAQCOM / QQQ return)", None
     stq = ctx.get("stq")
-    if stq is None or day not in stq:
+    if stq is None:
+        return None, "Stooq unreachable", None
+    if day not in stq:
         return None, "no source has the day", None
     bar = stq[day]
     if key == "EURO":
@@ -1123,6 +1144,17 @@ def failover_fill(key, symbol, bars, want_dates, first_iso,
     have = {b[0] for b in bars}
     if not replace:
         wanted = [d for d in wanted if d not in have]
+    if not _is_us_listed(symbol) and symbol != "BTC-USD":
+        # Futures/index/FX legacy archive gaps (deep holes the
+        # file has always carried) are not fill targets — the
+        # guard only demands the recent window, and restating
+        # decades-old futures bars from a second aggregator is
+        # not this layer's business. Equities keep the standing
+        # behaviour: any hole the exchange can fill, it fills.
+        _clip = (date.fromisoformat(last_iso)
+                 - timedelta(days=DATE_GUARD_WINDOW_DAYS)
+                 ).isoformat()
+        wanted = [d for d in wanted if d >= _clip]
     if not wanted:
         return bars, [], []
     ctx = {"first": (date.fromisoformat(wanted[0])
@@ -1142,6 +1174,30 @@ def failover_fill(key, symbol, bars, want_dates, first_iso,
                 ctx["stq"] = fetch_stooq_daily(symbol)
             except Exception:
                 ctx["stq"] = None
+            # The cross-check's first witness is Yahoo itself,
+            # asked again over a short window: the long-range
+            # response is the one that nulls split-restated
+            # days (SNDK, 2026-12-01: the short window served
+            # every day the long one dropped, identical to
+            # Nasdaq to the share). Two independent sources
+            # agreeing is the admission rule; which of them
+            # failed to deliver the primary bar is immaterial.
+            try:
+                _p1 = int(datetime.combine(
+                    date.fromisoformat(wanted[0])
+                    - timedelta(days=20),
+                    datetime.min.time(),
+                    tzinfo=timezone.utc).timestamp())
+                _p2 = int(datetime.combine(
+                    date.fromisoformat(wanted[-1])
+                    + timedelta(days=2),
+                    datetime.min.time(),
+                    tzinfo=timezone.utc).timestamp())
+                _yb, _yh = fetch_yahoo_daily_holed(symbol,
+                                                   _p1, _p2)
+                ctx["yahoo"] = {b[0]: b for b in _yb}
+            except Exception:
+                ctx["yahoo"] = {}
         else:
             if key == "IXIC":
                 try:
@@ -1172,9 +1228,15 @@ def failover_fill(key, symbol, bars, want_dates, first_iso,
                 "(cross-check: %s)"
                 % (key, day, bar[4], source, check))
         else:
-            unfilled.append(day)
-            log("  UNFILLED %s %s: %s" % (key, day, source))
-    return [merged[k] for k in sorted(merged)], filled, unfilled
+            unfilled.append((day, source))
+    if unfilled:
+        shown = "; ".join("%s (%s)" % (d, r)
+                          for d, r in unfilled[:4])
+        log("  UNFILLED %s: %d day(s): %s%s"
+            % (key, len(unfilled), shown,
+               " …" if len(unfilled) > 4 else ""))
+    return [merged[k] for k in sorted(merged)], filled, \
+        [d for d, _r in unfilled]
 
 
 def fill_daily_holes(key, symbol, bars, hole_dates, first_iso,
