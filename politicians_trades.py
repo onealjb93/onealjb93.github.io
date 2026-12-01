@@ -40,6 +40,20 @@ Honesty rules:
   untouched — stale trades are never published dressed as fresh.
   The same if the combined trailing-12-month row count falls below
   3,000 (a truncation tripwire; the real count is ~6,700).
+- Continuity guard (2026-11-29): the mirror parses only text-layer
+  PDFs, so PTRs filed on paper (scanned, image-only) were silently
+  absent — 52 House documents and 12 Senate documents in the
+  trailing window at discovery, including 9 of one member's 12
+  PTRs; the upstream's own docs park scans in an OCR queue that has
+  never been run. Missing data is wrong data, so politicians_direct
+  now enumerates the official indexes (House Clerk FD index; Senate
+  eFD) on every run, parses any indexed document the mirror lacks
+  from the official source itself, and this builder reconciles
+  every indexed document in the window before writing: each must be
+  accounted for by served rows, by the standing exclusions with
+  counts, by a dedupe twin that is itself accounted, or by an
+  accounted superseding document. Any unexplained document FAILS
+  the run and nothing is published.
 - Superseded filings (amendments replace originals) are excluded;
   exchanges and non-stock assets are excluded and counted in the log.
 
@@ -52,10 +66,13 @@ file is read from ./finance-chart-daily.json (the repo checkout).
 
 import json
 import os
+import re
 import sys
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
+
+import politicians_direct as direct
 
 HF_HOUSE = "https://huggingface.co/datasets/ZipLime/congress-trading/resolve/main/data/trades/trades-house.parquet"
 HF_SENATE = "https://huggingface.co/datasets/ZipLime/congress-trading/resolve/main/data/trades/trades-senate.parquet"
@@ -195,13 +212,19 @@ def load_ziplime(path_or_bytes, chamber):
     df = table.to_pandas()
     rows = []
     stats = Counter()
+    doc_stats = defaultdict(Counter)
     for rec in df.to_dict("records"):
         stats["seen"] += 1
+        doc_url = str(rec.get("report_url") or "")
+        ds = doc_stats[doc_url]
         if str(rec.get("source_form")) != "ptr":
             stats["not_ptr"] += 1
+            ds["not_ptr"] += 1
             continue
         if rec.get("superseded_by") is not None and str(rec.get("superseded_by")) not in ("", "None", "nan"):
             stats["superseded"] += 1
+            ds["superseded"] += 1
+            ds["superseded_by_url"] = str(rec.get("superseded_by"))
             continue
         ttype = str(rec.get("transaction_type") or "")
         if ttype == "purchase":
@@ -212,13 +235,16 @@ def load_ziplime(path_or_bytes, chamber):
             side, partial = 1, 1
         else:
             stats["not_buy_sell"] += 1
+            ds["not_buy_sell"] += 1
             continue
         if str(rec.get("asset_category") or "") not in ("stock", "option"):
             stats["not_stock"] += 1
+            ds["not_stock"] += 1
             continue
         ticker = str(rec.get("ticker") or "").strip().upper()
         if not ticker or ticker in ("--", "N/A", "NONE"):
             stats["no_ticker"] += 1
+            ds["no_ticker"] += 1
             continue
         txn = rec.get("transaction_date")
         filed = rec.get("filing_date")
@@ -229,14 +255,17 @@ def load_ziplime(path_or_bytes, chamber):
             filed_d = date.fromisoformat(filed_s)
         except ValueError:
             stats["bad_date"] += 1
+            ds["bad_date"] += 1
             continue
         if filed_d < txn_d:
             stats["negative_lag"] += 1
+            ds["negative_lag"] += 1
             continue
         lo = rec.get("min_amount_usd")
         hi = rec.get("max_amount_usd")
         if lo is None or str(lo) == "nan":
             stats["no_amount"] += 1
+            ds["no_amount"] += 1
             continue
         lo = int(float(lo))
         hi = None if hi is None or str(hi) == "nan" else int(float(hi))
@@ -265,8 +294,9 @@ def load_ziplime(path_or_bytes, chamber):
             "owner": owner_code,
             "doc": str(rec.get("report_url") or ""),
         })
+        ds["passed"] += 1
     log("%s ZipLime: %s" % (chamber, dict(stats)))
-    return rows
+    return rows, doc_stats
 
 
 def load_house_fallback(raw_json, legis_by_name):
@@ -276,8 +306,10 @@ def load_house_fallback(raw_json, legis_by_name):
     data = json.loads(raw_json)
     rows = []
     stats = Counter()
+    doc_stats = defaultdict(Counter)
     for rec in data:
         stats["seen"] += 1
+        ds = doc_stats[str(rec.get("source_url") or "")]
         ttype = str(rec.get("type") or "")
         if ttype == "Purchase":
             side, partial = 0, 0
@@ -285,19 +317,23 @@ def load_house_fallback(raw_json, legis_by_name):
             side, partial = 1, 0
         else:
             stats["not_buy_sell"] += 1
+            ds["not_buy_sell"] += 1
             continue
         if str(rec.get("asset_type") or "") != "Stock":
             stats["not_stock"] += 1
+            ds["not_stock"] += 1
             continue
         ticker = str(rec.get("ticker") or "").strip().upper()
         if not ticker or ticker in ("--", "N/A"):
             stats["no_ticker"] += 1
+            ds["no_ticker"] += 1
             continue
         try:
             txn_d = datetime.strptime(rec["transaction_date"], "%m/%d/%Y").date()
             filed_d = datetime.strptime(rec["disclosure_date"], "%m/%d/%Y").date()
         except Exception:  # noqa: BLE001
             stats["bad_date"] += 1
+            ds["bad_date"] += 1
             continue
         amt = str(rec.get("amount") or "")
         lo = hi = None
@@ -308,6 +344,7 @@ def load_house_fallback(raw_json, legis_by_name):
             lo = int(amt.replace("$", "").replace(",", "").replace("+", "").strip())
         if lo is None:
             stats["no_amount"] += 1
+            ds["no_amount"] += 1
             continue
         name = str(rec.get("representative") or "").strip()
         district = str(rec.get("district") or "")
@@ -333,8 +370,9 @@ def load_house_fallback(raw_json, legis_by_name):
             "owner": owner_code,
             "doc": str(rec.get("source_url") or ""),
         })
+        ds["passed"] += 1
     log("House fallback (Stock Watcher): %s" % dict(stats))
-    return rows
+    return rows, doc_stats
 
 
 # ---------------------------------------------------------------- main
@@ -342,8 +380,8 @@ def load_house_fallback(raw_json, legis_by_name):
 def main():
     src = os.environ.get("POL_SRC_DIR")
     if src:
-        house_rows = load_ziplime(os.path.join(src, "house_ziplime.parquet"), "House")
-        senate_rows = load_ziplime(os.path.join(src, "senate_ziplime.parquet"), "Senate")
+        house_rows, house_doc_stats = load_ziplime(os.path.join(src, "house_ziplime.parquet"), "House")
+        senate_rows, senate_doc_stats = load_ziplime(os.path.join(src, "senate_ziplime.parquet"), "Senate")
         th_raw = open(os.path.join(src, "house_gh.json"), "rb").read()
         membership = json.load(open(os.path.join(src, "committee-membership-current.json")))
         committees = json.load(open(os.path.join(src, "committees-current.json")))
@@ -351,8 +389,8 @@ def main():
         legis_current = json.load(open(os.path.join(src, "legislators-current.json"))) if os.path.exists(os.path.join(src, "legislators-current.json")) else []
         legis_historical = []
     else:
-        house_rows = load_ziplime(fetch_bytes(HF_HOUSE), "House")
-        senate_rows = load_ziplime(fetch_bytes(HF_SENATE), "Senate")
+        house_rows, house_doc_stats = load_ziplime(fetch_bytes(HF_HOUSE), "House")
+        senate_rows, senate_doc_stats = load_ziplime(fetch_bytes(HF_SENATE), "Senate")
         th_raw = fetch_bytes(TH_HOUSE)
         membership = json.loads(fetch_bytes(LEGIS_MEMBERSHIP))
         committees = json.loads(fetch_bytes(LEGIS_COMMITTEES))
@@ -400,10 +438,72 @@ def main():
                     "party": {"Republican": "R", "Democrat": "D", "Independent": "I"}.get(party_full, ""),
                     "state": state,
                 }
-        house_rows = load_house_fallback(th_raw, legis_by_name)
+        house_rows, house_doc_stats = load_house_fallback(th_raw, legis_by_name)
         if not house_rows:
             fail("House fallback returned no usable rows")
         house_newest = max(r["filed"] for r in house_rows)
+
+    # --- official-source supplement (continuity guard, part 1) -------
+    # The mirror cannot read scanned paper filings; the official
+    # indexes can enumerate them. Parse whatever the mirror lacks
+    # from the official source itself, before anything is windowed,
+    # so those rows flow through the same dedupe and pricing as any
+    # other row. See politicians_direct and the header docstring.
+    legis_all = list(legis_current) + list(legis_historical)
+    house_index_entries, senate_index_entries = [], []
+    direct_house_acct, direct_senate_acct = {}, {}
+    guard_active = True
+    if src:
+        cache_path = os.path.join(src, "politicians_doc_cache.json")
+        hip, sip = os.path.join(src, "house_index.json"), os.path.join(src, "senate_index.json")
+        if os.path.exists(hip) and os.path.exists(sip):
+            house_index_entries = [{**e, "filed": date.fromisoformat(e["filed"])}
+                                   for e in json.load(open(hip))]
+            senate_index_entries = [{**e, "filed": date.fromisoformat(e["filed"])}
+                                    for e in json.load(open(sip))]
+        else:
+            guard_active = False
+            log("POL_SRC_DIR without index snapshots — supplement and continuity guard skipped (local mode only)")
+    else:
+        cache_path = os.environ.get("POL_CACHE") or os.path.join(
+            os.path.dirname(os.path.abspath(OUT)), "politicians_doc_cache.json")
+        try:
+            house_index_entries = direct.house_index([today.year - 1, today.year])
+            senate_index_entries = direct.senate_index(today - timedelta(days=400), today)
+        except Exception as e:  # noqa: BLE001
+            fail("official index enumeration failed (%s) — refusing to publish unreconciled data" % e)
+    cache = direct.load_cache(cache_path)
+    if guard_active:
+        def _feed_ids(doc_stats, pattern):
+            ids = set()
+            for u, c in doc_stats.items():
+                if sum(v for k, v in c.items() if k != "not_ptr" and isinstance(v, int)) <= 0:
+                    continue
+                m = re.search(pattern, u or "")
+                if m:
+                    ids.add(m.group(1).lower())
+            return ids
+
+        feed_house_docs = _feed_ids(house_doc_stats, r"/(\d+)\.pdf")
+        feed_senate_docs = _feed_ids(senate_doc_stats, r"/(?:ptr|paper)/([0-9a-f-]{36})/")
+        book = direct.TickerBook(direct.feed_name_pairs())
+        try:
+            dh_rows, direct_house_acct = direct.supplement_house(
+                [e for e in house_index_entries if e["filed"] >= today - timedelta(days=400)],
+                feed_house_docs, legis_all, book, cache,
+                {r["name"].lower() for r in house_rows},
+                cache_saver=lambda: direct.save_cache(cache, cache_path))
+            ds_rows, direct_senate_acct = direct.supplement_senate(
+                senate_index_entries, feed_senate_docs, legis_all, book, cache,
+                cache_saver=lambda: direct.save_cache(cache, cache_path))
+        except direct.DocFail as e:
+            fail("official-source supplement failed: %s" % e)
+        if dh_rows or ds_rows:
+            log("supplement: +%d House rows, +%d Senate rows from official sources"
+                % (len(dh_rows), len(ds_rows)))
+        house_rows += dh_rows
+        senate_rows += ds_rows
+        direct.save_cache(cache, cache_path)
 
     rows_all = house_rows + senate_rows
     as_of = max(r["filed"] for r in rows_all)
@@ -414,16 +514,81 @@ def main():
         fail("only %d rows in the trailing-12-month window (tripwire %d) — refusing to publish a truncated file" % (len(rows), MIN_ROWS))
 
     # --- dedupe -------------------------------------------------------
-    seen = set()
+    kept_by_key = {}
     deduped = []
+    dupe_docs = defaultdict(Counter)  # dropped row's doc -> surviving doc -> count
     for r in rows:
         key = (r["name"], r["ticker"], r["side"], r["lo"], r["hi"], r["txn"].isoformat(), r["filed"].isoformat(), r["owner"])
-        if key in seen:
+        if key in kept_by_key:
+            dupe_docs[r["doc"]][kept_by_key[key]["doc"]] += 1
             continue
-        seen.add(key)
+        kept_by_key[key] = r
         deduped.append(r)
     log("dedupe: %d -> %d rows" % (len(rows), len(deduped)))
     rows = deduped
+
+    # --- continuity guard (part 2): every indexed document accounted -
+    if guard_active:
+        def _ids_from_urls(urls, pattern):
+            out = set()
+            for u in urls:
+                m = re.search(pattern, u or "")
+                if m:
+                    out.add(m.group(1).lower())
+            return out
+
+        served_house = _ids_from_urls([r["doc"] for r in rows if r["chamber"] == "House"],
+                                      r"/(\d+)\.pdf")
+        served_senate = _ids_from_urls([r["doc"] for r in rows if r["chamber"] == "Senate"],
+                                       r"/(?:ptr|paper)/([0-9a-f-]{36})/")
+        stats_house = {}
+        for u, c in house_doc_stats.items():
+            m = re.search(r"/(\d+)\.pdf", u or "")
+            if m:
+                stats_house[m.group(1)] = c
+        stats_senate = {}
+        for u, c in senate_doc_stats.items():
+            m = re.search(r"/(?:ptr|paper)/([0-9a-f-]{36})/", u or "")
+            if m:
+                stats_senate[m.group(1).lower()] = c
+        dupes_house = defaultdict(int)
+        for u, ctr in dupe_docs.items():
+            m = re.search(r"/(\d+)\.pdf", u or "")
+            if m:
+                dupes_house[m.group(1)] += sum(ctr.values())
+        dupes_senate = defaultdict(int)
+        for u, ctr in dupe_docs.items():
+            m = re.search(r"/(?:ptr|paper)/([0-9a-f-]{36})/", u or "")
+            if m:
+                dupes_senate[m.group(1).lower()] += sum(ctr.values())
+
+        def _accounted(doc_id, served, stats, direct_acct, dupes):
+            if doc_id in served:
+                return True
+            c = direct_acct.get(doc_id) or stats.get(doc_id) or Counter()
+            if c.get("non_member"):
+                return True
+            passed = c.get("passed", 0)
+            total = sum(v for v in c.values() if isinstance(v, int))
+            if total > 0 and passed == 0:
+                return True  # every record excluded by a standing rule
+            if passed > 0 and dupes.get(doc_id, 0) >= passed:
+                return True  # every passed row survives under a twin document
+            return False
+
+        unaccounted = []
+        for e in house_index_entries:
+            if window_start <= e["filed"] <= as_of and not _accounted(
+                    e["doc"], served_house, stats_house, direct_house_acct, dupes_house):
+                unaccounted.append("H:" + e["doc"])
+        for e in senate_index_entries:
+            if window_start <= e["filed"] <= as_of and not _accounted(
+                    e["uuid"], served_senate, stats_senate, direct_senate_acct, dupes_senate):
+                unaccounted.append("S:" + e["uuid"])
+        if unaccounted:
+            fail("continuity guard: %d indexed documents unaccounted for: %s"
+                 % (len(unaccounted), ", ".join(unaccounted[:20])))
+        log("continuity guard: every indexed document in the window is accounted for")
 
     # --- committees (current members) ---------------------------------
     committee_names = {c["thomas_id"]: c["name"] for c in committees if c.get("thomas_id")}
@@ -448,10 +613,17 @@ def main():
         member_committees[bg] = sorted(set(member_committees[bg]))[:5]
 
     # --- members table --------------------------------------------------
+    # Identity is the bioguide, not the display name: the feed calls
+    # him "Rohit Khanna" and the legislators file "Ro Khanna", and
+    # keying on the name split one person into two members (66 feed
+    # rows under one, 228 supplement rows under the other) the first
+    # time the official-source supplement landed. First-seen name
+    # wins, and primary-feed rows are processed before supplement
+    # rows, so a member the feed carries keeps the feed's name.
     members = []
     member_idx = {}
     for r in rows:
-        key = (r["name"], r["chamber"])
+        key = ("bg:" + r["bioguide"]) if r["bioguide"] else (r["name"], r["chamber"])
         if key not in member_idx:
             member_idx[key] = len(members)
             members.append([
@@ -732,8 +904,8 @@ def main():
         "windowFrom": window_start.isoformat(),
         "priceThrough": price_through,
         "sources": {
-            "house": "House Clerk PTRs via ZipLime/congress-trading (primary); House Stock Watcher mirror cross-check",
-            "senate": "Senate eFD PTRs via ZipLime/congress-trading (primary)",
+            "house": "House Clerk PTRs via ZipLime/congress-trading (primary); House Stock Watcher mirror cross-check; any document the mirror lacks is parsed from the House Clerk's own PDF (politicians_direct), and every indexed document is reconciled before publishing",
+            "senate": "Senate eFD PTRs via ZipLime/congress-trading (primary); paper filings the mirror lacks are parsed from the Senate's own filing images (politicians_direct), and every indexed document is reconciled before publishing",
             "committees": "unitedstates/congress-legislators (current members)",
             "prices": "finance-chart-daily.json — this page's own price file",
         },
