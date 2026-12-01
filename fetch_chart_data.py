@@ -140,6 +140,34 @@ revises its dot; provisional bars are named in the log; and a
 previous file that cannot be read fails the run, because the
 guards and the revision check both stand on it.
 
+Failover fill (added 2026-12-01): the 2026-11-27→30 freeze proved
+the fill above was not enough. It only fired for days Yahoo
+timestamped but nulled, and it had no source at all for futures,
+indexes or FX — so one unfilled bar (SNDK 2026-11-27, whose Nasdaq
+bar had not posted yet on the night; the unfinalized 2026-11-30
+futures bars) refused the all-or-nothing commit and froze every
+series for days. Now: (1) after the build loop, a failover pass
+attempts a fill for EVERY expected trading day still missing from
+a series — the date guard's own consensus calendar, not just the
+days the feed happened to timestamp; (2) futures, indexes, the
+dollar and the euro gain a fill source (Stooq's daily history;
+CBOE for the VIX, FRED for the 10-year yield) where before they
+had none; (3) no filled bar ships on one source's say-so — an
+equity fill from Nasdaq must agree with Stooq's close for the
+same day (0.5%, the verify step's own ticker tolerance), a
+futures/index fill from Stooq must agree with its tracking ETF's
+same-day return from Nasdaq within 1.5 points (the verify step's
+own GOLD standard), the VIX and the euro must agree with FRED
+when FRED has posted the day, and a fill with no available
+cross-check does not ship — the hole stands for the guard, the
+hold classifier and the next run, exactly as before; (4) every
+fill is logged with its source and its cross-check, and the
+published file carries a "filled" map naming each filled bar's
+provenance, the same way "held" names a held series. A day the
+feed both nulled AND stubbed (duplicate timestamps, one carrying
+a provisional bar) is treated as suspect: a cross-checked fill
+replaces the stub; an unfilled stub stands and is logged.
+
 Indicator signals (added 2026-11-22): each daily series also gains
 "buy" / "sell" arrays of ISO dates — Johnny's indicator, computed
 from the daily bars, the P/E array and the VIX series in this same
@@ -198,6 +226,8 @@ history instead of asserted.
 
 import bisect
 import copy
+import csv
+import io
 import json
 import os
 import sys
@@ -714,50 +744,452 @@ def fetch_coinbase_btc_daily(first_iso, last_iso):
     return out
 
 
-def fill_daily_holes(key, symbol, bars, hole_dates, first_iso, last_iso):
-    """Fill feed-nulled daily bars from the authoritative source.
+# --- Failover sources (2026-12-01) --------------------------------
+# Stooq publishes free daily history in one CSV shape for US
+# listings (split-adjusted, the feed's own basis), futures,
+# indexes and FX. It is this pipeline's second aggregator: the
+# cross-check every Nasdaq fill must pass, and the fill source
+# for the instruments that have no exchange-official daily
+# source. CBOE publishes the VIX itself; FRED (the Federal
+# Reserve's database) publishes the 10-year par yield (DGS10),
+# the euro reference rate (DEXUSEU) and the index closes the
+# verify step already trusts. A filled bar is admitted only
+# when an independent source agrees with it (see
+# _failover_candidate); a fill with no available cross-check
+# does not ship.
+
+STOOQ_SYMBOLS = {
+    "GC=F": "gc.f", "SI=F": "si.f", "HG=F": "hg.f",
+    "CL=F": "cl.f", "BZ=F": "br.f", "NG=F": "ng.f",
+    "ZC=F": "c.f", "ZW=F": "w.f",
+    "^GSPC": "^spx", "^DJI": "^dji", "^RUT": "^rut",
+    "^VIX": "^vix", "^TNX": "^tnx", "DX-Y.NYB": "dx.f",
+    "EURUSD=X": "eurusd",
+}
+
+# The tracking ETF whose same-day return cross-checks a Stooq
+# fill — the verify step's GOLD-vs-GLD construction, generalised
+# (Nasdaq official history supplies the ETF's bars).
+RETURN_CHECK_ETF = {
+    "GOLD": "GLD", "SILVER": "SLV", "COPPER": "CPER",
+    "OIL": "USO", "BRENT": "BNO", "NATGAS": "UNG",
+    "CORN": "CORN", "WHEAT": "WEAT", "DOLLAR": "UUP",
+    "SPX": "SPY", "IXIC": "QQQ", "DOW": "DIA", "RUT": "IWM",
+}
+
+# Every bar this run filled, with its provenance:
+# {"key", "date", "source", "check", "close"}. main() publishes
+# it as the daily file's "filled" map (a clean night writes no
+# key, exactly like "held").
+FILLS = []
+
+_STOOQ_CACHE = {}
+_FRED_CACHE = {}
+_CBOE_CACHE = {}
+_NASDAQ_CACHE = {}
+
+
+def _is_us_listed(symbol):
+    return symbol.isalpha() or ("." in symbol and "=" not in symbol
+                                and "-" not in symbol
+                                and "^" not in symbol)
+
+
+def fetch_stooq_daily(symbol):
+    """Stooq daily bars for one instrument (Yahoo symbol in):
+    {iso_date: [iso_date, o, h, l, c, v]}. Raises on any failure
+    — a JavaScript challenge page, a non-CSV body, an empty
+    table — so the caller treats Stooq as unreachable, never as
+    an empty history."""
+    stooq = STOOQ_SYMBOLS.get(symbol)
+    if stooq is None:
+        if _is_us_listed(symbol):
+            stooq = symbol.lower() + ".us"
+        else:
+            raise ValueError("no Stooq symbol for %s" % symbol)
+    if stooq in _STOOQ_CACHE:
+        return _STOOQ_CACHE[stooq]
+    resp = requests.get("https://stooq.com/q/d/l/",
+                        params={"s": stooq, "i": "d"},
+                        headers=NASDAQ_HEADERS, timeout=30)
+    resp.raise_for_status()
+    text = resp.text or ""
+    if not text.startswith("Date,"):
+        raise ValueError("Stooq answered a non-CSV body for %s"
+                         % stooq)
+    out = {}
+    for row in csv.DictReader(io.StringIO(text)):
+        try:
+            d = (row.get("Date") or "").strip()
+            close = float(row.get("Close") or "")
+            if not d or close <= 0:
+                continue
+
+            def _f(name):
+                v = row.get(name)
+                return float(v) if v not in (None, "", "null") \
+                    else close
+
+            vol = row.get("Volume")
+            out[d] = [d, round(_f("Open"), 4), round(_f("High"), 4),
+                      round(_f("Low"), 4), round(close, 4),
+                      int(float(vol)) if vol not in (None, "",
+                                                    "null") else 0]
+        except (ValueError, TypeError):
+            continue
+    if not out:
+        raise ValueError("Stooq returned no bars for %s" % stooq)
+    _STOOQ_CACHE[stooq] = out
+    return out
+
+
+def fetch_fred_daily(series_id):
+    """FRED daily values {iso_date: float} (fredgraph CSV, the
+    same endpoint the verify step reads). Raises on failure."""
+    if series_id in _FRED_CACHE:
+        return _FRED_CACHE[series_id]
+    cosd = (date.today() - timedelta(days=400)).isoformat()
+    resp = requests.get(
+        "https://fred.stlouisfed.org/graph/fredgraph.csv",
+        params={"id": series_id, "cosd": cosd},
+        headers=HEADERS, timeout=30)
+    resp.raise_for_status()
+    out = {}
+    for row in csv.reader(io.StringIO(resp.text)):
+        if len(row) == 2 and row[1] not in (".", ""):
+            try:
+                out[row[0]] = float(row[1])
+            except ValueError:
+                pass
+    if not out:
+        raise ValueError("FRED returned no values for %s"
+                         % series_id)
+    _FRED_CACHE[series_id] = out
+    return out
+
+
+def fetch_cboe_vix_daily():
+    """CBOE's own VIX daily bars {iso_date: [iso, o, h, l, c, 0]}
+    — the VIX is CBOE's index and this is its publisher's
+    history (the verify step reads the same file for closes)."""
+    if "VIX" in _CBOE_CACHE:
+        return _CBOE_CACHE["VIX"]
+    resp = requests.get(
+        "https://cdn.cboe.com/api/global/us_indices/daily_prices/"
+        "VIX_History.csv", headers=HEADERS, timeout=30)
+    resp.raise_for_status()
+    rows = [r for r in csv.reader(io.StringIO(resp.text)) if r]
+    head = [c.strip().upper() for c in rows[0]]
+    idx = {name: head.index(name)
+           for name in ("OPEN", "HIGH", "LOW", "CLOSE")
+           if name in head}
+    if len(idx) < 4:
+        raise ValueError("CBOE VIX history has an unexpected "
+                         "header: %s" % head)
+    out = {}
+    for row in rows[1:]:
+        try:
+            d = datetime.strptime(row[0].strip(),
+                                  "%m/%d/%Y").date().isoformat()
+            vals = [float(row[idx[n]])
+                    for n in ("OPEN", "HIGH", "LOW", "CLOSE")]
+            if vals[3] <= 0:
+                continue
+            out[d] = [d] + [round(v, 4) for v in vals] + [0]
+        except (ValueError, IndexError):
+            continue
+    if not out:
+        raise ValueError("CBOE returned no VIX bars")
+    _CBOE_CACHE["VIX"] = out
+    return out
+
+
+def fetch_nasdaq_index_daily(symbol, first_iso, last_iso):
+    """Nasdaq's official history for one of its own indexes
+    (assetclass=index; COMP is the Nasdaq Composite):
+    {iso_date: [iso_date, o, h, l, c, v]}. Raises on failure."""
+    url = "https://api.nasdaq.com/api/quote/%s/historical" % symbol
+    resp = requests.get(
+        url,
+        params={"assetclass": "index", "fromdate": first_iso,
+                "todate": last_iso, "limit": "9999"},
+        headers=NASDAQ_HEADERS, timeout=30)
+    resp.raise_for_status()
+    data = resp.json()
+    rows = (((data or {}).get("data") or {}).get("tradesTable")
+            or {}).get("rows") or []
+    out = {}
+    for row in rows:
+        try:
+            d = datetime.strptime(row.get("date") or "",
+                                  "%m/%d/%Y").date().isoformat()
+        except ValueError:
+            continue
+        close = _nasdaq_num(row.get("close"))
+        if close is None or close <= 0:
+            continue
+        open_ = _nasdaq_num(row.get("open"))
+        high = _nasdaq_num(row.get("high"))
+        low = _nasdaq_num(row.get("low"))
+        vol = _nasdaq_num(row.get("volume"))
+        out[d] = [d,
+                  round(open_ if open_ is not None else close, 4),
+                  round(high if high is not None else close, 4),
+                  round(low if low is not None else close, 4),
+                  round(close, 4),
+                  int(vol) if vol is not None else 0]
+    if not out:
+        raise ValueError("Nasdaq index history empty for %s"
+                         % symbol)
+    return out
+
+
+def _nasdaq_cached(symbol, first_iso, last_iso):
+    """fetch_nasdaq_daily with a per-run cache — the return
+    cross-checks pull several ETF histories in one run."""
+    ck = (symbol, first_iso, last_iso)
+    if ck not in _NASDAQ_CACHE:
+        _NASDAQ_CACHE[ck] = fetch_nasdaq_daily(symbol, first_iso,
+                                               last_iso)
+    return _NASDAQ_CACHE[ck]
+
+
+def _close_agrees(a, b, tol):
+    return a > 0 and b > 0 and abs(a / b - 1) <= tol
+
+
+def _return_check(key, merged, day, fill_close, first_iso, last_iso):
+    """Cross-check a candidate fill by returns: the filled
+    series' return into `day` (from its own previous bar) must
+    track its tracking ETF's same-day return, from Nasdaq
+    official history, within 1.5 points — the verify step's
+    GOLD-vs-GLD standard. Returns a check label, or None."""
+    etf = RETURN_CHECK_ETF.get(key)
+    if not etf:
+        return None
+    prev_days = [d for d in merged if d < day]
+    if not prev_days:
+        return None
+    prev = max(prev_days)
+    own_prev = merged[prev][4]
+    if not own_prev:
+        return None
+    try:
+        ref = _nasdaq_cached(etf, first_iso, last_iso)
+    except Exception:
+        return None
+    if day not in ref or prev not in ref or not ref[prev][4]:
+        return None
+    mine_ret = fill_close / own_prev - 1
+    ref_ret = ref[day][4] / ref[prev][4] - 1
+    if abs(mine_ret - ref_ret) <= 0.015:
+        return "Nasdaq %s return agreement (1.5pt)" % etf
+    return None
+
+
+def _failover_candidate(key, symbol, day, merged, ctx):
+    """One date's failover verdict: (bar, source, check) when a
+    fill is admitted, (None, reason, None) when it is not. The
+    source order is the exchange's own history first, the second
+    aggregator second; admission always needs an independent
+    agreement, per class:
+
+      BTC        Coinbase (the exchange itself is the source)
+      US-listed  Nasdaq official history, admitted when Stooq's
+                 close agrees within 0.5% (verify's ticker tol.)
+      VIX        CBOE's own history, admitted when FRED VIXCLS
+                 agrees within 1%
+      TNX        FRED DGS10 x10, admitted when Stooq agrees
+                 within 1%
+      IXIC       Nasdaq's COMP history, admitted when FRED
+                 NASDAQCOM agrees within 0.35% or the QQQ return
+                 check passes; Stooq has no Composite, so a day
+                 COMP lacks stays unfilled
+      EURO       Stooq, admitted when FRED DEXUSEU agrees
+                 within 0.5%
+      the rest   Stooq (futures, SPX, DOW, RUT, DOLLAR),
+                 admitted when the tracking-ETF return check
+                 passes (verify's GOLD standard, 1.5 points)
+    """
+    if symbol == "BTC-USD":
+        src = ctx.get("coin") or {}
+        if day in src:
+            return src[day], "Coinbase exchange history", \
+                "the exchange itself"
+        return None, "no source has the day", None
+    if _is_us_listed(symbol):
+        nas = ctx.get("nas") or {}
+        if day not in nas:
+            return None, "no source has the day", None
+        stq = ctx.get("stq")
+        if stq is not None and day in stq and \
+                _close_agrees(nas[day][4], stq[day][4], 0.005):
+            return nas[day], "Nasdaq official history", \
+                "Stooq close agreement (0.5%)"
+        return None, "cross-check unavailable or disagrees " \
+            "(Stooq)", None
+    if key == "VIX":
+        try:
+            cboe = fetch_cboe_vix_daily()
+        except Exception:
+            cboe = {}
+        if day not in cboe:
+            return None, "no source has the day", None
+        try:
+            fred = fetch_fred_daily("VIXCLS")
+        except Exception:
+            fred = {}
+        if day in fred and _close_agrees(cboe[day][4],
+                                         fred[day], 0.01):
+            return cboe[day], "CBOE published VIX history", \
+                "FRED VIXCLS agreement (1%)"
+        return None, "cross-check unavailable or disagrees " \
+            "(FRED VIXCLS)", None
+    if key == "TNX":
+        try:
+            fred = fetch_fred_daily("DGS10")
+        except Exception:
+            fred = {}
+        if day not in fred:
+            return None, "no source has the day", None
+        level = round(10 * fred[day], 4)
+        bar = [day, level, level, level, level, 0]
+        stq = ctx.get("stq")
+        if stq is not None and day in stq and \
+                _close_agrees(level, stq[day][4], 0.01):
+            return bar, "FRED DGS10 (x10)", \
+                "Stooq close agreement (1%)"
+        return None, "cross-check unavailable or disagrees " \
+            "(Stooq)", None
+    if key == "IXIC":
+        comp = ctx.get("comp") or {}
+        if day not in comp:
+            return None, "no source has the day", None
+        try:
+            fred = fetch_fred_daily("NASDAQCOM")
+        except Exception:
+            fred = {}
+        if day in fred and _close_agrees(comp[day][4],
+                                         fred[day], 0.0035):
+            return comp[day], \
+                "Nasdaq official index history (COMP)", \
+                "FRED NASDAQCOM agreement (0.35%)"
+        chk = _return_check(key, merged, day, comp[day][4],
+                            ctx["first"], ctx["last"])
+        if chk:
+            return comp[day], \
+                "Nasdaq official index history (COMP)", chk
+        return None, "cross-check unavailable or disagrees " \
+            "(FRED NASDAQCOM / QQQ return)", None
+    stq = ctx.get("stq")
+    if stq is None or day not in stq:
+        return None, "no source has the day", None
+    bar = stq[day]
+    if key == "EURO":
+        try:
+            fred = fetch_fred_daily("DEXUSEU")
+        except Exception:
+            fred = {}
+        if day in fred and _close_agrees(bar[4], fred[day],
+                                         0.005):
+            return bar, "Stooq daily history", \
+                "FRED DEXUSEU agreement (0.5%)"
+        return None, "cross-check unavailable or disagrees " \
+            "(FRED DEXUSEU)", None
+    chk = _return_check(key, merged, day, bar[4],
+                        ctx["first"], ctx["last"])
+    if chk:
+        return bar, "Stooq daily history", chk
+    return None, "cross-check unavailable or disagrees " \
+        "(tracking-ETF return)", None
+
+
+def failover_fill(key, symbol, bars, want_dates, first_iso,
+                  last_iso, replace=False):
+    """Fill missing daily bars from the failover sources.
+
+    want_dates are clipped to [first_iso, last_iso]; with
+    replace=False only dates the series lacks are attempted,
+    with replace=True a cross-checked fill also replaces a bar
+    already present (the feed's self-contradicted stub days).
+    Returns (bars, filled_dates, unfilled_dates) with the merged
+    series re-sorted. Every admitted fill is logged with its
+    source and cross-check and recorded in FILLS; every refusal
+    is logged with its reason — a day no source can fill, or no
+    cross-check can admit, stays missing for the date guard to
+    judge, loudly, exactly as before."""
+    wanted = sorted({d for d in want_dates
+                     if first_iso <= d <= last_iso})
+    have = {b[0] for b in bars}
+    if not replace:
+        wanted = [d for d in wanted if d not in have]
+    if not wanted:
+        return bars, [], []
+    ctx = {"first": (date.fromisoformat(wanted[0])
+                     - timedelta(days=14)).isoformat(),
+           "last": wanted[-1]}
+    try:
+        if symbol == "BTC-USD":
+            ctx["coin"] = fetch_coinbase_btc_daily(wanted[0],
+                                                   wanted[-1])
+        elif _is_us_listed(symbol):
+            try:
+                ctx["nas"] = _nasdaq_cached(symbol, wanted[0],
+                                            wanted[-1])
+            except Exception:
+                ctx["nas"] = {}
+            try:
+                ctx["stq"] = fetch_stooq_daily(symbol)
+            except Exception:
+                ctx["stq"] = None
+        else:
+            if key == "IXIC":
+                try:
+                    ctx["comp"] = fetch_nasdaq_index_daily(
+                        "COMP", wanted[0], wanted[-1])
+                except Exception:
+                    ctx["comp"] = {}
+            try:
+                ctx["stq"] = fetch_stooq_daily(symbol)
+            except Exception:
+                ctx["stq"] = None
+    except Exception as exc:
+        log("  FILL FAILED for %s (%s): %s — holes stand for "
+            "the date guard to judge" % (key, symbol, exc))
+        return bars, [], wanted
+    merged = {b[0]: b for b in bars}
+    filled, unfilled = [], []
+    for day in wanted:
+        bar, source, check = _failover_candidate(
+            key, symbol, day, merged, ctx)
+        if bar is not None:
+            merged[day] = bar
+            filled.append(day)
+            FILLS.append({"key": key, "date": day,
+                          "source": source, "check": check,
+                          "close": bar[4]})
+            log("  FILL %s %s: close %.4f from %s "
+                "(cross-check: %s)"
+                % (key, day, bar[4], source, check))
+        else:
+            unfilled.append(day)
+            log("  UNFILLED %s %s: %s" % (key, day, source))
+    return [merged[k] for k in sorted(merged)], filled, unfilled
+
+
+def fill_daily_holes(key, symbol, bars, hole_dates, first_iso,
+                     last_iso):
+    """Fill feed-nulled daily bars from the failover sources.
 
     hole_dates are the days the feed timestamped but returned no
     bar for, already clipped by the caller to the completed-day
-    window. Returns (bars, filled_dates, unfilled_dates) with the
-    merged series re-sorted. Sources: Nasdaq official history for
-    plain US tickers, Coinbase for BTC-USD. Indexes, futures and
-    FX have no free exchange-official daily source, so their
-    holes stay unfilled and the date guard judges them — loudly.
-    """
-    wanted = [d for d in hole_dates if first_iso <= d <= last_iso]
-    if not wanted:
-        return bars, [], []
-    have = {b[0] for b in bars}
-    wanted = [d for d in wanted if d not in have]
-    if not wanted:
-        return bars, [], []
-    official = {}
-    try:
-        if symbol == "BTC-USD":
-            official = fetch_coinbase_btc_daily(wanted[0], wanted[-1])
-        elif symbol.isalpha() or ("." in symbol and "=" not in symbol
-                                  and "-" not in symbol
-                                  and "^" not in symbol):
-            official = fetch_nasdaq_daily(symbol, wanted[0], wanted[-1])
-    except Exception as exc:
-        log("  FILL FAILED for %s (%s): %s — holes stand for the "
-            "date guard to judge" % (key, symbol, exc))
-        return bars, [], wanted
-    filled, unfilled = [], []
-    merged = {b[0]: b for b in bars}
-    for d in wanted:
-        if d in official:
-            merged[d] = official[d]
-            filled.append(d)
-        else:
-            unfilled.append(d)
-    if filled:
-        log("  FILLED %s hole(s) for %s from the official source: %s"
-            % (len(filled), key, ", ".join(filled)))
-    if unfilled:
-        log("  UNFILLED hole(s) for %s: %s" % (key, ", ".join(unfilled)))
-    return [merged[k] for k in sorted(merged)], filled, unfilled
+    window. Returns (bars, filled_dates, unfilled_dates) with
+    the merged series re-sorted. (2026-12-01: this is the
+    failover fill — see failover_fill; before it, indexes,
+    futures and FX holes had no source at all and an equity fill
+    shipped on the exchange's word alone.)"""
+    return failover_fill(key, symbol, bars, hole_dates,
+                         first_iso, last_iso)
 
 
 def fetch_yahoo_adjclose(symbol, period1, period2):
@@ -2990,6 +3422,23 @@ def main():
                 bars, _filled, _unfilled = fill_daily_holes(
                     key, symbol, bars, holes,
                     bars[0][0], through_day.isoformat())
+            # Suspect stubs (2026-12-01): a day the feed BOTH
+            # nulled and carried a bar for (the 2026-11-30
+            # futures response: duplicate timestamps, one null,
+            # one a thin Globex stub) contradicted itself — a
+            # cross-checked fill replaces the stub; a stub no
+            # fill can replace stands, logged, for the verify
+            # step's cross-checks to judge.
+            stub_dates = [h for h in holes
+                          if h in {b[0] for b in bars}]
+            if stub_dates:
+                log("  SUSPECT stub day(s) for %s (feed nulled "
+                    "and carried the same day): %s"
+                    % (key, ", ".join(stub_dates)))
+                bars, _rf, _ru = failover_fill(
+                    key, symbol, bars, stub_dates,
+                    bars[0][0], through_day.isoformat(),
+                    replace=True)
             # Finalization discipline: name any bar this market
             # has not finished settling yet. It publishes (the
             # file's contract is the last completed US session)
@@ -3057,6 +3506,109 @@ def main():
             "(the weekly %s above is unaffected)."
             % (", ".join(d_missing), daily_path, out_path))
         return 1
+
+    # ---- Failover pass (2026-12-01) ----
+    # The in-loop fill covers the days Yahoo timestamped but
+    # nulled. This pass covers the other hole shapes: a day
+    # Yahoo omitted entirely, a day no source had posted yet
+    # when the loop ran — any expected trading day still
+    # missing from a built series. Expected days are computed
+    # exactly as guard_dates_daily computes them (the market's
+    # own consensus, unioned with the previous file's SPX
+    # dates), so the pass attempts precisely the days the
+    # guard will demand; the guard then judges the result,
+    # unchanged. EURO is skipped (the guard judges it by the
+    # week; its in-loop holes already had their attempt), and a
+    # series kept whole from the previous file is left verbatim
+    # — filling it would mix two runs' data.
+    _win_start = (through_day
+                  - timedelta(days=DATE_GUARD_WINDOW_DAYS)
+                  ).isoformat()
+    _sets = {k: {b[0] for b in (v or {}).get("bars") or []}
+             for k, v in d_series.items()}
+    _us_keys = [k for k in d_series if k != "BTC"]
+    _span = {}
+    for _k in _us_keys:
+        _ds = _sets.get(_k) or set()
+        if _ds:
+            _span[_k] = (min(_ds), max(_ds))
+    _expected = set()
+    _day = date.fromisoformat(_win_start)
+    while _day <= through_day:
+        _iso = _day.isoformat()
+        if _day.weekday() < 5:
+            _elig = [k for k in _us_keys
+                     if k in _span and _span[k][0] <= _iso
+                     <= through_day.isoformat()]
+            if _elig and sum(1 for k in _elig
+                             if _iso in _sets.get(k, set())) \
+                    >= 0.5 * len(_elig):
+                _expected.add(_iso)
+        _day += timedelta(days=1)
+    _prev_spx = {b[0] for b in (d_previous.get("SPX")
+                               or {}).get("bars") or []}
+    _expected |= {d for d in _prev_spx
+                  if _win_start <= d <= through_day.isoformat()}
+    for key, symbol, name in ALL_INSTRUMENTS:
+        if key == "EURO" or key in d_kept_old:
+            continue
+        entry = d_series.get(key)
+        if not entry or not entry.get("bars"):
+            continue
+        bars = entry["bars"]
+        have = {b[0] for b in bars}
+        first = bars[0][0]
+        if key == "BTC":
+            want = []
+            _dd = max(date.fromisoformat(_win_start),
+                      date.fromisoformat(first))
+            while _dd <= through_day:
+                if _dd.isoformat() not in have:
+                    want.append(_dd.isoformat())
+                _dd += timedelta(days=1)
+        else:
+            want = sorted(d for d in _expected
+                          if first <= d
+                          and cutoff.isoformat() <= d
+                          and d not in have)
+        if not want:
+            continue
+        new_bars, filled, unfilled = failover_fill(
+            key, symbol, bars, want, first,
+            through_day.isoformat())
+        if filled:
+            entry["bars"] = new_bars
+            # P/E realign, mirroring the build loop: recompute
+            # from the refilled bars; if that fails, carry the
+            # previous file's array over only when it aligns
+            # with the refilled prefix, else drop it (a stale
+            # P/E array beside new bars would misalign
+            # silently).
+            try:
+                pe = pe_for(key, symbol, new_bars)
+            except Exception as exc:
+                log("  P/E FAILED for %s after failover fill "
+                    "(%s)" % (key, exc))
+                pe = None
+            if pe is None and key in d_previous:
+                prev = d_previous[key]
+                prev_bars = prev.get("bars") or []
+                prev_pe = prev.get("pe")
+                if prev_pe and len(prev_pe) == len(prev_bars) \
+                        and [b[0] for b in prev_bars] == \
+                        [b[0] for b in new_bars[:len(prev_bars)]]:
+                    pe = list(prev_pe) + [None] * (
+                        len(new_bars) - len(prev_pe))
+                    log("  P/E carried over from the previous "
+                        "daily file for %s" % key)
+            if pe is not None:
+                entry["pe"] = pe
+            elif "pe" in entry:
+                del entry["pe"]
+            log("  FAILOVER: %s filled %d day(s) (%s); %d "
+                "still unfilled"
+                % (key, len(filled), ", ".join(filled),
+                   len(unfilled)))
 
     # Earnings state for the adopted B1 door / S4 veto: events
     # built from the same companyfacts this run already pulled
@@ -3155,9 +3707,15 @@ def main():
                   "daily OHLCV bars since 2000 (or the instrument's "
                   "first trading day); "
                   "completed days only. A bar the feed returns empty "
-                  "for a trading day is filled from the exchange's "
-                  "official history (Nasdaq; Coinbase for BTC) before "
-                  "publication, and a day that cannot be filled fails "
+                  "for a trading day — or omits entirely — is filled "
+                  "before publication from the failover sources (the "
+                  "exchange's official history: Nasdaq, Coinbase for "
+                  "BTC, CBOE for the VIX; FRED for the 10-year yield; "
+                  "Stooq for futures, indexes and FX), and no filled "
+                  "bar ships unless an independent source agrees "
+                  "with it (the file's \"filled\" map names each "
+                  "filled bar's source and cross-check). A day that "
+                  "cannot be filled and cross-checked fails "
                   "the run rather than shipping with a hole. The "
                   "newest bar of a market whose day has not yet "
                   "closed and settled is provisional: the next run "
@@ -3174,6 +3732,14 @@ def main():
         "series": d_series,
         "nasdaq100": [ticker for ticker, _name in NASDAQ100],
     }
+    if FILLS:
+        _filled_map = {}
+        for _f in FILLS:
+            _filled_map.setdefault(_f["key"], []).append(
+                {"date": _f["date"], "source": _f["source"],
+                 "check": _f["check"], "close": _f["close"]})
+        d_output["filled"] = {k: _filled_map[k]
+                              for k in sorted(_filled_map)}
     for line in revision_report("daily", d_series, d_previous,
                                 d_output["through"]
                                 or through_day.isoformat()):
