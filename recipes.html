@@ -2187,6 +2187,36 @@
        bar alone: 58px, not the whole unit. */
     :root { --head-unit-h: 58px !important; }
 </style>
+<style>
+/* Lightning recipe cards (2026-12-01): pending + Worker-approved
+   recipes rendered into the grid beside the baked ones, wearing the
+   grid's own card language — 22px radius family, glass body bar. */
+.recipe-grid .recipe-wrapper.live-recipe { position: relative; }
+.recipe-grid .recipe-wrapper:not(.expanded) .live-cover { display: block; width: 100%; aspect-ratio: 6 / 5; border-radius: 22px 22px 0 0; background: linear-gradient(150deg, #2e4a38 0%, #1d2b26 55%, #141d18 100%); }
+body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .live-cover { background: linear-gradient(150deg, #7ba889 0%, #4c7263 55%, #33503f 100%); }
+.recipe-grid .recipe-wrapper.expanded .live-cover { display: block; width: 100%; aspect-ratio: 6 / 5; border-radius: 22px 22px 0 0; background: linear-gradient(150deg, #2e4a38 0%, #1d2b26 55%, #141d18 100%); }
+body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: linear-gradient(150deg, #7ba889 0%, #4c7263 55%, #33503f 100%); }
+.live-pending-badge { position: absolute; top: 10px; left: 54px; z-index: 3; padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: #ffe9a8; background: rgba(8, 12, 10, 0.55); border: 1px solid rgba(255, 233, 168, 0.45); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); pointer-events: none; }
+.live-unsent-badge { color: #ffb4a8; border-color: rgba(255, 180, 168, 0.5); }
+/* Draft stage: a draft is the submitter's private work-in-progress —
+   same badge, a cooler tint than Pending's amber. */
+.live-draft-badge { color: #bcd7ff; border-color: rgba(188, 215, 255, 0.45); }
+.live-owner-box { margin-top: 0.8rem; padding: 0.7rem 0.85rem; border: 1px dashed var(--border-color, rgba(127, 127, 127, 0.45)); border-radius: 14px; font-size: 0.92rem; line-height: 1.55; }
+.live-owner-box .live-owner-head { font-weight: 650; margin-bottom: 0.25rem; }
+.live-controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 4px 2px; }
+.live-btn { appearance: none; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.45)); background: var(--card-bg, rgba(127, 127, 127, 0.10)); color: inherit; border-radius: 999px; padding: 8px 16px; font-size: 0.88rem; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.live-btn:active { transform: scale(0.96); }
+.live-btn.live-approve { background: #2f7d46; border-color: #2f7d46; color: #fff; }
+.live-btn.live-finalize { background: #2f7d46; border-color: #2f7d46; color: #fff; }
+.live-btn.live-delete { color: #d66; }
+/* Draft stage: the form's post-submit offer (Review your card /
+   Send as-is), in the panel's own button language. */
+.live-draft-offer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 0.6rem; }
+.live-draft-offer .submit-alt-btn:active, .live-draft-offer .submit-send-btn:active { transform: scale(0.96); }
+.live-owner-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: 16px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.45)); background: var(--card-bg, rgba(127, 127, 127, 0.08)); font-size: 0.92rem; }
+.live-owner-bar .live-btn { margin-left: auto; }
+.submit-field.live-title-field { margin-bottom: 4px; }
+</style>
 </head>
 <body>
     <script>
@@ -9366,6 +9396,29 @@
             });
         };
         var recipeArchiveOrder = Array.prototype.slice.call(document.querySelectorAll('.recipe-wrapper'));
+        /* Parity pass (2026-12-01): lightning cards join the archive
+           (filter, sort, in-section search), and the pill counts —
+           baked in as text — recount over the live set. */
+        function recountPills() {
+            document.querySelectorAll('.recipe-filters .filter-pill, #filterPopPills .filter-pill').forEach(function (p) {
+                var f = p.getAttribute('data-filter');
+                if (!f || f === 'vitamin' || f === 'pantry') return;
+                var label = p.textContent.replace(/\s*\(\d+\)\s*$/, '');
+                var n = recipeArchiveOrder.length;
+                if (f !== 'all') {
+                    n = 0;
+                    recipeArchiveOrder.forEach(function (w) { if ((w.getAttribute('data-tags') || '').split(' ').indexOf(f) !== -1) n++; });
+                }
+                p.textContent = label + ' (' + n + ')';
+            });
+        }
+        window.__jboUnregisterArchiveCard = function (w) {
+            var ix = recipeArchiveOrder.indexOf(w);
+            if (ix !== -1) { recipeArchiveOrder.splice(ix, 1); recountPills(); }
+        };
+        window.__jboRegisterArchiveCard = function (w) {
+            if (recipeArchiveOrder.indexOf(w) === -1) { recipeArchiveOrder.push(w); recountPills(); }
+        };
         var recipeEmpty = document.getElementById('recipe-empty');
         function recipeVisibleCount() {
             var n = 0;
@@ -9522,8 +9575,9 @@
             var b = w.querySelector('[data-cook-for]');
             return b ? b.getAttribute('data-cook-for') : '';
         }
+        var liveTags = {};
         function isOut(w) {
-            var t = TAGS[recipeId(w)];
+            var t = TAGS[recipeId(w)] || liveTags[recipeId(w)];
             if (!t) return false;
             for (var i = 0; i < t.length; i++) if (excluded.indexOf(t[i]) !== -1) return true;
             return false;
@@ -9539,6 +9593,20 @@
             });
         }
         window.__loSyncChips = syncChips;
+        /* Parity pass (2026-12-01): lightning cards register their wrapper
+           and their workup allergen tags; the standing exclusions then
+           settle over them like any baked card. */
+        window.__loUnregisterCard = function (wrapper) {
+            var ix = wrappers.indexOf(wrapper);
+            if (ix !== -1) wrappers.splice(ix, 1);
+            refresh(true);
+        };
+        window.__loRegisterCard = function (wrapper, tags) {
+            if (wrappers.indexOf(wrapper) === -1) wrappers.push(wrapper);
+            var rid = recipeId(wrapper);
+            if (rid) liveTags[rid] = tags || [];
+            refresh(true);
+        };
         function save() { try { localStorage.setItem(KEY, JSON.stringify(excluded)); } catch (e) {} }
         /* fromBase=true when the category/search layer has just reset
            every display itself: drop my flags, never touch display.
@@ -9647,6 +9715,8 @@
         var recipeEmpty = document.getElementById('recipe-empty');
         var sectionSearch = document.getElementById('recipe-search');
         var wrappers = Array.prototype.slice.call(document.querySelectorAll('.recipe-wrapper'));
+        window.__jboRegisterTopSearchCard = function (w) { if (wrappers.indexOf(w) === -1) wrappers.push(w); };
+        window.__jboUnregisterTopSearchCard = function (w) { var ix = wrappers.indexOf(w); if (ix !== -1) wrappers.splice(ix, 1); };
         var EMPTY_DEFAULT = 'No recipes match your search.';
         var query = '';
         var syncing = false;
@@ -10237,9 +10307,9 @@
     }
 
     /* Per-recipe panels, appended inside each recipe accordion. */
-    RECIPES.forEach(function (r) {
+    function mountPanel(r) {
         var content = document.getElementById(r.id);
-        if (!content) return;
+        if (!content || panelWraps[r.id]) return;
         var wrap = document.createElement('div');
         wrap.innerHTML = panelHTML(r.id);
         content.appendChild(wrap);
@@ -10252,13 +10322,14 @@
                 setIceVariant(btn.getAttribute('data-variant'));
             });
         }
-    });
+    }
+    RECIPES.forEach(mountPanel);
+    window.__jboMountPanel = mountPanel;
 
     /* Combiner. */
     var listEl = document.getElementById('combiner-list');
     var resultsEl = document.getElementById('combiner-results');
-    if (listEl && resultsEl) {
-        RECIPES.forEach(function (r) {
+    function combinerRow(r) {
             var label = document.createElement('label');
             var html = '<input type="checkbox" data-recipe="' + r.id + '"> <span>' + esc(r.name) + '</span>';
             if (r.variants) {
@@ -10271,8 +10342,53 @@
                 '<button type="button" class="serv-mult" title="Tap to reset to 1 serving" aria-label="Servings: 1. Tap to reset to 1 serving">1 serving</button>' +
                 '<button type="button" class="serv-step" data-d="1" aria-label="One more serving">+</button></span>';
             label.innerHTML = html;
-            listEl.appendChild(label);
-        });
+            /* the caller appends the returned row */
+        return label;
+    }
+    if (listEl && resultsEl) {
+        RECIPES.forEach(function (r) { listEl.appendChild(combinerRow(r)); });
+        /* Parity pass (2026-12-01): a lightning recipe carrying a workup
+           nutrition entry joins every system a baked recipe is in —
+           panel, combiner, generator pools, cook score — from the
+           same data, through the same builders. */
+        window.__jboRegisterNutrition = function (entry, data) {
+            if (!entry || !entry.id || !data) return;
+            if (!NUTRI.recipes[entry.id]) {
+                NUTRI.recipes[entry.id] = data;
+                RECIPES.push(entry);
+                GEN_NAME[entry.id] = entry.name;
+                mountPanel(entry);
+                listEl.appendChild(combinerRow(entry));
+                var vec = nutrientVec(entry.id);
+                if (vec) {
+                    GEN_VEC[entry.id] = vec;
+                    var role = genRole(entry.id);
+                    if (role && GEN_POOLS[role] && GEN_POOLS[role].indexOf(entry.id) === -1) {
+                        GEN_POOLS[role].push(entry.id);
+                        if (role === 'main' && vec.protein >= GEN_MAIN_MIN_PROTEIN && GEN_ANCHORS.indexOf(entry.id) === -1) GEN_ANCHORS.push(entry.id);
+                    }
+                }
+            } else {
+                NUTRI.recipes[entry.id] = data;
+                var w = panelWraps[entry.id];
+                if (w && document.contains(w)) w.innerHTML = panelHTML(entry.id);
+                else { delete panelWraps[entry.id]; mountPanel(entry); }
+            }
+        };
+        window.__jboUnregisterNutrition = function (id) {
+            if (!NUTRI.recipes[id]) return;
+            delete NUTRI.recipes[id];
+            for (var i = RECIPES.length - 1; i >= 0; i--) if (RECIPES[i].id === id) RECIPES.splice(i, 1);
+            delete GEN_NAME[id];
+            delete GEN_VEC[id];
+            delete panelWraps[id];
+            ['main', 'soup', 'salad', 'side', 'dessert'].forEach(function (role) {
+                var ix = GEN_POOLS[role].indexOf(id); if (ix !== -1) GEN_POOLS[role].splice(ix, 1);
+            });
+            var ax = GEN_ANCHORS.indexOf(id); if (ax !== -1) GEN_ANCHORS.splice(ax, 1);
+            var cb = listEl.querySelector('input[data-recipe="' + id + '"]');
+            if (cb && cb.closest('label')) cb.closest('label').remove();
+        };
         listEl.addEventListener('change', function (e) {
             var sel = e.target && e.target.closest ? e.target.closest('select.combiner-variant') : null;
             if (sel) { setIceVariant(sel.value); return; }
@@ -13330,9 +13446,9 @@
             el.classList.add('pulse-flash');
             setTimeout(function () { if (el.classList.contains('pulse-flash')) el.classList.remove('pulse-flash'); }, 650);
         }
-        document.querySelectorAll('.recipe-wrapper').forEach(function (wrapper) {
+        function initScalerCard(wrapper) {
             var content = wrapper.querySelector('.recipe-content');
-            if (!content) return;
+            if (!content || content.querySelector('.dish-scaler')) return;
             var lists = ingredientLists(content);
             if (!lists.length) return;
             var firstTitle = lists[0].previousElementSibling;
@@ -13358,7 +13474,10 @@
             sizeNote.className = 'dish-size-note';
             sizeNote.textContent = 'The recipe as written';
             content.insertBefore(sizeNote, bar.nextSibling);
-        });
+        }
+        document.querySelectorAll('.recipe-wrapper').forEach(initScalerCard);
+        /* Parity pass (2026-12-01): lightning cards enter through the same init. */
+        window.__jboInitScalerCard = initScalerCard;
         /* Delegated on document so the control also works in cook-mode
            clones (cloneNode does not copy listeners). */
         document.addEventListener('click', function (e) {
@@ -13507,12 +13626,12 @@
                 b.setAttribute('aria-pressed', on ? 'true' : 'false');
             });
         }
-        document.querySelectorAll('.recipe-wrapper').forEach(function (wrapper) {
+        function initQtyCard(wrapper) {
             var content = wrapper.querySelector('.recipe-content');
             if (!content) return;
             var id = content.getAttribute('id');
             var bar = wrapper.querySelector('.dish-scaler');
-            if (!id || !bar) return;
+            if (!id || !bar || bar.querySelector('.qty-toggle')) return;
             content.setAttribute('data-qty-id', id);
             QUANT[id] = {};
             stepLis(content).forEach(function (li, idx) {
@@ -13526,7 +13645,9 @@
             btn.textContent = 'Add quantities';
             bar.appendChild(btn);
             applyQty(content, stored[id] === true);
-        });
+        }
+        document.querySelectorAll('.recipe-wrapper').forEach(initQtyCard);
+        window.__jboInitQtyCard = initQtyCard;
         /* Delegated on document so the button also works in cook-mode
            clones (cloneNode does not copy listeners). A toggle applies to
            every live copy of the recipe -- the card and any cook-view
@@ -14230,7 +14351,7 @@
             cookToggles.forEach(refreshToggle);
             updateBar();
         }
-        cookToggles.forEach(function (btn) {
+        function bindCookToggle(btn) {
             btn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
                 var id = btn.dataset.cookFor;
@@ -14248,7 +14369,15 @@
                 refreshToggle(btn);
                 updateBar();
             });
-        });
+        }
+        cookToggles.forEach(bindCookToggle);
+        /* Parity pass (2026-12-01): a lightning card's Cook button binds
+           through the same path and joins the clear-all sweep. */
+        window.__jboBindCookToggle = function (btn) {
+            if (cookToggles.indexOf(btn) === -1) cookToggles.push(btn);
+            bindCookToggle(btn);
+            refreshToggle(btn);
+        };
         window.__jboCookIds = function () { return selected.slice(); };
         /* Pane serving steppers: display syncs from the nutrition script's
            single servMult state (it calls this after every change, wherever
@@ -14865,6 +14994,14 @@
         document.querySelectorAll('.recipe-grid .recipe-content').forEach(function (c) {
             cardSplitObserver.observe(c, { attributes: true, attributeFilter: ['class'] });
         });
+        /* Parity pass (2026-12-01): a lightning card's content joins the
+           same observer, so its expanded layout splits identically. */
+        window.__jboObserveCardSplit = function (content) {
+            if (!content) return;
+            cardActiveState.set(content, content.classList.contains('active'));
+            cardSplitObserver.observe(content, { attributes: true, attributeFilter: ['class'] });
+            if (content.classList.contains('active') && sideMq.matches) splitCard(content);
+        };
 
         /* ---------- cook-view pane splits (2-3 recipes) ---------- */
         /* Each pane splits internally, by its own measured width: at
@@ -16463,7 +16600,7 @@
         }
         function jboShareUrl(hash) { return location.origin + location.pathname + hash; }
 
-        document.querySelectorAll('.recipe-share').forEach(function (btn) {
+        function bindShareButton(btn) {
             btn.addEventListener('click', function () {
                 var id = btn.getAttribute('data-share-recipe');
                 var wrap = btn.closest('.recipe-wrapper');
@@ -16475,9 +16612,17 @@
                     if (badge) { badge.remove(); }
                     name = clone.textContent.replace(/\s+/g, ' ').trim();
                 }
-                jboShareNow(document.title, name || document.title, location.origin + '/s/recipe/' + encodeURIComponent(id) + '.html');
+                /* A lightning card's /s/recipe/ doorway page is committed
+                   at its bake; until then it shares the page's own
+                   hash-open link, which lands on the same card. */
+                var shareUrl = (wrap && wrap.classList.contains('live-recipe'))
+                    ? jboShareUrl('#' + encodeURIComponent(id))
+                    : location.origin + '/s/recipe/' + encodeURIComponent(id) + '.html';
+                jboShareNow(document.title, name || document.title, shareUrl);
             });
-        });
+        }
+        document.querySelectorAll('.recipe-share').forEach(bindShareButton);
+        window.__jboShareRecipe = bindShareButton;
         // A shared link opens that recipe and lands on it (the wrapper's
         // own scroll-margin keeps it clear of the pinned bars).
         var rId = (location.hash || '').slice(1);
@@ -18297,138 +18442,290 @@
            response; the iframe's load event is the completion signal
            and a timeout is treated as an unconfirmed send. */
         submitFrame.addEventListener('load', function () { finishSend(true); });
+        /* Lightning flow (2026-12-01): Send no longer rides an email.
+           The recipe is stored in the recipe-inbox Worker and renders
+           on the page at once as a private Draft card (the lightning
+           script before </body> owns the cards via
+           window.__jboLightningSaved); only the submitter's Final
+           submit turns it Pending in Johnny's queue.
+           Media files keep the direct-upload path above — only their
+           references ride, exactly as they did on the email. In edit
+           mode (window.__jboEditingId set — the owner's controls, or
+           the submitter's own Edit on their pending card) the same
+           Send saves the patch instead; cover/media ride only when
+           new media was picked this session, so an edit never wipes
+           stored media. */
+        var INBOX_API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+        function lightningTitle(pairs, text, name) {
+            if (text) { var first = text.split('\n')[0].trim(); if (first && first.length <= 80) return first; }
+            if (pairs.length) { try { return 'Recipe from ' + new URL(pairs[0].url).hostname.replace(/^www\./, ''); } catch (e) {} }
+            if (name) return 'Recipe from ' + name;
+            return 'Untitled recipe';
+        }
+        /* Parity pass (2026-12-01): the card's page identity follows the
+           baked convention — camelCase title + 'Recipe' — minted once at
+           submit and never changed, so the content id, Cook, share,
+           notes thread and nutrition key are one id everywhere. */
+        function lightningSlug(title) {
+            var words = String(title || '').replace(/['’]/g, '').split(/[^A-Za-z0-9]+/).filter(function (w) { return w; });
+            var base = words.map(function (w, i) { return i === 0 ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1); }).join('').slice(0, 48);
+            if (!base) base = 'recipe';
+            if (/^[0-9]/.test(base)) base = 'recipe' + base.charAt(0).toUpperCase() + base.slice(1);
+            var slug = base + 'Recipe', n = 2;
+            while (document.getElementById(slug) || (window.__jboLiveSlugs && window.__jboLiveSlugs[slug])) { slug = base + (n++) + 'Recipe'; }
+            return slug;
+        }
+        function escLine(s) {
+            return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+        /* Submit-time parse: everything the sent text itself states is
+           rendered in the baked sections from the first second — title,
+           the servings/prep/cook line when the text states it, titled
+           ingredient groups, preparation steps. Lines that belong to no
+           section ride as notes. What the text does not contain (the
+           Health Benefits workup, the USDA nutrition entry, category
+           and allergen tags) is never invented here; the workup writes
+           it into the record while the recipe is pending. */
+        function lightningParseCard(text, title) {
+            var card = { title: title, tag: '', tags: '', meta: '', lede: '', source: '', why: '', cost: '', tips: [], standout: false, standoutTip: '', groups: [], stepSections: [], notes: '' };
+            var lines = String(text || '').split('\n');
+            var metaParts = [];
+            var notesChunks = [];
+            var curNotes = [];
+            var section = null; /* {kind:'group'|'steps', obj} */
+            function flushNotes() { if (curNotes.length) { notesChunks.push(curNotes.join(' ')); curNotes = []; } }
+            function isPrepHeader(h) { return /prepar|direction|instruction|method|steps|assembly|cooking/i.test(h); }
+            for (var i = 0; i < lines.length; i++) {
+                var raw = lines[i];
+                var line = raw.trim();
+                if (!line) { flushNotes(); continue; }
+                if (i === 0 && line === title) continue;
+                var mm;
+                if ((mm = line.match(/^(servings?|serves|yield|makes)\s*:?\s+(.+)$/i)) && metaParts.length < 4) {
+                    var lab = /^serv/i.test(mm[1]) ? 'Servings' : (mm[1].charAt(0).toUpperCase() + mm[1].slice(1).toLowerCase());
+                    metaParts.push(lab + ': ' + mm[2].trim()); section = null; continue;
+                }
+                if ((mm = line.match(/^(prep|cook|total)(?:\s+time)?\s*:\s*(.+)$/i)) && metaParts.length < 4) {
+                    metaParts.push(mm[1].charAt(0).toUpperCase() + mm[1].slice(1).toLowerCase() + ': ' + mm[2].trim()); section = null; continue;
+                }
+                if (/servings?\s*:/i.test(line) && /·/.test(line) && !card.meta) { card.meta = line; section = null; continue; }
+                var isHeader = false, headerTitle = '';
+                if (line.length <= 64 && !/[.!?]$/.test(line)) {
+                    if (/^(ingredients?|preparation|directions?|instructions?|method|steps|assembly|for the .+|to serve|garnish|marinade|sauce|dressing|batter|filling|topping|crust|glaze)\b/i.test(line)) { isHeader = true; headerTitle = line.replace(/:$/, ''); }
+                    else if (/:$/.test(line) && line.split(/\s+/).length <= 6) { isHeader = true; headerTitle = line.replace(/:$/, ''); }
+                }
+                if (isHeader) {
+                    flushNotes();
+                    if (isPrepHeader(headerTitle)) { var ss = { title: headerTitle, items: [] }; card.stepSections.push(ss); section = { kind: 'steps', obj: ss }; }
+                    else { var g = { title: headerTitle, items: [] }; card.groups.push(g); section = { kind: 'group', obj: g }; }
+                    continue;
+                }
+                var stepLead = line.match(/^step\s+(\d+)\s*[:\.]\s*(.*)$/i);
+                var numLead = line.match(/^(\d+)[\.\)]\s+(.*)$/);
+                if (stepLead || (numLead && (!section || section.kind === 'steps'))) {
+                    flushNotes();
+                    if (!section || section.kind !== 'steps') { var ps = { title: 'Preparation', items: [] }; card.stepSections.push(ps); section = { kind: 'steps', obj: ps }; }
+                    var body = stepLead ? stepLead[2] : numLead[2];
+                    var html = stepLead ? ('<strong>Step ' + stepLead[1] + ':</strong> ' + escLine(body)) : escLine(line);
+                    section.obj.items.push({ html: html, qorig: html });
+                    continue;
+                }
+                if (section && section.kind === 'group') { section.obj.items.push(line.replace(/^[-•*·]\s*/, '')); continue; }
+                if (section && section.kind === 'steps') { var h2 = escLine(line); section.obj.items.push({ html: h2, qorig: h2 }); continue; }
+                curNotes.push(line);
+            }
+            flushNotes();
+            if (metaParts.length && !card.meta) card.meta = metaParts.join(' · ');
+            if (notesChunks.length) card.notes = notesChunks.map(function (c) { return '<p>' + escLine(c) + '</p>'; }).join('');
+            card.groups = card.groups.filter(function (g) { return g.items.length; });
+            card.stepSections = card.stepSections.filter(function (s) { return s.items.length; });
+            return card;
+        }
+        window.__jboSlug = lightningSlug;
+        window.__jboParseCard = lightningParseCard;
+        function blobToDataUrl(blob) {
+            return new Promise(function (res) {
+                var r = new FileReader();
+                r.onload = function () { res(r.result); };
+                r.onerror = function () { res(null); };
+                r.readAsDataURL(blob);
+            });
+        }
+        /* Draft stage (2026-12-01): a fresh submission is a private
+           draft — Johnny has not seen it yet. Right under the status
+           line the submitter gets the two ways forward: review the
+           card, or send it as-is. The offer retires the moment the
+           draft is final-submitted (from here or from the card's own
+           Final submit button) or deleted. */
+        var draftOffer = null, draftOfferId = null;
+        function clearDraftOffer() {
+            if (draftOffer) { draftOffer.remove(); draftOffer = null; }
+            draftOfferId = null;
+        }
+        function showDraftOffer(id) {
+            clearDraftOffer();
+            draftOfferId = id;
+            draftOffer = document.createElement('div');
+            draftOffer.className = 'live-draft-offer';
+            draftOffer.innerHTML = '<button type="button" class="submit-alt-btn live-review">Review your card</button>' +
+                '<button type="button" class="submit-send-btn live-sendasis">Send as-is</button>';
+            draftOffer.querySelector('.live-review').addEventListener('click', function () {
+                if (panel && !panel.hidden && toggle) toggle.click();
+                if (window.__jboReviewDraft) window.__jboReviewDraft(id);
+            });
+            draftOffer.querySelector('.live-sendasis').addEventListener('click', function () {
+                if (window.__jboFinalizeDraft) window.__jboFinalizeDraft(id, function (ok) {
+                    if (!ok) status.textContent = 'Couldn’t send just now — your draft is saved on the card below; tap Final submit there to try again.';
+                });
+            });
+            status.parentNode.insertBefore(draftOffer, status.nextSibling);
+        }
+        window.__jboDraftFinalized = function (rec) {
+            if (rec && draftOfferId && rec.id === draftOfferId) {
+                clearDraftOffer();
+                status.textContent = 'Sent ✓ — it is at the top of the recipes below, marked Pending until Johnny approves it.';
+            }
+        };
+        window.__jboDraftGone = function (id) {
+            if (draftOfferId && id === draftOfferId) clearDraftOffer();
+        };
+        function finishLightning(saved, editingId) {
+            sending = false;
+            if (saved) {
+                if (window.__jboLightningSaved) window.__jboLightningSaved(saved, !!editingId);
+                if (editingId) {
+                    status.textContent = 'Saved ✓ — the card shows your changes.';
+                } else if (saved.editToken) {
+                    /* Server-confirmed draft: offer the two ways forward. */
+                    status.textContent = 'Saved as a draft ✓ — it stays private on this device until you final-submit it.';
+                    showDraftOffer(saved.id);
+                } else {
+                    /* The inbox round-trip failed: the card stands as the
+                       on-device copy and re-sends itself on a later
+                       visit; there is no server draft to finalize yet. */
+                    clearDraftOffer();
+                    status.textContent = 'Saved as a draft on this device ✓ — it sends itself when the connection is back.';
+                }
+                fallback.hidden = true;
+                linkEl.value = ''; textEl.value = ''; nameEl.value = ''; noteEl.value = '';
+                resetLinks();
+                files.forEach(function (entry) {
+                    stopUpload(entry.up);
+                    URL.revokeObjectURL(entry.url);
+                    if (entry.poster) URL.revokeObjectURL(entry.poster);
+                    if (entry.probe) { try { entry.probe.removeAttribute('src'); entry.probe.load(); } catch (e) {} }
+                });
+                files = [];
+                renderThumbs();
+                renderMediaNote();
+                clearVideo();
+                clearCoverPhoto();
+                if (editingId && window.__jboExitEdit) window.__jboExitEdit();
+            }
+            refresh();
+        }
+        function lightningSend() {
+            var editingId = window.__jboEditingId || null;
+            var pairs = linkPairs().filter(function (p) { return p.link !== ''; }).map(function (p) { return { url: p.link, note: p.note }; });
+            var text = (textEl.value || '').trim();
+            var name = (nameEl.value || '').trim();
+            var editTitle = window.__jboEditTitle ? window.__jboEditTitle() : '';
+            var rec = {
+                title: editTitle || lightningTitle(pairs, text, name),
+                links: pairs,
+                combine: !!(combineEl && combineEl.checked && pairs.length >= 2),
+                text: text,
+                name: name,
+                note: (noteEl.value || '').trim()
+            };
+            if (!editingId) {
+                rec.slug = lightningSlug(rec.title);
+                rec.card = lightningParseCard(text, rec.title);
+            } else if (window.__jboEditingUnenriched) {
+                /* Not yet worked up: the card re-derives from the edited text. */
+                rec.card = lightningParseCard(text, rec.title);
+            } else if (editTitle) {
+                /* Worked up: the workup owns the card; only the title follows. */
+                rec.card = { title: editTitle };
+            }
+            var pickedMedia = files.length > 0 || !!coverPhoto || !!videoFile;
+            if (!editingId || pickedMedia) {
+                var mediaDone = files.filter(function (e) { return e.fits && e.up && e.up.key; });
+                rec.media = mediaDone.map(function (e) { return { key: e.up.key, name: e.file.name || 'media', size: e.file.size, kind: e.kind }; });
+                var failedBits = [];
+                var mediaFailed = files.filter(function (e) { return e.up.state === 'failed'; });
+                var mediaBig = files.filter(function (e) { return e.up.state === 'toobig'; });
+                if (mediaFailed.length) failedBits.push(mediaFailed.length + (mediaFailed.length === 1 ? ' file' : ' files') + ' picked, but the upload did not go through.');
+                if (mediaBig.length) failedBits.push(mediaBig.map(function (e) { return (e.file.name || 'a file') + ' over the 2 GB limit'; }).join('; '));
+                rec.cover = null;
+                if (videoFile && videoFits && videoUp.key) rec.cover = { kind: 'video-upload', key: videoUp.key, name: videoFile.name || 'cover video', size: videoFile.size };
+                else if (videoFile && videoUp.state === 'failed') failedBits.push('Cover video picked, but its upload did not go through.');
+                else if (videoFile) failedBits.push('Cover video over the 2 GB limit.');
+                rec.mediaNote = failedBits.join(' ');
+            }
+            /* Optimistic render: the card lands on the page from the
+               entered data before the network answers — the inbox
+               round-trip then swaps in the server id (or leaves the
+               card standing as the on-device copy if it fails). */
+            var provisional = null;
+            if (!editingId && window.__jboLightningSaved) {
+                provisional = Object.assign({}, rec, { id: 'local-' + Date.now().toString(36), status: 'draft', ts: Date.now(), unsent: true });
+                window.__jboLightningSaved(provisional, false, true);
+            }
+            var thumbSrc = coverPhoto ? coverPhoto.file : null;
+            if (!thumbSrc) { var firstImg = files.filter(function (e) { return e.kind === 'image'; })[0]; if (firstImg) thumbSrc = firstImg.file; }
+            var thumbJob = thumbSrc ? downscale(thumbSrc).then(blobToDataUrl).catch(function () { return null; }) : Promise.resolve(null);
+            thumbJob.then(function (thumb) {
+                if (thumb && (!editingId || pickedMedia)) {
+                    if (thumb.length <= 240000) rec.cover = { kind: 'photo', thumb: thumb };
+                    else if (!rec.cover) rec.cover = { kind: 'photo' };
+                }
+                var headers = { 'Content-Type': 'application/json' };
+                /* An edit of the submitter's own pending recipe rides
+                   their per-submission token (/edit-mine); an owner's
+                   edit rides the owner key (/edit), as before. */
+                var mineToken = editingId ? (window.__jboEditingToken || '') : '';
+                if (editingId && !mineToken) { var k = ''; try { k = localStorage.getItem('jbo-recipe-owner') || ''; } catch (e) {} if (k) headers['X-Owner-Key'] = k; }
+                var url = INBOX_API + (editingId ? (mineToken ? '/edit-mine' : '/edit') : '/submit');
+                var payload = editingId ? (mineToken ? { id: editingId, token: mineToken, patch: rec } : { id: editingId, patch: rec }) : rec;
+                fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(payload) }).then(function (r) { return r.json(); }).then(function (data) {
+                    if (!data || (!data.ok && !data.id)) throw new Error('inbox');
+                    var saved;
+                    if (editingId && mineToken && data.recipe) {
+                        /* The Worker returns the full updated record:
+                           the card re-renders from exactly what is
+                           stored — recomputed workup and all. */
+                        saved = Object.assign({}, data.recipe, { id: editingId, __mineSaved: true });
+                    } else if (editingId) {
+                        saved = Object.assign({}, rec, { id: editingId });
+                    } else {
+                        saved = Object.assign({}, rec, { id: data.id, status: 'draft', ts: Date.now() });
+                        if (data.slug) saved.slug = data.slug;
+                        if (data.editToken) saved.editToken = data.editToken;
+                    }
+                    finishLightning(saved, editingId);
+                }).catch(function () {
+                    if (editingId) {
+                        sending = false;
+                        status.textContent = "Couldn't save the edit just now — check the connection and try again.";
+                        refresh();
+                        return;
+                    }
+                    /* The card already landed provisionally: it stays
+                       as the on-device copy, marked not sent yet, and
+                       is retried on a later visit. */
+                    var local = provisional || Object.assign({}, rec, { id: 'local-' + Date.now().toString(36), status: 'draft', ts: Date.now(), unsent: true });
+                    finishLightning(local, null);
+                });
+            });
+        }
         sendBtn.addEventListener('click', function () {
             if (sending || sendBtn.disabled) return;
             sending = true;
             sendBtn.disabled = true;
-            status.textContent = 'Sending…';
+            status.textContent = 'Saving…';
             fallback.hidden = true;
-            var jobs = [];
-            if (coverPhoto) jobs.push(downscale(coverPhoto.file));
-            Promise.all(jobs).then(function (blobs) {
-                var coverBlob = null;
-                if (coverPhoto) coverBlob = blobs.pop();
-                try {
-                    var form = document.createElement('form');
-                    form.method = 'POST';
-                    form.action = SUBMIT_ENDPOINT;
-                    form.enctype = 'multipart/form-data';
-                    form.target = submitFrame.name;
-                    form.hidden = true;
-                    function addField(name, value) {
-                        var field = document.createElement('input');
-                        field.type = 'hidden';
-                        field.name = name;
-                        field.value = value;
-                        form.appendChild(field);
-                    }
-                    addField('_subject', 'New recipe submission');
-                    addField('_captcha', 'false');
-                    addField('_template', 'table');
-                    addField('submitted-from', document.body.classList.contains('home') ? 'Home page' : 'Cooking page');
-                    /* Links ride in the submitter's order, compacted
-                       to the filled ones: the first keeps the settled
-                       recipe-link name, the rest follow as
-                       recipe-link-2 \u2026 recipe-link-4, each with its
-                       liked-note beside it when one was written. With
-                       the combine switch on, a plain-words combine
-                       field states the request and what the notes
-                       mean, so the workup cannot miss it. */
-                    var filledPairs = linkPairs().filter(function (p) { return p.link !== ''; });
-                    filledPairs.forEach(function (p, i) {
-                        addField(i === 0 ? 'recipe-link' : 'recipe-link-' + (i + 1), p.link);
-                        if (p.note) addField(i === 0 ? 'recipe-link-liked' : 'recipe-link-' + (i + 1) + '-liked', p.note);
-                    });
-                    if (combineEl && combineEl.checked && filledPairs.length >= 2) {
-                        addField('combine', 'Yes \u2014 combine these ' + filledPairs.length + ' links into ONE recipe, taking the best of each. Each link\u2019s liked note (recipe-link-liked, recipe-link-2-liked, \u2026) says what the submitter likes about that recipe \u2014 keep those aspects in the combined recipe.');
-                    }
-                    if ((textEl.value || '').trim()) addField('recipe-text', textEl.value.trim());
-                    if ((nameEl.value || '').trim()) addField('name', nameEl.value.trim());
-                    if ((noteEl.value || '').trim()) addField('note', noteEl.value.trim());
-                    /* Videos no longer ride the email at all: a picked
-                       clip or recipe video has already uploaded
-                       directly (see UPLOAD_API), and only its
-                       reference rides here. A pick whose upload
-                       failed, or that passed the 2 GB ceiling, is
-                       described honestly — the recipe still sends. */
-                    if (coverPhoto) {
-                        addField('cover', 'Photo attached as the recipe-cover part: ' + (coverPhoto.file.name || 'cover photo'));
-                    } else if (videoFile && videoFits) {
-                        addField('cover', 'Video uploaded directly: ' + (videoFile.name || 'cover video') + ' (' + fmtSize(videoFile.size) + ') — its reference rides as the recipe-cover-upload field.');
-                        addField('recipe-cover-upload', videoUp.key);
-                        addField('recipe-cover-upload-name', videoFile.name || 'cover video');
-                        addField('recipe-cover-upload-size', String(videoFile.size));
-                    } else if (videoFile && videoUp.state === 'failed') {
-                        addField('cover', 'Video picked, but its upload did not go through — the visitor was told to pick it again, or send the recipe without it.');
-                    } else if (videoFile) {
-                        addField('cover', 'Video picked, but at ' + fmtSize(videoFile.size) + ' it was over the 2 GB upload limit — the visitor was told to trim it and pick it again.');
-                    }
-                    /* Media (2026-11-29): every kept item has
-                       already uploaded directly (see UPLOAD_API);
-                       only its reference rides here, in the
-                       visitor's order. The first video is also
-                       named as the recipe's watch video, in the
-                       recipe-video-upload fields the workup already
-                       reads. An item whose upload failed, or that
-                       passed the 2 GB ceiling, is described
-                       honestly — the recipe still sends. */
-                    var mediaDone = files.filter(function (e) { return e.fits; });
-                    if (mediaDone.length) {
-                        addField('recipe-media', mediaDone.length + (mediaDone.length === 1 ? ' file' : ' files') + ' uploaded directly — references ride as the recipe-media-upload fields, in order.');
-                        mediaDone.forEach(function (e, i) {
-                            var n = i + 1;
-                            addField('recipe-media-' + n + '-upload', e.up.key);
-                            addField('recipe-media-' + n + '-upload-name', e.file.name || ('media ' + n));
-                            addField('recipe-media-' + n + '-upload-size', String(e.file.size));
-                            addField('recipe-media-' + n + '-type', e.kind);
-                        });
-                        var firstVid = null;
-                        mediaDone.forEach(function (e) { if (!firstVid && e.kind === 'video') firstVid = e; });
-                        if (firstVid) {
-                            addField('recipe-video', 'Video uploaded directly: ' + (firstVid.file.name || 'recipe video') + ' (' + fmtSize(firstVid.file.size) + ') — the first video among the media; its reference also rides as the recipe-video-upload field.');
-                            addField('recipe-video-upload', firstVid.up.key);
-                            addField('recipe-video-upload-name', firstVid.file.name || 'recipe video');
-                            addField('recipe-video-upload-size', String(firstVid.file.size));
-                        }
-                    }
-                    var mediaFailed = files.filter(function (e) { return e.up.state === 'failed'; });
-                    if (mediaFailed.length) {
-                        addField('recipe-media-failed', mediaFailed.length + (mediaFailed.length === 1 ? ' file' : ' files') + ' picked, but the upload did not go through — the visitor was told to remove the item and pick it again, or send the recipe without it.');
-                    }
-                    var mediaBig = files.filter(function (e) { return e.up.state === 'toobig'; });
-                    if (mediaBig.length) {
-                        addField('recipe-media-toobig', mediaBig.map(function (e) { return (e.file.name || 'a file') + ' at ' + fmtSize(e.file.size); }).join('; ') + ' — over the 2 GB upload limit; the visitor was told to trim and pick again.');
-                    }
-                    if (coverBlob) {
-                        var coverPart = document.createElement('input');
-                        coverPart.type = 'file';
-                        coverPart.name = 'recipe-cover';
-                        var coverFileObj = coverBlob;
-                        try {
-                            if (!(coverBlob instanceof File) || coverBlob.name !== 'recipe-cover.jpg') {
-                                coverFileObj = new File([coverBlob], 'recipe-cover.jpg', { type: coverBlob.type || 'image/jpeg' });
-                            }
-                        } catch (e) { coverFileObj = coverBlob; }
-                        var coverTransfer = new DataTransfer();
-                        coverTransfer.items.add(coverFileObj);
-                        coverPart.files = coverTransfer.files;
-                        form.appendChild(coverPart);
-                    }
-                    panel.appendChild(form);
-                    activeForm = form;
-                    awaitingSend = true;
-                    sendTimer = setTimeout(function () { finishSend(false); }, 45000);
-                    form.submit();
-                } catch (e) {
-                    if (awaitingSend) { finishSend(false); }
-                    else {
-                        sending = false;
-                        status.textContent = "Couldn't send just now — save your photos, or drop the recipe in chat with Muse.";
-                        fallback.hidden = false;
-                        refresh();
-                    }
-                }
-            });
+            lightningSend();
         });
         saveBtn.addEventListener('click', function () {
             files.forEach(function (entry, i) {
@@ -18777,7 +19074,7 @@
            delegated, so cook-view clones of a recipe (which copy
            the button's markup but not listeners) open the same
            player. */
-        document.querySelectorAll('.recipe-content[data-rv-mp4], .recipe-content[data-rv-link]').forEach(function (content) {
+        function initWatchCard(content) {
             if (content.querySelector('.recipe-watch-btn')) return;
             var btn = document.createElement('button');
             btn.type = 'button';
@@ -18787,7 +19084,9 @@
             var meta = content.querySelector('.recipe-meta');
             if (meta && meta.parentNode === content) content.insertBefore(btn, meta.nextSibling);
             else content.insertBefore(btn, content.firstChild);
-        });
+        }
+        document.querySelectorAll('.recipe-content[data-rv-mp4], .recipe-content[data-rv-link]').forEach(initWatchCard);
+        window.__jboInitWatchCard = initWatchCard;
         document.addEventListener('click', function (e) {
             var t = e.target;
             var btn = t && t.closest ? t.closest('.recipe-watch-btn') : null;
@@ -19176,5 +19475,529 @@
         }, true);
     })();
     </script>
+<script>
+/* Lightning recipe cards (2026-12-01; parity pass same day): the
+   recipe grid also carries live cards from the recipe-inbox Worker —
+   this browser's own submissions (saved on this device), the owner's
+   pending queue, and approved recipes every visitor sees.
+   A live card is built with the baked cards' exact anatomy — same
+   elements, classes, attributes and order — from the record's card
+   payload, and is then registered with every load-time page system
+   (dish scaler, quantities, cook mode, share, nutrition, leave-out,
+   filter/search archive, top search, watch-video) through the page's
+   own hooks, so it behaves as a baked card in every system. Pending
+   adds only the Pending badge (and, in owner mode, the owner box and
+   controls).
+   Draft stage (same day): a submission is born a private DRAFT —
+   Draft badge, visible only in the submitting browser, invisible to
+   the owner's queue. The submitter's own card carries Edit / Delete /
+   Final submit; Final submit (or the form's Send as-is shortcut)
+   flips it to Pending through the token-authorized /finalize call,
+   and only then can the owner see, work up, or approve it. The
+   browser that submitted a recipe carries Edit / Delete on its own
+   draft and pending cards, authorized by the per-submission edit
+   token the Worker issued at submit and this device kept; the token
+   dies at approval. Owner mode: open this page with #owner once and
+   enter the owner key — it stays in this browser. */
+(function () {
+    'use strict';
+    var API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var grid = document.getElementById('recipe-grid');
+    if (!grid) return;
+    var OWNER_LS = 'jbo-recipe-owner';
+    var MINE_LS = 'jbo-my-recipes-v1';
+    var rendered = {};
+    var records = {};
+    window.__jboLiveSlugs = window.__jboLiveSlugs || {};
+
+    function ownerKey() { try { return localStorage.getItem(OWNER_LS) || ''; } catch (e) { return ''; } }
+    function isOwner() { return !!ownerKey(); }
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function api(path, body) {
+        var headers = { 'Content-Type': 'application/json' };
+        var k = ownerKey();
+        if (k) headers['X-Owner-Key'] = k;
+        var opts = { headers: headers };
+        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(body); }
+        return fetch(API + path, opts).then(function (r) { return r.json(); });
+    }
+    function apiStatus(path, body) {
+        var opts = { headers: { 'Content-Type': 'application/json' } };
+        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(body); }
+        return fetch(API + path, opts).then(function (r) {
+            return r.json().then(function (j) { return { status: r.status, data: j }; });
+        });
+    }
+    /* The per-submission edit token lives only on this device, inside
+       the saved copy of the submission. It is the credential behind
+       the Edit/Delete buttons on the submitter's own pending card. */
+    function mineToken(id) {
+        var list = mine();
+        for (var i = 0; i < list.length; i++) if (list[i].id === id && list[i].editToken) return list[i].editToken;
+        return '';
+    }
+    function mine() { try { return JSON.parse(localStorage.getItem(MINE_LS) || '[]'); } catch (e) { return []; } }
+    function saveMine(list) { try { localStorage.setItem(MINE_LS, JSON.stringify(list.slice(0, 60))); } catch (e) {} }
+    function rememberMine(rec) {
+        var list = mine().filter(function (r) { return r.id !== rec.id; });
+        list.unshift(rec);
+        saveMine(list);
+    }
+    function forgetMine(id) { saveMine(mine().filter(function (r) { return r.id !== id; })); }
+
+    function slugFor(rec) {
+        if (rec.slug) return rec.slug;
+        if (window.__jboSlug) return window.__jboSlug(rec.title || 'Recipe');
+        return 'liveRecipe';
+    }
+    function cardOf(rec) {
+        if (rec.card) return rec.card;
+        if (window.__jboParseCard) return window.__jboParseCard(rec.text || '', rec.title || '');
+        return { title: rec.title || '', tag: '', tags: '', meta: '', groups: [], stepSections: [], tips: [] };
+    }
+    function subSlug(name) {
+        return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    }
+    function videoLink(rec) {
+        var links = rec.links || [];
+        for (var i = 0; i < links.length; i++) {
+            if (/youtube\.com|youtu\.be|vimeo\.com|instagram\.com/i.test(links[i].url || '')) return links[i].url;
+        }
+        return '';
+    }
+
+    function coverHtml(rec, card) {
+        if (rec.cover && rec.cover.thumb) {
+            var style = '';
+            if (card.photoCap || card.photoPos) {
+                style = ' style="' + (card.photoCap ? '--cap:' + esc(card.photoCap) + ';' : '') + (card.photoPos ? ' object-position:' + esc(card.photoPos) + ';' : '') + '"';
+            }
+            return '<img class="recipe-card-photo" src="' + rec.cover.thumb + '" alt="' + esc(rec.title) + '" loading="lazy" decoding="async"' + style + '>';
+        }
+        return '<span class="live-cover" aria-hidden="true"></span>';
+    }
+    function sourceHtml(rec, card) {
+        if (card.source) return card.source;
+        var hasBody = (card.groups && card.groups.length) || (card.stepSections && card.stepSections.length);
+        if (hasBody && rec.links && rec.links.length) {
+            var u = rec.links[0].url || '';
+            var host = u;
+            try { host = new URL(u).hostname.replace(/^www\./, ''); } catch (e) {}
+            if (host) return 'From <a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(host) + '</a>';
+        }
+        return '';
+    }
+    function contentHtml(rec, card, slug) {
+        var h = '';
+        if (card.meta) h += '<span class="recipe-meta">' + esc(card.meta) + '</span>';
+        if (rec.status === 'approved' && rec.name) h += '<p class="recipe-submitted">Submitted by ' + esc(rec.name) + '</p>';
+        var src = sourceHtml(rec, card);
+        var hasCluster = !!(card.lede || src || card.why || card.cost || (card.tips && card.tips.length) || card.standoutTip);
+        if (hasCluster) {
+            var bid = slug + '-benefits';
+            h += '<div class="recipe-topcluster"><button type="button" class="topcluster-toggle" aria-expanded="true" aria-controls="' + bid + '"><span>Health Benefits</span><span class="topcluster-chevron" aria-hidden="true">\u25B6</span></button><div class="topcluster-body" id="' + bid + '">';
+            if (card.lede) h += '<p style="color: var(--text-color); margin-bottom: 0.6rem;"><em>' + card.lede + '</em></p>';
+            if (src) h += '<p class="recipe-source">' + src + '</p>';
+            if (card.why) h += '<p class="honest-cost-head"><strong>Why it\u2019s healthy</strong></p>' + card.why;
+            if (card.cost) h += '<div class="honest-cost"><p class="honest-cost-head"><strong>The honest cost</strong></p>' + card.cost + '</div>';
+            if (card.tips && card.tips.length) {
+                h += '<p class="honest-cost-head"><strong>Keep it healthy \u2014 and make it healthier</strong></p><ul class="recipe-list">';
+                card.tips.forEach(function (t) {
+                    h += '<li>' + (t.lead ? '<strong>' + esc(t.lead) + '</strong> ' : '') + (t.body || '')
+                        + (t.deep ? ' <button type="button" class="deep-toggle" aria-expanded="false">Details</button><span class="deep-text" hidden>' + t.deep + '</span>' : '') + '</li>';
+                });
+                h += '</ul>';
+            }
+            if (card.standoutTip) h += '<p class="recipe-tip">' + card.standoutTip + '</p>';
+            h += '</div></div>';
+        }
+        (card.groups || []).forEach(function (g) {
+            h += '<div class="recipe-section-title">' + esc(g.title) + '</div><ul class="recipe-list">'
+                + (g.items || []).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul>';
+        });
+        (card.stepSections || []).forEach(function (s) {
+            h += '<div class="recipe-section-title">' + esc(s.title) + '</div><ol class="recipe-steps">'
+                + (s.items || []).map(function (it) { return '<li' + (it.qorig ? ' data-qorig="' + esc(it.qorig) + '"' : '') + '>' + (it.html || '') + '</li>'; }).join('') + '</ol>';
+        });
+        if (card.notes) h += '<div class="recipe-notes">' + card.notes + '</div>';
+        h += '<div class="recipe-notes-qa" data-notes-term="recipe/' + slug + '"><button type="button" class="notes-toggle" aria-expanded="false"><span>Notes &amp; questions</span><span class="notes-chevron" aria-hidden="true">\u25B6</span></button><div class="notes-body" hidden><p class="notes-sub">Sign in with GitHub to post.</p><p class="notes-sub">New to GitHub? On GitHub\'s page, tap Continue with Google or Continue with Apple \u2014 it creates your free account in a few clicks, with no new password.</p><div class="notes-embed"></div></div></div>';
+        if (isOwner() && (rec.note || (rec.links && rec.links.length) || (rec.media && rec.media.length) || rec.mediaNote || (rec.cover && rec.cover.key))) {
+            h += '<div class="live-owner-box"><div class="live-owner-head">Owner only</div>';
+            if (rec.note) h += '<div>Note: ' + esc(rec.note) + '</div>';
+            if (rec.links && rec.links.length) {
+                h += '<div>Links: ' + rec.links.map(function (p) { return '<a href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.url) + '</a>' + (p.note ? ' \u2014 ' + esc(p.note) : ''); }).join('<br>') + '</div>';
+                if (rec.combine) h += '<div>Asked to combine these into one recipe, taking the best of each.</div>';
+            }
+            if (rec.media && rec.media.length) h += '<div>Uploaded files: ' + rec.media.map(function (m) { return esc(m.name || m.key); }).join(', ') + '</div>';
+            if (rec.cover && rec.cover.key) h += '<div>Cover upload: ' + esc(rec.cover.name || rec.cover.key) + '</div>';
+            if (rec.cover && rec.cover.kind === 'video-upload') h += '<div>Cover video uploaded \u2014 it joins this card when the recipe is converted.</div>';
+            if (rec.mediaNote) h += '<div>' + esc(rec.mediaNote) + '</div>';
+            h += '</div>';
+        }
+        return h;
+    }
+    function controlsBar(rec) {
+        var bar = document.createElement('div');
+        bar.className = 'live-controls';
+        bar.innerHTML = '<button type="button" class="live-btn live-approve">Approve</button>' +
+            '<button type="button" class="live-btn live-edit">Edit</button>' +
+            '<button type="button" class="live-btn live-delete">Delete</button>';
+        bar.querySelector('.live-approve').addEventListener('click', function () { approve(rec.id); });
+        bar.querySelector('.live-edit').addEventListener('click', function () { enterEdit(records[rec.id] || rec); });
+        bar.querySelector('.live-delete').addEventListener('click', function () { remove(rec.id); });
+        return bar;
+    }
+    /* The submitter's own controls — the owner's bar minus Approve,
+       same classes, same language. They exist only in the browser
+       that submitted the recipe (the token is on that device), and
+       only while the recipe is still the submitter's own — a draft
+       or pending. A draft's bar also carries Final submit, the act
+       that hands the recipe to Johnny's queue. */
+    function myControlsBar(rec) {
+        var bar = document.createElement('div');
+        bar.className = 'live-controls live-mine-controls';
+        bar.innerHTML = '<button type="button" class="live-btn live-edit">Edit</button>' +
+            '<button type="button" class="live-btn live-delete">Delete</button>' +
+            (rec.status === 'draft' ? '<button type="button" class="live-btn live-finalize">Final submit</button>' : '');
+        bar.querySelector('.live-edit').addEventListener('click', function () { enterEdit(records[rec.id] || rec); });
+        bar.querySelector('.live-delete').addEventListener('click', function () { removeMine(rec.id); });
+        if (rec.status === 'draft') bar.querySelector('.live-finalize').addEventListener('click', function () { finalizeMine(rec.id); });
+        return bar;
+    }
+    /* Final submit: flip this device's draft to Pending in the inbox.
+       The card re-renders from the Worker's own record (badge becomes
+       Pending, the Final submit button retires with the draft), the
+       on-device copy follows, and the form's draft offer — if it is
+       still showing for this recipe — retires through its hook. A
+       failed call changes nothing: the draft stands, button and all. */
+    function finalizeMine(id, done) {
+        apiStatus('/finalize', { id: id, token: mineToken(id) }).then(function (res) {
+            if (res.data && res.data.ok) {
+                var rec = Object.assign({}, records[id] || {}, res.data.recipe || {}, { status: 'pending' });
+                render(rec);
+                rememberMine(rec);
+                if (window.__jboDraftFinalized) window.__jboDraftFinalized(rec);
+                if (done) done(true);
+            } else if (done) done(false);
+        }).catch(function () { if (done) done(false); });
+    }
+    window.__jboFinalizeDraft = finalizeMine;
+    /* The form's Review your card: land on the draft card, opened. */
+    window.__jboReviewDraft = function (id) {
+        var w = rendered[id];
+        if (!w) return;
+        openRecipesDoor();
+        var slug = slugFor(records[id] || {});
+        if (!w.classList.contains('expanded') && typeof toggleNestedRecipe === 'function') {
+            try { toggleNestedRecipe(slug, slug.replace(/Recipe$/, 'Arrow')); } catch (e) {}
+        }
+        w.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    function removeMine(id) {
+        var st = (records[id] || {}).status;
+        if (!window.confirm(st === 'draft' ? 'Delete your draft recipe?' : 'Delete your pending recipe?')) return;
+        apiStatus('/delete-mine', { id: id, token: mineToken(id) }).then(function (res) {
+            if ((res.data && res.data.ok) || res.status === 403 || res.status === 404) {
+                /* Deleted — or already approved/removed elsewhere, in
+                   which case this device's pending copy is dead too. */
+                unrender(id);
+                forgetMine(id);
+            }
+        }).catch(function () {});
+    }
+    function fillCard(w, rec) {
+        var card = cardOf(rec);
+        var slug = slugFor(rec);
+        var arrow = slug.replace(/Recipe$/, 'Arrow');
+        w.className = 'recipe-wrapper live-recipe';
+        w.setAttribute('data-live-id', rec.id);
+        w.setAttribute('data-tags', card.tags || '');
+        var badge = '';
+        if (rec.status === 'pending' || rec.status === 'draft') {
+            var badgeText = rec.unsent ? 'Not sent yet' : (rec.status === 'draft' ? 'Draft' : 'Pending');
+            badge = '<span class="live-pending-badge' + (rec.unsent ? ' live-unsent-badge' : '') + (rec.status === 'draft' && !rec.unsent ? ' live-draft-badge' : '') + '">' + badgeText + '</span>';
+        }
+        var contentAttrs = ' class="recipe-content" id="' + slug + '"';
+        if (rec.status === 'approved' && rec.name) contentAttrs += ' data-sub-name="' + esc(rec.name) + '" data-sub-slug="' + esc(subSlug(rec.name)) + '"';
+        var rv = videoLink(rec);
+        if (rv) contentAttrs += ' data-rv-link="' + esc(rv) + '"';
+        w.innerHTML = badge +
+            '<button type="button" class="cook-toggle" data-cook-for="' + slug + '" aria-pressed="false" title="Add to cook mode">\uD83C\uDF73 Cook</button>' +
+            '<button type="button" class="recipe-share" data-share-recipe="' + slug + '" aria-label="Share this recipe" title="Share this recipe"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#jboShareIcon"></use></svg></button>' +
+            '<button type="button" class="recipe-toggle" onclick="toggleNestedRecipe(\'' + slug + '\', \'' + arrow + '\')" aria-expanded="false">' +
+            coverHtml(rec, card) +
+            '<span class="recipe-card-body"><span class="recipe-card-title">' + esc(rec.title) + (card.standout ? ' <span class="standout-badge">\u2605 Standout</span>' : '') + '</span>' +
+            '<span class="recipe-card-foot"><span class="recipe-card-tag">' + esc(card.tag || '') + '</span><span class="recipe-card-arrow" id="' + arrow + '">\u25B6</span></span></span></button>' +
+            '<div' + contentAttrs + '>' + contentHtml(rec, card, slug) + '</div>';
+        if (isOwner() && rec.status === 'pending' && !rec.unsent) w.appendChild(controlsBar(rec));
+        else if ((rec.status === 'pending' || rec.status === 'draft') && !rec.unsent && (rec.editToken || mineToken(rec.id))) w.appendChild(myControlsBar(rec));
+    }
+    /* Enter the card into every page system a baked card is in,
+       through the page's own hooks (one code path, no copies). */
+    function registerCard(w, rec) {
+        var slug = slugFor(rec);
+        window.__jboLiveSlugs[slug] = true;
+        function safe(fn) { try { fn(); } catch (e) {} }
+        if (window.__jboInitScalerCard) safe(function () { window.__jboInitScalerCard(w); });
+        if (window.__jboInitQtyCard) safe(function () { window.__jboInitQtyCard(w); });
+        var cookBtn = w.querySelector('.cook-toggle');
+        if (cookBtn && window.__jboBindCookToggle) safe(function () { window.__jboBindCookToggle(cookBtn); });
+        var shareBtn = w.querySelector('.recipe-share');
+        if (shareBtn && window.__jboShareRecipe) safe(function () { window.__jboShareRecipe(shareBtn); });
+        var content = w.querySelector('.recipe-content');
+        if (content && (content.hasAttribute('data-rv-link') || content.hasAttribute('data-rv-mp4')) && window.__jboInitWatchCard) safe(function () { window.__jboInitWatchCard(content); });
+        if (content && window.__jboObserveCardSplit) safe(function () { window.__jboObserveCardSplit(content); });
+        if (window.__jboRegisterArchiveCard) safe(function () { window.__jboRegisterArchiveCard(w); });
+        if (window.__jboRegisterTopSearchCard) safe(function () { window.__jboRegisterTopSearchCard(w); });
+        if (window.__loRegisterCard) safe(function () { window.__loRegisterCard(w, rec.allergens || []); });
+        if (rec.nutrition && window.__jboRegisterNutrition) safe(function () {
+            var entry = Object.assign({}, rec.nutrition.entry || {}, { id: slug });
+            if (!entry.name) entry.name = rec.title;
+            window.__jboRegisterNutrition(entry, rec.nutrition.data);
+        });
+    }
+    function unregisterCard(w, rec) {
+        function safe(fn) { try { fn(); } catch (e) {} }
+        if (window.__jboUnregisterArchiveCard) safe(function () { window.__jboUnregisterArchiveCard(w); });
+        if (window.__jboUnregisterTopSearchCard) safe(function () { window.__jboUnregisterTopSearchCard(w); });
+        if (window.__loUnregisterCard) safe(function () { window.__loUnregisterCard(w); });
+        if (rec.nutrition && window.__jboUnregisterNutrition) safe(function () { window.__jboUnregisterNutrition(slugFor(rec)); });
+        delete window.__jboLiveSlugs[slugFor(rec)];
+    }
+    function sortLive() {
+        var lives = Array.prototype.slice.call(grid.querySelectorAll('.live-recipe'));
+        lives.sort(function (a, b) {
+            var ra = records[a.getAttribute('data-live-id')] || {};
+            var rb = records[b.getAttribute('data-live-id')] || {};
+            var pa = (ra.status === 'pending' || ra.status === 'draft') ? 0 : 1;
+            var pb = (rb.status === 'pending' || rb.status === 'draft') ? 0 : 1;
+            if (pa !== pb) return pa - pb;
+            return (rb.ts || 0) - (ra.ts || 0);
+        });
+        var anchor = grid.querySelector('.recipe-wrapper:not(.live-recipe)');
+        lives.forEach(function (w) { grid.insertBefore(w, anchor); });
+    }
+    function render(rec) {
+        records[rec.id] = rec;
+        var w = rendered[rec.id];
+        var wasExpanded = !!(w && w.classList.contains('expanded'));
+        if (!w) { w = document.createElement('div'); grid.appendChild(w); rendered[rec.id] = w; }
+        fillCard(w, rec);
+        registerCard(w, rec);
+        if (wasExpanded && !w.classList.contains('expanded') && typeof toggleNestedRecipe === 'function') {
+            try { toggleNestedRecipe(slugFor(rec), slugFor(rec).replace(/Recipe$/, 'Arrow')); } catch (e) {}
+        }
+        sortLive();
+    }
+    function unrender(id) {
+        var w = rendered[id];
+        var rec = records[id];
+        if (w && rec) unregisterCard(w, rec);
+        if (w) { w.remove(); delete rendered[id]; }
+        delete records[id];
+        if (window.__jboDraftGone) window.__jboDraftGone(id);
+    }
+    /* A share link for a live card lands here with #<slug>: open the
+       card the way the page's own hash-open lands on a baked one. */
+    function openFromHash() {
+        var h = (window.location.hash || '').replace(/^#/, '');
+        if (!h || h === 'owner') return;
+        var el = document.getElementById(h);
+        if (!el || !el.classList.contains('recipe-content')) return;
+        var w = el.closest('.recipe-wrapper');
+        if (!w || !w.classList.contains('live-recipe') || w.classList.contains('expanded')) return;
+        if (typeof toggleNestedRecipe === 'function') {
+            toggleNestedRecipe(h, h.replace(/Recipe$/, 'Arrow'));
+            w.scrollIntoView({ block: 'start' });
+        }
+    }
+
+    function approve(id) {
+        api('/approve', { id: id }).then(function (data) {
+            if (!data.ok) return;
+            var rec = Object.assign({}, records[id] || {}, data.recipe || {}, { status: 'approved' });
+            render(rec);
+            forgetMine(id);
+            if (window.__jboDraftGone) window.__jboDraftGone(id);
+        }).catch(function () {});
+    }
+    function remove(id) {
+        if (!window.confirm('Delete this pending recipe?')) return;
+        api('/delete', { id: id }).then(function (data) {
+            if (!data.ok) return;
+            unrender(id);
+            forgetMine(id);
+        }).catch(function () {});
+    }
+
+    /* --- owner edit: prefill the submit panel, Send becomes Save --- */
+    var sendBtn = document.getElementById('srSendBtn');
+    var panel = document.getElementById('submitRecipePanel');
+    var toggleBtn = document.getElementById('submitRecipeBtn');
+    var titleField = null, titleInput = null;
+    function ensureTitleField() {
+        if (titleField) return;
+        var col = panel ? panel.querySelector('.submit-col') : null;
+        if (!col) return;
+        titleField = document.createElement('div');
+        titleField.className = 'submit-field live-title-field';
+        titleField.hidden = true;
+        titleField.innerHTML = '<label for="srTitleInput">Recipe title</label><input type="text" id="srTitleInput" autocomplete="off">';
+        col.insertBefore(titleField, col.firstChild);
+        titleInput = titleField.querySelector('input');
+    }
+    window.__jboEditTitle = function () { return titleInput ? titleInput.value.trim() : ''; };
+    function setField(id, v) { var el = document.getElementById(id); if (el) { el.value = v || ''; el.dispatchEvent(new Event('input', { bubbles: true })); } }
+    function enterEdit(rec) {
+        ensureTitleField();
+        window.__jboEditingId = rec.id;
+        /* Set only when this browser holds the submission's own edit
+           token — the IIFE then saves through /edit-mine instead of
+           the owner /edit. Another person's record (owner queue) and
+           a tokenless device both leave it empty. */
+        window.__jboEditingToken = rec.editToken || mineToken(rec.id) || '';
+        window.__jboEditingUnenriched = !(rec.card && rec.card.why);
+        if (titleField) { titleField.hidden = false; titleInput.value = rec.title || ''; }
+        setField('srText', rec.text || '');
+        setField('srName', rec.name || '');
+        setField('srNote', rec.note || '');
+        var units = panel.querySelectorAll('.submit-link-unit');
+        var pairs = rec.links || [];
+        var addBtn = document.getElementById('srAddLink');
+        var need = pairs.length - units.length;
+        for (var i = 0; i < need && addBtn; i++) addBtn.click();
+        units = panel.querySelectorAll('.submit-link-unit');
+        units.forEach(function (u, idx) {
+            var url = u.querySelector('input[type="url"]');
+            var note = u.querySelector('.submit-link-note');
+            var p = pairs[idx] || { url: '', note: '' };
+            if (url) { url.value = p.url || ''; url.dispatchEvent(new Event('input', { bubbles: true })); }
+            if (note) { note.value = p.note || ''; note.dispatchEvent(new Event('input', { bubbles: true })); }
+        });
+        var combine = document.getElementById('srCombine');
+        if (combine) { combine.checked = !!rec.combine; combine.dispatchEvent(new Event('change', { bubbles: true })); }
+        if (sendBtn) sendBtn.textContent = 'Save changes';
+        if (panel && panel.hidden && toggleBtn) toggleBtn.click();
+        if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    window.__jboExitEdit = function () {
+        window.__jboEditingId = null;
+        window.__jboEditingToken = '';
+        window.__jboEditingUnenriched = false;
+        if (titleField) titleField.hidden = true;
+        if (sendBtn) sendBtn.textContent = 'Send recipe';
+        if (panel && !panel.hidden && toggleBtn) toggleBtn.click();
+    };
+    var closeBtn = document.getElementById('submitRecipeClose');
+    if (closeBtn) closeBtn.addEventListener('click', function () {
+        if (window.__jboEditingId) { window.__jboEditingId = null; window.__jboEditingToken = ''; window.__jboEditingUnenriched = false; if (titleField) titleField.hidden = true; if (sendBtn) sendBtn.textContent = 'Send recipe'; }
+    });
+
+    /* --- the IIFE's save hook: a submission just landed --- */
+    function openRecipesDoor() {
+        var door = document.getElementById('doorRecipes');
+        if (door && door.getAttribute('aria-expanded') !== 'true') door.click();
+    }
+    var provisionalId = null;
+    window.__jboLightningSaved = function (saved, isEdit, isProvisional) {
+        if (isEdit) {
+            if (saved.__mineSaved) {
+                /* A submitter edit: the IIFE hands back the Worker's
+                   full updated record. Render exactly that, in place,
+                   and refresh the on-device copy (token rides along
+                   from the record already on this device). */
+                var merged = Object.assign({}, records[saved.id] || {}, saved);
+                delete merged.__mineSaved;
+                render(merged);
+                rememberMine(merged);
+                return;
+            }
+            api('/pending').then(function (data) {
+                var fresh = (data.recipes || []).filter(function (r) { return r.id === saved.id; })[0];
+                render(fresh || Object.assign({}, records[saved.id] || {}, saved));
+            }).catch(function () {
+                render(Object.assign({}, records[saved.id] || {}, saved));
+            });
+            return;
+        }
+        if (isProvisional) {
+            provisionalId = saved.id;
+            render(saved);
+            rememberMine(saved);
+            openRecipesDoor();
+            return;
+        }
+        if (provisionalId && provisionalId !== saved.id) {
+            unrender(provisionalId);
+            forgetMine(provisionalId);
+        }
+        provisionalId = null;
+        render(saved);
+        rememberMine(saved);
+    };
+
+    /* --- owner bar --- */
+    if (isOwner()) {
+        var bar = document.createElement('div');
+        bar.className = 'live-owner-bar';
+        bar.innerHTML = '<span>Owner mode \u2014 pending recipes show here with their controls.</span>';
+        var exit = document.createElement('button');
+        exit.type = 'button';
+        exit.className = 'live-btn';
+        exit.textContent = 'Exit owner mode';
+        exit.addEventListener('click', function () {
+            try { localStorage.removeItem(OWNER_LS); } catch (e) {}
+            window.location.reload();
+        });
+        bar.appendChild(exit);
+        grid.parentNode.insertBefore(bar, grid);
+    }
+    if ((window.location.hash || '') === '#owner' && !isOwner()) {
+        var entered = window.prompt('Owner key \u2014 entered once, kept in this browser:');
+        if (entered) {
+            try { localStorage.setItem(OWNER_LS, entered.trim()); } catch (e) {}
+            window.location.hash = '';
+            window.location.reload();
+        }
+    }
+
+    /* --- load: mine first (instant), then approved, then the queue --- */
+    mine().forEach(function (rec) { render(rec); });
+    mine().filter(function (r) { return r.unsent; }).forEach(function (rec) {
+        var payload = Object.assign({}, rec);
+        delete payload.id; delete payload.unsent; delete payload.status; delete payload.ts;
+        api('/submit', payload).then(function (data) {
+            if (!data.id) return;
+            unrender(rec.id);
+            var saved = Object.assign({}, rec, { id: data.id, unsent: false, status: 'draft' });
+            if (data.slug) saved.slug = data.slug;
+            if (data.editToken) saved.editToken = data.editToken;
+            render(saved);
+            forgetMine(rec.id);
+            rememberMine(saved);
+        }).catch(function () {});
+    });
+    api('/approved').then(function (data) {
+        (data.recipes || []).forEach(function (rec) {
+            if (rendered[rec.id]) { render(Object.assign({}, records[rec.id], rec, { status: 'approved' })); forgetMine(rec.id); }
+            else render(rec);
+        });
+        openFromHash();
+    }).catch(function () {});
+    if (isOwner()) {
+        api('/pending').then(function (data) {
+            (data.recipes || []).forEach(function (rec) {
+                if (rendered[rec.id]) render(Object.assign({}, records[rec.id], rec));
+                else render(rec);
+            });
+            openFromHash();
+        }).catch(function () {});
+    }
+})();
+</script>
 </body>
 </html>
