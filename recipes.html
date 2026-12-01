@@ -1884,6 +1884,33 @@
     @media (prefers-reduced-motion: reduce) { .submit-dictate-btn.is-listening svg { animation: none; } }
     .submit-dictate-note { margin: 10px 0 0; }
     .submit-dictate-note[hidden] { display: none; }
+    /* Combine (2026-12-01): extra links under the one link field,
+       a liked-note under each link, and one quiet combine switch.
+       The default face gains only the note line under the link and
+       the add-link line; nothing else in the form moves. The switch
+       keeps the site's 36x23 switch geometry, track colours and
+       knob material without the theme toggle's sun/moon glyphs;
+       its on-state is the link colour, the site's switch
+       convention. */
+    .submit-link-note { margin-top: 6px; }
+    #srMoreLinks .submit-link-group { margin-top: 10px; }
+    .submit-link-row { display: flex; gap: 8px; }
+    .submit-link-row input[type="url"] { flex: 1 1 auto; min-width: 0; }
+    .submit-link-remove { flex: none; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); font-size: 1.05rem; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .submit-link-remove:hover { background: var(--hover-bg); }
+    .submit-add-link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 2px; padding: 0.45rem 0.25rem; border: 0; background: none; color: var(--link-color); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+    .submit-add-link[hidden] { display: none; }
+    .submit-combine-row { margin-top: 10px; }
+    .submit-combine-row[hidden] { display: none; }
+    .submit-combine-label { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 44px; font-size: 0.9rem; font-weight: 600; color: var(--text-color); cursor: pointer; }
+    .submit-switch { position: relative; display: inline-block; width: 36px; height: 23px; flex: none; }
+    .submit-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .submit-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #3a4556; transition: var(--dur-2) var(--ease-inout); border-radius: 23px; }
+    body.light-mode .submit-slider { background-color: #cfc6ac; }
+    .submit-slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 2.5px; top: 2.5px; background: linear-gradient(180deg, #faf5e7 0%, #f3eedf 55%, #e7dcc0 100%); box-shadow: 0 1px 3px rgba(74, 60, 25, 0.35), inset 0 1px 1px rgba(255, 252, 240, 0.65), inset 0 -1px 1px rgba(120, 100, 55, 0.18); transition: var(--dur-2) var(--ease-inout); border-radius: 50%; }
+    .submit-switch input:checked + .submit-slider { background: var(--link-color); }
+    .submit-switch input:checked + .submit-slider:before { transform: translateX(13px); }
+    .submit-switch input:focus-visible + .submit-slider { outline: 2px solid var(--link-color); outline-offset: 2px; }
     /* Merged form (2026-11-29): one link field and one media
        field (photos, videos and screenshots together). The fields
        run in Johnny's order — cover, link, media down the left
@@ -2238,9 +2265,17 @@
                 </div>
                 <p class="submit-hint submit-video-note" id="srVideoNote" role="status" hidden></p>
             </div>
-            <div class="submit-field">
+            <div class="submit-field" id="srLinksField">
                 <label for="srLink">Recipe link <span class="submit-opt">(optional)</span></label>
-                <input type="url" id="srLink" placeholder="Paste a link to the recipe — a page, YouTube, Instagram…" autocomplete="off">
+                <div class="submit-link-group">
+                    <input type="url" id="srLink" placeholder="Paste a link to the recipe — a page, YouTube, Instagram…" autocomplete="off">
+                    <input type="text" class="submit-link-note" id="srLinkNote" placeholder="What do you like about this one? (optional)" autocomplete="off" aria-label="What you like about this linked recipe (optional)">
+                </div>
+                <div id="srMoreLinks"></div>
+                <div class="submit-combine-row" id="srCombineRow" hidden>
+                    <label class="submit-combine-label" for="srCombine"><span class="submit-switch"><input type="checkbox" id="srCombine" checked><span class="submit-slider"></span></span>Combine into one recipe — take the best of each</label>
+                </div>
+                <button type="button" class="submit-add-link" id="srAddLink">Add another link</button>
             </div>
             <div class="submit-field submit-media">
                 <span class="submit-label" id="srPhotosLabel">Photos, videos & screenshots <span class="submit-opt">(optional)</span></span>
@@ -17439,6 +17474,12 @@
         var textEl = document.getElementById('srText');
         var nameEl = document.getElementById('srName');
         var noteEl = document.getElementById('srNote');
+        var linkNoteEl = document.getElementById('srLinkNote');
+        var moreLinksEl = document.getElementById('srMoreLinks');
+        var addLinkBtn = document.getElementById('srAddLink');
+        var combineRow = document.getElementById('srCombineRow');
+        var combineEl = document.getElementById('srCombine');
+        var MAX_LINKS = 4;
         var input = document.getElementById('srPhotoInput');
         var thumbs = document.getElementById('srThumbs');
         var sendBtn = document.getElementById('srSendBtn');
@@ -17517,13 +17558,80 @@
         }
         function refresh() {
             var mediaReady = files.some(function (e) { return e.kind === 'image' || e.fits; });
-            var ready = (linkEl.value || '').trim() !== '' || mediaReady || (textEl.value || '').trim() !== '' || !!coverPhoto || !!(videoFile && videoFits);
+            var ready = linkPairs().some(function (p) { return p.link !== ''; }) || mediaReady || (textEl.value || '').trim() !== '' || !!coverPhoto || !!(videoFile && videoFits);
             var uploading = (videoFile && videoUp.state === 'uploading') || files.some(function (e) { return e.up.state === 'uploading'; });
             sendBtn.disabled = !ready || sending || uploading;
             need.hidden = ready;
             thumbs.hidden = files.length === 0;
             if (saveBtn) saveBtn.textContent = (videoFile || files.some(function (e) { return e.kind === 'video'; })) ? 'Save photos & video' : 'Save photos';
         }
+        /* Combine (2026-12-01): the link field grows to as many as
+           four links, each with its own liked-note underneath; with
+           two or more links filled, one quiet switch offers to
+           combine them into one recipe, taking the best of each.
+           A single link behaves exactly as the form always has. */
+        function linkGroups() {
+            return Array.prototype.slice.call(panel.querySelectorAll('.submit-link-group'));
+        }
+        function linkPairs() {
+            return linkGroups().map(function (g) {
+                var link = g.querySelector('input[type="url"]');
+                var note = g.querySelector('.submit-link-note');
+                return { link: link ? (link.value || '').trim() : '', note: note ? (note.value || '').trim() : '' };
+            });
+        }
+        function syncLinks() {
+            if (addLinkBtn) addLinkBtn.hidden = linkGroups().length >= MAX_LINKS;
+            var filled = linkPairs().filter(function (p) { return p.link !== ''; }).length;
+            if (combineRow) combineRow.hidden = filled < 2;
+            refresh();
+        }
+        function addLinkGroup() {
+            if (linkGroups().length >= MAX_LINKS) return;
+            var g = document.createElement('div');
+            g.className = 'submit-link-group';
+            var row = document.createElement('div');
+            row.className = 'submit-link-row';
+            var link = document.createElement('input');
+            link.type = 'url';
+            link.placeholder = 'Paste a link to the recipe \u2014 a page, YouTube, Instagram\u2026';
+            link.autocomplete = 'off';
+            link.setAttribute('aria-label', 'Another recipe link');
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'submit-link-remove';
+            remove.setAttribute('aria-label', 'Remove this link');
+            remove.textContent = '\u00d7';
+            var note = document.createElement('input');
+            note.type = 'text';
+            note.className = 'submit-link-note';
+            note.placeholder = 'What do you like about this one? (optional)';
+            note.autocomplete = 'off';
+            note.setAttribute('aria-label', 'What you like about this linked recipe (optional)');
+            link.addEventListener('input', syncLinks);
+            note.addEventListener('input', syncLinks);
+            remove.addEventListener('click', function () {
+                g.remove();
+                syncLinks();
+                if (addLinkBtn) addLinkBtn.focus();
+            });
+            row.appendChild(link);
+            row.appendChild(remove);
+            g.appendChild(row);
+            g.appendChild(note);
+            moreLinksEl.appendChild(g);
+            syncLinks();
+            link.focus();
+        }
+        function resetLinks() {
+            if (moreLinksEl) moreLinksEl.innerHTML = '';
+            if (linkNoteEl) linkNoteEl.value = '';
+            if (combineEl) combineEl.checked = true;
+            syncLinks();
+        }
+        if (addLinkBtn) addLinkBtn.addEventListener('click', addLinkGroup);
+        if (linkNoteEl) linkNoteEl.addEventListener('input', syncLinks);
+        if (linkEl) linkEl.addEventListener('input', syncLinks);
         function renderThumbs() {
             thumbs.innerHTML = '';
             files.forEach(function (entry, i) {
@@ -18086,6 +18194,7 @@
                 status.textContent = 'Sent ✓ — thank you. Every recipe is reviewed before it joins the page.';
                 fallback.hidden = true;
                 linkEl.value = ''; textEl.value = ''; nameEl.value = ''; noteEl.value = '';
+                resetLinks();
                 files.forEach(function (entry) {
                     stopUpload(entry.up);
                     URL.revokeObjectURL(entry.url);
@@ -18139,7 +18248,22 @@
                     addField('_captcha', 'false');
                     addField('_template', 'table');
                     addField('submitted-from', document.body.classList.contains('home') ? 'Home page' : 'Cooking page');
-                    if ((linkEl.value || '').trim()) addField('recipe-link', linkEl.value.trim());
+                    /* Links ride in the submitter's order, compacted
+                       to the filled ones: the first keeps the settled
+                       recipe-link name, the rest follow as
+                       recipe-link-2 \u2026 recipe-link-4, each with its
+                       liked-note beside it when one was written. With
+                       the combine switch on, a plain-words combine
+                       field states the request and what the notes
+                       mean, so the workup cannot miss it. */
+                    var filledPairs = linkPairs().filter(function (p) { return p.link !== ''; });
+                    filledPairs.forEach(function (p, i) {
+                        addField(i === 0 ? 'recipe-link' : 'recipe-link-' + (i + 1), p.link);
+                        if (p.note) addField(i === 0 ? 'recipe-link-liked' : 'recipe-link-' + (i + 1) + '-liked', p.note);
+                    });
+                    if (combineEl && combineEl.checked && filledPairs.length >= 2) {
+                        addField('combine', 'Yes \u2014 combine these ' + filledPairs.length + ' links into ONE recipe, taking the best of each. Each link\u2019s liked note (recipe-link-liked, recipe-link-2-liked, \u2026) says what the submitter likes about that recipe \u2014 keep those aspects in the combined recipe.');
+                    }
                     if ((textEl.value || '').trim()) addField('recipe-text', textEl.value.trim());
                     if ((nameEl.value || '').trim()) addField('name', nameEl.value.trim());
                     if ((noteEl.value || '').trim()) addField('note', noteEl.value.trim());
