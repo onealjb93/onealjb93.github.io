@@ -25,6 +25,11 @@ window.addEventListener('error', e => window.__roomStats.errors.push(String(e.me
 
 const canvas = document.getElementById('gr-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+/* REPAIR 2026-12-01: the floor bake is one 1024² texture over 12.4 m —
+   sampled at standing glancing angles with anisotropy 1 it smears into
+   giant streaks (Johnny's "the floor is distorted"). Max anisotropy is
+   the correct sampling for a floor plane. */
+const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -32,7 +37,12 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x141210);
+/* REPAIR 2026-12-01: the background was near-black (0x141210), so any
+   sight line past the scenery — over the porch roof line, above the
+   vista plane — read as a black void in a daylight world. The
+   background is now the fog's own haze colour: a gap past the scenery
+   reads as sky, never as a hole. */
+scene.background = new THREE.Color(0xC3D0DA);
 /* warm haze for the vista only — bites past ~26 m */
 scene.fog = new THREE.Fog(0xC3D0DA, 26, 85);
 
@@ -352,6 +362,36 @@ let finMonMat, btcMonMat;
   A.AnchorDeskBtc = new THREE.Vector3(6.47, 1.14, -6.02);
 }
 
+/* REPAIR 2026-12-01: the valley re-skin. valley-vista.jpg is a crop of
+   Johnny's own house photograph (the exterior region, (600,40)-
+   (1280,300) of the 1280×512 reference): snowy peaks, forested slopes,
+   the tall pines, and the river winding through the valley bottom.
+   Each vista plane frames a man-free region of it (the photograph's
+   terrace figure stands in the full crop's lower right): Vista (east,
+   the desk/porch view) frames src x[615..985], y[75..268] — peaks,
+   pines, the river's distant reach; VistaN (north) frames
+   x[880..1270], y[48..190] — the eastern peaks and forest. Framing is
+   texture offset/repeat on clones; if the image fails to load, the
+   GLB's own vista stays (never blank). */
+const vistaMeshes = [];
+let valleyBase = null;
+function skinVista(o) {
+  if (!valleyBase) return;
+  const t = valleyBase.clone();
+  t.needsUpdate = true;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  if (o.name === 'Vista') { t.repeat.set(0.544, 0.58); t.offset.set(0.022, 0.42); }
+  else { t.repeat.set(0.573, 0.623); t.offset.set(0.412, 0.231); }
+  o.material = new THREE.MeshBasicMaterial({ map: t, fog: true });
+}
+new THREE.TextureLoader().load(new URL('./valley-vista.jpg', import.meta.url).href, base => {
+  base.colorSpace = THREE.SRGBColorSpace;
+  base.flipY = false;
+  base.anisotropy = MAX_ANISO;
+  valleyBase = base;
+  for (const o of vistaMeshes) skinVista(o);
+}, undefined, () => { /* keep the GLB vista — never blank */ });
+
 new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
   const root = gltf.scene;
   scene.add(root);
@@ -371,8 +411,20 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
       o.material = new THREE.MeshBasicMaterial({ color: 0x5F7A6A, fog: true });
     } else if (m.name && m.name.startsWith('Baked_')) {
       o.material = new THREE.MeshBasicMaterial({ map: m.map });
-    } else if (n === 'PaintingCanvas' || n === 'Vista' || n === 'VistaN') {
+      /* REPAIR 2026-12-01: floor + deck bakes get max anisotropy (see
+         MAX_ANISO) — the smear fix. Materials only; geometry untouched. */
+      if ((n === 'Floor' || n === 'Deck') && o.material.map) { o.material.map.anisotropy = MAX_ANISO; o.material.map.needsUpdate = true; }
+    } else if (n === 'PaintingCanvas') {
       o.material = new THREE.MeshBasicMaterial({ map: m.map, fog: true });
+    } else if (n === 'Vista' || n === 'VistaN') {
+      /* REPAIR 2026-12-01: the GLB vista is a peaks-only crop — no river,
+         no trees (Johnny: "I can't see the river. I can't see the
+         trees."). The meshes are collected and re-skinned with HIS
+         valley (valley-vista.jpg, from his own house photograph) once
+         it loads; until then the GLB map stays — never blank. */
+      o.material = new THREE.MeshBasicMaterial({ map: m.map, fog: true });
+      vistaMeshes.push(o);
+      skinVista(o);   /* no-op unless the valley image beat the GLB here */
     } else if (n === 'ScrIPad') {
       ipadScreenMat = new THREE.MeshBasicMaterial({ map: lrScr.tex });
       o.material = ipadScreenMat;
@@ -473,6 +525,125 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
     scene.add(s);
   }
   if (fireLight && A.FireAnchor) fireLight.position.copy(A.FireAnchor).add(new THREE.Vector3(0, 0.3, 0.4));
+  /* REPAIR 2026-12-01 — the black chasm and the void above the glass.
+     (a) THE CHASM IS IN THE BAKE, not the geometry. The floor's
+     lightmap UVs (TEXCOORD_1, affine: u = 0.472 + 0.0653z,
+     v = 0.606 - 0.0653x over the top face) put the floor's whole
+     EAST STRIP (x ≳ 2.2, z 0.35..-6.7) on a black island of
+     bake_Floor — texels the bake render never lit. Furniture hides
+     most of the strip; the visible void is the part east of the
+     island running to the desk, across the spawn→desk path. The GLB
+     is a baked artifact and is not rebuilt here; repainting the bake
+     in image space was tried and rejected (the bake's black is
+     mostly real shading — a threshold fill darkened good floor, A/B
+     near-black share 2.4% → 8.9%). The surgical fix: a wood apron
+     over the strip, 2 cm up (one floorboard thickness), textured
+     from bake_Floor's own clean plank island at the bake's own
+     texel density (67 px/m) with the planks running north-south as
+     the room's do; and a stone threshold apron at the glass line
+     (z -5.38..-4.72, over the model's own threshold strip, whose
+     bake is likewise black) in bake_Deck's own tile stone. The
+     praised meshes (Ceiling, bookshelves, painting) are untouched.
+     (b) The porch has no ceiling in the model — looking up over the
+     deck showed scene background, a black wedge above the vista. A
+     cream soffit at the ceiling's own height (4.27) plus a timber
+     header beam on its west rim close the porch the way the house
+     photograph's terrace roof does. */
+  {
+    const apron = (mesh, ox, oy, rx, ry, w, d, cx, cz, y, turn) => {
+      if (!mesh || !mesh.material || !mesh.material.map) return;
+      const t = mesh.material.map.clone();
+      t.needsUpdate = true;
+      /* the GLB's bake maps ride TEXCOORD_1 (channel 1); the apron
+         geometry carries only channel 0 — without this the clone
+         samples a single texel (a black one, in bake_Deck's case:
+         the first cover attempt rendered invisibly black this way) */
+      t.channel = 0;
+      /* mirrored repeat: the stone aprons' offsets push their sample
+         past the tile island's edge — plain repeat wraps into
+         bake_Deck's black half and the apron itself grows black
+         tiles; mirroring keeps every repeat inside the stone */
+      t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping;
+      t.repeat.set(rx, ry);
+      t.offset.set(ox, oy);
+      t.anisotropy = MAX_ANISO;
+      const geo = new THREE.PlaneGeometry(w, d);
+      geo.rotateX(-Math.PI / 2);
+      if (turn) geo.rotateY(Math.PI / 2);
+      const p = new THREE.Mesh(geo,
+        new THREE.MeshBasicMaterial({ map: t, polygonOffset: true, polygonOffsetFactor: -1, color: turn ? 0xdccbb4 : 0xffffff }));
+      p.position.set(cx, y, cz);
+      scene.add(p);
+    };
+    /* wood: bake_Floor's clean plank island (image cols 20..460, rows 480..1010),
+       turned so the planks run north-south like the room's own floor */
+    apron(byName['Floor'], 0.02, 0.469, 0.462, 0.283, 7.05, 4.35, 4.275, -3.175, 0.02, true);
+    /* stone threshold: bake_Deck's clean tile island (image cols 540..790, rows 440..627) */
+    apron(byName['Deck'], 0.527, 0.430, 1.22, 0.105, 5.95, 0.66, 4.825, -5.05, 0.055, false);
+    /* the deck apron: the deck's own bake is black across its west
+       half too (the desktop frame exposes the stretch under and
+       behind the desk that the phone frame hides) — same stone,
+       abutting the threshold band at z = -5.36 */
+    apron(byName['Deck'], 0.527, 0.430, 0.70, 0.357, 3.30, 2.24, 6.95, -6.48, 0.055, false);
+    /* the paving sheet: one StoneLightAll quad (a thin diagonal
+       paving strip, (2.36,-6.48) to (6.17,-3.45), flat at y=0) wears
+       a DEGENERATE lightmap UV — the whole sheet samples a single
+       texel column of bake_StoneLightAll (u = 0.506, v 0.274..0.359)
+       and that column is black, so the strip renders as a black
+       slash across the floor (bisected live: hiding StoneLightAll
+       removes exactly it). Repaint just that column band of the
+       texture (cols 512..524, rows 270..380) with the bake's own
+       mean lit-stone tone — nothing else in the mesh samples there
+       at a size that matters, and stone is what the sheet is. */
+    {
+      const sm = byName['StoneLightAll'];
+      if (sm && sm.material && sm.material.map && sm.material.map.image) {
+        const img = sm.material.map.image, W = img.width, H = img.height;
+        const cv = document.createElement('canvas');
+        cv.width = W; cv.height = H;
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0);
+        const data = g.getImageData(0, 0, W, H);
+        const px = data.data;
+        let sr = 0, sg = 0, sb = 0, sn = 0;
+        for (let i = 0; i < px.length; i += 16) {
+          const lum = px[i] + px[i + 1] + px[i + 2];
+          if (lum > 150 && lum < 660) { sr += px[i]; sg += px[i + 1]; sb += px[i + 2]; sn++; }
+        }
+        if (sn > 100) {
+          const mr = sr / sn, mg = sg / sn, mb = sb / sn;
+          for (let y = 178; y <= 378; y++) for (let x = 506; x <= 526; x++) {
+            const j = (y * W + x) * 4;
+            if (px[j] + px[j + 1] + px[j + 2] < 120) {
+              const grain = 0.92 + 0.16 * ((x * 31 + y * 17) % 10) / 10;
+              px[j] = Math.min(255, mr * grain);
+              px[j + 1] = Math.min(255, mg * grain);
+              px[j + 2] = Math.min(255, mb * grain);
+            }
+          }
+          g.putImageData(data, 0, 0);
+          const tex = new THREE.CanvasTexture(cv);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.flipY = false;
+          tex.wrapS = sm.material.map.wrapS;
+          tex.wrapT = sm.material.map.wrapT;
+          tex.channel = sm.material.map.channel;
+          tex.anisotropy = MAX_ANISO;
+          sm.material.map = tex;
+          sm.material.needsUpdate = true;
+        }
+      }
+    }
+    const soffit = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 9.3),
+      new THREE.MeshBasicMaterial({ color: 0xd8c9a8, side: THREE.DoubleSide }));
+    soffit.rotation.x = Math.PI / 2;
+    soffit.position.set(9.0, 4.27, -4.05);
+    scene.add(soffit);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.30, 7.8),
+      new THREE.MeshBasicMaterial({ color: 0x6e5233, fog: true }));
+    beam.position.set(5.42, 4.12, -3.45);
+    scene.add(beam);
+  }
   setParked(parkedCraft);
   window.__roomStats.loadMs = Math.round(performance.now() - t0);
   /* signal from the load path, not from tick (see THE HOST HANDSHAKE
@@ -485,15 +656,17 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
 
 /* ---------------- view, stations, look ---------------- */
 const HOME = {
-  pos: new THREE.Vector3(3.70, 1.56, -1.98),
-  /* the photo's OWN axis (build_room.py camA target): fireplace and
-     painting left, island diagonal centre, the porch opening and the
-     lake right — the establishing composition itself. The first build
-     re-aimed at the painting and cut the porch out of the entry frame;
-     Johnny's verdict (2026-11-28 22:19) sent it back to the photo. The
-     Disc and kart sit ~65° right of this axis — one head-turn away,
-     centred at the yaw limit. */
-  focus: new THREE.Vector3(2.68, 1.10, -7.59),
+  pos: new THREE.Vector3(4.00, 1.56, -0.20),
+  /* REPAIR 2026-12-01 — Johnny's device verdict: "I can't see all the
+     games from where I'm standing." The 2026-11-28 entry aim (the
+     photo's fireplace axis) put the porch stations ~65° off-axis,
+     outside the phone's ±52° half-field: nothing announced the games.
+     The entry viewpoint steps back toward the room's south edge and
+     aims down the room's length, so the station bearings span
+     -50°..+44° — every station inside the first phone frame, fireplace
+     left, island centre, porch and desk right, the photo's left-right
+     order preserved. The FOV LAW above is untouched. */
+  focus: new THREE.Vector3(3.69, 1.10, -5.79),
 };
 const view = { pos: HOME.pos.clone(), focus: HOME.focus.clone(), state: 'room', glide: null };
 let centred = null, atStation = null, hostActive = false, disposed = false;
@@ -1027,6 +1200,109 @@ canvas.addEventListener('pointerup', e => {
 });
 canvas.addEventListener('pointercancel', () => { drag = null; });
 
+/* ---------------- walking (REPAIR 2026-12-01) ----------------
+   Johnny's verdict: "I can't walk." Root cause, named precisely: the
+   settled model (2026-11-28 — drag to look, PRESS AND HOLD to walk)
+   was never implemented in this module at all: the canvas carries
+   drag-look, tap-to-centre glides, pill approaches and flights, and
+   nothing that translates the camera under a held touch. On his phone
+   the view rotated and the position never changed because no code
+   path could change it.
+   The fix is touch-first and keeps the canvas single-purpose (drag =
+   look; tap = centre) so look and walk can never fight over one
+   touch: a dedicated hold-to-walk control in the room's own chrome
+   language (the pill's glass), bottom-right under the thumb. Hold it
+   and you move toward where you are looking; drag the canvas with
+   another finger to steer while you walk. Desktop: WASD / arrows.
+   Tap-a-station glides are untouched. */
+let walkHeld = false;
+const walkKeys = {};
+const WALK_MAIN = { x0: -5.2, x1: 6.2, z0: -6.3, z1: 0.1 };
+const WALK_DECK = { x0: 5.6, x1: 9.9, z0: -7.9, z1: -1.6 };
+const WALK_BLOCKS = [
+  { x0: 1.70, x1: 3.40, z0: -6.30, z1: -2.80 },   /* the island */
+  { x0: -4.65, x1: -0.55, z0: -4.95, z1: -2.55 }, /* sofa + chairs */
+  { x0: -2.35, x1: -0.75, z0: -5.35, z1: -3.95 }, /* coffee table */
+  { x0: -2.30, x1: -0.80, z0: -6.30, z1: -5.95 }, /* fireplace breast */
+  { x0: 5.05, x1: 7.25, z0: -6.50, z1: -5.55 },   /* the desk */
+  { x0: -5.60, x1: -3.90, z0: -6.30, z1: -6.20 }, /* bookshelf wall, west */
+  { x0: -0.60, x1: 0.60, z0: -6.30, z1: -6.20 },  /* bookshelf wall, east */
+];
+function walkFree(x, z) {
+  const inMain = x >= WALK_MAIN.x0 && x <= WALK_MAIN.x1 && z >= WALK_MAIN.z0 && z <= WALK_MAIN.z1;
+  const inDeck = x >= WALK_DECK.x0 && x <= WALK_DECK.x1 && z >= WALK_DECK.z0 && z <= WALK_DECK.z1;
+  if (!inMain && !inDeck) return false;
+  for (const b of WALK_BLOCKS) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) return false;
+  return true;
+}
+function stepWalk(dt) {
+  if (view.state !== 'room' || view.glide || flight || atStation) return;
+  let f = 0, r = 0;
+  if (walkHeld) f += 1;
+  if (walkKeys.w || walkKeys.arrowup) f += 1;
+  if (walkKeys.s || walkKeys.arrowdown) f -= 1;
+  if (walkKeys.d || walkKeys.arrowright) r += 1;
+  if (walkKeys.a || walkKeys.arrowleft) r -= 1;
+  if (!f && !r) return;
+  if (centred) { uncentre(); return; }   /* walking away from a station steps back first */
+  /* the current facing, through the same look math applyLook uses */
+  const L = LIM();
+  _fwd.subVectors(view.focus, view.pos).normalize();
+  _rgt.crossVectors(_fwd, _up).normalize();
+  const q = new THREE.Quaternion()
+    .setFromAxisAngle(_up, -softLook(look.x, 1) * L.yaw)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(_rgt, softLook(look.pitch, 1) * (look.pitch >= 0 ? L.up : L.down)));
+  const d = _fwd.clone().applyQuaternion(q);
+  d.y = 0;
+  if (d.lengthSq() < 1e-6) return;
+  d.normalize();
+  const right = new THREE.Vector3().crossVectors(d, _up);
+  const sp = 1.6 * dt / 1000;
+  let mx = d.x * f + right.x * r, mz = d.z * f + right.z * r;
+  const ml = Math.hypot(mx, mz) || 1;
+  mx = mx / ml * sp; mz = mz / ml * sp;
+  const nx = view.pos.x + mx, nz = view.pos.z + mz;
+  /* axis-separated slide: a blocked axis never traps the other */
+  if (walkFree(nx, view.pos.z)) { view.focus.x += mx; view.pos.x = nx; }
+  if (walkFree(view.pos.x, nz)) { view.focus.z += mz; view.pos.z = nz; }
+}
+/* the control itself — module-created (like the pill children), so
+   games.html needs no new markup; it lives inside #gr-room and hides
+   with it. touch-action:none + preventDefault on its own handlers:
+   the room never scrolls or zooms off a walk press. */
+let walkBtn = document.getElementById('gr-walk');
+if (!walkBtn) {
+  const st = document.createElement('style');
+  st.textContent = '#gr-walk { position:absolute; right:14px; bottom:calc(18px + env(safe-area-inset-bottom)); z-index:29;'
+    + ' min-width:78px; min-height:56px; padding:8px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.22);'
+    + ' background:rgba(20,16,10,.45); color:#fff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);'
+    + ' font:600 14px -apple-system,"SF Pro Text",sans-serif; text-align:center; touch-action:none;'
+    + ' -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; cursor:pointer; }'
+    + ' #gr-walk small { display:block; font-weight:400; font-size:11px; opacity:.75; letter-spacing:.04em; margin-top:1px; }'
+    + ' #gr-walk.on { background:rgba(47,111,208,.55); }';
+  document.head.appendChild(st);
+  walkBtn = document.createElement('button');
+  walkBtn.id = 'gr-walk';
+  walkBtn.type = 'button';
+  walkBtn.setAttribute('aria-label', 'Hold to walk');
+  walkBtn.innerHTML = 'Walk<small>hold</small>';
+  (document.getElementById('gr-room') || document.body).appendChild(walkBtn);
+}
+const walkOn = e => { if (e && e.preventDefault) e.preventDefault(); walkHeld = true; walkBtn.classList.add('on'); };
+const walkOff = () => { walkHeld = false; walkBtn.classList.remove('on'); };
+walkBtn.addEventListener('pointerdown', walkOn);
+walkBtn.addEventListener('pointerup', walkOff);
+walkBtn.addEventListener('pointercancel', walkOff);
+walkBtn.addEventListener('lostpointercapture', walkOff);
+walkBtn.addEventListener('touchstart', walkOn, { passive: false });
+walkBtn.addEventListener('touchend', walkOff);
+walkBtn.addEventListener('touchcancel', walkOff);
+addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  walkKeys[e.key.toLowerCase()] = true;
+});
+addEventListener('keyup', e => { walkKeys[e.key.toLowerCase()] = false; });
+
 /* ---------------- DOM wiring (once; games.html owns the elements) ---------------- */
 if (!window.__roomWired) {
   window.__roomWired = true;
@@ -1051,6 +1327,7 @@ function tick(now) {
   stepGlide(dt);
   stepFlight(dt);
   stepSwap(dt);
+  stepWalk(dt);
   /* fov follows the mode when no glide is carrying it (flights, and
      any mode change that didn't come with a glide) */
   if (!view.glide) {
@@ -1106,7 +1383,7 @@ addEventListener('resize', () => {
 /* ---------------- host contract ---------------- */
 window.__room = {
   state: () => ({
-    view: view.state, centred, atStation, parkedCraft,
+    view: view.state, centred, atStation, parkedCraft, walking: walkHeld,
     lookX: look.x, lookPitch: look.pitch, hint: hintShownFor,
     fov: Math.round(camera.fov * 10) / 10, fovMode,
     pos: view.pos.toArray(), focus: view.focus.toArray(),

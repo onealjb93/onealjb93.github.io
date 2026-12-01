@@ -214,6 +214,18 @@ function plane(w, h, mat, x, y, z, ry) {
       g.lineTo(c.width, c.height); g.closePath(); g.fill();
     }
     vista.tex.needsUpdate = true;
+    /* REPAIR 2026-12-01: the painted ridges were a generic range.
+       Johnny's valley — his own house photograph, the same framed
+       region the great room's east vista wears (peaks, pines, the
+       river's distant reach) — replaces them once it loads; the
+       painting stays underneath as the never-blank fallback. */
+    const vimg = new Image();
+    vimg.onload = () => {
+      g.drawImage(vimg, vimg.width * 0.022, vimg.height * 0.42,
+        vimg.width * 0.544, vimg.height * 0.58, 0, 0, c.width, c.height);
+      vista.tex.needsUpdate = true;
+    };
+    vimg.src = new URL('./valley-vista.jpg', import.meta.url).href;
   }
   plane(1.6, 1.75, new THREE.MeshBasicMaterial({ map: vista.tex, fog: false }), 6.55, 2.12, -0.3, -Math.PI / 2);
   const glass = plane(1.6, 1.75, new THREE.MeshStandardMaterial({
@@ -552,13 +564,21 @@ function stepHints() {
   }
 }
 
-/* ---------------- input: drag look · hold to walk · taps · keys ---------------- */
-let drag = null, walking = false, walkTimer = 0;
+/* ---------------- input: drag look · hold to walk · taps · keys ----------------
+   REPAIR 2026-12-01 — class sweep with the great room. The old model
+   shared one touch between look and walk: a 200 ms timer started
+   walking only if the finger drifted <9px the whole time, and any
+   later drift ≥9px cancelled walking and became look. A resting
+   thumb's natural drift defeats it on a real phone (the Stage-1
+   gates drove it with a mouse, where the failure cannot occur — the
+   gate lied). The canvas is now single-purpose (drag = look, tap =
+   centre) and walking lives on its own hold-to-walk control, so the
+   two can never fight; steering while walking = drag with a second
+   finger. */
+let drag = null, walkHeld = false;
 const keys = {};
 canvas.addEventListener('pointerdown', e => {
   drag = { x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch, moved: 0, t: performance.now() };
-  walking = false;
-  walkTimer = window.setTimeout(() => { if (drag && drag.moved < 9) walking = true; }, 200);
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', e => {
@@ -566,7 +586,6 @@ canvas.addEventListener('pointermove', e => {
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
   if (drag.moved >= 9) {
-    walking = false;
     if (view.mode === 'room' || view.mode === 'station') {
       if (view.mode === 'station') { centred = null; view.mode = 'room'; refreshChrome(); }
       view.yaw = drag.yaw + dx * 0.0030;
@@ -575,11 +594,8 @@ canvas.addEventListener('pointermove', e => {
   }
 });
 function endPointer(e, isTap) {
-  if (walkTimer) { window.clearTimeout(walkTimer); walkTimer = 0; }
-  const wasWalking = walking;
-  walking = false;
   if (!drag) return;
-  const quick = performance.now() - drag.t < 450 && drag.moved < 9 && !wasWalking;
+  const quick = performance.now() - drag.t < 450 && drag.moved < 9;
   const x = e.clientX, y = e.clientY;
   drag = null;
   if (!quick || !hostActive) return;
@@ -602,7 +618,38 @@ function endPointer(e, isTap) {
   }
 }
 canvas.addEventListener('pointerup', e => endPointer(e, true));
-canvas.addEventListener('pointercancel', () => { drag = null; walking = false; if (walkTimer) window.clearTimeout(walkTimer); });
+canvas.addEventListener('pointercancel', () => { drag = null; });
+/* the hold-to-walk control — module-created, the great room's chrome
+   language, bottom-right ABOVE the station bar so it never covers a
+   station; lives inside #gr-fin and hides with it (the seamless
+   frame has its own exit). */
+let finWalkBtn = document.getElementById('gr-fin-walk');
+if (!finWalkBtn) {
+  const st = document.createElement('style');
+  st.textContent = '#gr-fin-walk { position:absolute; right:14px; bottom:calc(88px + env(safe-area-inset-bottom)); z-index:29;'
+    + ' min-width:78px; min-height:56px; padding:8px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.22);'
+    + ' background:rgba(20,16,10,.45); color:#fff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);'
+    + ' font:600 14px -apple-system,"SF Pro Text",sans-serif; text-align:center; touch-action:none;'
+    + ' -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; cursor:pointer; }'
+    + ' #gr-fin-walk small { display:block; font-weight:400; font-size:11px; opacity:.75; letter-spacing:.04em; margin-top:1px; }'
+    + ' #gr-fin-walk.on { background:rgba(47,111,208,.55); }';
+  document.head.appendChild(st);
+  finWalkBtn = document.createElement('button');
+  finWalkBtn.id = 'gr-fin-walk';
+  finWalkBtn.type = 'button';
+  finWalkBtn.setAttribute('aria-label', 'Hold to walk');
+  finWalkBtn.innerHTML = 'Walk<small>hold</small>';
+  (document.getElementById('gr-fin') || document.body).appendChild(finWalkBtn);
+}
+const finWalkOn = e => { if (e && e.preventDefault) e.preventDefault(); walkHeld = true; finWalkBtn.classList.add('on'); };
+const finWalkOff = () => { walkHeld = false; finWalkBtn.classList.remove('on'); };
+finWalkBtn.addEventListener('pointerdown', finWalkOn);
+finWalkBtn.addEventListener('pointerup', finWalkOff);
+finWalkBtn.addEventListener('pointercancel', finWalkOff);
+finWalkBtn.addEventListener('lostpointercapture', finWalkOff);
+finWalkBtn.addEventListener('touchstart', finWalkOn, { passive: false });
+finWalkBtn.addEventListener('touchend', finWalkOff);
+finWalkBtn.addEventListener('touchcancel', finWalkOff);
 window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 function stepKeys(dt) {
@@ -649,7 +696,7 @@ function tick(now) {
   if (!hostActive && readySignalled && !params.has('harness')) return;
   stepGlide(dt);
   stepKeys(dt);
-  if (walking && drag && view.mode !== 'glide') {
+  if (walkHeld && view.mode !== 'glide') {
     if (view.mode === 'station') { centred = null; view.mode = 'room'; refreshChrome(); }
     const sp = 1.5 * dt / 1000;
     view.x += -Math.sin(view.yaw) * sp;
@@ -687,7 +734,7 @@ addEventListener('resize', () => {
 /* ---------------- host contract ---------------- */
 window.__finRoom = {
   state: () => ({
-    mode: view.mode, centred,
+    mode: view.mode, centred, walking: walkHeld,
     pos: [Math.round(view.x * 100) / 100, Math.round(view.z * 100) / 100],
     yaw: Math.round(view.yaw * 100) / 100, pitch: Math.round(view.pitch * 100) / 100,
     stations: STATIONS.map(s => s.id),
