@@ -990,6 +990,41 @@ def _return_check(key, merged, day, fill_close, first_iso, last_iso):
     return None
 
 
+def _yahoo_intraday_last_closes(symbol):
+    """{ET date: close of the day's last 15-minute bar} from
+    Yahoo's intraday path (15m bars, 1mo range) — a cross-check
+    witness for equity fills. The intraday path is served from
+    the live quote cache, not the split-restated daily history,
+    so it keeps answering for exactly the days the daily path
+    nulls (SNDK's split week, 2026-12-01: last-15m closes
+    within 0.38% of Nasdaq's official closes on all six days).
+    The 5-minute path is NOT used: its final bar for
+    2026-11-27 read 86.38 against the official 85.36 close.
+    Returns {} when Yahoo does not answer."""
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    for host in HOSTS:
+        try:
+            resp = requests.get(
+                "https://%s/v8/finance/chart/%s" % (host, symbol),
+                params={"interval": "15m", "range": "1mo"},
+                headers=HEADERS, timeout=30)
+            result = resp.json()["chart"]["result"][0]
+            stamps = result["timestamp"]
+            closes = result["indicators"]["quote"][0]["close"]
+            out = {}
+            for t, c in zip(stamps, closes):
+                if c is None:
+                    continue
+                d = datetime.fromtimestamp(t, et).date()
+                out[d.isoformat()] = c
+            if out:
+                return out
+        except Exception:
+            continue
+    return {}
+
+
 def _failover_candidate(key, symbol, day, merged, ctx):
     """One date's failover verdict: (bar, source, check) when a
     fill is admitted, (None, reason, None) when it is not. The
@@ -1034,6 +1069,11 @@ def _failover_candidate(key, symbol, day, merged, ctx):
                                           0.005):
             return nas[day], "Nasdaq official history", \
                 "Yahoo close agreement (0.5%)"
+        iwit = ctx.get("iwit") or {}
+        if day in iwit and _close_agrees(close, iwit[day],
+                                         0.005):
+            return nas[day], "Nasdaq official history", \
+                "Yahoo intraday close agreement (0.5%)"
         stq = ctx.get("stq")
         if stq is not None and day in stq and \
                 _close_agrees(close, stq[day][4], 0.005):
@@ -1041,6 +1081,9 @@ def _failover_candidate(key, symbol, day, merged, ctx):
                 "Stooq close agreement (0.5%)"
         bits = ["Yahoo %s" % ("close %.4f" % yahoo[day][4]
                               if day in yahoo else "no bar"),
+                "Yahoo intraday %s" % (
+                    "close %.4f" % iwit[day] if day in iwit
+                    else "no bar"),
                 "Stooq %s" % ("close %.4f" % stq[day][4]
                               if stq is not None and day in stq
                               else "unreachable" if stq is None
@@ -1198,6 +1241,11 @@ def failover_fill(key, symbol, bars, want_dates, first_iso,
                 ctx["yahoo"] = {b[0]: b for b in _yb}
             except Exception:
                 ctx["yahoo"] = {}
+            try:
+                ctx["iwit"] = _yahoo_intraday_last_closes(
+                    symbol)
+            except Exception:
+                ctx["iwit"] = {}
         else:
             if key == "IXIC":
                 try:
