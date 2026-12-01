@@ -241,6 +241,117 @@ function drawTH(tt) {
 }
 drawLR(0); drawFQ(0); drawTH(0);
 
+/* ---------------- the desk (spec item 8, built 2026-12-01) ----------------
+   A desk in the great room where a desk belongs — along the glass at the
+   room's east edge, facing the valley — with two monitors: Finance (left)
+   and Bitcoin (right), live as the real pages one tap in. The GLB carries
+   no desk, so the desk is built here in JS, the way this module already
+   builds the craft, the shadows and the screens. The monitor screens are
+   drawn motifs in the iPad's register — no numbers, no invented figures;
+   the real pages themselves are what you step into. Selecting a monitor
+   hands over through the host contract exactly like a game station:
+   __roomHost.enterGame('deskfin' | 'deskbtc'). */
+const finScr = makeScreen(512, 288), btcScr = makeScreen(512, 288);
+function drawFIN(tt) {
+  const { g, c } = finScr;
+  g.fillStyle = '#f7f1e3'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#2a2118'; g.font = '600 25px Georgia, serif';
+  g.fillText('Finance', 22, 38);
+  g.fillStyle = 'rgba(42,33,24,0.55)'; g.font = '15px -apple-system, sans-serif';
+  g.fillText('The Chart', 22, 62);
+  g.fillStyle = '#fffdf7'; g.strokeStyle = 'rgba(42,33,24,0.18)'; g.lineWidth = 1.5;
+  g.beginPath(); g.roundRect(18, 76, c.width - 36, 158, 10); g.fill(); g.stroke();
+  const px = u => 34 + u * (c.width - 68);
+  const py = u => 196 - 62 * (0.5 + 0.30 * Math.sin(u * 4.6 + 0.6) + 0.18 * Math.sin(u * 11.0)) - u * 22;
+  g.strokeStyle = 'rgba(42,33,24,0.10)';
+  for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(34, 76 + i * 39.5); g.lineTo(c.width - 34, 76 + i * 39.5); g.stroke(); }
+  g.strokeStyle = '#2f6fd0'; g.lineWidth = 3.5; g.lineCap = 'round';
+  g.beginPath();
+  for (let i = 0; i <= 72; i++) { const u = i / 72; i ? g.lineTo(px(u), py(u)) : g.moveTo(px(u), py(u)); }
+  g.stroke();
+  for (const u of [0.16, 0.47, 0.78]) {
+    g.fillStyle = u === 0.47 ? '#d64541' : '#2e9e5b';
+    g.beginPath(); g.arc(px(u), py(u), 6, 0, 6.3); g.fill();
+    g.fillStyle = '#fffdf7'; g.beginPath(); g.arc(px(u), py(u), 2.4, 0, 6.3); g.fill();
+  }
+  const cx = 34 + ((tt * 0.05) % 1) * (c.width - 68);
+  g.strokeStyle = 'rgba(42,33,24,0.35)'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(cx, 82); g.lineTo(cx, 228); g.stroke();
+  g.fillStyle = 'rgba(42,33,24,0.30)';
+  for (let i = 0; i <= 8; i++) g.fillRect(34 + i * (c.width - 68) / 8 - 1, 248, 2, 9);
+  g.fillStyle = '#2f6fd0'; g.beginPath(); g.arc(34 + ((tt * 0.05) % 1) * (c.width - 68), 252, 5, 0, 6.3); g.fill();
+  finScr.tex.needsUpdate = true;
+}
+function drawBTC(tt) {
+  const { g, c } = btcScr;
+  g.fillStyle = '#171310'; g.fillRect(0, 0, c.width, c.height);
+  const bands = [['rgba(46,158,91,0.20)', 0.66], ['rgba(217,164,65,0.16)', 0.36], ['rgba(214,69,65,0.18)', 0.0]];
+  for (const [col, top] of bands) { g.fillStyle = col; g.fillRect(150, 66 + top * 168, c.width - 168, 168 * 0.30); }
+  g.fillStyle = '#f7931a'; g.font = '700 92px Georgia, serif';
+  g.fillText('₿', 34, 158);
+  g.fillStyle = '#f3ead8'; g.font = '600 25px Georgia, serif';
+  g.fillText('Bitcoin', 30, 206);
+  g.fillStyle = 'rgba(243,234,216,0.5)'; g.font = '15px -apple-system, sans-serif';
+  g.fillText('The ₿ Indicator', 30, 232);
+  const px = u => 158 + u * (c.width - 176);
+  const py = u => 190 - 66 * (0.5 + 0.34 * Math.sin(u * 5.1 + 2.0) + 0.16 * Math.sin(u * 12.7)) - u * 14;
+  g.strokeStyle = '#f7931a'; g.lineWidth = 3.5; g.lineCap = 'round';
+  g.shadowColor = 'rgba(247,147,26,0.55)'; g.shadowBlur = 8;
+  g.beginPath();
+  for (let i = 0; i <= 72; i++) { const u = i / 72; i ? g.lineTo(px(u), py(u)) : g.moveTo(px(u), py(u)); }
+  g.stroke();
+  g.shadowBlur = 0;
+  const u = 0.3 + 0.05 * Math.sin(tt * 0.7);
+  g.fillStyle = '#f7f1e3'; g.beginPath(); g.arc(px(u), py(u), 6.5, 0, 6.3); g.fill();
+  g.fillStyle = '#f7931a'; g.beginPath(); g.arc(px(u), py(u), 3.4, 0, 6.3); g.fill();
+  btcScr.tex.needsUpdate = true;
+}
+drawFIN(0); drawBTC(0);
+let finMonMat, btcMonMat;
+{
+  const timber = new THREE.MeshStandardMaterial({ color: 0x8a6844, roughness: 0.65, metalness: 0.02 });
+  const timberDark = new THREE.MeshStandardMaterial({ color: 0x6e5233, roughness: 0.7, metalness: 0.02 });
+  const bezelMat = new THREE.MeshStandardMaterial({ color: 0x17171a, roughness: 0.42, metalness: 0.25 });
+  const standMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.5, metalness: 0.4 });
+  function addMesh(name, geo, mat, x, y, z) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.name = name;
+    scene.add(m);
+    byName[name] = m;
+    return m;
+  }
+  addMesh('DeskTop', new THREE.BoxGeometry(1.9, 0.05, 0.68), timber, 6.15, 0.735, -6.02);
+  addMesh('DeskLegL', new THREE.BoxGeometry(0.05, 0.71, 0.6), timberDark, 5.26, 0.355, -6.02);
+  addMesh('DeskLegR', new THREE.BoxGeometry(0.05, 0.71, 0.6), timberDark, 7.04, 0.355, -6.02);
+  addMesh('DeskShelf', new THREE.BoxGeometry(1.7, 0.03, 0.5), timberDark, 6.15, 0.18, -6.02);
+  function monitor(name, scrTex, x, toe) {
+    const grp = new THREE.Group();
+    grp.position.set(x, 1.14, -6.08);
+    grp.rotation.set(-0.10, toe, 0);
+    scene.add(grp);
+    const bez = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.40, 0.03), bezelMat);
+    bez.name = name + 'Bezel';
+    grp.add(bez); byName[bez.name] = bez;
+    const smat = new THREE.MeshBasicMaterial({ map: scrTex });
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.615, 0.355), smat);
+    scr.position.z = 0.017;
+    scr.name = 'Scr' + name;
+    grp.add(scr); byName[scr.name] = scr;
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.30, 0.03), standMat);
+    neck.position.set(0, -0.30, -0.02);
+    grp.add(neck);
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.11, 0.02, 20), standMat);
+    foot.position.set(0, -0.435, 0.02);
+    grp.add(foot);
+    return smat;
+  }
+  finMonMat = monitor('DeskFin', finScr.tex, 5.83, 0.08);
+  btcMonMat = monitor('DeskBtc', btcScr.tex, 6.47, -0.08);
+  A.AnchorDeskFin = new THREE.Vector3(5.83, 1.14, -6.02);
+  A.AnchorDeskBtc = new THREE.Vector3(6.47, 1.14, -6.02);
+}
+
 new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
   const root = gltf.scene;
   scene.add(root);
@@ -396,6 +507,8 @@ const STATIONS = {
   frequency:  { name: 'Frequency Generator', anchor: 'AnchorFreq', objs: ['StFreqBody'] },
   threads:    { name: 'Threads', anchor: 'AnchorThreads', objs: ['ScrThreads'] },
   painting:   { name: "Johnny's View", anchor: 'AnchorPainting', objs: ['PaintingCanvas'] },
+  deskfin:    { name: 'Finance', anchor: 'AnchorDeskFin', objs: ['ScrDeskFin'] },
+  deskbtc:    { name: 'Bitcoin', anchor: 'AnchorDeskBtc', objs: ['ScrDeskBtc'] },
 };
 function stFocus(id) {
   const a = A[STATIONS[id].anchor];
@@ -411,6 +524,8 @@ function stCamPos(id) {
     case 'threads': return f.clone().add(new THREE.Vector3(-0.30, 0.95, 1.80));
     case 'universe': return new THREE.Vector3(4.70, 1.85, -3.30);
     case 'thumbdrive': return new THREE.Vector3(5.10, 1.80, -4.40);
+    case 'deskfin': return f.clone().add(new THREE.Vector3(-0.18, 0.22, 1.50));
+    case 'deskbtc': return f.clone().add(new THREE.Vector3(0.18, 0.22, 1.50));
   }
   return HOME.pos.clone();
 }
@@ -526,6 +641,8 @@ const PILL_SUB = {
   frequency: () => 'Open',
   threads: () => 'Open',
   painting: () => 'Open',
+  deskfin: () => 'Step in',
+  deskbtc: () => 'Step in',
 };
 function refreshChrome() {
   const showPill = !!centred && (view.state === 'room' || view.state === 'station');
@@ -851,6 +968,12 @@ function applyWarm(id, w) {
     case 'painting':
       if (washMat) washMat.opacity = 0.10 + 0.22 * w;
       break;
+    case 'deskfin':
+      if (finMonMat) finMonMat.color.setScalar(0.82 + 0.33 * w);
+      break;
+    case 'deskbtc':
+      if (btcMonMat) btcMonMat.color.setScalar(0.82 + 0.33 * w);
+      break;
   }
 }
 
@@ -951,7 +1074,7 @@ function tick(now) {
   screenAcc += dt;
   if (screenAcc > 90 && !STILL) {
     screenAcc = 0;
-    drawLR(tt); drawFQ(tt); drawTH(tt);
+    drawLR(tt); drawFQ(tt); drawTH(tt); drawFIN(tt); drawBTC(tt);
   }
   applyLook();
   stepHints(now);
