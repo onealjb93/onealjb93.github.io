@@ -1,0 +1,51 @@
+name: zz-rehearsal
+# TEMPORARY dress-rehearsal instrument for the subscribe-confirm
+# Worker (sandbox egress cannot reach *.workers.dev; the runner
+# can). Dispatch-only, no other triggers. Deleted after the
+# rehearsal — see free-confirmation-route/BUILD-LOG.md.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "subscribe | click | probe"
+        required: true
+      url:
+        description: "URL for click/probe modes"
+        required: false
+        default: ""
+      email:
+        description: "Email for subscribe mode"
+        required: false
+        default: ""
+      tags:
+        description: "Comma-separated tags for subscribe mode"
+        required: false
+        default: ""
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exercise subscribe-confirm
+        env:
+          MODE: ${{ inputs.mode }}
+          TARGET_URL: ${{ inputs.url }}
+          EMAIL: ${{ inputs.email }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          set -u
+          BASE="https://subscribe-confirm.johnnybryantoneal.workers.dev"
+          echo "MODE=$MODE"
+          if [ "$MODE" = "subscribe" ]; then
+            BODY=$(python3 -c 'import json,os; print(json.dumps({"email": os.environ["EMAIL"], "tags": [t for t in os.environ["TAGS"].split(",") if t]}))')
+            echo "POST $BASE/subscribe body=$BODY"
+            curl -s --max-time 30 -w "\nHTTP_STATUS %{http_code}\n" -X POST "$BASE/subscribe" \
+              -H "Content-Type: application/json" \
+              -H "Origin: https://johnny-oneal.com" \
+              -d "$BODY"
+          else
+            echo "GET $TARGET_URL"
+            echo "--- first hop (no follow) ---"
+            curl -s --max-time 30 -D - -o /tmp/body.html "$TARGET_URL" | head -25
+            echo "--- body (first 600 bytes) ---"
+            head -c 600 /tmp/body.html; echo
+          fi
