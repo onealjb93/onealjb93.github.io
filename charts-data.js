@@ -24,36 +24,6 @@ window.CHARTS_DATA = [
     "deep": "<p>The idea is older than the chart. In 1997 the cardiologist Herbert J. Levine set the resting heart rates of mammals against their lifespans and found the two locked together: heart rate falls as lifespan rises, so precisely that their product — the number of beats in a life — stays roughly constant. His average across species was 7.3 × 10⁸ beats, about three-quarters of a billion, and the dashed line on this chart marks it. Levine himself claimed the constancy only 'within an order of magnitude' — a pattern, not a law — and this chart is drawn to that honest standard.</p><p>This version was drawn for this page, and every total on it was recomputed from two ingredients, with one rule for each so nothing is cherry-picked: the heart rate is the midpoint of the MSD Veterinary Manual's published resting range for the animal, and the lifespan is a typical lifespan — never a record maximum — from the same manual and standard references (the whale's 85 years is the middle of NOAA's 80–90). Nothing here is copied from the viral version of this chart, though the seed of this card was one, shared by Giuliano Mana. Rebuilt honestly, the band widens a little: the viral chart's tidier totals turn out to lean on mixing laboratory lifespans for some animals with pet lifespans for others. With one set of definitions the spread is 0.43 to 1.39 billion — and the pattern still holds.</p><p>Why should it hold? A heart beat is a unit of living: the physicist M. Ya. Azbel calculated that the energy burned per body atom per heartbeat is about the same in all animals, so a lifetime's energy budget, divided by the size of each beat's spend, yields a near-fixed count of beats. Small animals burn fast and live briefly; large ones burn slowly and live long; the ledger balances.</p><p>Two honest footnotes. The whale's heart defied prediction when it was finally measured in 2019 (Goldbogen and colleagues, with a suction-cup ECG): it slows to 2 beats a minute on deep dives — far below the predicted resting rate of about 15 used here — and races to 37 at the surface. And one mammal breaks the budget entirely: us. At some 65 beats a minute over 80 years, a human heart beats about 2.7 billion times — roughly triple the allowance. Levine's guess at the reason was modern civilisation itself: medicine, sanitation and safety have stretched a lifespan our hearts were not sized for.</p>"
   },
   {
-    "id": "minard-napoleon",
-    "name": "The Army That Melted",
-    "sub": "Napoleon's Russian campaign, 1812–13 — drawn by Charles Joseph Minard, 1869",
-    "overview": "The most famous chart ever drawn. The wide tan band is Napoleon's army marching into Russia in 1812 — 422,000 men where it crosses the Niemen river, narrowing at every town on the road to Moscow. The black band underneath is the way back: 10,000 men. Below it all, a second chart records the temperature of the retreat, down to −30° on the Réaumur scale Minard used — about −38° in the Celsius terms we use today.",
-    "details": [
-      "The band's width IS the army: one millimetre stands for 10,000 men, so the army visibly bleeds away across the page — 422,000 at the Niemen, 100,000 at Moscow.",
-      "The black return band is tied to a temperature line beneath the map: as the cold deepens past −20° Réaumur (about −25° Celsius), the band thins to a thread.",
-      "Minard, a retired French engineer, drew it in 1869 at the age of 88 — Edward Tufte later called it 'probably the best statistical graphic ever drawn.'"
-    ],
-    "img": "charts-img/minard-napoleon.webp",
-    "source": "https://commons.wikimedia.org/wiki/File:Minard.png",
-    "credit": "Charles Joseph Minard (1869) — public domain",
-    "deep": "<p>Minard's map does six things at once: it shows where the army was, which way it was moving, how large it was at every point, the towns it passed, the splitting and rejoining of its columns — and, underneath, how cold it was on each day of the retreat. Almost no chart since has carried so much in so little ink.</p><p>Read it left to right. The army crosses the Niemen in June 1812 in three great columns; detachments peel away to guard the flanks (the thinner bands breaking north toward Polotsk), and the main body reaches Moscow in September reduced to 100,000. Moscow was burning and empty of supplies, so the army turned for home along a more southerly road — the black band. At the Berezina river, crossed in late November in cold of −20° Réaumur and worse (about −25° Celsius), the band nearly vanishes: tens of thousands died or were captured in the crossing. Of the 422,000 who had entered Russia with the main army, about 10,000 recrossed the Niemen in December.</p><p>Minard drew it as an argument against war — he wrote that he wanted to move 'the hearts of men' against invasion. It remains the standard every data designer is measured against.</p>"
-  },
-  {
-    "id": "nightingale-rose",
-    "name": "The Rose That Reformed Hospitals",
-    "sub": "Florence Nightingale, 1858 — why the soldiers were really dying",
-    "overview": "In the Crimean War, British soldiers in hospital were dying of sickness, not battle. Nightingale's rose shows it at a glance: in each month, the pale blue wedge — deaths from preventable disease — swallows the small red wedge of deaths from wounds. She drew it because tables of numbers had failed to move anyone; this could not be un-seen.",
-    "details": [
-      "Every wedge is one month, and its AREA is the death toll: blue for preventable disease, red for wounds, black for all other causes.",
-      "The right-hand rose is April 1854 to March 1855; the left-hand rose is the year after sanitary reforms — the blue collapses.",
-      "For this work Nightingale became, in 1858, the first woman elected a Fellow of the Royal Statistical Society."
-    ],
-    "img": "charts-img/nightingale-rose.webp",
-    "source": "https://commons.wikimedia.org/wiki/File:Nightingale-mortality.jpg",
-    "credit": "Florence Nightingale (1858) — public domain",
-    "deep": "<p>The diagram's own key, printed on it, explains the construction: the areas of the blue, red and black wedges are each measured from the centre, so a wedge twice as wide in area means twice as many deaths — Nightingale was careful to scale by area, not by radius, which is what makes the comparison honest.</p><p>The story the two roses tell is a before-and-after. In the first year (right), the winter months explode in blue: in January 1855 the blue wedge dwarfs everything else on the page, as typhus, dysentery and cholera tore through the overcrowded, filthy hospital at Scutari. In March 1855 a sanitary commission arrived, cleaned the sewers, improved ventilation and laundry — and in the second year's rose (left) the blue shrinks month by month until deaths from disease are a fraction of what they were.</p><p>Nightingale understood something modern: the audience for data is busy and powerful, and a chart is an argument. She sent the diagram to Parliament and the War Office as part of her campaign for army medical reform — and won.</p>"
-  },
-  {
     "id": "snow-cholera-map",
     "name": "The Map That Found the Pump",
     "sub": "John Snow, London, 1854 — cholera deaths, house by house",
