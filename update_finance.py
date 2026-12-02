@@ -166,7 +166,7 @@ import requests
 CORE_TICKERS = [
     "GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN", "AAOI",
     "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR", "TSM",
-    "LLY", "WM", "COST", "JPM", "WMT",
+    "LLY", "WM", "COST", "JPM", "WMT", "CNSWF", "CRWV", "BRK.B",
 ]
 
 # The scoreboard's grading set lives in scoreboard-stocks.json:

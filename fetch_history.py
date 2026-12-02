@@ -59,6 +59,14 @@ SERIES = [
     ("COST", "stock", "Costco", None),
     ("JPM", "stock", "JPMorgan Chase", None),
     ("WMT", "stock", "Walmart", None),
+    # Membership added 2026-12-02 (Johnny's rulings): CNSWF,
+    # CRWV and BRK.B join Johnny's stocks, so the backtest set
+    # gains them. BRK-B is the Yahoo symbol form — this list is
+    # keyed by Yahoo symbol (as BTC-USD is), so the backtest
+    # carries Berkshire under "BRK-B".
+    ("CNSWF", "stock", "Constellation Software", None),
+    ("CRWV", "stock", "CoreWeave", None),
+    ("BRK-B", "stock", "Berkshire Hathaway", None),
     ("STRC", "preferred", "Strategy Stretch Preferred", 12.0),
     ("SATS", "preferred", "Strive 15% Series A Preferred", 15.0),
     ("BTC-USD", "crypto", "Bitcoin", None),

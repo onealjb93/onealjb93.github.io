@@ -8,13 +8,13 @@ averages separately (its overrides are keyed per study type, and both
 averages are the same type).
 
 Instruments: the S&P 500 (^GSPC), the Nasdaq Composite (^IXIC),
-gold futures (GC=F), Bitcoin (BTC-USD), the VIX (^VIX), and Johnny's 19 scoreboard
+gold futures (GC=F), Bitcoin (BTC-USD), the VIX (^VIX), and Johnny's 22 scoreboard
 stocks — plus, since 2026-11-16, every Nasdaq-100 constituent not
 already in that set (NASDAQ100 below), carried CHART-ONLY for the
 chart's second dropdown: their series are flagged "ndx" in the output
 and the full constituent ticker list is written as "nasdaq100", so the
 page can keep them out of the scoreboard, the Stack runner and the
-backtest. Constituents already among the 19 keep their original
+backtest. Constituents already among the 22 keep their original
 series (one series per ticker). Bars are weekly, as deep as Yahoo honestly serves (period from
 2000-01-01), and each bar is dated by the Friday of its week — Yahoo
 timestamps weekly bars inconsistently (some by the week's Monday, some
@@ -293,20 +293,32 @@ INSTRUMENTS = [
     ("DUOL", "DUOL", "Duolingo"),
     ("NAUT", "NAUT", "Nautilus Biotechnology"),
     # Constellation Software (added 2026-12-02, Johnny's direct
-    # instruction). Same treatment as the three above: a covered
-    # stock like any other — full weekly and daily history, signals
-    # and score computed, fine rungs built, latest dots carried —
-    # but not among the 19: EARNINGS_KEYS, the backtest set, the
-    # scoreboard list and the alert watch list keep their own
-    # definitions and do not gain it. It belongs to none of the
-    # page's dropdown groups (not the 19, not Nasdaq-100, not the
-    # futures band, not the congress wave); it stands as a plain
-    # series key in finance-chart-data.json, where a page-side
-    # group enumerating every built name can include it. CNSWF is
-    # a foreign OTC name (Constellation Software Inc., OTCQX), so
-    # no EDGAR P/E exists for it — the builder attempts P/E, it
-    # does not require it.
+    # instruction; membership in Johnny's stocks added the same
+    # day, Johnny's ruling: "this one is in Johnny's stock" —
+    # "Yes — put CNSWF in Johnny's stocks"). A full member: the
+    # scoreboard set, the alert watch list, the backtest set and
+    # EARNINGS_KEYS all carry it, and it stands in the page's
+    # Johnny's-stocks group. CNSWF is a foreign OTC name
+    # (Constellation Software Inc., OTCQX), so no EDGAR P/E
+    # exists for it — the builder attempts P/E, it does not
+    # require it — and its earnings record is carried locally
+    # from its SEDAR+ filings (see LOCAL_EARNINGS_FACTS below).
     ("CNSWF", "CNSWF", "Constellation Software"),
+    # CoreWeave and Berkshire Hathaway B (membership added
+    # 2026-12-02, Johnny's ruling: "Add both to Johnny's
+    # stocks"). Both were already charted — CRWV as a Nasdaq-100
+    # constituent, BRK.B as a Congress-wave name; carrying them
+    # here, in the base list, is what makes them members: the
+    # Nasdaq and Congress chart-only derivations below exclude
+    # base keys, so both series lose their ndx/cgx flags and
+    # take the full member treatment (scoreboard, watch list,
+    # EARNINGS_KEYS, backtest). CRWV stays in the emitted
+    # "nasdaq100" list (that list is every constituent); BRK.B
+    # leaves the emitted "congress" list (that list is the
+    # chart-only wave) — its politician trades still chart from
+    # the filings data itself.
+    ("CRWV", "CRWV", "CoreWeave"),
+    ("BRK.B", "BRK-B", "Berkshire Hathaway"),
 ]
 
 # The Nasdaq-100 constituents (ticker, display name) — Wikipedia's
@@ -1995,7 +2007,39 @@ def compute_pe(bars, facts, splits):
 
 EARNINGS_KEYS = ["GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN",
                  "AAOI", "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR",
-                 "TSM", "LLY", "WM", "COST", "JPM", "WMT"]
+                 "TSM", "LLY", "WM", "COST", "JPM", "WMT",
+                 "CNSWF", "CRWV", "BRK.B"]
+
+# Earnings for a member with no EDGAR record, carried in a
+# committed companyfacts-shaped file that build_earnings_events
+# reads exactly as it reads an EDGAR document. CNSWF
+# (Constellation Software) files on SEDAR+ in Canada and has no
+# SEC companyfacts document; on Johnny's ruling of 2026-12-02
+# ("you just go to their website or find a source or two sources
+# for it — don't wait around with broken information or missing
+# information") its earnings are sourced from the company's own
+# SEDAR+-filed record — its quarterly results releases and the
+# Quarterly Results table in its MD&A — corroborated against
+# independent coverage, instead of being left missing. Every
+# figure in the file is in U.S. dollars, the currency
+# Constellation reports in (its statements are "in millions of
+# U.S. dollars"); the TSX listing trades in CAD but no figure
+# there is a CAD figure. The file itself carries the full
+# provenance note.
+LOCAL_EARNINGS_FACTS = {"CNSWF": "cnswf_facts.json"}
+
+
+def _local_earnings_facts(key):
+    """The committed companyfacts-shaped document for key, or
+    None when it cannot be read (the caller then treats the name
+    as having no earnings record — no door, no veto, no error)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        LOCAL_EARNINGS_FACTS[key])
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
 _EARN_REV_CHAIN = ["RevenueFromContractWithCustomerExcludingAssessedTax",
                    "SalesRevenueNet", "Revenues",
                    "RevenuesNetOfInterestExpense"]
@@ -2070,13 +2114,16 @@ def build_earnings_events(key, facts):
     """The event list for one of the 19: [{end, filed, eps, ni,
     rev, gp, oi, derived_q4, eps_derived}] sorted by period end.
     `facts` is the company's full EDGAR companyfacts document."""
-    if key == "TSM":
-        # Foreign private issuer: us-gaap concepts are absent;
-        # the facts live under ifrs-full.
+    if key in ("TSM", "CNSWF"):
+        # Foreign issuers: us-gaap concepts are absent; the facts
+        # live under ifrs-full. (CNSWF's facts are the committed
+        # local record — see LOCAL_EARNINGS_FACTS.)
         tax = "ifrs-full"
         eps_q, eps_a = _earn_concept(facts, tax, [
             "DilutedEarningsLossPerShare", "BasicEarningsLossPerShare"])
-        ni_q, ni_a = _earn_concept(facts, tax, ["ProfitLoss"])
+        ni_q, ni_a = _earn_concept(facts, tax, [
+            "ProfitLoss",
+            "ProfitLossAttributableToOwnersOfParent"])
         rev_q, rev_a = _earn_concept(facts, tax, ["Revenue"])
         gp_q, gp_a = _earn_concept(facts, tax, ["GrossProfit"])
         oi_q, oi_a = _earn_concept(facts, tax, [
@@ -4228,15 +4275,24 @@ def main():
         if not entry or not entry.get("bars"):
             continue
         try:
-            cik = cik_map.get(key)
-            if not cik:
-                log("  earnings: no CIK for %s — no door/veto" % key)
-                continue
-            facts = full_facts_cache.get(cik)
-            if facts is None:
-                facts = fetch_edgar_json(EDGAR_FACTS_URL % cik)
-                full_facts_cache[cik] = facts
-                time.sleep(0.15)  # SEC fair access, as in pe_for
+            if key in LOCAL_EARNINGS_FACTS:
+                facts = _local_earnings_facts(key)
+                if facts is None:
+                    log("  earnings: local facts for %s could not "
+                        "be loaded — no door/veto" % key)
+                    continue
+            else:
+                cik = cik_map.get(key) or cik_map.get(
+                    key.replace(".", "-"))
+                if not cik:
+                    log("  earnings: no CIK for %s — no door/veto"
+                        % key)
+                    continue
+                facts = full_facts_cache.get(cik)
+                if facts is None:
+                    facts = fetch_edgar_json(EDGAR_FACTS_URL % cik)
+                    full_facts_cache[cik] = facts
+                    time.sleep(0.15)  # SEC fair access, as in pe_for
             events = build_earnings_events(key, facts)
             state = earnings_daily_state(
                 events, [b[0] for b in entry["bars"]])
