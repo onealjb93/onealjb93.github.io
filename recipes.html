@@ -23486,5 +23486,471 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 </script>
 <!-- ════ END RECIPE POPULARITY COUNTING ════ -->
 
+<!-- TARGETS-PROFILES:BEGIN -->
+<style id="targetsProfilesStyle">
+/* ================================================================
+   NUTRITION TARGETS — HOUSEHOLD PROFILES + EDITOR REPAIR
+   (mock, 2026-12-02). One appended layer over the page's own
+   editor and storage:
+   - "Reset to FDA values" switches the basis and nothing else:
+     no stored profile is ever erased by it (or by any editor
+     path except the explicit per-profile Remove control).
+   - "Use my targets" always answers: incomplete fields are
+     marked as you fill, and a press names everything missing
+     in one line.
+   - The editor always opens on the active person's values.
+   - People: a roster of named profiles. The bar's readout
+     leads with the active person's name; the page's own
+     readout text is never altered.
+   ================================================================ */
+
+/* ---------- the people row ---------- */
+.tp-people { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.1rem 0 0.65rem; }
+.tp-chip {
+    flex: none; border: 1px solid var(--border-color); color: var(--subtext-color);
+    background: transparent; border-radius: 999px; padding: 0.3rem 0.75rem;
+    font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    white-space: nowrap; touch-action: manipulation;
+}
+.tp-chip:hover { border-color: var(--link-color); color: var(--text-color); }
+.tp-chip.on { background: var(--link-color); border-color: var(--link-color); color: var(--bg-color); }
+.tp-chip.tp-new { border-style: dashed; }
+
+/* ---------- the remove control: quiet, deliberate ---------- */
+.tp-remove-row { display: flex; justify-content: flex-end; margin-top: 0.45rem; }
+.tp-remove {
+    background: none; border: 0; padding: 0.15rem 0.1rem; font: inherit;
+    font-size: 0.78rem; font-weight: 600; color: var(--subtext-color);
+    cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+.tp-remove:hover { color: var(--text-color); }
+
+/* ---------- the missing-field mark ---------- */
+.nutrition-profile-fields label.tp-missing input,
+.nutrition-profile-fields label.tp-missing select {
+    border-color: rgba(245, 158, 11, 0.85);
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.45);
+}
+
+/* ---------- the readout's name lead (the readout's own voice) ---------- */
+#tpNameLead {
+    font-size: 0.88rem; font-weight: 600; color: var(--subtext-color);
+    white-space: nowrap; align-self: center;
+}
+@media (min-width: 769px) {
+    #tpNameLead { margin-left: auto; }
+    #targetsBar.tp-named .targets-basis { margin-left: 0; }
+}
+@media (max-width: 768px) {
+    #tpNameLead { margin-left: auto; flex: 0 0 auto; }
+    #targetsBar.tp-named .targets-basis { flex: 1 1 auto; }
+}
+</style>
+<script id="targetsProfilesScript">
+(function () {
+    'use strict';
+
+    /* ---------- storage design ----------
+       Roster key (this block's): the people, and which of them
+       is active. Mirror key (the page's own jbo-nutrition-
+       profile-v1): always the ACTIVE person's values, in the
+       page's own shape — it is the only profile key the page's
+       engine reads, so the mirror is rewritten after every
+       roster change and the engine never sees a stale or
+       missing profile. Mode key: the engine's alone; this
+       block never writes it — every mode change routes
+       through the page's own handlers (the bar's segments,
+       Use my targets, Reset), so the engine's live state and
+       storage can never disagree. */
+    var ROSTER_KEY = 'jbo-nutrition-profiles-v1';
+    var MIRROR_KEY = 'jbo-nutrition-profile-v1';
+    var MODE_KEY = 'jbo-nutrition-mode-v1';
+    var ACTIVITY_KEYS = { sedentary: 1, light: 1, moderate: 1, very: 1, extra: 1 };
+
+    var prof = document.getElementById('nutrition-profile');
+    if (!prof) return;
+    var ageEl = document.getElementById('profile-age');
+    var sexEl = document.getElementById('profile-sex');
+    var weightEl = document.getElementById('profile-weight');
+    var ftEl = document.getElementById('profile-height-ft');
+    var inEl = document.getElementById('profile-height-in');
+    var actEl = document.getElementById('profile-activity');
+    var applyBtn = document.getElementById('profile-apply');
+    var resetBtn = document.getElementById('profile-reset');
+    var statusEl = document.getElementById('profile-status');
+    var fieldsBox = prof.querySelector('.nutrition-profile-fields');
+    var actionsBox = prof.querySelector('.nutrition-profile-actions');
+    var introEl = prof.querySelector('.nutrition-profile-intro');
+    if (!ageEl || !applyBtn || !fieldsBox) return;
+
+    function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+    function mode() { return lsGet(MODE_KEY) || 'standard'; }
+
+    /* the page's own validity rule for a stored profile
+       (loadProfile's, exactly) */
+    function storable(p) {
+        return !!(p && p.age && p.sex && p.weightLb && p.activity && ACTIVITY_KEYS[p.activity]);
+    }
+    function cleanEntry(src, name) {
+        return {
+            name: name || '',
+            age: src.age, sex: src.sex, weightLb: src.weightLb,
+            heightFt: src.heightFt ? src.heightFt : null,
+            heightIn: src.heightIn ? src.heightIn : 0,
+            activity: src.activity
+        };
+    }
+    function loadRoster() {
+        try {
+            var r = JSON.parse(lsGet(ROSTER_KEY));
+            if (r && Object.prototype.toString.call(r.list) === '[object Array]') {
+                if (typeof r.active !== 'number' || r.active >= r.list.length) r.active = r.list.length ? 0 : -1;
+                return r;
+            }
+        } catch (e) {}
+        return null;
+    }
+    var roster = loadRoster();
+    if (!roster) {
+        /* migration: an existing saved profile becomes the
+           roster's first entry, unnamed; the mirror key itself
+           is left exactly as it was */
+        roster = { list: [], active: -1 };
+        try {
+            var raw = lsGet(MIRROR_KEY);
+            if (raw) {
+                var p = JSON.parse(raw);
+                if (storable(p)) { roster.list.push(cleanEntry(p, '')); roster.active = 0; }
+            }
+        } catch (e) {}
+        saveRoster();
+    }
+    function saveRoster() { lsSet(ROSTER_KEY, JSON.stringify(roster)); }
+    function activeEntry() {
+        return (roster.active >= 0 && roster.list[roster.active]) ? roster.list[roster.active] : null;
+    }
+    function writeMirror(entry) {
+        if (!entry) { lsDel(MIRROR_KEY); return; }
+        lsSet(MIRROR_KEY, JSON.stringify({
+            age: entry.age, sex: entry.sex, weightLb: entry.weightLb,
+            heightFt: entry.heightFt, heightIn: entry.heightIn, activity: entry.activity
+        }));
+    }
+
+    /* editing: the roster index the form currently represents;
+       -2 = a new, unsaved person */
+    var editing = roster.active;
+
+    /* ---------- DOM: name field, people row, remove control ---------- */
+    var nameLabel = document.createElement('label');
+    nameLabel.innerHTML = 'Name <input type="text" id="profile-name" placeholder="e.g. Johnny" autocomplete="off">';
+    fieldsBox.insertBefore(nameLabel, fieldsBox.firstChild);
+    var nameEl = nameLabel.querySelector('#profile-name');
+    nameEl.style.width = '9rem';
+
+    var peopleRow = document.createElement('div');
+    peopleRow.className = 'tp-people';
+    peopleRow.setAttribute('role', 'group');
+    peopleRow.setAttribute('aria-label', 'People');
+    fieldsBox.parentNode.insertBefore(peopleRow, fieldsBox);
+
+    var removeRow = document.createElement('div');
+    removeRow.className = 'tp-remove-row';
+    var removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'tp-remove';
+    removeBtn.textContent = 'Remove this profile';
+    removeRow.appendChild(removeBtn);
+    actionsBox.parentNode.insertBefore(removeRow, actionsBox.nextSibling);
+
+    /* the readout's name lead, seated in the bar before the
+       page's own readout; the readout element itself and its
+       text are never touched */
+    var bar = document.getElementById('targetsBar');
+    var basis = document.getElementById('targetsBasis');
+    var lead = document.createElement('span');
+    lead.id = 'tpNameLead';
+    lead.hidden = true;
+    if (bar && basis && basis.parentNode) basis.parentNode.insertBefore(lead, basis);
+
+    /* ---------- form plumbing (the page's own semantics) ---------- */
+    function fillForm(entry) {
+        nameEl.value = entry ? (entry.name || '') : '';
+        ageEl.value = entry ? (entry.age || '') : '';
+        sexEl.value = entry ? (entry.sex || '') : '';
+        weightEl.value = entry ? (entry.weightLb || '') : '';
+        ftEl.value = entry ? (entry.heightFt || '') : '';
+        inEl.value = entry ? ((entry.heightIn === 0 || entry.heightIn) ? entry.heightIn : '') : '';
+        actEl.value = entry ? (entry.activity || '') : '';
+    }
+    function clearForm() { fillForm(null); }
+    function readForm() {
+        var ft = parseInt(ftEl.value, 10);
+        var inch = parseInt(inEl.value, 10);
+        return {
+            name: nameEl.value.replace(/^\s+|\s+$/g, ''),
+            age: parseInt(ageEl.value, 10),
+            sex: sexEl.value,
+            weightLb: parseFloat(weightEl.value),
+            heightFt: isNaN(ft) ? null : ft,
+            heightIn: isNaN(inch) ? 0 : inch,
+            activity: actEl.value
+        };
+    }
+
+    /* ---------- validation: everything missing, named at once ---------- */
+    var FIELD_OF = { age: ageEl, sex: sexEl, weight: weightEl, activity: actEl };
+    var MISSING_LABEL = { age: 'age (14\u201399)', sex: 'sex', weight: 'weight (60\u2013600 lb)', activity: 'activity level' };
+    function missingFields() {
+        var f = readForm();
+        var miss = [];
+        if (!f.age || f.age < 14 || f.age > 99) miss.push('age');
+        if (!f.sex) miss.push('sex');
+        if (!f.weightLb || f.weightLb < 60 || f.weightLb > 600) miss.push('weight');
+        if (!f.activity || !ACTIVITY_KEYS[f.activity]) miss.push('activity');
+        return miss;
+    }
+    function markFields() {
+        var miss = missingFields();
+        Object.keys(FIELD_OF).forEach(function (k) {
+            var lab = FIELD_OF[k].closest ? FIELD_OF[k].closest('label') : null;
+            if (lab) lab.classList.toggle('tp-missing', miss.indexOf(k) !== -1);
+        });
+        return miss;
+    }
+    function clearMarks() {
+        Object.keys(FIELD_OF).forEach(function (k) {
+            var lab = FIELD_OF[k].closest ? FIELD_OF[k].closest('label') : null;
+            if (lab) lab.classList.remove('tp-missing');
+        });
+    }
+    var statusOwned = false;
+    function missingMessage(miss) {
+        var words = miss.map(function (k) { return MISSING_LABEL[k]; });
+        var list = words.length > 1
+            ? words.slice(0, -1).join(', ') + ' and ' + words[words.length - 1]
+            : words[0];
+        return 'Add your ' + list + ' to personalize.';
+    }
+    function showMissing(miss) {
+        if (statusEl) { statusEl.textContent = missingMessage(miss); statusOwned = true; }
+    }
+    function releaseStatus() {
+        if (statusOwned && statusEl) statusEl.textContent = '';
+        statusOwned = false;
+    }
+
+    /* ---------- chips ---------- */
+    function renderChips() {
+        peopleRow.innerHTML = '';
+        roster.list.forEach(function (entry, i) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'tp-chip' + (i === editing ? ' on' : '');
+            b.textContent = entry.name || 'Unnamed';
+            b.setAttribute('data-tp-i', String(i));
+            peopleRow.appendChild(b);
+        });
+        var nb = document.createElement('button');
+        nb.type = 'button';
+        nb.className = 'tp-chip tp-new' + (editing === -2 ? ' on' : '');
+        nb.textContent = '+ New';
+        nb.setAttribute('data-tp-new', '1');
+        peopleRow.appendChild(nb);
+        removeRow.style.display = editing >= 0 ? '' : 'none';
+    }
+
+    /* ---------- the readout's name lead ---------- */
+    function renderLead() {
+        var e = activeEntry();
+        var show = !!(bar && mode() === 'custom' && e && e.name);
+        lead.hidden = !show;
+        if (show) lead.textContent = e.name + ' \u00b7 ';
+        if (bar) bar.classList.toggle('tp-named', show);
+    }
+
+    /* ---------- activation ----------
+       Switching the active person: roster + mirror + form move
+       together. In Custom the page's targets must recompute —
+       the one lever that runs the page's own refresh is its
+       Use my targets handler, so with the form filled from the
+       entry we press it for real; the editor's own auto-close
+       on save is then undone in the same task (no paint can
+       intervene), leaving the editor open on the new person. */
+    function activate(i, keepEditor) {
+        roster.active = i;
+        saveRoster();
+        var entry = roster.list[i];
+        writeMirror(entry);
+        editing = i;
+        fillForm(entry);
+        renderChips();
+        clearMarks();
+        releaseStatus();
+        if (mode() === 'custom') {
+            applyBtn.click();
+            if (keepEditor) prof.hidden = false;
+        }
+        renderLead();
+    }
+
+    peopleRow.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest ? e.target : null;
+        if (!t) return;
+        if (t.hasAttribute('data-tp-new')) {
+            editing = -2;
+            clearForm();
+            renderChips();
+            markFields();
+            releaseStatus();
+            if (nameEl.focus) nameEl.focus();
+            return;
+        }
+        var chip = t.closest('[data-tp-i]');
+        if (!chip) return;
+        var i = parseInt(chip.getAttribute('data-tp-i'), 10);
+        if (isNaN(i) || !roster.list[i]) return;
+        if (i === editing && i === roster.active) { fillForm(roster.list[i]); clearMarks(); return; }
+        activate(i, true);
+    });
+
+    /* ---------- Use my targets: never silent ----------
+       Capture phase: an incomplete form never reaches the
+       page's handler (which would name one field and stop);
+       the press names everything missing at once and marks
+       the fields. A complete form flows through untouched. */
+    document.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest ? e.target : null;
+        if (!t || !t.closest('#profile-apply')) return;
+        var miss = missingFields();
+        if (miss.length) {
+            e.preventDefault();
+            e.stopPropagation();
+            markFields();
+            showMissing(miss);
+        }
+    }, true);
+
+    /* after the page's own save lands (it writes the mirror,
+       sets Custom, refreshes): fold the saved values into the
+       roster under the form's name and make that entry active */
+    applyBtn.addEventListener('click', function () {
+        if (missingFields().length) return; /* blocked upstream; nothing saved */
+        var f = readForm();
+        var entry = cleanEntry(f, f.name);
+        var target = -1;
+        if (editing >= 0 && roster.list[editing]) {
+            target = editing;
+        } else {
+            for (var i = 0; i < roster.list.length; i++) {
+                if ((roster.list[i].name || '').toLowerCase() === entry.name.toLowerCase()) { target = i; break; }
+            }
+        }
+        if (target < 0) { roster.list.push(entry); target = roster.list.length - 1; }
+        roster.list[target] = entry;
+        roster.active = target;
+        editing = target;
+        saveRoster();
+        writeMirror(entry);
+        renderChips();
+        clearMarks();
+        statusOwned = false;
+        renderLead();
+    });
+
+    /* ---------- Reset: a switch, never an eraser ----------
+       The page's handler runs first (it owns the mode switch
+       and the refresh). This listener, registered after it,
+       restores the mirror and the form from the roster in the
+       same click — the erasure is never observable, and the
+       roster itself is never touched. */
+    resetBtn.addEventListener('click', function () {
+        var entry = activeEntry();
+        if (entry) {
+            writeMirror(entry);
+            editing = roster.active;
+            fillForm(entry);
+        }
+        renderChips();
+        clearMarks();
+        releaseStatus();
+        renderLead();
+    });
+
+    /* ---------- Remove: the one deliberate deletion ---------- */
+    removeBtn.addEventListener('click', function () {
+        if (editing < 0 || !roster.list[editing]) return;
+        var wasActive = editing === roster.active;
+        roster.list.splice(editing, 1);
+        if (!roster.list.length) {
+            roster.active = -1;
+            saveRoster();
+            writeMirror(null);
+            editing = -2;
+            clearForm();
+            renderChips();
+            clearMarks();
+            releaseStatus();
+            /* settle the page on its own reset path: Standard,
+               refreshed, FDA status line */
+            resetBtn.click();
+            renderLead();
+            return;
+        }
+        if (roster.active > editing) roster.active -= 1;
+        if (wasActive) roster.active = 0;
+        saveRoster();
+        writeMirror(activeEntry());
+        editing = roster.active;
+        fillForm(activeEntry());
+        renderChips();
+        clearMarks();
+        releaseStatus();
+        if (wasActive && mode() === 'custom') {
+            applyBtn.click();
+            prof.hidden = false;
+        }
+        renderLead();
+    });
+
+    /* ---------- live marking while the visitor fills ---------- */
+    prof.addEventListener('input', function () {
+        var miss = markFields();
+        if (statusOwned) {
+            if (miss.length) showMissing(miss);
+            else releaseStatus();
+        }
+    });
+    prof.addEventListener('change', function () { markFields(); });
+
+    /* ---------- the editor always opens on the active person ---------- */
+    if (window.MutationObserver) {
+        new MutationObserver(function () {
+            if (prof.hidden) return;
+            var entry = activeEntry();
+            if (entry) { editing = roster.active; fillForm(entry); }
+            else { editing = -2; clearForm(); }
+            renderChips();
+            markFields();
+        }).observe(prof, { attributes: true, attributeFilter: ['hidden'] });
+    }
+
+    /* the name lead follows mode switches made at the bar
+       (this listener is registered after the page's own, so
+       the stored mode is already the new one) */
+    document.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest ? e.target : null;
+        if (!t) return;
+        if (t.closest('[data-targets-value], #profile-reset')) renderLead();
+    });
+
+    renderChips();
+    renderLead();
+})();
+</script>
+<!-- TARGETS-PROFILES:END -->
+
 </body>
 </html>
