@@ -3231,8 +3231,12 @@
     .vf-buy { background: var(--buy); height: 100%; }
     .vf-sell { background: var(--sell); height: 100%; flex: 1 1 auto; }
     .vf-in { position: absolute; left: 0; top: 0; height: 2.5px; border-radius: 2px; background: var(--accent-color); }
-    .vf-count { flex: none; font-size: 0.78rem; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.1em; text-align: right; }
+    .vf-count { flex: none; font-size: 0.78rem; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.1em; text-align: right; padding: 3px 6px; margin-right: -6px; border-radius: 999px; cursor: pointer; touch-action: manipulation; }
+    .vf-count:hover { background: var(--hover-bg); }
+    .vf-count.on { background: color-mix(in srgb, var(--accent-color) 10%, transparent); }
     .vf-count.has-in { color: var(--accent-color); font-weight: 700; }
+    .ff-count-bubble { width: min(320px, calc(100% - 16px)); }
+    .ff-count-bubble .gb-win { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--subtext-color); margin-bottom: 4px; }
     .vf-detail { margin-top: 4px; font-size: 0.78rem; line-height: 1.45; color: var(--subtext-color); font-variant-numeric: tabular-nums; }
     .vf-detail[hidden] { display: none; }
     .vf-detail b { color: var(--text-color); font-weight: 600; }
@@ -3620,7 +3624,7 @@
     }
     /* The two people dropdowns: sort and filter rows, kept on
        one line at phone widths by size discipline. */
-    .ff-viewrow { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; padding: 0.5rem 0.7rem 0; }
+    .ff-viewrow { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 0.5rem 0.7rem 0; }
     .ff-vl { flex: none; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--subtext-color); }
     .ff-sortbtn, .ff-chip { flex: none; font: inherit; font-size: 0.68rem; background: var(--badge-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 999px; padding: 4px 7px; cursor: pointer; white-space: nowrap; }
     .ff-sortbtn.on, .ff-chip.on { background: var(--badge-bg); background: color-mix(in srgb, var(--accent-color) 10%, var(--badge-bg)); color: var(--accent-color); font-weight: 600; }
@@ -15971,8 +15975,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     var v = r[2] * r[3];
                     p.val += v; p.n++;
                     if (r[1]) p.sell += v; else p.buy += v;
-                    if (!p.per[tk]) { p.per[tk] = { val: 0, n: 0 }; p.tickers.push(tk); }
+                    if (!p.per[tk]) { p.per[tk] = { val: 0, n: 0, buy: 0, sell: 0 }; p.tickers.push(tk); }
                     p.per[tk].val += v; p.per[tk].n++;
+                    if (r[1]) p.per[tk].sell += v; else p.per[tk].buy += v;
                     if (r[0] >= p.day) { p.day = r[0]; if (r[5]) p.role = r[5]; }
                 });
             });
@@ -16067,7 +16072,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 bl.appendChild(track);
                 var cnt = document.createElement("span");
                 cnt.className = "vf-count" + (e.inN > 0 ? " has-in" : "");
-                cnt.textContent = e.total;
+                cnt.textContent = e.total + (e.total === 1 ? " trade" : " trades");
+                cnt.setAttribute("role", "button");
+                cnt.setAttribute("tabindex", "0");
+                cnt.setAttribute("aria-haspopup", "true");
+                cnt.setAttribute("aria-expanded", "false");
+                cnt.setAttribute("aria-label", "What this count means");
+                cnt.addEventListener("click", function (ev) { ev.stopPropagation(); ffCountPress(kind, e, cnt); });
+                cnt.addEventListener("keydown", function (ev) {
+                    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); ffCountPress(kind, e, cnt); }
+                });
                 bl.appendChild(cnt);
                 main.appendChild(bl);
                 var d = document.createElement("span");
@@ -16086,6 +16100,88 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (kind === "pol") ffPolToggle(key); else ffInsToggle(name);
             });
             return r;
+        }
+        // The count's own bubble: a press on the count — never
+        // the row; the row press still picks the person — opens
+        // the same glass as the chart-symbol bubbles, carrying
+        // that person's figures in the detail line's register:
+        // the totals with their nouns under the window's label,
+        // and the in-this-stock figures when the count is blue.
+        // Exits are structural: re-press the count, press
+        // anywhere else, or Esc. There is no Close button.
+        var ffBubble = null;
+        function ffCountFigures(e) {
+            var t = ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + " \u00B7 " +
+                e.total + (e.total === 1 ? " trade" : " trades") +
+                " \u00B7 buys " + ffFmt0(e.buy) + " \u00B7 sells " + ffFmt0(e.sell);
+            if (e.inN > 0) t += " \u00B7 in " + cur.key + ": " + e.inN + (e.inN === 1 ? " trade" : " trades") + " \u00B7 " + ffFmt0(e.inMoney);
+            return t;
+        }
+        function ffCountBubbleEl(panel) {
+            var b = panel.querySelector(".ff-count-bubble");
+            if (!b) {
+                b = document.createElement("div");
+                b.className = "glyph-bubble glass-bubble ff-count-bubble";
+                b.hidden = true;
+                panel.appendChild(b);
+            }
+            return b;
+        }
+        function ffCloseCountBubble() {
+            if (!ffBubble) return;
+            var b = ffBubble.panel.querySelector(".ff-count-bubble");
+            if (b) { b.classList.remove("show"); b.hidden = true; }
+            ffBubble.cnt.setAttribute("aria-expanded", "false");
+            ffBubble.cnt.classList.remove("on");
+            ffBubble = null;
+        }
+        function ffCountPress(kind, e, cnt) {
+            var panel = cnt.closest ? cnt.closest(".ff-panel") : null;
+            if (!panel) return;
+            if (ffBubble && ffBubble.cnt === cnt) { ffCloseCountBubble(); return; }
+            ffCloseCountBubble();
+            var b = ffCountBubbleEl(panel);
+            b.textContent = "";
+            var main = document.createElement("div");
+            main.className = "gb-main";
+            if (e.win) {
+                var w = document.createElement("div");
+                w.className = "gb-win";
+                w.textContent = e.win;
+                main.appendChild(w);
+            }
+            var p = document.createElement("p");
+            p.className = "gb-text";
+            p.textContent = ffCountFigures(e);
+            main.appendChild(p);
+            b.appendChild(main);
+            b.style.visibility = "hidden"; b.hidden = false;
+            var pr = panel.getBoundingClientRect(), cr = cnt.getBoundingClientRect();
+            var bw = b.offsetWidth, bh = b.offsetHeight;
+            var left = cr.left - pr.left + cr.width / 2 - bw / 2;
+            left = Math.min(Math.max(left, 8), Math.max(8, panel.clientWidth - bw - 8));
+            var top = cr.bottom - pr.top + 8;
+            if (top + bh > panel.clientHeight - 8) top = cr.top - pr.top - bh - 8;
+            b.style.left = left + "px"; b.style.top = top + "px";
+            b.style.visibility = "";
+            ffBubble = { panel: panel, cnt: cnt };
+            cnt.setAttribute("aria-expanded", "true");
+            cnt.classList.add("on");
+            window.requestAnimationFrame(function () { b.classList.add("show"); });
+        }
+        document.addEventListener("pointerdown", function (e) {
+            if (!ffBubble) return;
+            if (e.target.closest && (e.target.closest(".ff-count-bubble") || e.target.closest(".vf-count"))) return;
+            ffCloseCountBubble();
+        });
+        document.addEventListener("keydown", function (e) { if (e.key === "Escape") ffCloseCountBubble(); });
+        window.addEventListener("resize", function () { ffCloseCountBubble(); });
+        function ffWireCountBubble(panel) {
+            if (!panel || panel.__ffCountWired) return;
+            panel.__ffCountWired = true;
+            var list = panel.querySelector(".ff-cols");
+            if (list && window.MutationObserver) new MutationObserver(function () { if (ffBubble && ffBubble.panel === panel) ffCloseCountBubble(); }).observe(list, { childList: true });
+            if (window.MutationObserver) new MutationObserver(function () { if (panel.hidden && ffBubble && ffBubble.panel === panel) ffCloseCountBubble(); }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
         }
         function syncFinderChecks() {
             var rows = document.querySelectorAll(".ff-panel [data-ff-kind]");
@@ -16270,13 +16366,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 else el.textContent = L.all.length + " " + cfg[2];
             });
         }
+        // What each sort ranks (2026-12-01): "In this stock"
+        // ranks by the person's trade count in the charted
+        // stock; "Most trades" by their total trades everywhere;
+        // the three money sorts rank by the charted stock —
+        // Most money by its total dollars there, Most buying by
+        // its buy dollars, Most selling by its sell dollars —
+        // and anyone with nothing in the charted stock sinks
+        // below everyone in it, ordered there by their totals.
         function ffSortRows(rows, mode) {
             function nm(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); }
             var sorted = rows.slice();
             if (mode === "trades") sorted.sort(function (a, b) { return (b.total - a.total) || (b.money - a.money) || nm(a, b); });
-            else if (mode === "money") sorted.sort(function (a, b) { return (b.money - a.money) || (b.total - a.total) || nm(a, b); });
-            else if (mode === "buying") sorted.sort(function (a, b) { return (b.buy - a.buy) || (b.money - a.money) || nm(a, b); });
-            else if (mode === "selling") sorted.sort(function (a, b) { return (b.sell - a.sell) || (b.money - a.money) || nm(a, b); });
+            else if (mode === "money") sorted.sort(function (a, b) { return (b.inMoney - a.inMoney) || ((b.inN > 0) - (a.inN > 0)) || (b.money - a.money) || (b.total - a.total) || nm(a, b); });
+            else if (mode === "buying") sorted.sort(function (a, b) { return (b.inBuy - a.inBuy) || ((b.inN > 0) - (a.inN > 0)) || (b.money - a.money) || nm(a, b); });
+            else if (mode === "selling") sorted.sort(function (a, b) { return (b.inSell - a.inSell) || ((b.inN > 0) - (a.inN > 0)) || (b.money - a.money) || nm(a, b); });
             else if (mode === "az") sorted.sort(nm);
             else sorted.sort(function (a, b) { return (b.inN - a.inN) || (b.money - a.money) || nm(a, b); });
             return sorted;
@@ -16330,13 +16434,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             } else {
                 var counts = window.__polMemberCounts ? window.__polMemberCounts(cur.key) : {};
                 var moneyIn = window.__polMemberMoney ? window.__polMemberMoney(cur.key) : {};
+                var splitIn = window.__polMemberSplit ? window.__polMemberSplit(cur.key) : {};
                 var inPol = 0;
                 var prows = fd.members.map(function (m) {
                     var c = counts[m.i] || 0;
                     if (c > 0) inPol++;
                     var title = ffPolTitle(m);
                     var blob = (m.name + " " + title + " " + (m.chamber || "") + " " + (m.state || "") + " " + (FF_STATES[m.state] || "") + " " + m.tickers.join(" ") + " " + m.tickers.map(ffCompanyName).join(" ")).toLowerCase();
-                    return { kind: "pol", key: m.i, name: m.name, meta: title, cat: m.chamber === "Senate" ? "senate" : "house", blob: blob, inN: c, total: m.total, money: m.vol, buy: m.buy || 0, sell: m.sell || 0, inMoney: moneyIn[m.i] || 0 };
+                    return { kind: "pol", key: m.i, name: m.name, meta: title, cat: m.chamber === "Senate" ? "senate" : "house", blob: blob, inN: c, total: m.total, money: m.vol, buy: m.buy || 0, sell: m.sell || 0, inMoney: moneyIn[m.i] || 0, inBuy: splitIn[m.i] ? splitIn[m.i].buy : 0, inSell: splitIn[m.i] ? splitIn[m.i].sell : 0, win: fd.winLabel };
                 });
                 var polMax = prows.reduce(function (x, e) { return Math.max(x, e.money); }, 0);
                 prows.forEach(function (e) { e.maxM = polMax; });
@@ -16361,7 +16466,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     var comp = ffCompanyName(p.mostly);
                     var meta = comp ? short + " \u00B7 " + comp : short;
                     var blob = (p.name + " " + short + " " + (p.role || "") + " " + comp + " " + p.tickers.join(" ") + " " + p.tickers.map(ffCompanyName).join(" ")).toLowerCase();
-                    return { kind: "ins", key: p.name, name: p.name, meta: meta, cat: insRel(p.role), blob: blob, inN: c, total: p.n, money: p.val, buy: p.buy || 0, sell: p.sell || 0, inMoney: p.per[cur.key] ? p.per[cur.key].val : 0 };
+                    return { kind: "ins", key: p.name, name: p.name, meta: meta, cat: insRel(p.role), blob: blob, inN: c, total: p.n, money: p.val, buy: p.buy || 0, sell: p.sell || 0, inMoney: p.per[cur.key] ? p.per[cur.key].val : 0, inBuy: p.per[cur.key] ? (p.per[cur.key].buy || 0) : 0, inSell: p.per[cur.key] ? (p.per[cur.key].sell || 0) : 0, win: st.winLabel };
                 });
                 var insMax = irows.reduce(function (x, e) { return Math.max(x, e.money); }, 0);
                 irows.forEach(function (e) { e.maxM = insMax; });
@@ -16381,6 +16486,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function ffWirePanel(kind) {
             var panel = peoplePanelEl(kind);
             if (!panel) return;
+            ffWireCountBubble(panel);
             var input = document.getElementById(kind === "pol" ? "polSearchInput" : "insSearchInput");
             var clear = document.getElementById(kind === "pol" ? "polSearchClear" : "insSearchClear");
             if (input) input.addEventListener("input", function () {
@@ -24780,6 +24886,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         window.__polMemberMoney = function (key) {
             var c = {};
             (byTicker[key] || []).forEach(function (r) { c[r[0]] = (c[r[0]] || 0) + mid(r); });
+            return c;
+        };
+        window.__polMemberSplit = function (key) {
+            var c = {};
+            (byTicker[key] || []).forEach(function (r) {
+                var a = c[r[0]] || (c[r[0]] = { buy: 0, sell: 0 });
+                if (r[2]) a.sell += mid(r); else a.buy += mid(r);
+            });
             return c;
         };
         // The chart's people finder reads the same filings
