@@ -268,6 +268,15 @@ INSTRUMENTS = [
     ("COST", "COST", "Costco"),
     ("JPM", "JPM", "JPMorgan Chase"),
     ("WMT", "WMT", "Walmart"),
+    # Bloom Energy (added 2026-12-01, Johnny's ruling): joins the
+    # covered universe so the Sustainability page's Bloom case can
+    # point at its Finance chart ("See BE on its Finance chart").
+    # A covered stock like any other — P/E attempted from EDGAR,
+    # signals and score computed, fine rungs built — but not one
+    # of the 19: EARNINGS_KEYS, the backtest set, the scoreboard
+    # list and the alert watch list keep their own definitions
+    # and do not gain it.
+    ("BE", "BE", "Bloom Energy"),
 ]
 
 # The Nasdaq-100 constituents (ticker, display name) — Wikipedia's
