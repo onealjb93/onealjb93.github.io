@@ -115,6 +115,23 @@
 html.jv-framed body > nav.site-nav, html.jv-framed body > header.page-header { display: none !important; }
 html.jv-framed body { padding-top: 0 !important; }
 </style>
+    <style>
+        /* CHARTS INSPECTION STAGE (2026-12-02): when the fullscreen
+           viewer stands on a Fascinating Charts card, the stage stops
+           being the deck's 3:2 frame and becomes an inspection stage:
+           it takes every pixel the viewer can give (bar and credit
+           keep their rows), the whole plate fits inside it on entry,
+           and the zoom script below gives it pinch / double-tap zoom
+           and drag pan. Scoped to the .gen-fs-inspect class the zoom
+           script puts on the viewer only while a chart card stands
+           in it — every other pool's viewer is byte-for-byte the
+           settled one. */
+        .gen-fs.gen-fs-inspect { justify-content: flex-start; }
+        .gen-fs.gen-fs-inspect .gen-fs-stage { flex: 1 1 auto; height: auto !important; min-height: 0; width: 100%; max-width: 1440px; aspect-ratio: auto; }
+        .gen-fs.gen-fs-inspect .gen-fs-bar, .gen-fs.gen-fs-inspect .gen-fs-credit { width: 100%; max-width: 1440px; }
+        .gen-fs.gen-fs-inspect .gen-fs-img { width: 100%; height: 100%; max-height: 100%; object-fit: contain; cursor: grab; }
+        .gen-fs.gen-fs-inspect .gen-fs-img.gen-inspect-zoomed { cursor: move; }
+    </style>
 </head>
 <body>
     <script>
@@ -6243,7 +6260,7 @@ html.jv-framed body { padding-top: 0 !important; }
                 stopScrollMomentum();
                 if (g) { return false; }
                 if (pinchBlock) { return false; }
-                if (opt.isFs && fsZoomed) { return false; } // viewer zoomed: one finger pans the view, never deals
+                if (opt.isFs && (fsZoomed || window.__rgInspectZoomed)) { return false; } // viewer zoomed: one finger pans the view, never deals
                 if (el.hidden) { return false; }
                 if (opt.isFs) {
                     var ov = document.getElementById('gen-fs');
@@ -6864,6 +6881,7 @@ html.jv-framed body { padding-top: 0 !important; }
         }, true);
         var wheelLockUntil = 0;
         function onWheel(e, isFs) {
+            if (isFs && window.__rgInspectZoomed) { return; }
             var now = Date.now();
             if (now < wheelLockUntil) { return; }
             var dx = e.deltaX || 0, dy = e.deltaY || 0;
@@ -8293,5 +8311,182 @@ html.jv-framed body { padding-top: 0 !important; }
     }, 250);
 })();
 </script>
+
+    <script>
+    // CHARTS INSPECTION ZOOM (2026-12-02): the fullscreen viewer's
+    // zoom for Fascinating Charts cards only. While a chart card
+    // stands in the viewer, the viewer wears .gen-fs-inspect (the
+    // stage fills the screen — see the CSS in the head) and this
+    // script owns the plate's transform: a two-finger pinch zooms
+    // around the pinch centre, a double-tap toggles a readable
+    // zoom at the tap point, and one finger drags (pans) while
+    // zoomed. One finger at scale 1 still deals, exactly as the
+    // deck always has — the swipe wiring only stands down once
+    // window.__rgInspectZoomed is raised, through its own zoomed-
+    // viewer check. A tap on the plate still leaves the viewer:
+    // the tap's close is held one double-tap window (320ms) so a
+    // double-tap can land first; every other exit (the Full screen
+    // button, Esc, the browser's own fullscreen exit) is untouched
+    // and works from any zoom state, and leaving — or stepping to
+    // another card — resets the zoom to the full plate.
+    (function () {
+        var overlay = document.getElementById('gen-fs');
+        var stage = document.querySelector('.gen-fs-stage');
+        var img = document.getElementById('gen-fs-img');
+        if (!overlay || !stage || !img) { return; }
+        var MAXS = 6, DTAPS = 3.5;
+        var scale = 1, tx = 0, ty = 0, active = false;
+        var pointers = new Map();
+        var pinch = null, pan = null, downInfo = null;
+        var lastTap = { t: 0, x: 0, y: 0 };
+        var closeTimer = 0, suppressClickUntil = 0;
+        window.__rgInspectZoomed = false;
+        function visiblePrefix() {
+            var sec = document.querySelector('.gen-section:not([hidden])');
+            return sec ? sec.id.replace('gen-', '') : null;
+        }
+        function quoteShown() {
+            var q = document.getElementById('gen-fs-quote');
+            return !!(q && !q.hidden);
+        }
+        function shouldInspect() {
+            return !overlay.hidden && visiblePrefix() === 'charts' &&
+                !img.hidden && !quoteShown() && !!img.getAttribute('src');
+        }
+        function apply() {
+            if (scale === 1 && tx === 0 && ty === 0) {
+                img.style.transform = '';
+                img.style.transformOrigin = '';
+            } else {
+                img.style.transformOrigin = '0 0';
+                img.style.transform = 'translate(' + tx + 'px, ' + ty + 'px) scale(' + scale + ')';
+            }
+            window.__rgInspectZoomed = scale > 1.01;
+            img.classList.toggle('gen-inspect-zoomed', scale > 1.01);
+        }
+        function reset() {
+            scale = 1; tx = 0; ty = 0;
+            pointers.clear(); pinch = null; pan = null; downInfo = null;
+            apply();
+        }
+        function clampPan() {
+            var r = stage.getBoundingClientRect();
+            if (scale <= 1) { tx = 0; ty = 0; return; }
+            tx = Math.min(0, Math.max(r.width - r.width * scale, tx));
+            ty = Math.min(0, Math.max(r.height - r.height * scale, ty));
+        }
+        function setZoom(ns, fx, fy) {
+            var cx = (fx - tx) / scale, cy = (fy - ty) / scale;
+            scale = Math.min(MAXS, Math.max(1, ns));
+            tx = fx - cx * scale; ty = fy - cy * scale;
+            clampPan(); apply();
+        }
+        function enable() {
+            if (active) { return; }
+            active = true;
+            overlay.classList.add('gen-fs-inspect');
+            img.style.touchAction = 'none';
+        }
+        function disable() {
+            if (!active) { return; }
+            active = false;
+            overlay.classList.remove('gen-fs-inspect');
+            img.style.touchAction = '';
+            if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
+            reset();
+        }
+        function sync() { if (shouldInspect()) { enable(); } else { disable(); } }
+        setInterval(sync, 150);
+        // A new plate in the viewer (open, or a step re-read) starts
+        // at the full plate: the zoom never carries across cards.
+        new MutationObserver(function () { reset(); }).observe(img, { attributes: true, attributeFilter: ['src'] });
+        window.addEventListener('resize', function () { if (active) { clampPan(); apply(); } });
+        function stagePoint(e) {
+            var r = stage.getBoundingClientRect();
+            return { x: e.clientX - r.left, y: e.clientY - r.top, r: r };
+        }
+        stage.addEventListener('pointerdown', function (e) {
+            if (!active || e.target !== img) { return; }
+            try { stage.setPointerCapture(e.pointerId); } catch (err) { }
+            pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pointers.size === 2) {
+                var pts = Array.from(pointers.values());
+                pinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1 };
+                pan = null; downInfo = null;
+                if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
+            } else if (pointers.size === 1) {
+                downInfo = { x: e.clientX, y: e.clientY, t: Date.now(), moved: false };
+                if (scale > 1.01) { pan = { x: e.clientX, y: e.clientY, tx: tx, ty: ty }; }
+            }
+        });
+        stage.addEventListener('pointermove', function (e) {
+            if (!active || !pointers.has(e.pointerId)) { return; }
+            pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (downInfo && pointers.size === 1 &&
+                Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) > 8) { downInfo.moved = true; }
+            if (pinch && pointers.size === 2) {
+                var pts = Array.from(pointers.values());
+                var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+                var r = stage.getBoundingClientRect();
+                var mx = (pts[0].x + pts[1].x) / 2 - r.left, my = (pts[0].y + pts[1].y) / 2 - r.top;
+                setZoom(scale * (d / pinch.d), mx, my);
+                pinch.d = d;
+            } else if (pan && pointers.size === 1) {
+                tx = pan.tx + (e.clientX - pan.x);
+                ty = pan.ty + (e.clientY - pan.y);
+                clampPan(); apply();
+            }
+        });
+        function pointerEnd(e) {
+            if (!active) { return; }
+            var wasPinch = !!pinch;
+            pointers.delete(e.pointerId);
+            if (pointers.size < 2) { pinch = null; }
+            if (pointers.size === 0) { pan = null; }
+            if (wasPinch || !downInfo) { downInfo = null; return; }
+            var info = downInfo; downInfo = null;
+            if (info.moved || Date.now() - info.t > 400) { return; }
+            var now = Date.now();
+            if (now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 48) {
+                lastTap = { t: 0, x: 0, y: 0 };
+                if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
+                suppressClickUntil = now + 600;
+                var p = stagePoint(e);
+                if (scale > 1.01) { reset(); } else { setZoom(DTAPS, p.x, p.y); }
+            } else {
+                lastTap = { t: now, x: e.clientX, y: e.clientY };
+            }
+        }
+        stage.addEventListener('pointerup', pointerEnd);
+        stage.addEventListener('pointercancel', pointerEnd);
+        stage.addEventListener('dblclick', function (e) {
+            if (active) { e.preventDefault(); e.stopPropagation(); }
+        }, true);
+        // Stepping away (the viewer's bar pair, the stage's own nav
+        // arrows) starts the next card unzoomed even before its
+        // plate swaps in.
+        overlay.addEventListener('click', function (e) {
+            if (active && e.target && e.target.closest && e.target.closest('button')) { reset(); }
+        }, true);
+        // The tap-anywhere exit, held one double-tap window while a
+        // chart stands in the viewer (see the head note). Clicks on
+        // controls pass straight through; a click the double-tap
+        // just consumed is swallowed; anything else that reaches
+        // the overlay closes as it always has.
+        overlay.addEventListener('click', function (e) {
+            if (!active) { return; }
+            if (e.target === img || e.target === stage) {
+                if (Date.now() < suppressClickUntil) { e.stopPropagation(); e.preventDefault(); return; }
+                e.stopPropagation(); e.preventDefault();
+                if (closeTimer) { return; }
+                closeTimer = setTimeout(function () {
+                    closeTimer = 0;
+                    overlay.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+                }, 320);
+            }
+        }, true);
+        sync();
+    })();
+    </script>
 </body>
 </html>
