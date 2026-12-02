@@ -1637,6 +1637,45 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 .live-finalize-waiting { opacity: .82; }
 .live-score-count { margin-top: .45rem; font-size: .86rem; color: var(--subtext-color); }
 
+.live-stage { position: relative; z-index: 5; margin: 0 0 .6rem;
+    scroll-margin-top: calc(var(--jbo-strip-top, 63px) + 56px);
+    padding: 8px 9px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); border-radius: 12px;
+    background: var(--card-bg, rgba(127, 127, 127, 0.07));
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.recipe-content.card-split > .live-stage { flex: 0 0 100%; align-self: flex-start; order: -1; }
+.live-stage-head { display: flex; align-items: baseline; gap: 8px; }
+.live-stage-name { font-weight: 700; font-size: .92rem; }
+.live-stage-count { margin-left: auto; font-size: .8rem; color: var(--subtext-color); white-space: nowrap; }
+.live-stage-step { margin-top: 2px; font-size: .82rem; color: var(--subtext-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-stage.is-stuck .live-stage-name { color: #c8871a; }
+.live-stage-screens { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.live-screen { position: relative; height: clamp(170px, 26vh, 250px); border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); border-radius: 10px; overflow: hidden;
+    background: color-mix(in srgb, var(--text-color) 3%, transparent); }
+.live-screen-tag { position: absolute; top: 0; left: 0; z-index: 2; padding: 3px 7px; font-size: .62rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--subtext-color);
+    background: var(--card-bg); border-right: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); border-bottom: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); border-radius: 0 0 8px 0; }
+.live-screen-body { position: absolute; inset: 0; padding: 22px 8px 6px; overflow: hidden; font-size: .68rem; line-height: 1.5; }
+.live-screen-body .ss-title { font-size: .78rem; font-weight: 700; }
+.live-screen-body .ss-meta { color: var(--subtext-color); }
+.live-screen-body .ss-sec { margin: 6px 0 2px; font-size: .62rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--subtext-color); }
+.live-screen-body .ss-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-screen-body .ss-row.dim { opacity: .55; }
+.live-screen-body .ss-entry { color: var(--subtext-color); }
+.live-screen-body .ss-line-on { background: color-mix(in srgb, var(--primary-color, #20503A) 16%, transparent); border-radius: 4px; }
+.live-screen-body .ss-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 6px; }
+.live-stream { margin-top: 8px; height: 55px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.live-ev { flex: 0 0 auto; font-size: .76rem; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: liveEvIn .18s ease both; }
+.live-ev.kind-problem { color: #c8871a; }
+.live-ev.kind-done { font-weight: 650; }
+@keyframes liveEvIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.live-stage.settling { transition: opacity .65s ease, transform .65s ease; opacity: 0; transform: scale(.98); }
+.build-settle-in { animation: buildSettleIn .65s ease; }
+@keyframes buildSettleIn { from { transform: scale(.985); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+    .live-ev { animation: none; }
+    .live-stage.settling { transition: none; }
+    .build-settle-in { animation: none; }
+}
+
 .nutrition-estimate { margin: .55rem 0 0; padding: .5rem .65rem; border-left: 3px solid #c8871a;
     border-radius: 6px; background: color-mix(in srgb, #c8871a 10%, transparent); font-size: .88rem; }
 .live-estimates { margin-top: .6rem; display: flex; flex-direction: column; gap: .45rem; }
@@ -13597,7 +13636,8 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 if (n.nodeType !== 1) return;
                 
                 if (n.classList && (n.classList.contains('live-review-strip')
-                    || n.classList.contains('live-build-line'))) return;
+                    || n.classList.contains('live-build-line')
+                    || n.classList.contains('live-stage'))) return;
                 if (inBlock.indexOf(n) !== -1) state.ingCol.appendChild(n);
                 else state.restCol.appendChild(n);
             });
@@ -18812,7 +18852,10 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
     }
     function buildWorkupSig(rec) {
         var wk = (rec && rec.workup) || null;
-        return wk ? [wk.stage || '', wk.matched || 0, wk.total || 0].join('|') : '';
+        if (!wk) return '';
+        var nw = wk.now ? [wk.now.screen || '', wk.now.pos || 0, wk.now.at || 0].join(':') : '';
+        return [wk.stage || '', wk.matched || 0, wk.total || 0, wk.done || 0, wk.units || 0,
+            (wk.events && wk.events.length) || 0, nw].join('|');
     }
     
     function buildProgress(rec) {
@@ -18820,6 +18863,12 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         if (!wk) return 0;
         var st = wk.stage || '';
         if (st === 'done') return 100;
+        if ((wk.units || 0) > 0) {
+            
+            var lu = wk.units || 0, ld = Math.max(0, Math.min(wk.done || 0, lu));
+            var lp = Math.floor(100 * ld / lu);
+            return lp >= 100 ? 99 : lp;
+        }
         if (st === 'extracted') return 10;
         if (st === 'matching' || st === 'stuck') {
             var t = wk.total || 0;
@@ -18831,14 +18880,53 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
     }
     var dialShown = {};
     var DIAL_C = 2 * Math.PI * 9.5;
+    
+    var dialTarget = {}, dialTween = {};
+    function dialPaint(id) {
+        var w = rendered[id]; if (!w) return;
+        var dial = w.querySelector('.live-dial'); if (!dial) return;
+        var pct = dialShown[id] || 0;
+        dial.setAttribute('aria-label', 'Build progress ' + pct + ' percent');
+        var arc = dial.querySelector('.live-dial-arc');
+        if (arc) {
+            arc.setAttribute('stroke-dasharray', DIAL_C.toFixed(1));
+            arc.setAttribute('stroke-dashoffset', (DIAL_C * (1 - pct / 100)).toFixed(1));
+        }
+        var txt = dial.querySelector('.live-dial-pct');
+        if (txt) txt.textContent = pct + '%';
+    }
+    function dialStep(id) {
+        if ((dialShown[id] || 0) >= (dialTarget[id] || 0)) {
+            if (dialTween[id]) { clearInterval(dialTween[id]); delete dialTween[id]; }
+            return;
+        }
+        dialShown[id] = (dialShown[id] || 0) + 1;
+        dialPaint(id);
+        if (dialShown[id] >= (dialTarget[id] || 0) && dialTween[id]) { clearInterval(dialTween[id]); delete dialTween[id]; }
+    }
     function buildDial(id, rec, complete) {
         var w = rendered[id];
         if (!w) return;
         var bar = w.querySelector('.live-review-strip');
         var dial = bar ? bar.querySelector('.live-dial') : null;
         if (complete || !bar) {
+            if (complete && bar && dial && stageGrain(rec)) {
+                var stF = stageState[id];
+                if (w.querySelector('.live-stage') && !(stF && stF.finalShown)) {
+                    
+                    
+                    dialTarget[id] = 100;
+                    if ((dialShown[id] || 0) < 100 && !dialTween[id]) {
+                        dialTween[id] = setInterval(function () { dialStep(id); }, 45);
+                    }
+                    dialPaint(id);
+                    return;
+                }
+            }
             if (dial) dial.remove();
             delete dialShown[id];
+            if (dialTween[id]) { clearInterval(dialTween[id]); delete dialTween[id]; }
+            delete dialTarget[id];
             
             var finD = bar ? bar.querySelector('.live-finalize') : null;
             if (finD && finD.parentElement && finD.parentElement.classList.contains('live-fin-cell')) {
@@ -18867,8 +18955,12 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 + '</svg><span class="live-dial-pct"></span>';
             cell.appendChild(dial);
         }
-        var pct = Math.max(dialShown[id] || 0, buildProgress(rec));
-        dialShown[id] = pct;
+        var target = Math.max(dialShown[id] || 0, buildProgress(rec));
+        dialTarget[id] = target;
+        if ((dialShown[id] || 0) < target && !dialTween[id]) {
+            dialTween[id] = setInterval(function () { dialStep(id); }, 45);
+        }
+        var pct = dialShown[id] || 0;
         dial.setAttribute('role', 'img');
         dial.setAttribute('aria-label', 'Build progress ' + pct + ' percent');
         var arc = dial.querySelector('.live-dial-arc');
@@ -18928,6 +19020,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             if (!bar) { delete stripCards[id]; return; }
             var content = w.querySelector('.recipe-content');
             if (content && bar.parentNode !== content) buildStrip(id);
+            stageTopSync(w);
         });
         if (!Object.keys(stripCards).length) return;
         var b = stripStackBottom() + 8;
@@ -19009,6 +19102,222 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 return fresh;
             }).catch(function () { return fresh; });
     }
+    
+    var stageState = {};
+    var stageTickerOn = false;
+    function stageGrain(rec) {
+        var wk = (rec && rec.workup) || null;
+        return !!(wk && (Object.prototype.toString.call(wk.events) === '[object Array]' || (wk.units || 0) > 0));
+    }
+    function stageScreenTag(now) {
+        var sc = (now && now.screen) || '';
+        if (sc === 'usda') return 'USDA FoodData Central';
+        if (sc === 'label') return "The maker's label";
+        if (sc === 'card') return 'The scorecard data';
+        if (sc === 'photo') return 'The photo & research';
+        return 'The source';
+    }
+    function stageTopSync(w) {
+        
+    }
+    function stageEnsure(id, content) {
+        var stg = content.querySelector('.live-stage');
+        if (stg) return stg;
+        stg = document.createElement('div');
+        stg.className = 'live-stage';
+        stg.setAttribute('data-stage-for', id);
+        stg.innerHTML =
+            '<div class="live-stage-head"><span class="live-stage-name"></span><span class="live-stage-count"></span></div>' +
+            '<div class="live-stage-step"></div>' +
+            '<div class="live-stage-screens">' +
+            '<div class="live-screen live-screen-recipe"><span class="live-screen-tag">The recipe</span><div class="live-screen-body"></div></div>' +
+            '<div class="live-screen live-screen-source"><span class="live-screen-tag live-source-tag">The source</span><div class="live-screen-body"></div></div>' +
+            '</div>' +
+            '<div class="live-stream"></div>';
+        var line = content.querySelector('.live-build-line');
+        if (line && line.parentNode === content) content.insertBefore(stg, line.nextSibling);
+        else if (content.firstChild) content.insertBefore(stg, content.firstChild.nextSibling);
+        else content.appendChild(stg);
+        stageState[id] = { ev: 0 };
+        stageTopSync(rendered[id]);
+        return stg;
+    }
+    function stageRender(id, rec) {
+        var w = rendered[id]; if (!w) return;
+        var content = w.querySelector('.recipe-content'); if (!content) return;
+        var stg = content.querySelector('.live-stage'); if (!stg) return;
+        var wk = rec.workup || {};
+        var st = stageState[id] || (stageState[id] = { ev: 0 });
+        var nameEl = stg.querySelector('.live-stage-name');
+        var name = buildStageName(rec, id);
+        if (nameEl && nameEl.textContent !== name) nameEl.textContent = name;
+        var countEl = stg.querySelector('.live-stage-count');
+        var countTxt = (wk.total > 0 && wk.stage !== 'done') ? ('Matching ingredients — ' + (wk.matched || 0) + ' of ' + wk.total) : '';
+        if (countEl && countEl.textContent !== countTxt) countEl.textContent = countTxt;
+        stg.classList.toggle('is-stuck', wk.stage === 'stuck');
+        
+        var events = wk.events || [];
+        var stream = stg.querySelector('.live-stream');
+        
+        if (events.length < st.ev || stream.children.length < st.ev) { stream.innerHTML = ''; st.ev = 0; }
+        for (var i = st.ev; i < events.length; i++) {
+            var ev = events[i] || {};
+            var d = document.createElement('div');
+            d.className = 'live-ev kind-' + (ev.kind || 'note');
+            d.style.animationDelay = Math.min((i - st.ev) * 35, 400) + 'ms';
+            d.textContent = ev.text || '';
+            stream.appendChild(d);
+        }
+        st.ev = events.length;
+        var stepEl = stg.querySelector('.live-stage-step');
+        var last = events.length ? events[events.length - 1] : null;
+        var stepTxt = last ? (last.text || '') : name;
+        if (stepEl && stepEl.getAttribute('data-base') !== stepTxt) {
+            stepEl.setAttribute('data-base', stepTxt);
+            stepEl.textContent = stepTxt;
+        }
+        stageRecipeScreen(rec, stg);
+        stageSourceScreen(rec, stg);
+        
+        var evNow = (wk.events || []).length;
+        if (stageLastEv[id] !== undefined && stageLastEv[id] !== evNow) stageUserHold = false;
+        stageLastEv[id] = evNow;
+        
+        var sr = stg.getBoundingClientRect();
+        if (sr.top < 0 || sr.top > window.innerHeight * 0.6) {
+            stg.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }
+        if (!stageTickerOn) { stageTickerOn = true; setInterval(stageTick, 1000); }
+    }
+    function stageTick() {
+        Object.keys(stageState).forEach(function (id) {
+            var rec = records[id]; if (!rec || !rec.workup) return;
+            var wk = rec.workup;
+            if (wk.stage === 'done') return;
+            var w = rendered[id]; if (!w) return;
+            var stg = w.querySelector('.live-stage'); if (!stg) return;
+            var stepEl = stg.querySelector('.live-stage-step'); if (!stepEl) return;
+            var base = stepEl.getAttribute('data-base') || '';
+            var age = wk.at ? (Date.now() - wk.at) : 0;
+            if (age > 20000 && base) {
+                var secs = Math.floor(age / 1000);
+                var mm = Math.floor(secs / 60), ss = ('0' + (secs % 60)).slice(-2);
+                var withAge = base + ' — ' + mm + ':' + ss;
+                if (stepEl.textContent !== withAge) stepEl.textContent = withAge;
+            } else if (stepEl.textContent !== base) stepEl.textContent = base;
+            
+            if (!stageUserHold) {
+                var rr = stg.getBoundingClientRect();
+                if (rr.top < 0 || rr.top > window.innerHeight * 0.6) {
+                    stg.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                }
+            }
+        });
+    }
+    var stageUserHold = false;
+    var stageLastEv = {};
+    ['wheel', 'touchmove'].forEach(function (ev) {
+        window.addEventListener(ev, function () { stageUserHold = true; }, { passive: true });
+    });
+    function stageRecipeScreen(rec, stg) {
+        var body = stg.querySelector('.live-screen-recipe .live-screen-body'); if (!body) return;
+        var card = rec.card || {};
+        var events = (rec.workup && rec.workup.events) || [];
+        var ings = [], ingIx = {}, stepsF = 0, stepsS = 0, nuts = [];
+        events.forEach(function (ev) {
+            if (!ev) return;
+            var ref = ev.ref || '';
+            if (ev.kind === 'found-ing' && ref) {
+                if (!(ref in ingIx)) { ingIx[ref] = ings.length; ings.push({ ref: ref, entry: '', st: 'found' }); }
+            } else if ((ev.kind === 'match' || ev.kind === 'estimate') && ref) {
+                if (!(ref in ingIx)) { ingIx[ref] = ings.length; ings.push({ ref: ref, entry: '', st: 'found' }); }
+                var row = ings[ingIx[ref]]; row.st = 'done';
+                var tx = ev.text || '', ai = tx.indexOf('→');
+                row.entry = ai >= 0 ? tx.slice(ai + 1).trim() : '';
+            } else if (ev.kind === 'unscored' && ref) {
+                if (!(ref in ingIx)) { ingIx[ref] = ings.length; ings.push({ ref: ref, entry: '', st: 'found' }); }
+                ings[ingIx[ref]].st = 'unscored';
+            } else if (ev.kind === 'found-step') stepsF++;
+            else if (ev.kind === 'struct-step') stepsS++;
+            else if (ev.kind === 'nutrient') nuts.push(ev.text || '');
+        });
+        if (!ings.length && card.groups) {
+            card.groups.forEach(function (g) { (g.items || []).forEach(function (it) { ings.push({ ref: it, entry: '', st: 'plain' }); }); });
+        }
+        var steps = Math.max(stepsF, stepsS);
+        if (!steps && card.stepSections) {
+            steps = card.stepSections.reduce(function (n, sec) { return n + ((sec && sec.steps && sec.steps.length) || 0); }, 0);
+        }
+        var h = '<div class="ss-title">' + esc(card.title || rec.title || 'Your recipe') + '</div>';
+        if (card.meta) h += '<div class="ss-meta">' + esc(card.meta) + '</div>';
+        if (ings.length) {
+            h += '<div class="ss-sec">Ingredients</div>';
+            ings.forEach(function (r) {
+                h += '<div class="ss-row' + (r.st === 'found' ? ' dim' : '') + '">' + (r.st === 'done' ? '✓ ' : '') + esc(r.ref) +
+                    (r.entry ? ' <span class="ss-entry">→ ' + esc(r.entry) + '</span>' : '') +
+                    (r.st === 'unscored' ? ' <span class="ss-entry">(unscored)</span>' : '') + '</div>';
+            });
+        }
+        if (steps) h += '<div class="ss-sec">Steps — ' + steps + '</div>';
+        var nut = rec.nutrition && rec.nutrition.data;
+        if (nut && nut.perServing) {
+            var ps = nut.perServing;
+            h += '<div class="ss-sec">Scorecard</div>';
+            [['208', 'Calories'], ['203', 'Protein'], ['307', 'Sodium'], ['306', 'Potassium']].forEach(function (pr) {
+                var v = ps[pr[0]];
+                if (v) h += '<div class="ss-row">' + pr[1] + ' — ' + v.value + ' ' + esc(v.unit || '') + '</div>';
+            });
+            if (nut.strong && nut.strong.length) h += '<div class="ss-row">Strong in ' + esc(nut.strong.join(', ')) + '</div>';
+        } else if (nuts.length) {
+            h += '<div class="ss-sec">Scorecard</div>';
+            nuts.forEach(function (t) { h += '<div class="ss-row">' + esc(t) + '</div>'; });
+        }
+        if (body.__h !== h) { body.__h = h; body.innerHTML = h; body.scrollTop = body.scrollHeight; }
+    }
+    function stageSourceScreen(rec, stg) {
+        var body = stg.querySelector('.live-screen-source .live-screen-body'); if (!body) return;
+        var tag = stg.querySelector('.live-source-tag');
+        var wk = rec.workup || {};
+        var now = wk.now;
+        var h = '', tagTxt = 'The source';
+        if (now && ((now.lines && now.lines.length) || now.title)) {
+            tagTxt = stageScreenTag(now);
+            h = '<div class="ss-title">' + esc(now.title || tagTxt) + '</div>';
+            (now.lines || []).forEach(function (ln, ix) {
+                h += '<div class="ss-row' + (ix === (now.pos || 0) ? ' ss-line-on' : '') + '">' + esc(ln) + '</div>';
+            });
+        } else if (rec.submission && rec.submission.type === 'link') {
+            var sub = rec.submission, host = '';
+            try { host = new URL(sub.url).hostname.replace(/^www\./, ''); } catch (e) { host = sub.url || ''; }
+            h = '<div class="ss-title">' + esc(host) + '</div><div class="ss-row dim">' + esc(sub.note || 'Reading the page…') + '</div>';
+        } else if (rec.submission && rec.submission.type === 'text') {
+            h = '<div class="ss-title">Your words</div>';
+            String(rec.submission.text || '').split(/\n+/).slice(0, 10).forEach(function (ln) { h += '<div class="ss-row">' + esc(ln) + '</div>'; });
+        } else if (rec.cover) {
+            h = '<img class="ss-img" src="' + esc(rec.cover) + '" alt="">';
+        } else if (rec.labelPhotos && rec.labelPhotos.length) {
+            h = '<img class="ss-img" src="' + esc(rec.labelPhotos[0]) + '" alt="">';
+        }
+        if (tag && tag.textContent !== tagTxt) tag.textContent = tagTxt;
+        if (body.__h !== h) { body.__h = h; body.innerHTML = h; }
+    }
+    function stageSettle(id) {
+        var w = rendered[id];
+        if (!w) { delete stageState[id]; return; }
+        var stg = w.querySelector('.live-stage');
+        if (!stg) { delete stageState[id]; return; }
+        var st = stageState[id];
+        if (st && st.settling) return;
+        stageState[id] = { ev: st ? st.ev : 0, settling: true };
+        stg.classList.add('settling');
+        var content = w.querySelector('.recipe-content');
+        if (content) content.classList.add('build-settle-in');
+        setTimeout(function () {
+            if (stg.parentNode) stg.parentNode.removeChild(stg);
+            if (content) content.classList.remove('build-settle-in');
+            delete stageState[id];
+        }, 700);
+    }
     function buildPresent(id) {
         var rec = records[id], w = rendered[id];
         if (!rec || !w) return;
@@ -19027,6 +19336,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 else content.insertBefore(line, content.firstChild);
             }
             line.textContent = buildStageText(rec, id);
+            line.style.display = stageGrain(rec) ? 'none' : '';
         } else if (line) line.remove();
         var panel = content.querySelector('.nutrition-panel');
         var frame = content.querySelector('.live-score-frame');
@@ -19042,7 +19352,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             
             var wk = rec.workup;
             var count = frame.querySelector('.live-score-count');
-            if (wk && wk.total > 0 && wk.stage !== 'done') {
+            if (wk && wk.total > 0 && wk.stage !== 'done' && !stageGrain(rec)) {
                 if (!count) {
                     count = document.createElement('div');
                     count.className = 'live-score-count';
@@ -19070,7 +19380,24 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             }
         }
         buildStrip(id);
+        
+        if (complete && stageGrain(rec) && stageState[id] && !stageState[id].finalShown) stageEnsure(id, content);
         buildDial(id, rec, complete);
+        if (!complete && stageGrain(rec)) { stageEnsure(id, content); stageRender(id, rec); }
+        else if (complete) {
+            var stgC = content.querySelector('.live-stage');
+            var stC = stageState[id];
+            if (stgC && stageGrain(rec) && !(stC && stC.finalShown)) {
+                
+                stageState[id] = { ev: stC ? stC.ev : 0, finalShown: true, finalAt: Date.now() };
+                stageRender(id, rec);
+                setTimeout(function () { buildPresent(id); }, 950);
+            } else if (stC && stC.finalShown && !stC.settling && (Date.now() - (stC.finalAt || 0) < 900)) {
+                
+            } else {
+                stageSettle(id);
+            }
+        }
         
         if (buildWatch[id] && !complete && buildHasAnatomy(rec) && !anatomyShown[id] && !revealing[id]) buildHold(id);
         buildEstimates(id);
@@ -19220,6 +19547,9 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         }, 4000);
     }
     function buildStop(id, release) {
+        if (dialTween[id]) { clearInterval(dialTween[id]); delete dialTween[id]; }
+        delete dialTarget[id];
+        stageSettle(id);
         var st = buildWatch[id];
         if (st && st.timer) clearInterval(st.timer);
         delete buildWatch[id];
