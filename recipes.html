@@ -16281,14 +16281,21 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
         }
         function scrollToEl(el) {
             if (!el) return;
-            var y = el.getBoundingClientRect().top + window.scrollY - stackBottom() - 4;
-            window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
-            var n = 0;
-            var iv = setInterval(function () {
-                var delta = el.getBoundingClientRect().top - (stackBottom() + 4);
-                if (Math.abs(delta) <= 1 || ++n > 10) { clearInterval(iv); return; }
-                window.scrollBy(0, delta);
-            }, 160);
+            /* NAV LANDING FIX: one browser-owned scroll, fired only after the
+               layout this tap set in motion (filter changes, card expansion)
+               has come to rest. The target carries a scroll-margin-top, so
+               the browser seats it under the pinned chrome itself; no
+               interval chases the scroll any more. */
+            var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            var tries = 0;
+            (function prep() {
+                var t1 = el.getBoundingClientRect().top;
+                requestAnimationFrame(function () {
+                    var t2 = el.getBoundingClientRect().top;
+                    if (Math.abs(t2 - t1) > 0.5 && ++tries < 15) { prep(); return; }
+                    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+                });
+            })();
         }
         function sectionToggle(arrowId) {
             var a = document.getElementById(arrowId);
@@ -16315,12 +16322,12 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
                         var fp = document.querySelector('.filter-pill[data-filter="pantry"]');
                         if (fp && !fp.classList.contains('active')) { viaPantry = true; fp.click(); viaPantry = false; }
                         var sec = document.getElementById('pantry-section');
-                        if (sec) setTimeout(function () { scrollToEl(sec); }, 60);
+                        if (sec) scrollToEl(sec);
                     };
                     if (rCard && !rCard.classList.contains('active')) {
                         var tog = sectionToggle('recipeArrow');
                         if (tog) tog.click();
-                        setTimeout(go, 60);
+                        go();
                     } else go();
                 }
             });
@@ -16569,7 +16576,24 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
             })();
         }
         function bringPanelToView() {
-            landOnce(function () { return panel.getBoundingClientRect().top; }, 10);
+            /* NAV LANDING FIX: the browser owns this scroll too. The panel
+               carries a scroll-margin-top, so scrollIntoView seats its top
+               under the pinned chrome against the live layout. The watcher
+               below only DETECTS rest so __jboOnLanded callbacks still fire
+               when the view settles; it never scrolls. */
+            var run = ++landingRun;
+            landingDone = false;
+            var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            panel.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+            var lastY = null, still = 0, frames = 0;
+            (function rest() {
+                if (run !== landingRun) return;
+                var y = window.scrollY;
+                if (lastY !== null && Math.abs(y - lastY) <= 0.5) still++; else still = 0;
+                lastY = y;
+                if (still >= 3 || ++frames > 300) { finishLanding(run); return; }
+                requestAnimationFrame(rest);
+            })();
         }
         
         function travelToCard(id) {
@@ -16601,7 +16625,21 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
         var submitClose = document.getElementById('submitRecipeClose');
         if (submitClose) submitClose.addEventListener('click', function () {
             closePanel();
-            toggle.focus();
+            /* preventScroll: a plain focus() lets iOS scroll the toggle's
+               layout position into view AFTER closePanel restored the
+               pre-open position, stomping the restore. */
+            try { toggle.focus({ preventScroll: true }); } catch (e) { toggle.focus(); }
+        });
+        /* NAV LANDING FIX: Esc is a structural exit for the panel too, with
+           the same exact restore (closePanel owns it). Inner layers keep
+           first claim: the camera overlay and the filter pop close first. */
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape' || panel.hidden) return;
+            var cam = document.getElementById('srCam');
+            if (cam && !cam.hidden) return;
+            var fp = document.getElementById('filterPop');
+            if (fp && !fp.hidden) return;
+            closePanel();
         });
 
         function isImage(f) {
@@ -22093,8 +22131,17 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             menu.hidden = false;
             var mw = menu.offsetWidth, mh = menu.offsetHeight;
             var left = Math.max(8, Math.min(r.left, window.innerWidth - mw - 8));
-            var top = r.bottom + 6;
-            if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+            /* NAV LANDING FIX: anchor below the whole deck box, not the
+               button — the deck's own padding hung below the button, so the
+               menu used to open across the deck's face and taps aimed at
+               menu items could land on deck controls. */
+            var deckEl = document.querySelector('.recipe-controls');
+            var dr = deckEl ? deckEl.getBoundingClientRect() : r;
+            var top = dr.bottom + 6;
+            if (top + mh > window.innerHeight - 8) {
+                var above = dr.top - mh - 6;
+                top = above >= 117 ? above : Math.max(117, window.innerHeight - mh - 8);
+            }
             menu.style.left = left + 'px';
             menu.style.top = top + 'px';
             syncSort();
@@ -22109,7 +22156,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         });
         window.addEventListener('resize', closeMenu);
         window.addEventListener('resize', syncFace);
-        window.addEventListener('scroll', function () { closeMenu(); }, { capture: true, passive: true });
+        window.addEventListener('scroll', function (e) { if (e && e.isTrusted === false) return; closeMenu(); }, { capture: true, passive: true });
         sortSel.addEventListener('change', syncSort);
 
         /* ---- Search pill: .searching follows the field's hidden state ---- */
@@ -22844,5 +22891,31 @@ body.light-mode #targetsBar .targets-basis .tb-num { color: #2e7d4f; }
 })();
 </script>
 <!-- TARGETS-VOICES:END -->
+<!-- NAV-LANDING-FIX:BEGIN -->
+<style id="navLandingFixStyle">
+/* ================================================================
+   NAV LANDING FIX (2026-12-02) — appended layer.
+   1) Scroll margins for the bar's landing targets: the stuck chrome
+      is 113px (55 site nav + 58 head unit, measured on the live
+      page); the bar's own landing convention adds a 4px gap, the
+      panel's a 10px gap. With these margins the browser itself
+      seats each target under the chrome on every scrollIntoView —
+      the same landing from any starting position, every time.
+   2) The Submit zone's open state: the old base rule painted
+      aria-expanded="true" with the bright accent fill, and the
+      rev-2 deep rule only applied while the Recipes segment was
+      lit — so with Pantry or Nutrition active and the panel open,
+      Submit flared into a full bright pill. Open is #0a2119 in
+      every tab state now; the carved form never breaks.
+   ================================================================ */
+.explainer-wrapper:has(> #recipeCard),
+#pantry-section,
+.explainer-wrapper:has(> #nutritionTab),
+#nutritionTab { scroll-margin-top: 117px; }
+#submitRecipePanel { scroll-margin-top: 123px; }
+#cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="true"] { background: #0a2119; color: #4ae88a; border-left-color: rgba(255, 255, 255, 0.75); box-shadow: none; }
+body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="true"] { background: #0a2119; color: #ffffff; border-left-color: rgba(255, 255, 255, 0.80); }
+</style>
+<!-- NAV-LANDING-FIX:END -->
 </body>
 </html>
