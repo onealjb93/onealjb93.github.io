@@ -6603,8 +6603,8 @@
 
     <div class="stock-review-section collapsible-section" id="stockreview">
         <h2 class="section-title"><button type="button" class="section-toggle" data-section="stockreview" aria-expanded="false" aria-controls="stockreview-body"><span class="section-chevron" aria-hidden="true">&#9654;</span><span class="section-toggle-text">Stock Review</span></button><button type="button" class="filter-pill chart-fs-btn" id="stockreviewFsBtn" aria-label="Full screen" aria-pressed="false"><svg class="chart-fs-icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg class="chart-fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M20 9h-4a1 1 0 0 1-1-1V4"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M4 15h4a1 1 0 0 1 1 1v4"/></svg></button></h2>
-        <p class="pulse-line" id="stockreviewPulse" hidden></p>
         <div class="section-body" id="stockreview-body" hidden>
+        <p class="sr-cat-line">One stock, three looks &mdash; the committee&rsquo;s grades first, then Johnny&rsquo;s checklist, then the share-count story, on the same name.</p>
         <div class="sr-picker">
             <div class="selector-group" style="max-width: 320px;">
                 <label for="srTicker">Pick a stock</label>
@@ -12479,8 +12479,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // through-date — joined when both have something to say.
             var dnText;
             // An intraday view names its session and its clock —
-            // the file is a snapshot of completed sessions,
-            // never a live feed, and the note says so plainly.
+            // the note names the refresh the on-screen copy
+            // actually carries: the five-minute live file, or
+            // the nightly fallback when the live read failed.
             if (view.intra) dnText = (modeNote ? modeNote + " " : "") + intraNoteText(view);
             else if (view.fine) dnText = (modeNote ? modeNote + " " : "") + fineNoteText(view);
             else dnText = (modeNote ? modeNote + " " : "") + "Daily data from Yahoo Finance through " + fmtDate(view.s.bars[view.end][0]) + " — refreshed weekday evenings with the rest of this page’s data.";
@@ -18523,18 +18524,22 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
 
 
         // ---- intraday sessions: the Daily 1D / 1W ranges ----
-        // finance-intraday.json (built nightly by fetch_intraday.py
-        // in the market pipeline) carries the last five sessions of
+        // finance-intraday.json carries the last five sessions of
         // 1-minute bars inside 04:00-20:00 ET, extended hours
         // included, for the chart's primary series. In Daily mode
         // the 1D range draws the file's most recent session and 1W
         // draws all five, with the pre-market and after-hours spans
-        // shaded. The file is a snapshot of completed sessions —
-        // the data note names the session date; the live futures
-        // band above stays the page's live element. Without the
-        // file, or for a series it doesn't carry, 1D / 1W fall back
-        // to the daily bars (1 / 5 of them) with no error.
+        // shaded. The file is LIVE (2026-12-02): the intraday-live
+        // refresher rebuilds it every five minutes inside the
+        // session window and publishes it to the finance-intraday
+        // Worker, which is what ensureIntra reads first; the
+        // nightly pipeline build on this origin stays as the
+        // fallback copy if the live read ever fails, and the data
+        // note says which one is on screen. Without the file, or
+        // for a series it doesn't carry, 1D / 1W fall back to the
+        // daily bars (1 / 5 of them) with no error.
         var intraData = null, intraStarted = false, intraFailed = false;
+        var intraLive = false;
         // The intraday trigger (2026-11-23): the gesture-set
         // window over the daily series decides. A window that
         // ends at the latest bar and spans eight days or less
@@ -18571,10 +18576,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             clearTimeout(intraLatchTimer);
             intraLatchTimer = setTimeout(function () { intraLatch = false; }, 350);
         }
+        // The live intraday door (2026-12-02): the refresher's
+        // Worker serves the five-minute-fresh file; the nightly
+        // build on this origin is the fallback, never an error.
+        var INTRA_LIVE_URL = "https://finance-intraday.johnbryantoneal.workers.dev/finance-intraday.json";
+        function fetchIntra(url) {
+            return fetch(url, { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+        }
         function ensureIntra() {
             if (intraData || (intraStarted && !intraFailed)) return;
             intraStarted = true; intraFailed = false;
-            fetch("finance-intraday.json").then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+            fetchIntra(INTRA_LIVE_URL).then(function (d) { intraLive = true; return d; })
+                .catch(function () { return fetchIntra("finance-intraday.json"); })
                 .then(function (d) { intraData = d; if (intraWanted()) render(); })
                 .catch(function () { intraFailed = true; });
         }
@@ -18730,10 +18743,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (v.intra.kind === "1D") {
                 var dstr = v.intra.sessions[0].date, dp = dstr.split("-");
                 var wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(Date.UTC(Number(dp[0]), Number(dp[1]) - 1, Number(dp[2]))).getUTCDay()];
-                return "Intraday data from Yahoo Finance — the session of " + wd + " " + fmtDate(dstr) + ", 1-minute bars from " + etClock(bars[0][0]).label + " to " + etClock(bars[bars.length - 1][0]).label + " ET — refreshed weekday evenings with the rest of this page’s data.";
+                return "Intraday data from Yahoo Finance — the session of " + wd + " " + fmtDate(dstr) + ", 1-minute bars from " + etClock(bars[0][0]).label + " to " + etClock(bars[bars.length - 1][0]).label + " ET — " + (intraLive ? "refreshed every five minutes, 4:00 AM–8:00 PM ET." : "refreshed weekday evenings with the rest of this page’s data.");
             }
             var ns = v.intra.sessions.length;
-            return "Intraday data from Yahoo Finance — the " + (ns === 5 ? "five" : ns) + " sessions through " + fmtDate(v.intra.sessions[ns - 1].date) + ", 1-minute bars, 4:00 AM–8:00 PM ET each session — refreshed weekday evenings with the rest of this page’s data.";
+            return "Intraday data from Yahoo Finance — the " + (ns === 5 ? "five" : ns) + " sessions through " + fmtDate(v.intra.sessions[ns - 1].date) + ", 1-minute bars, 4:00 AM–8:00 PM ET each session — " + (intraLive ? "refreshed every five minutes, 4:00 AM–8:00 PM ET." : "refreshed weekday evenings with the rest of this page’s data.");
         }
         // ---- fine layers: fine5/ + fine15/ + fine30/ + fine60/ ----
         // (Phase B, 2026-11-24; the 5- and 15-minute rungs added
@@ -22895,7 +22908,6 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         if (resCards) setPulse("resourcesPulse", "Outside tools worth opening &mdash; a compound-growth calculator, a fear-and-greed gauge, and a 150-year-old market clock");
         var legendTerms = document.querySelectorAll("#legendList .legend-item").length;
         if (legendTerms) setPulse("legendPulse", legendTerms + " terms &middot; every word on this page, explained in plain language");
-        setPulse("stockreviewPulse", "One stock, three looks &mdash; committee grades, Johnny&rsquo;s checklist, and the share-count story.");
     })();
 </script>
 <script>
