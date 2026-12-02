@@ -9935,6 +9935,13 @@ window.BTC_FINE = (function () {
              no programmatic route (macOS Safari, desktop Firefox, Firefox/Samsung
              on Android) get that browser's real steps as plain text — a dead
              control is never rendered.
+             WIDTH (fixed 2026-12-02): the card carries width:100% as well
+             as flex-basis:100% — in the footer's mobile column direction
+             flex-basis sizes the HEIGHT, and align-items:flex-start had
+             shrink-wrapped the card to ~72% at the left while every other
+             feature block spans the full content column. width:100%
+             makes the card's edges meet the column in both directions,
+             and the two doors (flex:1 1 0) fill their row evenly.
              IN-APP BROWSERS (webviews — a page opened inside another app) get
              their own variant, detected FIRST so it wins over the share API:
              a webview's share sheet contains no 'Add to Home Screen' anywhere
@@ -9944,9 +9951,18 @@ window.BTC_FINE = (function () {
              Android), where Download app can actually install. Only if the
              hop does not take does the tap fall back to the share sheet,
              whose 'Open in Chrome' action is proven present in that sheet.
-             The step line is one short line. No instructional sentences. -->
+             The step line is one short line. No instructional sentences.
+             DETECTION (fixed 2026-12-02): the browser variant is shown
+             ONLY on positive proof of a real browser — a known iOS
+             browser token, or navigator.standalone being a boolean
+             (defined in Safari, undefined in a WKWebView). A default
+             WKWebView UA carries the full Safari-looking string, so the
+             old Version/-token rule sent Johnny's in-app browser to the
+             browser variant, whose step line named a menu item his
+             share sheet does not contain. Unproven iOS contexts are
+             webviews: hop-first, sheet fallback on the same tap. -->
         <style>
-          .pwa-guide{flex-basis:100%;position:relative;display:flex;flex-direction:column;gap:12px;
+          .pwa-guide{flex-basis:100%;width:100%;position:relative;display:flex;flex-direction:column;gap:12px;
             background:var(--glass-bg-solid);border:1px solid var(--border-color);border-radius:24px;
             padding:16px;margin-bottom:6px;text-align:left}
           .pwa-guide[hidden]{display:none}
@@ -10009,7 +10025,18 @@ window.BTC_FINE = (function () {
           var isFirefox=/Firefox\//.test(ua)||isFxiOS;
           var isSamsung=/SamsungBrowser\//.test(ua);
           var isMacSafari=!isIOS&&/Macintosh/.test(ua)&&/Version\/.*Safari\//.test(ua);
-          var isRealIOSBrowser=isCriOS||isFxiOS||isEdgiOS||/Version\/.*Safari\//.test(ua);
+          // Positive proof of a real iOS browser: a known browser token
+          // (CriOS/FxiOS/EdgiOS), or navigator.standalone being a boolean
+          // — defined (false) in Safari, UNDEFINED in a WKWebView, whose
+          // UA otherwise carries the full Safari-looking string
+          // (Version/\u2026 Safari/\u2026). Token-matching the UA string alone
+          // misclassified Johnny's in-app browser as Safari (2026-12-02).
+          // A WebKit JS bridge (window.webkit.messageHandlers) is a
+          // webview tell and cancels the standalone proof. Anything on
+          // iOS without positive proof is treated as a webview:
+          // hop-first, share-sheet fallback on the same tap.
+          var iosStandaloneProof=(typeof navigator.standalone==='boolean')&&!(window.webkit&&window.webkit.messageHandlers);
+          var isRealIOSBrowser=isCriOS||isFxiOS||isEdgiOS||iosStandaloneProof;
           var inAppToken=/FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|Snapchat|TikTok|musical_ly|Line\/|Twitter|LinkedInApp|Pinterest/.test(ua);
           var inAppIOS=isIOS&&!isRealIOSBrowser;
           var inAppAndroid=isAndroid&&(/;\s*wv\)/.test(ua)||/\bWebView\b/.test(ua));
