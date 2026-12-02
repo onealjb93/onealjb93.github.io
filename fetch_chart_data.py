@@ -1874,8 +1874,9 @@ def fetch_yahoo_adjclose(symbol, period1, period2):
 # compact points [yyyymmdd, adjClose, close, volumeShares] — the
 # adjusted close drives the block's Performance, Momentum and RSI
 # lines, the raw close times share volume is its dollar volume —
-# plus one trailing P/E per fund from Yahoo's quote data, fetched
-# in this same run. Market context only: these funds never join
+# plus one trailing P/E per fund from the issuer's own published
+# figures (see fetch_sector_pe), fetched in this same run.
+# Market context only: these funds never join
 # the chart's own series, the scoreboard, the alert watch list or
 # the stock picker groups.
 #
@@ -1950,50 +1951,168 @@ def fetch_sector_points(symbol, through_iso):
     raise last_exc if last_exc else ValueError("no host answered")
 
 
-def fetch_sector_pe(symbols):
-    """Trailing P/E per symbol from Yahoo's v7 quote API.
+# The funds' page slugs on ssga.com, State Street's SPDR site.
+SECTOR_PE_SLUGS = {
+    "XLK": "the-technology-select-sector-spdr-fund-xlk",
+    "XLF": "the-financial-select-sector-spdr-fund-xlf",
+    "XLV": "the-health-care-select-sector-spdr-fund-xlv",
+    "XLE": "the-energy-select-sector-spdr-fund-xle",
+    "XLY": "the-consumer-discretionary-select-sector-spdr-fund-xly",
+    "XLP": "the-consumer-staples-select-sector-spdr-fund-xlp",
+    "XLI": "the-industrial-select-sector-spdr-fund-xli",
+    "XLB": "the-materials-select-sector-spdr-fund-xlb",
+    "XLU": "the-utilities-select-sector-spdr-fund-xlu",
+    "XLRE": "the-real-estate-select-sector-spdr-fund-xlre",
+    "XLC": "the-communication-services-select-sector-spdr-fund-xlc",
+}
 
-    The quote API wants the cookie + crumb handshake (fc.yahoo.com
-    sets the cookie; v1/test/getcrumb issues the crumb). A browser
-    user agent is required — the same arrangement as the Nasdaq
-    history fetch above. Returns {symbol: trailingPE} holding only
-    the symbols the response actually priced; raises on a failed
-    handshake so the caller can ship the run with no P/E figures
-    at all rather than a partial guess.
+
+def _cell_after(html, pos):
+    """Text of the first <td> cell at or after pos, or None."""
+    td = html.find("<td", pos)
+    if td < 0:
+        return None
+    gt = html.find(">", td)
+    lt = html.find("<", gt)
+    if gt < 0 or lt < 0:
+        return None
+    return html[gt + 1:lt].strip()
+
+
+def _ssga_page_pe(html):
+    """(trailing P/E, as-of ISO date) from one SSGA fund page.
+
+    State Street publishes no fund-level trailing P/E — the Fund
+    Characteristics table carries only the forward FY1 ratio. The
+    trailing figure on the page is the "Price/Earnings" row of the
+    Index Characteristics table: the tracked Select Sector index's
+    P/E, the issuer's published figure for the portfolio the fund
+    holds holding-for-holding. (None, None) when the page does not
+    carry it in the expected shape.
     """
-    sess = requests.Session()
-    headers = dict(NASDAQ_HEADERS)
-    try:
-        sess.get("https://fc.yahoo.com", headers=headers, timeout=30)
-    except Exception:
-        pass  # the cookie may still be set on an error response
-    crumb = None
-    for host in HOSTS:
-        try:
-            resp = sess.get(
-                "https://%s/v1/test/getcrumb" % host,
-                headers=headers, timeout=30)
-            text = (resp.text or "").strip()
-            if text and len(text) <= 32 and "<" not in text \
-                    and " " not in text:
-                crumb = text
-                break
-        except Exception:
+    idx = html.find("Index Characteristics")
+    if idx < 0:
+        return None, None
+    seg = html[idx:idx + 12000]
+    pe = None
+    pos = 0
+    while pe is None:
+        p = seg.find("Price/Earnings", pos)
+        if p < 0:
+            break
+        tail = seg[p + len("Price/Earnings"):
+                   p + len("Price/Earnings") + 40]
+        if tail.lstrip().startswith("</th>"):
+            raw = _cell_after(seg, p)
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                value = None
+            if value and value > 0:
+                pe = round(value, 2)
+            break  # the plain row exists but is unusable — stop
+        pos = p + 1  # a "Price/Earnings Ratio FY1" row — keep going
+    asof = None
+    a = seg.find("as of ")
+    if 0 <= a <= 4000:
+        tokens = seg[a + 6:a + 46].split("<")[0].split()
+        if len(tokens) >= 3:
+            text = " ".join(tokens[:3]).strip('",.')
+            for fmt in ("%b %d %Y", "%B %d %Y"):
+                try:
+                    asof = datetime.strptime(
+                        text, fmt).date().isoformat()
+                    break
+                except ValueError:
+                    continue
+    return pe, asof
+
+
+def _fetch_sector_pe_ssga(symbols):
+    """{symbol: (pe, asof_iso)} from State Street's fund pages."""
+    out = {}
+    for sym in symbols:
+        slug = SECTOR_PE_SLUGS.get(sym)
+        if not slug:
             continue
-    if not crumb:
-        raise ValueError("no crumb issued")
-    url = ("https://%s/v7/finance/quote?symbols=%s&crumb=%s"
-           % (HOSTS[0], ",".join(symbols), crumb))
-    resp = sess.get(url, headers=headers, timeout=30)
-    resp.raise_for_status()
-    result = ((resp.json().get("quoteResponse") or {}).get("result")
-              or [])
-    pe = {}
-    for quote in result:
-        value = quote.get("trailingPE")
-        if isinstance(value, (int, float)) and value > 0:
-            pe[quote["symbol"]] = round(float(value), 2)
-    return pe
+        try:
+            resp = requests.get(
+                "https://www.ssga.com/us/en/intermediary/etfs/"
+                "funds/" + slug,
+                headers=NASDAQ_HEADERS, timeout=60)
+            resp.raise_for_status()
+            pe, asof = _ssga_page_pe(resp.text)
+        except Exception as exc:
+            log("  sectors: P/E %s — State Street fetch failed "
+                "(%s)" % (sym, exc))
+            continue
+        if pe is not None:
+            out[sym] = (pe, asof)
+        else:
+            log("  sectors: P/E %s — no trailing P/E parsed from "
+                "the State Street page" % sym)
+        time.sleep(0.4)  # be polite to the endpoint
+    return out
+
+
+def _fetch_sector_pe_stockanalysis(symbols):
+    """{symbol: pe} from stockanalysis.com's ETF pages — the
+    fallback for a run where State Street's pages cannot be read
+    at all."""
+    out = {}
+    for sym in symbols:
+        try:
+            resp = requests.get(
+                "https://stockanalysis.com/etf/%s/" % sym.lower(),
+                headers=NASDAQ_HEADERS, timeout=60)
+            resp.raise_for_status()
+            p = resp.text.find("PE Ratio</td>")
+            raw = _cell_after(resp.text, p) if p >= 0 else None
+            value = float(raw) if raw else None
+        except Exception as exc:
+            log("  sectors: P/E %s — stockanalysis fetch failed "
+                "(%s)" % (sym, exc))
+            continue
+        if value and value > 0:
+            out[sym] = round(value, 2)
+        time.sleep(0.4)  # be polite to the endpoint
+    return out
+
+
+def fetch_sector_pe(symbols):
+    """Trailing P/E per symbol: (pe, pe_asof, source).
+
+    This was Yahoo's v7 quote API behind the cookie + crumb
+    handshake. The handshake works from a residential IP, but
+    Yahoo answers 429 (Too Many Requests) to the automation
+    environment's egress on the whole quote family — proven
+    2026-12-02 by two probe runs inside GitHub Actions itself:
+    ten handshake variants (fc.yahoo.com and finance.yahoo.com
+    priming, query1 and query2, consent priming, crumb-less) and
+    six patient retries over ~100 seconds all drew 429, and the
+    v8 chart control call was throttled in the same run. A route
+    that only works outside the environment it must run in is no
+    route, so the figures now come from the issuer: State Street
+    Global Advisors' own fund pages (see _ssga_page_pe for the
+    one definitional note — the published trailing figure is the
+    tracked index's, the fund holding the index
+    holding-for-holding). stockanalysis.com's ETF pages are the
+    fallback when State Street cannot be read at all; the two
+    agreed within ~1 on every fund the day this was wired. A fund
+    no source prices is simply absent from the result — never
+    estimated, never carried from a previous run.
+    """
+    found = _fetch_sector_pe_ssga(symbols)
+    if found:
+        pe = {sym: v[0] for sym, v in found.items()}
+        asofs = [v[1] for v in found.values() if v[1]]
+        pe_asof = (max(set(asofs), key=asofs.count)
+                   if asofs else None)
+        return pe, pe_asof, "ssga"
+    log("  sectors: P/E — State Street pages yielded nothing; "
+        "falling back to stockanalysis.com")
+    return _fetch_sector_pe_stockanalysis(symbols), None, \
+        "stockanalysis"
 
 
 def build_sector_rotation(today, through_day, prev):
@@ -2031,23 +2150,36 @@ def build_sector_rotation(today, through_day, prev):
     if not funds:
         return None
     try:
-        pe = fetch_sector_pe(SECTOR_ROTATION_FUNDS)
-        log("  sectors: trailing P/E for %d of %d funds"
-            % (len(pe), len(SECTOR_ROTATION_FUNDS)))
+        pe, pe_asof, pe_source = fetch_sector_pe(
+            SECTOR_ROTATION_FUNDS)
+        log("  sectors: trailing P/E for %d of %d funds "
+            "(source: %s, as of %s)"
+            % (len(pe), len(SECTOR_ROTATION_FUNDS), pe_source,
+               pe_asof or today.isoformat()))
     except Exception as exc:
-        pe = {}
+        pe, pe_asof, pe_source = {}, None, None
         log("  sectors: P/E fetch failed (%s) — no P/E figures "
             "this run" % exc)
+    source = ("Yahoo Finance — v8 chart API daily history "
+              "(dividend- and split-adjusted closes), fetched "
+              "by this run")
+    if pe_source == "ssga":
+        source += ("; trailing P/E as published by State Street "
+                   "Global Advisors on each fund's page (the "
+                   "tracked index's Price/Earnings, Index "
+                   "Characteristics), fetched by this run")
+    elif pe_source == "stockanalysis":
+        source += ("; trailing P/E from stockanalysis.com's ETF "
+                   "pages, fetched by this run")
     payload = {
         "asof": today.isoformat() if fresh else prev.get("asof"),
-        "source": "Yahoo Finance — v8 chart API daily history "
-                  "(dividend- and split-adjusted closes) and v7 "
-                  "quote trailing P/E, fetched by this run",
+        "source": source,
         "pe": pe,
         "funds": funds,
     }
     if pe:
-        payload["pe_asof"] = today.isoformat()
+        payload["pe_asof"] = pe_asof or today.isoformat()
+        payload["pe_source"] = pe_source
     return payload
 
 
