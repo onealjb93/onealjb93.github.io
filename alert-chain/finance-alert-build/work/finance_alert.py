@@ -116,7 +116,7 @@ CHART_URL = "https://johnny-oneal.com/finance.html#chart"
 HIS_19 = ("GOOGL", "JPM", "WMT", "WM", "COST", "LLY", "TSLA",
           "NVDA", "AMD", "MU", "TSM", "MSTR", "PLTR", "AAOI",
           "IREN", "CIFR", "ASST", "SPCX", "NBIS", "CNSWF", "CRWV",
-          "BRK.B")
+          "BRK.B", "ANT")
 BENCHMARKS = ("SPX", "IXIC", "GOLD", "BTC")
 WATCHED = HIS_19 + BENCHMARKS
 # The pipeline never calculates a PEG for these four (no earnings
