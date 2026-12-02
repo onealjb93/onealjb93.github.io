@@ -18901,7 +18901,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             var lp = Math.floor(100 * ld / lu);
             return lp >= 100 ? 99 : lp;
         }
-        if (st === 'extracted') return 10;
+        if (st === 'extracted') return 0;
         if (st === 'matching' || st === 'stuck') {
             var t = wk.total || 0;
             if (t <= 0) return 10;
@@ -19141,6 +19141,9 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         var wk = (rec && rec.workup) || null;
         return !!(wk && (Object.prototype.toString.call(wk.events) === '[object Array]' || (wk.units || 0) > 0));
     }
+    function buildAwaiting(rec) {
+        return buildExpected(rec) && !stageGrain(rec) && !buildHasNutrition(rec);
+    }
     function stageScreenTag(now) {
         var sc = (now && now.screen) || '';
         if (sc === 'usda') return 'USDA FoodData Central';
@@ -19223,14 +19226,15 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
     }
     function stageTick() {
         Object.keys(stageState).forEach(function (id) {
-            var rec = records[id]; if (!rec || !rec.workup) return;
-            var wk = rec.workup;
+            var rec = records[id]; if (!rec) return;
+            var wk = rec.workup || {};
             if (wk.stage === 'done') return;
             var w = rendered[id]; if (!w) return;
             var stg = w.querySelector('.live-stage'); if (!stg) return;
             var stepEl = stg.querySelector('.live-stage-step'); if (!stepEl) return;
             var base = stepEl.getAttribute('data-base') || '';
-            var age = wk.at ? (Date.now() - wk.at) : 0;
+            var bornAt = wk.at || (rec.extracted && rec.extracted.at) || rec.ts || 0;
+            var age = bornAt ? (Date.now() - bornAt) : 0;
             if (age > 20000 && base) {
                 var secs = Math.floor(age / 1000);
                 var mm = Math.floor(secs / 60), ss = ('0' + (secs % 60)).slice(-2);
@@ -19333,6 +19337,94 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         if (tag && tag.textContent !== tagTxt) tag.textContent = tagTxt;
         if (body.__h !== h) { body.__h = h; body.innerHTML = h; }
     }
+    function coverSrcOf(rec) {
+        var c = rec && rec.cover;
+        if (!c) return '';
+        if (typeof c === 'string') return c;
+        return c.src || c.url || '';
+    }
+    function stageRenderPre(id, rec) {
+        var w = rendered[id]; if (!w) return;
+        var content = w.querySelector('.recipe-content'); if (!content) return;
+        var stg = content.querySelector('.live-stage'); if (!stg) return;
+        var wk = rec.workup || {};
+        if (!stageState[id]) stageState[id] = { ev: 0 };
+        var card = rec.card || {};
+        var nameEl = stg.querySelector('.live-stage-name');
+        var name = buildStageName(rec, id);
+        if (nameEl && nameEl.textContent !== name) nameEl.textContent = name;
+        var total = wk.total || 0;
+        if (!total && card.groups) card.groups.forEach(function (g) { total += (g.items || []).length; });
+        var countEl = stg.querySelector('.live-stage-count');
+        var countTxt = total > 0 ? ('Matching ingredients — ' + (wk.matched || 0) + ' of ' + total) : '';
+        if (countEl && countEl.textContent !== countTxt) countEl.textContent = countTxt;
+        stg.classList.toggle('is-stuck', wk.stage === 'stuck');
+        var stream = stg.querySelector('.live-stream');
+        if (stream && !stg.hasAttribute('data-pre')) {
+            stg.setAttribute('data-pre', '1');
+            var lines = ['Received — ' + (card.title || rec.title || 'Your recipe')];
+            var host = '';
+            if (rec.links && rec.links.length) {
+                try { host = new URL(rec.links[0].url).hostname.replace(/^www\./, ''); } catch (e) { host = (rec.extracted && rec.extracted.from) || ''; }
+            }
+            if (rec.extracted) {
+                var nIng = 0, nStep = 0;
+                if (card.groups) card.groups.forEach(function (g) { nIng += (g.items || []).length; });
+                if (card.stepSections) card.stepSections.forEach(function (sec) { nStep += ((sec && (sec.steps || sec.items)) || []).length; });
+                var bits = [];
+                if (nIng) bits.push(nIng + (nIng === 1 ? ' ingredient' : ' ingredients'));
+                if (nStep) bits.push(nStep + (nStep === 1 ? ' step' : ' steps'));
+                lines.push('Source in hand — ' + (host || 'the page you sent') + (bits.length ? ' · ' + bits.join(' · ') + ' pulled when you sent it' : ''));
+            } else if (rec.links && rec.links.length) {
+                lines.push('Link in hand — ' + (host || 'the page you sent'));
+            } else if (rec.sourceMode === 'photo') {
+                lines.push('Photo in hand — your photo and your words');
+            }
+            lines.forEach(function (t, ix) {
+                var d = document.createElement('div');
+                d.className = 'live-ev kind-note pre';
+                d.style.animationDelay = (ix * 35) + 'ms';
+                d.textContent = t;
+                stream.appendChild(d);
+            });
+            if (w.classList.contains('expanded')) {
+                var sr = stg.getBoundingClientRect();
+                if (sr.top < 0 || sr.top > window.innerHeight * 0.6) stg.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            }
+        }
+        var stepEl = stg.querySelector('.live-stage-step');
+        var stepTxt = 'Waiting for the workup to start';
+        if (stepEl && stepEl.getAttribute('data-base') !== stepTxt) {
+            stepEl.setAttribute('data-base', stepTxt);
+            stepEl.textContent = stepTxt;
+        }
+        stageRecipeScreen(rec, stg);
+        stageSourceScreenPre(rec, stg);
+        if (!stageTickerOn) { stageTickerOn = true; setInterval(stageTick, 1000); }
+    }
+    function stageSourceScreenPre(rec, stg) {
+        var body = stg.querySelector('.live-screen-source .live-screen-body'); if (!body) return;
+        var tag = stg.querySelector('.live-source-tag');
+        if (tag && tag.textContent !== 'The source') tag.textContent = 'The source';
+        var h = '';
+        if (rec.links && rec.links.length) {
+            var url = rec.links[0].url || '', host = '';
+            try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { host = (rec.extracted && rec.extracted.from) || url; }
+            h = '<div class="ss-title">' + esc(host) + '</div>';
+            h += '<div class="ss-row dim">' + (rec.extracted ? 'Pulled from this page when you sent it' : 'The first job is reading this page') + '</div>';
+            var card = rec.card || {}, shown = 0;
+            if (card.groups) {
+                card.groups.forEach(function (g) {
+                    (g.items || []).forEach(function (it) { if (shown < 9) { h += '<div class="ss-row">' + esc(it) + '</div>'; shown++; } });
+                });
+            }
+        } else if (rec.sourceMode === 'photo') {
+            var src = coverSrcOf(rec);
+            if (src) h = '<img class="ss-img" src="' + esc(src) + '" alt="">';
+            else h = '<div class="ss-title">Your photo</div>';
+        }
+        if (body.__h !== h) { body.__h = h; body.innerHTML = h; }
+    }
     function stageSettle(id) {
         var w = rendered[id];
         if (!w) { delete stageState[id]; return; }
@@ -19368,7 +19460,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 else content.insertBefore(line, content.firstChild);
             }
             line.textContent = buildStageText(rec, id);
-            line.style.display = stageGrain(rec) ? 'none' : '';
+            line.style.display = (stageGrain(rec) || buildAwaiting(rec)) ? 'none' : '';
         } else if (line) line.remove();
         var panel = content.querySelector('.nutrition-panel');
         var frame = content.querySelector('.live-score-frame');
@@ -19384,7 +19476,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             
             var wk = rec.workup;
             var count = frame.querySelector('.live-score-count');
-            if (wk && wk.total > 0 && wk.stage !== 'done' && !stageGrain(rec)) {
+            if (wk && wk.total > 0 && wk.stage !== 'done' && !stageGrain(rec) && !buildAwaiting(rec)) {
                 if (!count) {
                     count = document.createElement('div');
                     count.className = 'live-score-count';
@@ -19416,6 +19508,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         if (complete && stageGrain(rec) && stageState[id] && !stageState[id].finalShown) stageEnsure(id, content);
         buildDial(id, rec, complete);
         if (!complete && stageGrain(rec)) { stageEnsure(id, content); stageRender(id, rec); }
+        else if (!complete && buildAwaiting(rec)) { stageEnsure(id, content); stageRenderPre(id, rec); }
         else if (complete) {
             var stgC = content.querySelector('.live-stage');
             var stC = stageState[id];
