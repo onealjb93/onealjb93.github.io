@@ -13238,6 +13238,65 @@ draw();
             var head = document.getElementById('btc-value');
             if (head) { head.scrollIntoView(); }
         }
+        // A state address (2026-12-02): #view=<view>&span=<days>&dots=1
+        // — a door from The Wire email (and, later, a push
+        // notification carrying the same address) lands on the
+        // exact setup the sender printed: that view, the span in
+        // days its chart covered, and the buy/sell dots on. The
+        // anchored match above cannot fire on a compound address,
+        // so this handler selects the view itself. The dots are
+        // switched on for this visit only, through the overlay
+        // switch's own click; the visitor's saved overlay choice
+        // is restored behind the visit, exactly as the #btc-value
+        // landing above leaves the saved view untouched. A span
+        // outside 7–5000 days is ignored; unknown parameters are
+        // ignored; a bare #view= link behaves exactly as before.
+        (function () {
+            var h = location.hash || '';
+            var vm2 = h.match(/#view=(powerlaw|cost|mayer|mvrv)(?=&|#|$)/);
+            var sm = h.match(/[?&#]span=(\d{1,5})(?=&|#|$)/);
+            var dm = h.match(/[?&#]dots=1(?=&|#|$)/);
+            if (!vm2 || (!sm && !dm)) { return; }
+            var view = vm2[1];
+            var span = sm ? parseInt(sm[1], 10) : 0;
+            if (span && (span < 7 || span > 5000)) { span = 0; }
+            var opt2 = document.querySelector('.btc-pick-opt[data-view="' + view + '"]');
+            if (opt2 && !opt2.classList.contains('active')) { opt2.click(); }
+            var head2 = document.getElementById('btc-value');
+            if (head2) { head2.scrollIntoView(); }
+            var tries = 0;
+            (function go() {
+                tries++;
+                var api = (window.BTC_FRAMES || {})[view];
+                var ready = false;
+                try { ready = !!(api && api.state && api.state().dataEnd > 0); } catch (e) {}
+                if (ready) {
+                    if (span && api.apply) { api.apply(span); }
+                    if (dm) {
+                        var btn = document.getElementById('btcOvlBtn');
+                        if (btn && !window.BTC_OVERLAY) {
+                            var KEY = 'jbo-btc-overlay', prev = null;
+                            try { prev = window.localStorage.getItem(KEY); } catch (e) {}
+                            btn.click();
+                            try {
+                                if (prev === null) { window.localStorage.removeItem(KEY); }
+                                else { window.localStorage.setItem(KEY, prev); }
+                            } catch (e) {}
+                        }
+                    }
+                    // The span slider re-reads the window it now
+                    // shows from the chart card's own gestures; a
+                    // landing gives it the same nudge so the thumb
+                    // names the landed span, not the saved one.
+                    var card = document.querySelector('.btc-chart-card');
+                    if (card) {
+                        try { card.dispatchEvent(new Event('pointerup', { bubbles: true })); } catch (e) {}
+                    }
+                    return;
+                }
+                if (tries < 48) { setTimeout(go, 250); }
+            })();
+        })();
     })();
     </script>
     <script>

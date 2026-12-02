@@ -17289,6 +17289,153 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             syncControls();
             ensureDaily();
         }
+        // State addresses (2026-12-02): a door from The Wire email
+        // (and, later, a push notification carrying the same
+        // address) names a complete chart setup — the stock, one
+        // source row, that section's people for the stock, and the
+        // day to stand on. This lands it with the page's own
+        // motions only: the finder's selection calls for the row
+        // and its people, and goToTrade's window reckoning for the
+        // day. Nothing here invents a parallel state: every change
+        // is one the visitor's own taps could have made, and the
+        // layers a landing does not name keep the visitor's saved
+        // state. A name the page's roster no longer carries is
+        // dropped on its own; if a named source's people all fail
+        // to resolve, that source lands on with everyone selected
+        // (its marks visible) rather than with nobody.
+        function jboMatchName(list, want) {
+            var i;
+            for (i = 0; i < list.length; i++) { if (list[i] === want) return list[i]; }
+            var wl = String(want).toLowerCase();
+            for (i = 0; i < list.length; i++) { if (list[i].toLowerCase() === wl) return list[i]; }
+            var wt = wl.split(/\s+/).sort().join(" ");
+            for (i = 0; i < list.length; i++) {
+                if (list[i].toLowerCase().split(/\s+/).sort().join(" ") === wt) return list[i];
+            }
+            return null;
+        }
+        window.__jboLand = function (spec) {
+            try {
+                if (!spec || !spec.key) return false;
+                var key = String(spec.key).toUpperCase();
+                if (!chartData || !chartData.series || !chartData.series[key]) return false;
+                if (curveMode) exitCurveMode();
+                var who = (spec.who || []).filter(function (w) { return !!w; });
+                var tries = 0;
+                function position() {
+                    var s = (dailyData && dailyData.series) ? dailyData.series[key] : null;
+                    if (!s || !s.bars || !s.bars.length) {
+                        if (tries++ < 60) { setTimeout(position, 150); ensureDaily(); }
+                        return;
+                    }
+                    var bars = s.bars, n = bars.length;
+                    function idxOf(iso) {
+                        var lo = 0, hi = n - 1, ans = -1;
+                        while (lo <= hi) { var mid = (lo + hi) >> 1; if (bars[mid][0] >= iso) { ans = mid; hi = mid - 1; } else { lo = mid + 1; } }
+                        return ans < 0 ? n - 1 : ans;
+                    }
+                    if (!spec.day) {
+                        cur.key = key; manualY = null; modeNote = ""; pickerKey = key;
+                        document.dispatchEvent(new CustomEvent("jbo:chart-key", { detail: { key: key, band: false } }));
+                        zoom = null; hover = -1; syncControls(); render();
+                        return;
+                    }
+                    var ai = idxOf(spec.day);
+                    var fi = spec.from ? idxOf(spec.from) : ai;
+                    if (ai - fi + 1 > 504) {
+                        // The section's trades span more than the
+                        // tap window: stand on the newest day and
+                        // show the whole span, oldest trade first.
+                        cur.key = key; manualY = null; modeNote = ""; pickerKey = key;
+                        document.dispatchEvent(new CustomEvent("jbo:chart-key", { detail: { key: key, band: false } }));
+                        zoom = { start: fi, end: n - 1 };
+                        hover = ai;
+                        syncControls(); render();
+                        return;
+                    }
+                    goToTrade(key, spec.day);
+                    if (zoom && fi < zoom.start) {
+                        var w = zoom.end - zoom.start + 1;
+                        zoom.start = fi;
+                        zoom.end = Math.min(n - 1, fi + w - 1);
+                        if (zoom.end - zoom.start + 1 < w) zoom.start = Math.max(0, zoom.end - w + 1);
+                        render();
+                    }
+                    // The plain #chart= share handler may click the
+                    // stock's picker row a moment after this landing
+                    // and reset the window; re-assert the landed
+                    // window once, only if the chart is still on
+                    // this landing's stock.
+                    setTimeout(function () {
+                        if (cur.key !== key) return;
+                        var s2 = (dailyData && dailyData.series) ? dailyData.series[key] : null;
+                        if (!s2 || !s2.bars || !s2.bars.length) return;
+                        goToTrade(key, spec.day);
+                        if (zoom && fi < zoom.start) {
+                            var w2 = zoom.end - zoom.start + 1;
+                            zoom.start = fi;
+                            zoom.end = Math.min(s2.bars.length - 1, fi + w2 - 1);
+                            if (zoom.end - zoom.start + 1 < w2) zoom.start = Math.max(0, zoom.end - w2 + 1);
+                            render();
+                        }
+                    }, 900);
+                }
+                function finderSync() {
+                    try { syncFinderChecks(); } catch (e) {}
+                    try { ffSyncCounts(); } catch (e) {}
+                }
+                if (spec.src === "ind") {
+                    if (!indOn) { indOn = true; storePane(IND_KEY, true); syncInd(); }
+                    ensureDaily();
+                    position();
+                } else if (spec.src === "pol") {
+                    if (window.__polEnsure) window.__polEnsure();
+                    ensureDaily();
+                    var ptries = 0;
+                    (function polReady() {
+                        var roster = (window.__polMembers) ? window.__polMembers() : [];
+                        if (!roster.length && ptries++ < 60) { setTimeout(polReady, 150); return; }
+                        var names = roster.map(function (r) { return r.name; });
+                        var sel = [];
+                        who.forEach(function (w) {
+                            var hit = jboMatchName(names, w);
+                            if (hit) {
+                                for (var i = 0; i < roster.length; i++) {
+                                    if (roster[i].name === hit && sel.indexOf(roster[i].i) < 0) sel.push(roster[i].i);
+                                }
+                            }
+                        });
+                        polMembersSel = sel.slice();
+                        window.__polSetChartMembers(sel.length ? sel.slice() : null);
+                        if (!polOn) polSetOn(true); else syncPolModeUi();
+                        finderSync();
+                        position();
+                    })();
+                } else if (spec.src === "ins") {
+                    if (window.__insEnsure) window.__insEnsure();
+                    ensureDaily();
+                    var itries = 0;
+                    (function insReady() {
+                        var people = (window.__insPeople) ? window.__insPeople() : [];
+                        if (!people.length && itries++ < 60) { setTimeout(insReady, 150); return; }
+                        var names = people.map(function (p) { return p.name; });
+                        var sel = [];
+                        who.forEach(function (w) {
+                            var hit = jboMatchName(names, w);
+                            if (hit && sel.indexOf(hit) < 0) sel.push(hit);
+                        });
+                        insSetSel(sel.length ? sel.slice() : null);
+                        if (!insOn) insSetOn(true); else { syncIns(); render(); }
+                        try { syncInsStatus(); } catch (e) {}
+                        finderSync();
+                        position();
+                    })();
+                } else {
+                    position();
+                }
+                return true;
+            } catch (e) { return false; }
+        };
         ["pol", "ins"].forEach(function (kind) {
             var d = plDoors[kind];
             if (d.btn) d.btn.addEventListener("click", function () { plToggle(kind); });
@@ -20243,6 +20390,59 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 } else if (fTries > 40) { clearInterval(fIv); }
             }, 250);
         }
+    })();
+    </script>
+    <script>
+    /* State addresses (2026-12-02): #chart=<KEY>:daily&src=<ind|pol|ins>
+       &who=<name|name>&day=<YYYY-MM-DD>&from=<YYYY-MM-DD> — a door
+       from The Wire email (and, later, a push notification carrying
+       the same address) lands on the chart already set up as its
+       section describes: that stock charted, the named source row
+       on with the section's people for the stock selected, and the
+       window standing on the newest day, covering the oldest when
+       one is named. The plain #chart=KEY:mode share link above is
+       anchored and cannot fire on a compound address; this driver
+       acts only when src or day is present, hands the setup to the
+       chart's own landing hook (__jboLand), and opens + scrolls
+       the chart section the way the share link does. Unknown
+       parameters are ignored, a stale name or date degrades to
+       the closest true state inside the hook, and a bare visit
+       behaves exactly as before. The full scheme is documented
+       with the Wire composer (wire_core.py). */
+    (function () {
+        var h = location.hash || "";
+        var m = h.match(/^#chart=([A-Za-z0-9.\-]+)(?::(weekly|daily|grades))?/);
+        if (!m) { return; }
+        var rest = h.slice(m[0].length);
+        if (rest.charAt(0) !== "&") { return; }
+        var q = {};
+        rest.slice(1).split("&").forEach(function (kv) {
+            var i = kv.indexOf("=");
+            if (i > 0) {
+                try { q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) {}
+            }
+        });
+        if (!q.src && !q.day) { return; }
+        function iso(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : null; }
+        var spec = {
+            key: m[1].toUpperCase(),
+            src: (q.src === "ind" || q.src === "pol" || q.src === "ins") ? q.src : "",
+            who: q.who ? q.who.split("|").filter(function (w) { return !!w; }) : [],
+            day: iso(q.day),
+            from: iso(q.from)
+        };
+        var tries = 0;
+        (function go() {
+            tries++;
+            var tog = document.querySelector('.section-toggle[data-section="chart"]');
+            if (tog && tog.getAttribute("aria-expanded") === "false") { tog.click(); }
+            if (window.__jboLand && window.__jboLand(spec)) {
+                var sec = document.getElementById("chart");
+                if (sec) { sec.scrollIntoView(); }
+                return;
+            }
+            if (tries < 40) { setTimeout(go, 150); }
+        })();
     })();
     </script>
     <script>
