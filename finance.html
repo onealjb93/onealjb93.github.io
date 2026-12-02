@@ -4487,10 +4487,12 @@
     // in that email is clicked, which is also when the address is
     // added to the list. The Worker answers {status: pending_sent},
     // {status: already} for an address already on the list, or
-    // {status: unsubscribed}; a 400 means the address itself was
-    // rejected. With no box ticked nothing is sent and the block's
-    // own error line shows, and the confirmation names the alerts
-    // chosen.
+    // {status: resubscribe_sent} for an address that was unsubscribed
+    // before — it takes the same confirmation path and the click
+    // reactivates it with these picks (2026-12-02); a 400 means the
+    // address itself was rejected. With no box ticked nothing is
+    // sent and the block's own error line shows, and the
+    // confirmation names the alerts chosen.
     (function () {
         var form = document.querySelector('.fin-alert-sub-form');
         if (!form || !window.fetch) return;
@@ -4578,8 +4580,8 @@
                             done('One email is coming \u2014 click the button in it and you\u2019re in.', 'It\u2019s on its way to ' + addr + ' with your picks: ' + chosen + '. The alerts start the moment you click.');
                         } else if (res.ok && data.status === 'already') {
                             done('You\u2019re already in.', addr + ' is already subscribed \u2014 nothing more to do.');
-                        } else if (res.ok && data.status === 'unsubscribed') {
-                            done('This address was unsubscribed.', 'It was taken off the list before, so a form can\u2019t add it back. If that was a mistake, write to Johnny.');
+                        } else if (res.ok && data.status === 'resubscribe_sent') {
+                            done('Welcome back \u2014 one email is coming.', 'It\u2019s on its way to ' + addr + ' with your picks: ' + chosen + '. Click the button in it and your alerts restart.');
                         } else if (res.status === 400 && data.error === 'no_picks') {
                             fail('Pick at least one alert first.');
                         } else if (res.status === 400) {
@@ -4669,7 +4671,13 @@
         });
         email.addEventListener('input', function () { reasons.typing = true; apply(); });
         bubble.addEventListener('focusout', function (e) {
-            if (!bubble.contains(e.relatedTarget)) { reasons.typing = false; apply(); }
+            // Only a real focus move out of the block folds it. A tap
+            // on a pick blurs the email field with relatedTarget null
+            // (the tap takes no focus) — folding there re-inerts the
+            // panel before the tap's click lands and eats the pick
+            // (device-proven 2026-12-02). Outside taps fold through
+            // the pointerdown closer below, Esc through the key closer.
+            if (e.relatedTarget && !bubble.contains(e.relatedTarget)) { reasons.typing = false; apply(); }
         });
         document.addEventListener('pointerdown', function (e) {
             if (!bubble.contains(e.target)) closeAll();
@@ -5963,7 +5971,7 @@
                     <tr class="glance-detail" id="glance-detail-buffett" hidden><td colspan="6"><div class="glance-detail-inner">
             <div class="explainer-card" id="buffettCard">
                 <h4>Accomplishments &amp; Quantifiable Framework</h4>
-                <p>Berkshire Hathaway's former CEO, whose per-share market value compounded 19.7% a year from 1965–2025, against 10.5% for the S&amp;P 500 with dividends. He buys businesses he can understand, and understanding begins with a sort: every business he considers lands in one of three boxes — In, Out, or Too Hard. Charlie Munger stated the three baskets in one line: “We have three baskets for investing: yes, no, and too tough to understand,” and Buffett kept the third box as a tray on his desk labeled TOO HARD. Most businesses land in Too Hard; a business earns the In box only when Buffett understands the business deeply and can value the business with confidence. He buys businesses from the In box — businesses protected by an advantage rivals cannot copy, run by honest and capable managers, at a very attractive price — and then holds them.</p>
+                <p>Berkshire Hathaway's former CEO, whose per-share market value compounded 19.7% a year from 1965–2025, against 10.5% for the S&amp;P 500 with dividends. He buys businesses he can understand, protected by an advantage rivals cannot copy, run by honest and capable managers, at a very attractive price — and then holds them.</p>
                 <div class="rules-grid">
                     <div class="rule-item">
                         <strong>Entry</strong>
@@ -6356,7 +6364,7 @@
                     <tr class="glance-detail" id="glance-detail-lavish" hidden><td colspan="6"><div class="glance-detail-inner">
             <div class="explainer-card" id="lavishCard">
             <h4>Accomplishments &amp; Quantifiable Framework</h4>
-            <p>James Lavish, CFA, is a macro / Bitcoin strategist — not a stock picker — with 30+ years on Wall Street, co-founder and managing partner of the Bitcoin Opportunity Fund, author of <em>The Informationist</em> since 2021, and a Strive (ASST) board director. His approach in one line: own assets no government can print, because a government debt load that cannot be repaid leaves debasing the currency as the only politically survivable way out.</p> <p>His map of how the debt ends is his Four Doors model: a government carrying debt it cannot repay has four ways out. Door one is austerity — cutting spending back toward balance. Door two is higher taxes. Door three is outright default. Door four is printing money to pay the debt in debased currency. He argues the first three doors are locked: neither party will cut the big programmes, taxes heavy enough to close the gap would crush the economy that pays them, and a country that borrows in its own currency never needs to default outright. So the fourth door is the one being walked through every day — in his phrase, a "daily default," paid in lost purchasing power. That is why the assets he owns are the ones no government can print.</p>
+            <p>James Lavish, CFA, is a macro / Bitcoin strategist — not a stock picker — with 30+ years on Wall Street, co-founder and managing partner of the Bitcoin Opportunity Fund, author of <em>The Informationist</em> since 2021, and a Strive (ASST) board director. His approach in one line: own assets no government can print, because a government debt load that cannot be repaid leaves debasing the currency as the only politically survivable way out.</p>
             <div class="rules-grid">
                 <div class="rule-item">
                     <strong>Entry</strong>
@@ -6543,7 +6551,7 @@
                     <tr class="glance-detail" id="glance-detail-lynch" hidden><td colspan="6"><div class="glance-detail-inner">
             <div class="explainer-card" id="lynchCard">
             <h4>Accomplishments &amp; Quantifiable Framework</h4>
-            <p>Peter Lynch managed Fidelity's Magellan Fund from 1977 to 1990, compounding about 29.2% a year and growing its assets from about $18 million to about $14 billion, beating the S&amp;P 500 in 11 of those 13 years. He buys understandable fast-growing companies at a P/E no higher than their growth rate — a PEG of 1 or less — and holds them until the story changes.</p> <p>Before any test, he sorts every stock into one of the six categories from <em>One Up on Wall Street</em> (1989): slow growers, stalwarts, fast growers, cyclicals, turnarounds, and asset plays — because each kind is bought, watched, and sold by different rules. The PEG test below is his rule for the fast growers. A stalwart is sold after a modest gain, a cyclical when its cycle turns, a turnaround when the rescue lands, and an asset play when the market finally prices what the company already holds.</p>
+            <p>Peter Lynch managed Fidelity's Magellan Fund from 1977 to 1990, compounding about 29.2% a year and growing its assets from about $18 million to about $14 billion, beating the S&amp;P 500 in 11 of those 13 years. He buys understandable fast-growing companies at a P/E no higher than their growth rate — a PEG of 1 or less — and holds them until the story changes.</p>
             <div class="rules-grid">
                 <div class="rule-item">
                     <strong>Entry</strong>
