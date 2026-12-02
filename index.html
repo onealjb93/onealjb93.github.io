@@ -9922,8 +9922,13 @@ window.BTC_FINE = (function () {
     <footer class="site-footer">
         <!-- PWA install guide (proposal, staged 2026-12-02): one card, footer area.
              Shown only when the site is NOT already installed and not dismissed.
-             Android/Chromium: real install button (beforeinstallprompt).
-             iOS Safari: the two steps as a visual. Exit: the close button;
+             Android/desktop Chromium: real install button (beforeinstallprompt).
+             iOS browsers (Safari, Chrome, Firefox, Edge): a real button that opens
+             the share sheet (its menu holds the real Add to Home Screen action);
+             the second step is plain text under it. Browsers with no programmatic
+             route (macOS Safari, desktop Firefox, Firefox/Samsung on Android,
+             in-app webviews) get that browser's real steps as plain text — a dead
+             control is never rendered. Exit: the close button;
              the footer itself stays in flow and reachable. -->
         <style>
           .pwa-guide{flex-basis:100%;position:relative;display:flex;align-items:center;gap:14px;
@@ -9933,11 +9938,8 @@ window.BTC_FINE = (function () {
           .pwa-guide-icon{width:44px;height:44px;border-radius:10px;flex:none}
           .pwa-guide-main{flex:1;min-width:0}
           .pwa-guide-title{font-size:1rem;font-weight:600;line-height:1.25}
-          .pwa-guide-steps{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
-          .pwa-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border-color);
-            border-radius:999px;padding:4px 10px;font-size:.82rem;line-height:1.2;white-space:nowrap}
-          .pwa-chip svg{width:14px;height:14px;flex:none}
-          .pwa-arrow{opacity:.45;font-size:.85rem}
+          .pwa-guide-step{margin-top:6px;font-size:.85rem;line-height:1.35;opacity:.75}
+          .pwa-guide-step[hidden]{display:none}
           .pwa-install-btn{background:var(--accent-color);color:#fff;border:none;cursor:pointer;
             border-radius:10px;padding:9px 18px;font:inherit;font-size:.92rem;font-weight:600;margin-top:6px}
           .pwa-install-btn:active{transform:scale(.96)}
@@ -9951,14 +9953,15 @@ window.BTC_FINE = (function () {
           <div class="pwa-guide-main">
             <div class="pwa-guide-title">Get the app</div>
             <div id="pwaGuideIOS" hidden>
-              <div class="pwa-guide-steps">
-                <span class="pwa-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M8 7l4-3 4 3"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></svg>Share</span>
-                <span class="pwa-arrow">&rarr;</span>
-                <span class="pwa-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg>Add to Home Screen</span>
-              </div>
+              <button type="button" class="pwa-install-btn" id="pwaGuideShare">Add to Home Screen</button>
+              <div class="pwa-guide-step" id="pwaGuideStep">Then choose &lsquo;Add to Home Screen&rsquo; in the menu.</div>
+              <div class="pwa-guide-step" id="pwaGuideNoShare" hidden>Open this page in Safari, then tap Share &rarr; Add to Home Screen.</div>
             </div>
             <div id="pwaGuideAndroid" hidden>
               <button type="button" class="pwa-install-btn" id="pwaGuideInstall">Install</button>
+            </div>
+            <div id="pwaGuideText" hidden>
+              <div class="pwa-guide-step" id="pwaGuideTextLine"></div>
             </div>
           </div>
           <button type="button" class="pwa-guide-close" id="pwaGuideClose" aria-label="Dismiss">&times;</button>
@@ -9970,19 +9973,50 @@ window.BTC_FINE = (function () {
           try{ if(localStorage.getItem('jbo-pwa-guide-dismissed')==='1') return; }catch(e){}
           var ua=navigator.userAgent||'';
           var isIOS=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+          var isAndroid=/Android/.test(ua);
+          var isCriOS=/CriOS\//.test(ua), isFxiOS=/FxiOS\//.test(ua), isEdgiOS=/EdgiOS\//.test(ua);
+          var isFirefox=/Firefox\//.test(ua)||isFxiOS;
+          var isSamsung=/SamsungBrowser\//.test(ua);
+          var isMacSafari=!isIOS&&/Macintosh/.test(ua)&&/Version\/.*Safari\//.test(ua);
+          var inApp=/FBAN|FBAV|Instagram|MicroMessenger|Snapchat|TikTok/.test(ua)||(isIOS&&!/Safari\//.test(ua)&&!isCriOS&&!isFxiOS&&!isEdgiOS);
           var bipEvent=null;
           function show(v){
             card.hidden=false;
             document.getElementById('pwaGuideIOS').hidden=(v!=='ios');
             document.getElementById('pwaGuideAndroid').hidden=(v!=='android');
+            document.getElementById('pwaGuideText').hidden=(v!=='text');
+          }
+          function showText(line){
+            document.getElementById('pwaGuideTextLine').textContent=line;
+            show('text');
           }
           window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); bipEvent=e; show('android'); });
           window.addEventListener('appinstalled',function(){ card.hidden=true; });
-          if(isIOS) show('ios');
+          if(isIOS){
+            if(inApp){
+              showText('This in-app browser can\u2019t install apps. Open this page in Safari or Chrome, then use Share \u2192 Add to Home Screen.');
+            }else{
+              if(isCriOS) document.getElementById('pwaGuideNoShare').textContent='Tap Share at the right of Chrome\u2019s address bar, then \u2018Add to Home Screen\u2019.';
+              else if(isFxiOS) document.getElementById('pwaGuideNoShare').textContent='Tap the share icon in Firefox\u2019s address bar, then \u2018Add to Home Screen\u2019.';
+              show('ios');
+            }
+          }
+          else if(isAndroid&&isFirefox) showText('Tap the three-dot menu, then \u2018Add to Home Screen\u2019, to add it as an app.');
+          else if(isAndroid&&isSamsung) showText('Tap the menu (\u2261), then \u2018Add page to\u2019 \u2192 \u2018Home screen\u2019, to add it as an app.');
+          else if(isMacSafari) showText('To add it as an app: in Safari, choose File \u2192 Add to Dock.');
+          else if(isFirefox) showText('Firefox can\u2019t install this site as an app. Bookmark it instead (Ctrl+D, or Cmd+D on a Mac) \u2014 or open it in Chrome, Edge or Safari to install.');
           document.getElementById('pwaGuideInstall').addEventListener('click',function(){
             if(!bipEvent) return;
             bipEvent.prompt();
             bipEvent.userChoice.then(function(){ card.hidden=true; bipEvent=null; }).catch(function(){});
+          });
+          document.getElementById('pwaGuideShare').addEventListener('click',function(){
+            if(navigator.share){
+              try{ var pr=navigator.share({title:document.title,url:window.location.href}); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){}
+            }else{
+              document.getElementById('pwaGuideStep').hidden=true;
+              document.getElementById('pwaGuideNoShare').hidden=false;
+            }
           });
           document.getElementById('pwaGuideClose').addEventListener('click',function(){
             try{ localStorage.setItem('jbo-pwa-guide-dismissed','1'); }catch(e){}
