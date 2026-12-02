@@ -292,6 +292,21 @@ INSTRUMENTS = [
     ("HIMS", "HIMS", "Hims & Hers Health"),
     ("DUOL", "DUOL", "Duolingo"),
     ("NAUT", "NAUT", "Nautilus Biotechnology"),
+    # Constellation Software (added 2026-12-02, Johnny's direct
+    # instruction). Same treatment as the three above: a covered
+    # stock like any other — full weekly and daily history, signals
+    # and score computed, fine rungs built, latest dots carried —
+    # but not among the 19: EARNINGS_KEYS, the backtest set, the
+    # scoreboard list and the alert watch list keep their own
+    # definitions and do not gain it. It belongs to none of the
+    # page's dropdown groups (not the 19, not Nasdaq-100, not the
+    # futures band, not the congress wave); it stands as a plain
+    # series key in finance-chart-data.json, where a page-side
+    # group enumerating every built name can include it. CNSWF is
+    # a foreign OTC name (Constellation Software Inc., OTCQX), so
+    # no EDGAR P/E exists for it — the builder attempts P/E, it
+    # does not require it.
+    ("CNSWF", "CNSWF", "Constellation Software"),
 ]
 
 # The Nasdaq-100 constituents (ticker, display name) — Wikipedia's
