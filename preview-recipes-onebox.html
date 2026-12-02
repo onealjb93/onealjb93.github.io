@@ -17852,11 +17852,82 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
            when they opened it, and resets the panel to its simple
            first step (see the step rule at the photo hero). */
         var panelReturnY = null;
+        /* The pinned stack's real bottom edge, measured now: the
+           site nav, the head unit (unless it stands covered), the
+           sticky recipe-name bar when it shows, and any pinned
+           section row stacked at the stack's edge — the same stack
+           the door glides measure, read live on every correction. */
+        function stackBottomNow() {
+            var b = 0;
+            var nav = document.querySelector('.site-nav');
+            if (nav) b = Math.max(b, nav.getBoundingClientRect().bottom);
+            var unit = document.getElementById('cookHeadUnit');
+            if (unit && !unit.classList.contains('covered')) b = Math.max(b, unit.getBoundingClientRect().bottom);
+            var nb = document.getElementById('recipeStickyName');
+            if (nb && nb.classList.contains('show')) b = Math.max(b, nb.getBoundingClientRect().bottom);
+            var rows = document.querySelectorAll('.info-toggle, .recipes-head-row, .tips-outer > summary, .tip-group > summary');
+            for (var i = 0; i < rows.length; i++) {
+                if (window.getComputedStyle(rows[i]).position !== 'sticky' && !rows[i].classList.contains('row-pinned')) continue;
+                var r = rows[i].getBoundingClientRect();
+                if (r.top <= b + 1.5 && r.bottom > b) b = r.bottom;
+            }
+            return b;
+        }
+        /* Landing correction (2026-12-01, Johnny's device verdict):
+           a press lands ON its result, fully visible, never short.
+           The first scroll gets close; this loop then re-measures
+           the target against the pinned stack's real bottom and
+           corrects the remainder until the target rests GAP px
+           below it — no constant, and no height measured in the
+           wrong state, can leave the landing short. The reader's
+           own scroll (wheel or touch) cancels at once, and a newer
+           landing supersedes an older loop. */
+        var landingRun = 0;
+        function correctLanding(topFn, gap) {
+            var run = ++landingRun;
+            var cancelled = false;
+            function cancel() { cancelled = true; }
+            window.addEventListener('wheel', cancel, { passive: true });
+            window.addEventListener('touchmove', cancel, { passive: true });
+            var n = 0;
+            var iv = setInterval(function () {
+                var top = topFn();
+                var done = cancelled || run !== landingRun || top === null || ++n > 14;
+                if (!done) {
+                    var delta = top - (stackBottomNow() + gap);
+                    if (Math.abs(delta) <= 1) done = true;
+                    else window.scrollBy(0, Math.round(delta));
+                }
+                if (done) {
+                    clearInterval(iv);
+                    window.removeEventListener('wheel', cancel);
+                    window.removeEventListener('touchmove', cancel);
+                }
+            }, 140);
+        }
         function bringPanelToView() {
             var unit = document.getElementById('cookHeadUnit');
             var unitH = unit ? unit.getBoundingClientRect().height : 0;
+            var nav = document.querySelector('.site-nav');
+            var navH = nav ? nav.getBoundingClientRect().height : 55;
             var docTop = panel.getBoundingClientRect().top + window.scrollY;
-            window.scrollTo(0, Math.max(0, Math.round(docTop - 55 - unitH - 10)));
+            window.scrollTo(0, Math.max(0, Math.round(docTop - navH - unitH - 10)));
+            correctLanding(function () { return panel.getBoundingClientRect().top; }, 10);
+        }
+        /* After Send, the recipe card lands at the top of the
+           recipes grid: travel to the card itself, so its title,
+           its Draft badge and its Final submit button are what the
+           visitor sees — the door glide alone stops at the
+           section's top, a screen short of the card. */
+        function travelToCard(id) {
+            function top() {
+                var w = document.querySelector('.live-recipe[data-live-id="' + id + '"]');
+                return w ? w.getBoundingClientRect().top : null;
+            }
+            var t = top();
+            if (t === null) return;
+            window.scrollTo(0, Math.max(0, Math.round(t + window.scrollY - stackBottomNow() - 10)));
+            correctLanding(top, 10);
         }
         window.__jboBringPanelToView = bringPanelToView;
         function openPanel() {
@@ -18722,6 +18793,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             sending = false;
             if (saved) {
                 if (window.__jboLightningSaved) window.__jboLightningSaved(saved, !!editingId);
+                if (!editingId) travelToCard(saved.id);
                 if (editingId) {
                     status.textContent = 'Saved ✓ — the card shows your changes.';
                 } else if (saved.editToken) {
