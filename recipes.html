@@ -2228,6 +2228,11 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
    one send. Everything else lives one deliberate tap deeper, behind
    the door row. Same panel language: same buttons, same radius
    family, same type. */
+/* The two panel steps honour [hidden] at every width: the
+   ≥860px .submit-cols{display:flex} rule otherwise outranks the
+   hidden attribute and bleeds the whole full form into the
+   opening scroll on desktop (Johnny's recording, 2026-12-01). */
+#srFullForm[hidden], #srPhotoStart[hidden] { display: none; }
 .sr-hero { margin: 2px 0 10px; }
 .sr-hero-target { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 148px; padding: 18px 14px; border: 1.5px dashed var(--border-color, rgba(127, 127, 127, 0.55)); border-radius: 22px; background: var(--card-bg, rgba(127, 127, 127, 0.07)); color: inherit; cursor: pointer; text-align: center; touch-action: manipulation; overflow: hidden; position: relative; }
 .sr-hero-target:active { transform: scale(0.99); }
@@ -2349,7 +2354,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                     <span class="recipe-search-count" id="top-search-count" role="status" hidden></span>
                 </div>
                 <div class="hdr-pill">
-                    <button type="button" class="hdr-seg" id="submitRecipeBtn" aria-expanded="false" aria-controls="submitRecipePanel"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>Submit recipe</span></button>
+                    <button type="button" class="hdr-seg" id="submitRecipeBtn" data-anchor-skip aria-expanded="false" aria-controls="submitRecipePanel"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>Submit recipe</span></button>
                     <button type="button" class="hdr-seg" id="topSearchBtn" aria-label="Search recipes, tips and guidelines" aria-expanded="false" aria-controls="topSearchField"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg><span>Search cooking</span></button>
                 </div>
             </div>
@@ -2397,7 +2402,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             <p class="submit-panel-line">Johnny reviews every recipe before it joins the page.</p>
             <div class="sr-hero" id="srPhotoStart">
                 <label class="sr-hero-target" id="srHeroTarget" for="srDishInput">
-                    <svg class="sr-hero-cam" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h6a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                    <svg class="sr-hero-cam" width="40" height="40" viewBox="-1 -1 26 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                     <span class="sr-hero-big">Snap a photo of the dish</span>
                     <span class="sr-hero-small">Take one now, or pick one from your photos</span>
                     <img class="sr-hero-img" id="srHeroImg" alt="Your dish photo" hidden>
@@ -17744,9 +17749,13 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
     /* Submit a recipe (2026-11-26): the Cooking page's own panel —
        the only one; the Home page has no submit panel and links
        here instead. The header's Submit recipe group opens the
-       panel in place under the header — the toggle never moves and
-       the scroll never moves (Δ=0, restored in the same frame if the
-       browser's own anchoring shifts it). Send posts through
+       panel under the header. Amended 2026-12-01 (Johnny's device
+       verdict on the photo build): the old Δ=0 scroll hold made
+       the press feel dead — the panel opened off-screen, below
+       the tab row. Opening now brings the panel to the visitor in
+       the same instant (its top lands just under the pinned
+       header unit), and closing returns the visitor to exactly
+       the scroll position they held when they opened it. Send posts through
        FormSubmit's standard endpoint (the AJAX endpoint silently
        drops file attachments) into a hidden iframe, so the page
        never navigates — the Pantry card's proven route, adapted for
@@ -17818,29 +17827,46 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         var files = []; /* {file, url, kind, up, fits, dur, poster, probe} in the visitor's order */
         var sending = false;
 
-        /* The toggle-anchor rule: opening or closing moves neither
-           the control nor the scroll position. */
-        function keepScroll(y) {
-            requestAnimationFrame(function () {
-                if (window.scrollY !== y) window.scrollTo(0, y);
-            });
+        /* Come-to-the-visitor rule (2026-12-01, Johnny's device
+           verdict): pressing Submit must visibly do something in
+           the same instant — the panel scrolls into view with its
+           top just under the pinned header unit (the site nav's
+           55px plus the head unit, which sticks at top:55px).
+           Closing — by the toggle or the in-panel Close — returns
+           the visitor to exactly the scroll position they held
+           when they opened it, and resets the panel to its simple
+           first step (see the step rule at the photo hero). */
+        var panelReturnY = null;
+        function bringPanelToView() {
+            var unit = document.getElementById('cookHeadUnit');
+            var unitH = unit ? unit.getBoundingClientRect().height : 0;
+            var docTop = panel.getBoundingClientRect().top + window.scrollY;
+            window.scrollTo(0, Math.max(0, Math.round(docTop - 55 - unitH - 10)));
         }
-        toggle.addEventListener('click', function () {
-            var y = window.scrollY;
-            var opening = panel.hidden;
-            panel.hidden = !opening;
-            toggle.setAttribute('aria-expanded', opening ? 'true' : 'false');
-            keepScroll(y);
-        });
-        /* Exit sweep (2026-11-28): the in-panel Close runs the same
-           close path as the toggle — form state untouched, scroll
-           held, focus back on the toggle. */
-        var submitClose = document.getElementById('submitRecipeClose');
-        if (submitClose) submitClose.addEventListener('click', function () {
-            var y = window.scrollY;
+        window.__jboBringPanelToView = bringPanelToView;
+        function openPanel() {
+            panelReturnY = window.scrollY;
+            panel.hidden = false;
+            toggle.setAttribute('aria-expanded', 'true');
+            bringPanelToView();
+        }
+        function closePanel() {
             panel.hidden = true;
             toggle.setAttribute('aria-expanded', 'false');
-            keepScroll(y);
+            if (window.__jboResetSubmitSteps) window.__jboResetSubmitSteps();
+            if (panelReturnY !== null) {
+                window.scrollTo(0, panelReturnY);
+                panelReturnY = null;
+            }
+        }
+        toggle.addEventListener('click', function () {
+            if (panel.hidden) openPanel(); else closePanel();
+        });
+        /* Exit sweep (2026-11-28): the in-panel Close runs the same
+           close path as the toggle — focus back on the toggle. */
+        var submitClose = document.getElementById('submitRecipeClose');
+        if (submitClose) submitClose.addEventListener('click', function () {
+            closePanel();
             toggle.focus();
         });
 
@@ -18769,16 +18795,33 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             }
             dishInput.value = '';
         });
-        window.__jboOpenFullForm = function () {
-            if (fullForm && fullForm.hidden) {
-                fullForm.hidden = false;
-                if (fullDoor) fullDoor.setAttribute('aria-expanded', 'true');
-            }
-        };
+        /* Step rule (2026-12-01, Johnny's device verdict): the
+           panel holds ONE step at a time. The photo start is the
+           whole first step; choosing the door REPLACES it with the
+           full form — the two never stack in one scroll, which is
+           what made the opened panel read as one overwhelming
+           wall — and the same door, its label now naming the way
+           back, returns to the photo start. Closing the panel
+           resets to the photo start, so every open starts simple. */
+        var photoStart = document.getElementById('srPhotoStart');
+        var doorLabel = fullDoor ? fullDoor.querySelector('span') : null;
+        var doorLabelHome = doorLabel ? doorLabel.textContent : '';
+        function showFormStep() {
+            if (fullForm) fullForm.hidden = false;
+            if (photoStart) photoStart.hidden = true;
+            if (fullDoor) fullDoor.setAttribute('aria-expanded', 'true');
+            if (doorLabel) doorLabel.textContent = '← Back to the photo';
+        }
+        function showPhotoStep() {
+            if (fullForm) fullForm.hidden = true;
+            if (photoStart) photoStart.hidden = false;
+            if (fullDoor) fullDoor.setAttribute('aria-expanded', 'false');
+            if (doorLabel) doorLabel.textContent = doorLabelHome;
+        }
+        window.__jboOpenFullForm = showFormStep;
+        window.__jboResetSubmitSteps = showPhotoStep;
         if (fullDoor && fullForm) fullDoor.addEventListener('click', function () {
-            var open = fullForm.hidden;
-            fullForm.hidden = !open;
-            fullDoor.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (fullForm.hidden) showFormStep(); else showPhotoStep();
         });
         if (heroSendBtn) heroSendBtn.addEventListener('click', function () {
             if (!coverPhoto || sending) return;
@@ -20427,7 +20470,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         if (combine) { combine.checked = !!rec.combine; combine.dispatchEvent(new Event('change', { bubbles: true })); }
         if (sendBtn) sendBtn.textContent = 'Save changes';
         if (panel && panel.hidden && toggleBtn) toggleBtn.click();
-        if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (window.__jboBringPanelToView) window.__jboBringPanelToView();
     }
     window.__jboExitEdit = function () {
         window.__jboEditingId = null;
