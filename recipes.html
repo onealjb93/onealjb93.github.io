@@ -2267,7 +2267,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
             <div class="recipe-controls">
                 <div class="recipe-filters" role="group" aria-label="Filter recipes by category">
                     <span class="deck-sort-wrap"><button type="button" class="deck-pill deck-sort-pill" id="deckSortBtn" aria-haspopup="menu" aria-expanded="false"><span class="deck-sort-label">Sort</span><span class="deck-caret" aria-hidden="true">▾</span></button></span>
-                    <button type="button" class="deck-pill deck-filter-pill" id="deckFilterBtn" aria-haspopup="dialog" aria-controls="filterPop"><span class="deck-filter-label">All (104)</span><span class="deck-caret" aria-hidden="true">⌄</span></button>
+                    <button type="button" class="deck-pill deck-filter-pill" id="deckFilterBtn" aria-haspopup="dialog" aria-controls="filterPop"><span class="deck-filter-label">Filter</span><span class="deck-caret" aria-hidden="true">⌄</span></button>
                     <button class="filter-pill" data-filter="chicken">Chicken (9)</button>
                     <button class="filter-pill" data-filter="vegetarian">Vegetarian (57)</button>
                     <button class="filter-pill" data-filter="main">Mains (34)</button>
@@ -21648,6 +21648,9 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
     .deck-bubble-lo-chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .deck-clear-all { align-self: stretch; min-height: 40px; padding: 0.45rem 0.95rem; border: 1px solid var(--border-color); border-radius: 999px; background: transparent; color: var(--text-color); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
     .deck-clear-all:hover { border-color: var(--link-color); color: var(--link-color); }
+    .deck-bubble-count { margin-left: 0.55rem; font-weight: 600; font-size: 0.82rem; color: var(--subtext-color); }
+    .deck-mine-note { cursor: pointer; text-align: center; font-weight: 600; padding-top: 16px; padding-bottom: 16px; }
+    .deck-mine-note:hover { color: var(--link-color); }
     /* Phone: the pair stays as the block's head row; the category chips fold into the Filter */
     @media (max-width: 768px) {
         .recipe-controls .recipe-filters { display: flex; }
@@ -21678,6 +21681,13 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         var sel = {};
         var standoutOn = false;
         var visibleCount = 0;
+        var mineOverride = false;
+        function effView() { return mineOverride ? 'mine' : (window.__jboView ? window.__jboView() : 'all'); }
+        function hasMineRecipes() {
+            if (window.__jboView && window.__jboView() === 'mine') return true;
+            var real = document.querySelector('#viewToggle button[data-view="mine"]');
+            return real ? !real.hidden : false;
+        }
 
         function tagsOf(w) { return (w.getAttribute('data-tags') || '').split(/\s+/).filter(Boolean); }
         function hay(w) {
@@ -21707,6 +21717,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             var n = 0;
             wrappers.forEach(function (w) {
                 var show = (!window.__jboInView || window.__jboInView(w)) && !w.__loHidden;
+                if (mineOverride) show = false;
                 if (show && !catMatch(w)) show = false;
                 if (show && standoutOn && tagsOf(w).indexOf('standout') === -1) show = false;
                 if (show && q && !window.__jboSearchMatch(hay(w), q)) show = false;
@@ -21714,7 +21725,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
                 if (show) n++;
             });
             visibleCount = n;
-            var view = window.__jboView ? window.__jboView() : 'all';
+            var view = effView();
             var vit = document.getElementById('vitamins-section');
             var pan = document.getElementById('pantry-section');
             var day = document.getElementById('dailyMeals');
@@ -21734,6 +21745,8 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             var lEmpty = document.getElementById('leave-out-empty');
             var tipsBlock = document.getElementById('tipSearchResults');
             var tipsShown = !!(tipsBlock && !tipsBlock.hidden);
+            var showMineNote = !q && view === 'mine' && !hasMineRecipes();
+            if (mineNote) mineNote.hidden = !showMineNote;
             if (q) {
                 if (sEmpty && !tipsShown) {
                     sEmpty.hidden = n !== 0;
@@ -21749,13 +21762,13 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
                     if (m) ce.textContent = n + ' recipes' + m[2];
                 }
             } else if (window.__loActive && n === 0) {
-                if (lEmpty) lEmpty.hidden = false;
+                if (lEmpty) lEmpty.hidden = showMineNote;
                 if (rEmpty) rEmpty.hidden = true;
                 if (sEmpty) sEmpty.hidden = true;
             } else {
                 if (lEmpty) lEmpty.hidden = true;
                 if (sEmpty) sEmpty.hidden = true;
-                if (rEmpty) rEmpty.hidden = !(n === 0 && !vitShown && !panShown);
+                if (rEmpty) rEmpty.hidden = !(n === 0 && !vitShown && !panShown && !showMineNote);
             }
             syncDeck();
             syncFace();
@@ -21794,7 +21807,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             return p ? p.textContent.replace(/\s*\(\d+\)\s*$/, '') : f;
         }
         function syncFace() {
-            var view = window.__jboView ? window.__jboView() : 'all';
+            var view = effView();
             var label;
             if (!facetsOn()) {
                 label = view === 'all' ? 'All (' + viewCount() + ')' : collName(view) + ' \u00B7 ' + viewCount();
@@ -21807,7 +21820,8 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
                 var name = parts.length <= 2 ? parts.join(' + ') : parts.length + ' filters';
                 label = name + ' \u00B7 ' + visibleCount;
             }
-            filterLabel.textContent = label;
+            if (mineOverride) label = collName('mine') + ' \u00B7 ' + visibleCount;
+            filterLabel.textContent = 'Filter';
             filterBtn.classList.toggle('on', facetsOn() || view !== 'all');
             filterBtn.setAttribute('aria-label', 'Filter recipes \u2014 currently showing: ' + label);
         }
@@ -21988,13 +22002,17 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             bubbleSeg.addEventListener('click', function (e) {
                 var b = e.target && e.target.closest ? e.target.closest('button[data-view]') : null;
                 if (!b) return;
-                var real = document.querySelector('#viewToggle button[data-view="' + b.getAttribute('data-view') + '"]');
+                var v = b.getAttribute('data-view');
+                if (v === 'mine' && !hasMineRecipes()) { mineOverride = true; queueApply(); return; }
+                mineOverride = false;
+                var real = document.querySelector('#viewToggle button[data-view="' + v + '"]');
                 if (real) real.click();
                 queueApply();
             });
             bubbleBody.querySelector('.deck-clear-all').addEventListener('click', function () {
                 sel = {};
                 standoutOn = false;
+                mineOverride = false;
                 bubbleBody.querySelectorAll('.leave-out-chip[aria-pressed="true"]').forEach(function (c) { c.click(); });
                 if (window.__jboView && window.__jboView() !== 'all') {
                     var allBtn = document.querySelector('#viewToggle button[data-view="all"]');
@@ -22006,15 +22024,11 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         }
         function syncBubble() {
             if (!bubbleBody) return;
-            var view = window.__jboView ? window.__jboView() : 'all';
+            var view = effView();
             bubbleSeg.querySelectorAll('button[data-view]').forEach(function (b) {
                 var v = b.getAttribute('data-view');
                 b.classList.toggle('active', v === view);
                 b.setAttribute('aria-pressed', v === view ? 'true' : 'false');
-                if (v === 'mine') {
-                    var real = document.querySelector('#viewToggle button[data-view="mine"]');
-                    b.hidden = real ? real.hidden : true;
-                }
             });
             bubbleChips.querySelectorAll('.deck-chip').forEach(function (b) {
                 var f = b.getAttribute('data-filter');
@@ -22030,7 +22044,42 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             standoutChip.querySelector('.deck-standout-name').textContent = '\u2605 Standout (' + n + ')';
             standoutChip.classList.toggle('on', standoutOn);
             standoutChip.setAttribute('aria-pressed', standoutOn ? 'true' : 'false');
+            var countEl = document.querySelector('#filterPop .deck-bubble-count');
+            if (countEl) {
+                var c = mineOverride ? visibleCount : (facetsOn() ? visibleCount : viewCount());
+                countEl.textContent = c + (c === 1 ? ' recipe' : ' recipes');
+            }
         }
+
+        /* ---- Bubble head count: the live matching count the pill face
+           used to carry now lives beside the bubble's title ---- */
+        (function () {
+            var pop = document.getElementById('filterPop');
+            var headSpan = pop ? pop.querySelector('.filter-bubble-head span') : null;
+            if (headSpan && !headSpan.querySelector('.deck-bubble-count')) {
+                var cnt = document.createElement('span');
+                cnt.className = 'deck-bubble-count';
+                cnt.setAttribute('aria-live', 'polite');
+                headSpan.appendChild(cnt);
+            }
+        })();
+
+        /* ---- Empty Mine note: when My recipes is selected and the visitor
+           has no recipes of their own, this note is the door into Submit ---- */
+        var mineNote = document.createElement('div');
+        mineNote.id = 'deckMineNote';
+        mineNote.className = 'recipe-empty deck-mine-note';
+        mineNote.textContent = 'Submit a recipe for it to show up here';
+        mineNote.setAttribute('role', 'button');
+        mineNote.setAttribute('tabindex', '0');
+        mineNote.hidden = true;
+        var emptyAnchor = document.getElementById('leave-out-empty') || document.getElementById('recipe-empty');
+        if (emptyAnchor && emptyAnchor.parentNode) emptyAnchor.parentNode.insertBefore(mineNote, emptyAnchor.nextSibling);
+        function openSubmitPanel() { var b = document.getElementById('submitRecipeBtn'); if (b) b.click(); }
+        mineNote.addEventListener('click', openSubmitPanel);
+        mineNote.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSubmitPanel(); }
+        });
 
         buildBubble();
         syncSort();
