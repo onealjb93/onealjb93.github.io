@@ -3236,6 +3236,30 @@
     .vf-count.on { background: color-mix(in srgb, var(--accent-color) 10%, transparent); }
     .vf-count.has-in { color: var(--accent-color); font-weight: 700; }
     .ff-count-bubble { width: min(320px, calc(100% - 16px)); }
+    .ff-person { border-top: 1px solid var(--border-color); margin-top: 0.35rem; padding-top: 0.55rem; display: flex; flex-direction: column; gap: 0.3rem; }
+    .ff-person[hidden] { display: none; }
+    .ff-p-label { font-size: 0.66rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--subtext-color); margin-top: 0.25rem; }
+    .ff-co { display: flex; flex-direction: column; gap: 2px; width: 100%; margin: 0; padding: 5px 6px; background: none; border: 0; border-radius: 10px; cursor: pointer; color: inherit; font: inherit; text-align: left; touch-action: manipulation; }
+    .ff-static { cursor: default; }
+    .ff-static:hover { background: none; }
+    .ff-co:hover { background: var(--hover-bg); }
+    .ff-co-top { display: flex; align-items: baseline; gap: 8px; }
+    .ff-co-name { font-weight: 600; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ff-co-val { margin-left: auto; font-size: 0.8rem; color: var(--subtext-color); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ff-co.in .ff-co-name, .ff-co.in .ff-co-val { color: var(--accent-color); }
+    .ff-co-fill { background: color-mix(in srgb, var(--text-color) 45%, transparent); }
+    .ff-co.in .ff-co-fill { background: var(--accent-color); }
+    .ff-axis { display: flex; justify-content: space-between; border-top: 1px solid var(--border-color); padding-top: 4px; font-size: 0.68rem; color: var(--subtext-color); font-variant-numeric: tabular-nums; }
+    .ff-tr { display: flex; align-items: center; gap: 7px; width: 100%; margin: 0; padding: 6px; background: none; border: 0; border-radius: 10px; cursor: pointer; color: inherit; font: inherit; text-align: left; touch-action: manipulation; }
+    .ff-tr:hover { background: var(--hover-bg); }
+    .ff-tr-d { font-size: 0.74rem; color: var(--subtext-color); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ff-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+    .ff-dot.buy { background: var(--buy); }
+    .ff-dot.sell { background: var(--sell); }
+    .ff-tr-s { font-size: 0.78rem; width: 26px; flex: none; }
+    .ff-tr-n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.85rem; }
+    .ff-tr-cn { color: var(--subtext-color); font-weight: 400; }
+    .ff-tr-a { font-size: 0.78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .ff-count-bubble .gb-win { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--subtext-color); margin-bottom: 4px; }
     .vf-detail { margin-top: 4px; font-size: 0.78rem; line-height: 1.45; color: var(--subtext-color); font-variant-numeric: tabular-nums; }
     .vf-detail[hidden] { display: none; }
@@ -4126,6 +4150,7 @@
                 </div>
                 <div class="ff-cols" id="ffPolList"></div>
                 <button type="button" class="ff-more" id="ffPolMore" hidden></button>
+                <section class="ff-person" id="ffPolPerson" hidden aria-label="The picked politician’s companies and trades"></section>
                 <div class="ff-group-note" id="polWinNote"></div>
             </div>
         </div>
@@ -4175,6 +4200,7 @@
                 </div>
                 <div class="ff-cols" id="ffInsList"></div>
                 <button type="button" class="ff-more" id="ffInsMore" hidden></button>
+                <section class="ff-person" id="ffInsPerson" hidden aria-label="The picked insider’s companies and trades"></section>
                 <div class="ff-group-note" id="insWinNote"></div>
             </div>
         </div>
@@ -16198,6 +16224,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (box) { box.classList.toggle("on", on); box.textContent = on ? "\u2713" : ""; }
                 var dt = r.querySelector(".vf-detail"); if (dt) dt.hidden = !on;
             }
+            ffRenderPerson("pol"); ffRenderPerson("ins");
         }
         function ffPolToggle(mi) {
             var sel;
@@ -16527,6 +16554,193 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         ffWirePanel("pol");
         ffWirePanel("ins");
+        // ---- Per-person view (Phase 2 preview) ----
+        // When exactly one person is picked, the panel grows
+        // their desk beneath the roster: the companies they
+        // are in, ranked by their dollars in each (proportion
+        // bars — the ranking IS the where), and their trades
+        // inside a window axis (the dates are the frame, not
+        // a sentence), with quick views. Every figure is
+        // recomputed from the same raw rows the roster uses.
+        // Company and trade rows are doors: a tap closes the
+        // panel and takes the chart to that stock (and day).
+        var ffPersonState = { pol: { key: null, view: "recent", all: false }, ins: { key: null, view: "recent", all: false } };
+        function ffPickedKey(kind) {
+            if (kind === "pol") return ((polOn || polMode) && polMembersSel && polMembersSel.length === 1) ? polMembersSel[0] : null;
+            return (insOn && insSel && insSel.length === 1) ? insSel[0] : null;
+        }
+        function ffMidR(r) { return r[6] ? (r[5] + r[6]) / 2 : r[5]; }
+        function ffRangeText(r) {
+            function m(v) { return "$" + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+            if (!r[6]) return "Over " + m(r[5] - 1);
+            return m(r[5]) + " \u2013 " + m(r[6]);
+        }
+        function ffNum(v) { return v.toLocaleString("en-US", { maximumFractionDigits: 2 }); }
+        function ffIsoOfDay(n) { return new Date(n * 86400000).toISOString().slice(0, 10); }
+        function ffDateLabel(iso) {
+            var MONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+            var d = new Date(iso + "T00:00:00Z");
+            return d.getUTCDate() + " " + MONS[d.getUTCMonth()] + " " + d.getUTCFullYear();
+        }
+        function ffPersonRows(kind, key) {
+            var out = [];
+            if (kind === "pol") {
+                var fd = window.__polFinderData ? __polFinderData() : null;
+                var rows = (fd && fd.rowsByMember && fd.rowsByMember[key]) || [];
+                rows.forEach(function (r) {
+                    out.push({ tk: r[1], sell: !!r[2], day: ffIsoOfDay(r[7]), v: ffMidR(r), amt: ffRangeText(r) });
+                });
+            } else {
+                if (!insData || !insData.tickers) return out;
+                Object.keys(insData.tickers).forEach(function (tk) {
+                    insData.tickers[tk].forEach(function (r) {
+                        if (r[4] !== key) return;
+                        out.push({ tk: tk, sell: !!r[1], day: insIso(r[0]), v: r[2] * r[3], amt: ffNum(r[2]) + " sh \u00b7 " + ffFmt0(r[2] * r[3]) });
+                    });
+                });
+            }
+            return out;
+        }
+        function ffPersonCompanies(rows) {
+            var agg = {}, order = [];
+            rows.forEach(function (t) {
+                var a = agg[t.tk];
+                if (!a) { a = agg[t.tk] = { tk: t.tk, v: 0, n: 0, last: "" }; order.push(a); }
+                a.v += t.v; a.n++;
+                if (t.day > a.last) a.last = t.day;
+            });
+            order.sort(function (a, b) { return (b.v - a.v) || (b.n - a.n) || (a.tk < b.tk ? -1 : (a.tk > b.tk ? 1 : 0)); });
+            return order;
+        }
+        function ffPersonSortTrades(rows, view) {
+            var out = rows.slice();
+            if (view === "buys") out = out.filter(function (t) { return !t.sell; });
+            if (view === "sells") out = out.filter(function (t) { return t.sell; });
+            function byDayDesc(a, b) { return a.day < b.day ? 1 : (a.day > b.day ? -1 : 0); }
+            function byTk(a, b) { return a.tk < b.tk ? -1 : (a.tk > b.tk ? 1 : 0); }
+            if (view === "biggest") out.sort(function (a, b) { return (b.v - a.v) || byDayDesc(a, b) || byTk(a, b); });
+            else out.sort(function (a, b) { return byDayDesc(a, b) || (b.v - a.v) || byTk(a, b); });
+            return out;
+        }
+        function ffPersonWindow(kind) {
+            if (kind === "pol") {
+                var fd = window.__polFinderData ? __polFinderData() : null;
+                return (fd && fd.winFrom) ? [fd.winFrom, fd.winTo] : null;
+            }
+            return insData ? [insData.windowFrom, insData.asOf] : null;
+        }
+        var ffPersonBusy = false;
+        function ffRenderPerson(kind) {
+            // buildFinder() re-renders the list, whose sync
+            // calls back here — the busy flag keeps that nested
+            // call a no-op; the outer call renders with the
+            // fresh entries once the build returns.
+            if (typeof ffPersonState === "undefined" || ffPersonBusy) return;
+            ffPersonBusy = true;
+            try { ffRenderPersonInner(kind); } finally { ffPersonBusy = false; }
+        }
+        function ffRenderPersonInner(kind) {
+            var sec = document.getElementById(kind === "pol" ? "ffPolPerson" : "ffInsPerson");
+            if (!sec) return;
+            var st = ffPersonState[kind];
+            var key = ffPickedKey(kind);
+            if (key === null || key === undefined) { sec.hidden = true; sec.textContent = ""; st.key = null; return; }
+            var L = ffLists[kind];
+            var entries = (L && L.all) ? L.all : [], e = null;
+            for (var i = 0; i < entries.length; i++) if (entries[i].key === key) { e = entries[i]; break; }
+            if (!e) { sec.hidden = true; return; }
+            if (st.key !== key) { st.key = key; st.view = "recent"; st.all = false; }
+            var rows = ffPersonRows(kind, key);
+            if (!rows.length) { sec.hidden = true; return; }
+            sec.textContent = "";
+            var lab = document.createElement("div");
+            lab.className = "ff-p-label"; lab.textContent = "Companies";
+            sec.appendChild(lab);
+            var cos = ffPersonCompanies(rows);
+            var topV = cos.length ? cos[0].v : 0;
+            cos.forEach(function (c) {
+                // A company is a door only when the chart
+                // covers it — the disclosure universe is wider
+                // than the chart's; an uncovered company keeps
+                // its figures as a plain row, never a dead door.
+                var covered = !!(chartData && chartData.series && chartData.series[c.tk]);
+                var b = document.createElement(covered ? "button" : "div");
+                if (covered) b.type = "button";
+                b.className = "ff-co" + (c.tk === cur.key ? " in" : "") + (covered ? "" : " ff-static");
+                b.setAttribute("data-tk", c.tk);
+                if (covered) b.setAttribute("aria-label", "Chart " + c.tk + " \u2014 " + (ffCompanyName(c.tk)));
+                var top = document.createElement("span"); top.className = "ff-co-top";
+                var nm = document.createElement("span"); nm.className = "ff-co-name";
+                nm.textContent = c.tk + (ffCompanyName(c.tk) !== c.tk ? " \u00b7 " + ffCompanyName(c.tk) : "");
+                var val = document.createElement("span"); val.className = "ff-co-val";
+                val.textContent = ffFmt0(c.v);
+                top.appendChild(nm); top.appendChild(val);
+                var bar = document.createElement("span"); bar.className = "vf-track";
+                var fill = document.createElement("span"); fill.className = "vf-fill ff-co-fill";
+                fill.style.width = (topV > 0 ? Math.max(1.5, c.v / topV * 100) : 0) + "%";
+                bar.appendChild(fill);
+                b.appendChild(top); b.appendChild(bar);
+                if (covered) b.addEventListener("click", function () { setPolFilterOpen(false); goToTrade(c.tk, c.last); });
+                sec.appendChild(b);
+            });
+            var lab2 = document.createElement("div");
+            lab2.className = "ff-p-label"; lab2.textContent = "Trades";
+            sec.appendChild(lab2);
+            var vr = document.createElement("div");
+            vr.className = "ff-viewrow"; vr.setAttribute("role", "group");
+            vr.setAttribute("aria-label", "Order " + e.name + "'s trades");
+            [["recent", "Most recent"], ["biggest", "Biggest"], ["buys", "Buys"], ["sells", "Sells"]].forEach(function (pair) {
+                var chip = document.createElement("button");
+                chip.type = "button";
+                chip.className = "ff-chip" + (st.view === pair[0] ? " on" : "");
+                chip.textContent = pair[1];
+                chip.setAttribute("data-view", pair[0]);
+                chip.addEventListener("click", function () { st.view = pair[0]; st.all = false; ffRenderPerson(kind); });
+                vr.appendChild(chip);
+            });
+            sec.appendChild(vr);
+            var win = ffPersonWindow(kind);
+            if (win) {
+                var ax = document.createElement("div"); ax.className = "ff-axis";
+                var a1 = document.createElement("span"); a1.textContent = ffDateLabel(win[0]);
+                var a2 = document.createElement("span"); a2.textContent = ffDateLabel(win[1]);
+                ax.appendChild(a1); ax.appendChild(a2);
+                sec.appendChild(ax);
+            }
+            var trades = ffPersonSortTrades(rows, st.view);
+            if (!trades.length) sec.appendChild(ffPlain("No " + (st.view === "buys" ? "buys" : "sells") + " in this window."));
+            var show = st.all ? trades : trades.slice(0, 10);
+            show.forEach(function (t) {
+                var covered = !!(chartData && chartData.series && chartData.series[t.tk]);
+                var b = document.createElement(covered ? "button" : "div");
+                if (covered) b.type = "button";
+                b.className = "ff-tr" + (covered ? "" : " ff-static");
+                b.setAttribute("data-tk", t.tk); b.setAttribute("data-day", t.day);
+                if (covered) b.setAttribute("aria-label", ffDateLabel(t.day) + ", " + (t.sell ? "sell" : "buy") + ", " + t.tk + ", " + t.amt);
+                var d = document.createElement("span"); d.className = "ff-tr-d"; d.textContent = ffDateLabel(t.day);
+                var dot = document.createElement("span"); dot.className = "ff-dot " + (t.sell ? "sell" : "buy"); dot.setAttribute("aria-hidden", "true");
+                var sd = document.createElement("span"); sd.className = "ff-tr-s"; sd.textContent = t.sell ? "Sell" : "Buy";
+                var nm = document.createElement("span"); nm.className = "ff-tr-n";
+                var tk = document.createElement("b"); tk.textContent = t.tk;
+                var cn = document.createElement("span"); cn.className = "ff-tr-cn";
+                cn.textContent = ffCompanyName(t.tk) !== t.tk ? " " + ffCompanyName(t.tk) : "";
+                nm.appendChild(tk); nm.appendChild(cn);
+                var amt = document.createElement("span"); amt.className = "ff-tr-a"; amt.textContent = t.amt;
+                b.appendChild(d); b.appendChild(dot); b.appendChild(sd); b.appendChild(nm); b.appendChild(amt);
+                if (covered) b.addEventListener("click", function () { setPolFilterOpen(false); goToTrade(t.tk, t.day); });
+                sec.appendChild(b);
+            });
+            if (!st.all && trades.length > 10) {
+                var more = document.createElement("button");
+                more.type = "button"; more.className = "ff-more ff-p-more";
+                more.textContent = "Show all " + trades.length + " trades";
+                more.addEventListener("click", function () { st.all = true; ffRenderPerson(kind); });
+                sec.appendChild(more);
+            }
+            sec.hidden = false;
+        }
+        document.addEventListener("jbo:chart-key", function () { ffRenderPerson("pol"); ffRenderPerson("ins"); });
+
         ffSyncSortBtns("pol");
         ffSyncSortBtns("ins");
         var ffAllPolEl = document.getElementById("ffAllPol");
@@ -24924,7 +25138,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var d = new Date(iso + "T00:00:00Z");
                 return MON[d.getUTCMonth()] + " " + d.getUTCFullYear();
             };
-            polFinderCache = { src: D, members: members, top: top, winLabel: winFmt(D.windowFrom) + " \u2013 " + winFmt(D.asOf) };
+            polFinderCache = { src: D, members: members, top: top, winLabel: winFmt(D.windowFrom) + " \u2013 " + winFmt(D.asOf), winFrom: D.windowFrom, winTo: D.asOf, rowsByMember: byMember };
             return polFinderCache;
         };
         // The dropdown's ranking: every disclosed name by its
