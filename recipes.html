@@ -2348,6 +2348,20 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 @keyframes liveBorn { from { opacity: .25; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .live-finalize-waiting { opacity: .82; }
 .live-score-count { margin-top: .45rem; font-size: .86rem; color: var(--subtext-color); }
+/* Estimated figures (2026-12-02): a figure scored from a maker's
+   label rather than a USDA entry is flagged in the visible layer,
+   beside the scorecard it belongs to — the caveat that keeps the
+   claim true is never buried. Amber reads as a caution in both
+   themes. */
+.nutrition-estimate { margin: .55rem 0 0; padding: .5rem .65rem; border-left: 3px solid #c8871a;
+    border-radius: 6px; background: color-mix(in srgb, #c8871a 10%, transparent); font-size: .88rem; }
+.live-estimates { margin-top: .6rem; display: flex; flex-direction: column; gap: .45rem; }
+.live-est-row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.live-est-note { font-size: .88rem; color: var(--subtext-color); }
+.live-est-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; }
+.live-est-btn { padding: .5rem .85rem; border-radius: 999px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); background: transparent; color: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.live-est-btn:active { transform: scale(0.96); }
+.live-est-file { display: none; }
 /* The final questions (Johnny, 2026-12-01 21:40): one at a time,
    with the card they belong to; every one skippable in one tap. */
 .live-questions { grid-column: 1 / -1; width: 100%; box-sizing: border-box; margin: .9rem 0 .4rem; padding: .95rem 1rem; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); border-radius: 16px; background: var(--card-bg, rgba(127, 127, 127, 0.05)); }
@@ -2645,7 +2659,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 <button type="button" class="submit-send-btn" id="srSendBtn" disabled>Send recipe</button>
                 <p class="submit-need" id="srNeed" role="status">Add a photo, a link, or a few words to start</p>
             </div>
-            <p class="submit-promise">Your finished recipe comes back lightning fast — scorecard included.</p>
+            <p class="submit-promise">Saved as a draft ✓ — it stays private on this device until you final-submit it.</p>
             </div>
             </div>
             <p class="submit-status" id="srStatus" role="status"></p>
@@ -9640,10 +9654,11 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 var f = p.getAttribute('data-filter');
                 if (!f || f === 'vitamin' || f === 'pantry') return;
                 var label = p.textContent.replace(/\s*\(\d+\)\s*$/, '');
-                var n = recipeArchiveOrder.length;
+                var n = 0;
+                recipeArchiveOrder.forEach(function (w) { if (!window.__jboInView || window.__jboInView(w)) n++; });
                 if (f !== 'all') {
                     n = 0;
-                    recipeArchiveOrder.forEach(function (w) { if ((w.getAttribute('data-tags') || '').split(' ').indexOf(f) !== -1) n++; });
+                    recipeArchiveOrder.forEach(function (w) { if ((!window.__jboInView || window.__jboInView(w)) && (w.getAttribute('data-tags') || '').split(' ').indexOf(f) !== -1) n++; });
                 }
                 p.textContent = label + ' (' + n + ')';
             });
@@ -9668,12 +9683,12 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             if (recipeQuery) { applyRecipeSearch(); return; }
             recipeArchiveOrder.forEach(function (w) {
                 var tags = (w.getAttribute('data-tags') || '').split(' ');
-                w.style.display = (value === 'all' || tags.indexOf(value) !== -1) ? '' : 'none';
+                w.style.display = ((value === 'all' || tags.indexOf(value) !== -1) && (!window.__jboInView || window.__jboInView(w))) ? '' : 'none';
             });
             var vitSec = document.getElementById('vitamins-section');
-            if (vitSec) vitSec.hidden = value !== 'vitamin';
+            if (vitSec) vitSec.hidden = value !== 'vitamin' || (window.__jboView && window.__jboView() === 'mine');
             var panSec = document.getElementById('pantry-section');
-            if (panSec) panSec.hidden = value !== 'pantry';
+            if (panSec) panSec.hidden = value !== 'pantry' || (window.__jboView && window.__jboView() === 'mine');
             if (recipeEmpty) recipeEmpty.hidden = (value === 'vitamin' || value === 'pantry') ? true : recipeVisibleCount() !== 0;
         }
         function recipeName(wrapper) {
@@ -9737,7 +9752,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         function applyRecipeSearch() {
             var n = 0;
             recipeArchiveOrder.forEach(function (w) {
-                var show = window.__jboSearchMatch(wrapperHaystack(w), recipeQuery);
+                var show = (!window.__jboInView || window.__jboInView(w)) && window.__jboSearchMatch(wrapperHaystack(w), recipeQuery);
                 w.style.display = show ? '' : 'none';
                 if (show) n++;
             });
@@ -9748,7 +9763,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             if (recipeEmpty) recipeEmpty.hidden = true;
             if (recipeSearchEmptyEl) recipeSearchEmptyEl.hidden = n !== 0;
             if (recipeSearchCountEl) {
-                recipeSearchCountEl.textContent = n + ' of ' + recipeArchiveOrder.length + ' recipes';
+                recipeSearchCountEl.textContent = n + ' of ' + (window.__jboViewCount ? window.__jboViewCount() : recipeArchiveOrder.length) + ' recipes';
                 recipeSearchCountEl.hidden = false;
             }
         }
@@ -10422,6 +10437,27 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         if (data.notes && data.notes.length) parts.push(data.notes.join(' '));
         return '<p class="nutrition-note">' + esc(parts.join(' ')) + '</p>';
     }
+    /* Estimated figures (2026-12-02): the workup marks a figure it
+       scored from a maker's Nutrition Facts label (no USDA entry
+       exists) in data.estimates — {ingredient, nutrients, basis},
+       the basis written as a full clause naming the ingredient.
+       The flag renders in the visible layer beside the figures it
+       qualifies; a record with no estimates renders exactly as
+       before (this returns ''). */
+    function estimatesHTML(data) {
+        if (!data || !data.estimates || !data.estimates.length) return '';
+        var h = '';
+        data.estimates.forEach(function (e) {
+            if (!e || typeof e !== 'object') return;
+            var what = (e.nutrients && e.nutrients.length) ? e.nutrients.join(', ') : '';
+            var basis = e.basis || '';
+            if (!basis && e.ingredient) basis = e.ingredient + ' is scored from the maker\u2019s label, not a USDA entry.';
+            if (!basis) return;
+            if (e.ingredient && basis.indexOf(e.ingredient) === -1) basis = e.ingredient + ' \u2014 ' + basis;
+            h += '<p class="nutrition-estimate"><strong>Estimated' + (what ? ' \u2014 ' + esc(what) : '') + ':</strong> ' + esc(basis) + '</p>';
+        });
+        return h;
+    }
     function pairsHTML(recipeId, withActions) {
         var data = NUTRI.recipes[dataKey(recipeId)];
         if (!data || !data.pairs || !data.pairs.length) return '';
@@ -10459,7 +10495,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         h += '<p class="nutrition-serving">' + esc(data.servingNote) + '</p>';
         h += '<div class="nutrition-summary">' + summaryHTML(data) + '</div>';
         h += pairsHTML(recipeId, true);
-        h += notesHTML(data) + '</div>';
+        h += notesHTML(data) + estimatesHTML(data) + '</div>';
         return h;
     }
     /* Cook-pane panel: the same panel, scaled to the pane's servings.
@@ -10472,7 +10508,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
     function panelHTMLScaled(recipeId, m) {
         var data = NUTRI.recipes[dataKey(recipeId)];
         if (!data) return '';
-        var scaled = { perServing: {}, servingNote: data.servingNote, omitted: data.omitted, notes: data.notes };
+        var scaled = { perServing: {}, servingNote: data.servingNote, omitted: data.omitted, notes: data.notes, estimates: data.estimates };
         DV_ORDER.forEach(function (num) {
             scaled.perServing[num] = { value: Math.round(data.perServing[num].value * m * 10) / 10 };
         });
@@ -10485,7 +10521,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         }
         h += '<p class="nutrition-serving">' + esc(data.servingNote) + '</p>';
         h += '<div class="nutrition-summary">' + summaryHTML(scaled) + '</div>';
-        h += notesHTML(scaled) + '</div>';
+        h += notesHTML(scaled) + estimatesHTML(scaled) + '</div>';
         return h;
     }
     window.__jboPanePanel = function (recipeId, m) { return panelHTMLScaled(recipeId, m); };
@@ -18075,10 +18111,31 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
            own scroll (wheel or touch) cancels the snap at once,
            and a newer landing supersedes an older one. */
         var landingRun = 0;
+        /* Landed hook (2026-12-02): the build cinema keys its
+           first motion to the landing's completion — the landing
+           is ONE motion, and the reveal's follow is the next one;
+           the two never run at once. A landing completes when its
+           settle loop ends: rested (with its single snap if any),
+           taken over by the visitor's own scroll, superseded by a
+           newer landing, or given up on. Callbacks registered
+           while a landing is in flight drain at its completion;
+           with no landing in flight they run at once. */
+        var landingDone = true, landedCbs = [];
+        window.__jboOnLanded = function (fn) {
+            if (landingDone) { try { fn(); } catch (e) {} return; }
+            landedCbs.push(fn);
+        };
+        function finishLanding(run) {
+            if (run !== landingRun) return;
+            landingDone = true;
+            var cbs = landedCbs; landedCbs = [];
+            cbs.forEach(function (fn) { try { fn(); } catch (e) {} });
+        }
         function landOnce(topFn, gap) {
             var run = ++landingRun;
             var top = topFn();
-            if (top === null) return;
+            if (top === null) { finishLanding(run); return; }
+            landingDone = false;
             var dest = Math.max(0, Math.round(top + window.scrollY - stackStuckBottom() - gap));
             var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
             window.scrollTo({ top: dest, behavior: reduce ? 'auto' : 'smooth' });
@@ -18092,11 +18149,11 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             }
             var lastY = null, still = 0, frames = 0;
             (function settle() {
-                if (cancelled || run !== landingRun) { cleanup(); return; }
+                if (cancelled || run !== landingRun) { cleanup(); finishLanding(run); return; }
                 var y = window.scrollY;
                 if (lastY !== null && Math.abs(y - lastY) <= 0.5) still++; else still = 0;
                 lastY = y;
-                if (++frames > 300) { cleanup(); return; }
+                if (++frames > 300) { cleanup(); finishLanding(run); return; }
                 if (still < 3) { requestAnimationFrame(settle); return; }
                 var t2 = topFn();
                 if (t2 !== null) {
@@ -18110,6 +18167,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                     }
                 }
                 cleanup();
+                finishLanding(run);
             })();
         }
         function bringPanelToView() {
@@ -18999,8 +19057,9 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                        A duplicate/similar finding replaces the plain
                        line with its own one plain line (Johnny's
                        wording rules: told at once, never blocked). */
-                    status.textContent = saved.similarTo ? similarLine(saved.similarTo)
-                        : 'Saved as a draft ✓ — it stays private on this device until you final-submit it.';
+                    /* The privacy line stands in the panel now (Johnny
+                       2026-12-02) — the status never repeats it. */
+                    status.textContent = saved.similarTo ? similarLine(saved.similarTo) : '';
                     showDraftOffer(saved.id);
                 } else {
                     /* The inbox round-trip failed: the card stands as the
@@ -19400,7 +19459,9 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 var mineToken = editingId ? (window.__jboEditingToken || '') : '';
                 if (editingId && !mineToken) { var k = ''; try { k = localStorage.getItem('jbo-recipe-owner') || ''; } catch (e) {} if (k) headers['X-Owner-Key'] = k; }
                 var url = INBOX_API + (editingId ? (mineToken ? '/edit-mine' : '/edit') : '/submit');
+                if (!editingId && window.__jboDeviceKey) { try { rec.deviceKey = window.__jboDeviceKey(); } catch (e) {} }
                 var payload = editingId ? (mineToken ? { id: editingId, token: mineToken, patch: rec } : { id: editingId, patch: rec }) : rec;
+                if (editingId && mineToken === 'device' && window.__jboDeviceKey) { try { payload.deviceKey = window.__jboDeviceKey(); } catch (e) {} }
                 fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(payload) }).then(function (r) { return r.json(); }).then(function (data) {
                     if (!data || (!data.ok && !data.id)) throw new Error('inbox');
                     var saved;
@@ -20461,17 +20522,28 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
+    /* Identity binding (2026-12-01): every submitter call carries
+       the device key, so a bound device is authorized by identity
+       as well as by a record's own token. The key itself never
+       rides a record — the Worker stores only its hash. */
+    function withDevice(body) {
+        if (!body) return body;
+        var dk = '';
+        try { dk = (window.__jboDeviceKey && window.__jboDeviceKey()) || ''; } catch (e) {}
+        if (!dk) return body;
+        return Object.assign({}, body, { deviceKey: dk });
+    }
     function api(path, body) {
         var headers = { 'Content-Type': 'application/json' };
         var k = ownerKey();
         if (k) headers['X-Owner-Key'] = k;
         var opts = { headers: headers };
-        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(body); }
+        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(withDevice(body)); }
         return fetch(API + path, opts).then(function (r) { return r.json(); });
     }
     function apiStatus(path, body) {
         var opts = { headers: { 'Content-Type': 'application/json' } };
-        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(body); }
+        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(withDevice(body)); }
         return fetch(API + path, opts).then(function (r) {
             return r.json().then(function (j) { return { status: r.status, data: j }; });
         });
@@ -20807,6 +20879,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         var arrow = slug.replace(/Recipe$/, 'Arrow');
         w.className = 'recipe-wrapper live-recipe';
         w.setAttribute('data-live-id', rec.id);
+        w.setAttribute('data-vstatus', rec.status || '');
         w.setAttribute('data-tags', card.tags || '');
         var badge = '';
         if (rec.status === 'pending' || rec.status === 'draft') {
@@ -20826,7 +20899,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             '<span class="recipe-card-foot"><span class="recipe-card-tag">' + esc(card.tag || '') + '</span><span class="recipe-card-arrow" id="' + arrow + '">\u25B6</span></span></span></button>' +
             '<div' + contentAttrs + '>' + contentHtml(rec, card, slug) + '</div>';
         if (isOwner() && rec.status === 'pending' && !rec.unsent) w.appendChild(controlsBar(rec));
-        else if ((rec.status === 'pending' || rec.status === 'draft') && !rec.unsent && (rec.editToken || mineToken(rec.id))) w.appendChild(myControlsBar(rec));
+        else if ((rec.status === 'pending' || rec.status === 'draft') && !rec.unsent && (rec.editToken || mineToken(rec.id) || (window.__jboBoundIds && window.__jboBoundIds[rec.id]))) w.appendChild(myControlsBar(rec));
     }
     /* Enter the card into every page system a baked card is in,
        through the page's own hooks (one code path, no copies). */
@@ -20971,7 +21044,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
            token — the IIFE then saves through /edit-mine instead of
            the owner /edit. Another person's record (owner queue) and
            a tokenless device both leave it empty. */
-        window.__jboEditingToken = rec.editToken || mineToken(rec.id) || '';
+        window.__jboEditingToken = rec.editToken || mineToken(rec.id) || ((window.__jboBoundIds && window.__jboBoundIds[rec.id]) ? 'device' : '');
         window.__jboEditingUnenriched = !(rec.card && rec.card.why);
         /* Photo mode: the edit sheet lives in the full-form layer —
            open the door. A worked-up photo card with no typed text
@@ -21105,6 +21178,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
     mine().filter(function (r) { return r.unsent; }).forEach(function (rec) {
         var payload = Object.assign({}, rec);
         delete payload.id; delete payload.unsent; delete payload.status; delete payload.ts;
+        try { payload.deviceKey = window.__jboDeviceKey(); } catch (e) {}
         api('/submit', payload).then(function (data) {
             if (!data.id) return;
             unrender(rec.id);
@@ -21359,6 +21433,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
     var followDest = {};
     var countShown = {};
     var anatomyShown = {};
+    var revealing = {};
     /* instant=true for a reveal row: rows land every few dozen
        milliseconds, and a smooth scroll chases them at a lag the
        visitor can see — the row must land already in view, like a
@@ -21386,6 +21461,59 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         var w = rendered[id];
         var frame = w ? w.querySelector('.live-score-frame') : null;
         if (frame) buildFollow(id, frame);
+    }
+    /* The anatomy rows the cinema holds and reveals, in card
+       order: the section frames, the ingredient rows, the step
+       rows, the notes. The top cluster (cover, title, meta) is
+       NOT among them — it stands from the card's first frame:
+       cover and title first, the rest only as its stage lands. */
+    function buildAnatomyRows(content) {
+        return Array.prototype.slice.call(content.querySelectorAll(
+            '.recipe-section-title, .recipe-list li, .recipe-steps li, .recipe-notes'))
+            .filter(function (el) { return !el.closest('.live-score-frame') && !el.closest('.nutrition-panel'); });
+    }
+    /* The held showing: rows stand in their final layout (nothing
+       jumps when they land) but unrevealed — opacity only — until
+       the stage write that unlocks them. Applied by buildPresent
+       on every presentation of a watched, unrevealed card, so a
+       re-render can never flash the finished anatomy early. */
+    function buildHold(id) {
+        var w = rendered[id];
+        if (!w) return;
+        var content = w.querySelector('.recipe-content');
+        if (!content) return;
+        buildAnatomyRows(content).forEach(function (el) { el.classList.add('build-row'); });
+    }
+    /* The birth write (2026-12-02): extraction is a real stage of
+       the pipeline, and for a link submission it completes INSIDE
+       the submit — the Worker stamps the record `extracted` and
+       the card is born whole — yet the progress object used to
+       stay empty until the workup agent's first leisure-paced
+       write, so the dial sat at 0% over a finished-looking card.
+       The stage is transcribed onto the progress object at birth,
+       through the submitter's own /edit-mine, the moment the
+       read-back shows it: born with anatomy, no stage written
+       yet. The write records the stage's own facts — matched 0,
+       the total the workup is about to map, and the extraction's
+       own timestamp (the Worker's stamp, or the record's birth
+       when the anatomy rode in with the submit itself). It never
+       overwrites a stage the pipeline has already written, and
+       the workup's own stage-1 confirmation still lands over it
+       exactly as before. */
+    function buildBirthStage(id, fresh, tok) {
+        if (!fresh || fresh.unsent || fresh.status !== 'draft') return Promise.resolve(fresh);
+        if (fresh.workup && fresh.workup.stage) return Promise.resolve(fresh);
+        if (fresh.sourceMode === 'photo') return Promise.resolve(fresh);
+        if (!(fresh.links && fresh.links.length)) return Promise.resolve(fresh);
+        if (!buildHasAnatomy(fresh)) return Promise.resolve(fresh);
+        var total = 0;
+        ((fresh.card && fresh.card.groups) || []).forEach(function (g) { total += (g.items || []).length; });
+        var at = (fresh.extracted && fresh.extracted.at) || fresh.ts || Date.now();
+        return apiStatus('/edit-mine', { id: id, token: tok, patch: { workup: { stage: 'extracted', matched: 0, total: total, at: at } } })
+            .then(function (res) {
+                if (res.data && res.data.ok && res.data.recipe) return Object.assign({}, fresh, res.data.recipe);
+                return fresh;
+            }).catch(function () { return fresh; });
     }
     function buildPresent(id) {
         var rec = records[id], w = rendered[id];
@@ -21455,6 +21583,114 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         }
         buildStrip(id);
         buildDial(id, rec, complete);
+        /* The held showing (2026-12-02): while the build is being
+           watched and the recipe reveal has not played, the
+           anatomy stands held — the showing is keyed to the stage
+           writes, never to the data merely being in hand, so the
+           card can never stand complete ahead of its stage. */
+        if (buildWatch[id] && !complete && buildHasAnatomy(rec) && !anatomyShown[id] && !revealing[id]) buildHold(id);
+        buildEstimates(id);
+    }
+    /* --- The label-photo affordance (2026-12-02): the panel
+       names each estimated figure and its basis (estimatesHTML,
+       in the shared panel builders). Here, on the submitter's own
+       card only, each estimate offers its remedy: a photo of the
+       maker's label, one tap, never blocking anything — the photo
+       rides the record (labelPhotos) through the submitter's own
+       /edit-mine, and the workup re-scores from it. --- */
+    function estSave(id, ix, entry) {
+        var rec = records[id];
+        if (!rec) return;
+        var tok = rec.editToken || mineToken(id);
+        if (!tok) return;
+        var ests = (rec.nutrition && rec.nutrition.data && rec.nutrition.data.estimates) || [];
+        var e = ests[ix];
+        if (!e) return;
+        var ing = e.ingredient || '';
+        var photos = (rec.labelPhotos || []).filter(function (p) { return p && p.ingredient !== ing; });
+        if (entry) photos.push(entry);
+        apiStatus('/edit-mine', { id: id, token: tok, patch: { labelPhotos: photos } }).then(function (res) {
+            if (res.data && res.data.ok) {
+                var fresh = res.data.recipe ? Object.assign({}, records[id], res.data.recipe)
+                                            : Object.assign({}, records[id], { labelPhotos: photos });
+                records[id] = fresh;
+                rememberMine(fresh);
+                render(fresh);
+            }
+        }).catch(function () {});
+    }
+    function estPhoto(id, ix, file) {
+        var rec = records[id];
+        if (!rec) return;
+        var ests = (rec.nutrition && rec.nutrition.data && rec.nutrition.data.estimates) || [];
+        var e = ests[ix];
+        if (!e) return;
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+            URL.revokeObjectURL(url);
+            var scale = Math.min(1, 900 / Math.max(img.width || 1, img.height || 1));
+            var c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.width * scale));
+            c.height = Math.max(1, Math.round(img.height * scale));
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            var data = c.toDataURL('image/jpeg', 0.82);
+            if (data.length > 235000) data = c.toDataURL('image/jpeg', 0.55);
+            estSave(id, ix, { ingredient: e.ingredient || '', thumb: data });
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); };
+        img.src = url;
+    }
+    function buildEstimates(id) {
+        var rec = records[id], w = rendered[id];
+        if (!rec || !w) return;
+        var content = w.querySelector('.recipe-content');
+        if (!content) return;
+        var panel = content.querySelector('.nutrition-panel');
+        var ests = (rec.nutrition && rec.nutrition.data && rec.nutrition.data.estimates) || [];
+        var own = (rec.status === 'draft' || rec.status === 'pending') && !!(rec.editToken || mineToken(id));
+        var block = content.querySelector('.live-estimates');
+        if (!panel || !ests.length || !own) { if (block) block.remove(); return; }
+        if (!block) {
+            block = document.createElement('div');
+            block.className = 'live-estimates';
+            block.innerHTML = '<div class="live-est-rows"></div>'
+                + '<input type="file" accept="image/*" class="live-est-file" aria-label="Add a photo of the label">';
+            panel.parentNode.insertBefore(block, panel.nextSibling);
+            var fileEl = block.querySelector('.live-est-file');
+            block.addEventListener('click', function (ev) {
+                var t = ev.target;
+                var add = t && t.closest ? t.closest('[data-est-add]') : null;
+                var rem = t && t.closest ? t.closest('[data-est-remove]') : null;
+                if (add) { block.__jboFor = parseInt(add.getAttribute('data-est-add'), 10); fileEl.click(); }
+                if (rem) estSave(id, parseInt(rem.getAttribute('data-est-remove'), 10), null);
+            });
+            fileEl.addEventListener('change', function () {
+                var f = fileEl.files && fileEl.files[0];
+                var ix = block.__jboFor;
+                fileEl.value = '';
+                if (f && ix !== undefined && ix !== null) estPhoto(id, ix, f);
+            });
+        } else if (block.parentNode !== panel.parentNode || block.previousSibling !== panel) {
+            panel.parentNode.insertBefore(block, panel.nextSibling);
+        }
+        var photos = rec.labelPhotos || [];
+        var html = '';
+        ests.forEach(function (e, i) {
+            var ing = (e && e.ingredient) || 'An ingredient';
+            var got = null;
+            photos.forEach(function (p) { if (p && p.ingredient === ing) got = p; });
+            html += '<div class="live-est-row">'
+                + (got
+                    ? '<img class="live-est-thumb" src="' + got.thumb + '" alt="Your label photo for ' + esc(ing) + '">'
+                      + '<span class="live-est-note">Label photo saved for ' + esc(ing) + ' \u2014 the scorecard gets re-scored from it.</span>'
+                      + '<button type="button" class="live-est-btn" data-est-remove="' + i + '">Remove</button>'
+                    : '<span class="live-est-note">' + esc(ing) + ' was scored from the maker\u2019s label.</span>'
+                      + '<button type="button" class="live-est-btn" data-est-add="' + i + '">Add a photo of the label \u2014 for a firmer number</button>')
+                + '</div>';
+        });
+        var rowsEl = block.querySelector('.live-est-rows');
+        if (rowsEl && rowsEl.__jboHtml !== html) { rowsEl.__jboHtml = html; rowsEl.innerHTML = html; }
     }
     function buildReveal(id, kind, done) {
         var w = rendered[id];
@@ -21464,18 +21700,30 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         if (!content) { finish(); return; }
         var rows = [];
         if (kind === 'anatomy') {
-            rows = Array.prototype.slice.call(content.querySelectorAll(
-                '.recipe-topcluster, .recipe-section-title, .recipe-list li, .recipe-steps li, .recipe-notes'))
-                .filter(function (el) { return !el.closest('.live-score-frame') && !el.closest('.nutrition-panel'); });
+            rows = buildAnatomyRows(content);
         } else {
             var panel = content.querySelector('.nutrition-panel');
             if (panel) rows = Array.prototype.slice.call(panel.children);
         }
-        if (!rows.length) { finish(); return; }
-        if (BUILD_REDUCED) { finish(); return; }
+        if (!rows.length) { if (kind === 'anatomy') anatomyShown[id] = true; finish(); return; }
+        if (BUILD_REDUCED) {
+            /* No motion to play: the showing is instant, the hold
+               lifts with it, and the words may name the next stage. */
+            if (kind === 'anatomy') {
+                rows.forEach(function (el) { el.classList.remove('build-row'); });
+                anatomyShown[id] = true;
+            }
+            finish(); return;
+        }
+        revealing[id] = true;
         rows.forEach(function (el) { el.classList.add('build-row'); });
         void content.offsetWidth;
-        var step = rows.length > 24 ? 25 : 50;
+        /* A build the pipeline finished before the showing caught
+           up still plays through in order — compressed, never
+           skipped: the rows land faster, none are jumped over. */
+        var wkNow = (records[id] || {}).workup;
+        var behind = kind === 'anatomy' && wkNow && (wkNow.stage === 'matching' || wkNow.stage === 'done');
+        var step = behind ? 16 : (rows.length > 24 ? 25 : 50);
         rows.forEach(function (el, i) {
             setTimeout(function () {
                 el.classList.add('in');
@@ -21487,6 +21735,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         });
         setTimeout(function () {
             rows.forEach(function (el) { el.classList.remove('build-row', 'in'); });
+            delete revealing[id];
             /* The recipe has landed; the waiting place is now the
                scorecard frame — glide to it and stay with it. */
             if (kind === 'anatomy') { anatomyShown[id] = true; buildFollowFrame(id); }
@@ -21495,6 +21744,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         /* Safety: a reveal never leaves a row hidden. */
         setTimeout(function () {
             rows.forEach(function (el) { el.classList.remove('build-row', 'in'); });
+            delete revealing[id];
         }, 4000);
     }
     function buildStop(id, release) {
@@ -21504,6 +21754,11 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         delete followDest[id];
         delete countShown[id];
         delete anatomyShown[id];
+        delete revealing[id];
+        /* A stopped watch never leaves a row held: whatever the
+           showing had not reached yet simply stands on the card. */
+        var heldW = rendered[id];
+        if (heldW) heldW.querySelectorAll('.build-row').forEach(function (el) { el.classList.remove('build-row', 'in'); });
         if (release) {
             var w = rendered[id];
             var fin = w ? w.querySelector('.live-finalize') : null;
@@ -21535,8 +21790,15 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         apiStatus('/mine', { id: id, token: tok }).then(function (res) {
             if (!buildWatch[id]) return;
             if (!(res.data && res.data.ok && res.data.recipe)) return;
+            var got = Object.assign({}, records[id] || {}, res.data.recipe);
+            /* The birth write rides the first read that shows the
+               stage complete at birth (link extraction, confirmed
+               by the read-back itself); the tick then settles on
+               the record as written — dial and showing alike move
+               from real writes only. */
+            return buildBirthStage(id, got, tok).then(function (fresh) {
+            if (!buildWatch[id]) return;
             var cur = records[id] || {};
-            var fresh = Object.assign({}, cur, res.data.recipe);
             if (fresh.status === 'approved') {
                 render(fresh);
                 rememberMine(fresh);
@@ -21551,15 +21813,24 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             }
             var a0 = buildHasAnatomy(cur), n0 = buildHasNutrition(cur);
             var a1 = buildHasAnatomy(fresh), n1 = buildHasNutrition(fresh);
-            if (a1 === a0 && n1 === n0 && fresh.status === cur.status
-                && buildWorkupSig(fresh) === buildWorkupSig(cur)) { buildPresent(id); return; }
-            records[id] = fresh;
-            rememberMine(fresh);
-            render(fresh);
+            var changed = !(a1 === a0 && n1 === n0 && fresh.status === cur.status
+                && buildWorkupSig(fresh) === buildWorkupSig(cur));
+            if (changed) {
+                records[id] = fresh;
+                rememberMine(fresh);
+                render(fresh);
+            }
             buildPresent(id);
+            /* The showing is unlocked by the conjunction — anatomy
+               in hand AND a stage write landed — whichever arrives
+               second. A card born whole waits for its stage; a
+               stage that lands on a thin card waits for its card.
+               The nutrition reveal still keys to the nutrition
+               itself landing. */
             var chain = [];
-            if (a1 && !a0) chain.push('anatomy');
+            if (a1 && fresh.workup && fresh.workup.stage && !anatomyShown[id] && !revealing[id]) chain.push('anatomy');
             if (n1 && !n0) chain.push('nutrition');
+            if (!chain.length) return;
             (function next() {
                 var k = chain.shift();
                 if (!k) {
@@ -21570,8 +21841,24 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                     buildPresent(id);
                     return;
                 }
+                if (k === 'anatomy' && window.__jboOnLanded) {
+                    /* The landing is ONE motion and the reveal is
+                       the next one: the showing waits for the view
+                       to arrive, keyed to the landing's own
+                       completion — never a guessed delay, and the
+                       dial has already moved on the real write.
+                       If the reveal was claimed meanwhile, the
+                       chain simply passes through. */
+                    window.__jboOnLanded(function () {
+                        if (!buildWatch[id]) return;
+                        if (anatomyShown[id] || revealing[id]) { next(); return; }
+                        buildReveal(id, k, next);
+                    });
+                    return;
+                }
                 buildReveal(id, k, next);
             })();
+            });
         }).catch(function () {});
     }
     function watchBuild(rec, fresh) {
@@ -21593,14 +21880,14 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             w.classList.add('live-born');
             setTimeout(function () { w.classList.remove('live-born'); }, 750);
         }
-        /* Born whole (the backend extracts inside the submit): the
-           anatomy is already here at birth, so its settle-in reveal
-           is keyed to the born payload itself. */
-        if (fresh && buildHasAnatomy(rec) && !buildHasNutrition(rec)) {
-            var bornId = rec.id;
-            setTimeout(function () { if (buildWatch[bornId]) buildReveal(bornId, 'anatomy'); }, 90);
-        }
         buildWatch[rec.id].timer = setInterval(function () { buildTick(rec.id); }, 2000);
+        /* The first read runs NOW, not at the first interval: it
+           lands the birth write within the first seconds and the
+           stage-keyed showing follows from there. (The reveal is
+           keyed to the stage writes — never to the born payload
+           itself: a card born whole stands held, cover and title
+           only, until its extraction stage is written.) */
+        buildTick(rec.id);
         /* A stalled workup informs but never traps: after twenty
            minutes the polling rests and Final submit is released
            under its plain name; the pending workup still lands. */
@@ -21630,6 +21917,9 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
        what was given. With several recipes, the pass walks them one
        at a time. */
     var qState = {}, qQueue = [], qActive = null;
+    var NAME_LS = 'jbo-my-name-v1';
+    function lastByline() { try { return localStorage.getItem(NAME_LS) || ''; } catch (e) { return ''; } }
+    function rememberByline(n) { if (n) { try { localStorage.setItem(NAME_LS, n); } catch (e) {} } }
     function qStart(id) {
         if (qState[id] || !records[id]) return;
         if ((records[id].status || 'draft') !== 'draft') return;
@@ -21667,6 +21957,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
     }
     function qSave(id, patch) {
         var rec = records[id];
+        if (patch && patch.name) rememberByline(patch.name);
         var tok = rec ? (rec.editToken || mineToken(id)) : null;
         if (!rec || !tok) { qAdvance(id); return; }
         apiStatus('/edit-mine', { id: id, token: tok, patch: patch }).then(function (res) {
@@ -21717,7 +22008,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 + '<button type="button" class="live-q-btn" data-q="skip">Skip</button></div>';
         } else {
             var conf = {
-                1: ['Your name', 'Your name \u2014 it appears with your recipe', rec.name || ''],
+                1: ['Your name', 'Your name \u2014 it appears with your recipe', rec.name || lastByline()],
                 2: ['A note', 'Anything Johnny should know', rec.note || ''],
                 3: ['What do you like about this one?', 'The bark, the sauce, how easy it was\u2026', '']
             }[st.step];
@@ -21799,6 +22090,64 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             maybeResolve(rec);
         }).catch(function () { maybeResolve(rec); });
     });
+    /* Identity sync (2026-12-01): the union of this device's local
+       records and everything stamped to its bound identity. Bound
+       records arrive with no token — the device path authorizes
+       them; their local copies are freshness shadows, refreshed
+       here and pruned when the server no longer lists them (a
+       record deleted on another device disappears here too). */
+    var boundIds = {};
+    window.__jboBoundIds = boundIds;
+    function mineKeyOf() {
+        try { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ''; } catch (e) { return ''; }
+    }
+    function claimedMap() { try { return JSON.parse(localStorage.getItem('jbo-claimed-v1') || '{}') || {}; } catch (e) { return {}; } }
+    function markClaimed(id) {
+        try {
+            var m = claimedMap(); m[id] = 1;
+            localStorage.setItem('jbo-claimed-v1', JSON.stringify(m));
+        } catch (e) {}
+    }
+    function identitySync() {
+        var dk = mineKeyOf();
+        if (!dk) return;
+        /* Records born before device keys existed join the identity
+           by their own token, once. */
+        var claimed = claimedMap();
+        mine().forEach(function (rec) {
+            if (rec && rec.id && rec.token && !claimed[rec.id] && rec.status !== 'approved') {
+                markClaimed(rec.id);
+                api('/claim', { id: rec.id, token: rec.token, deviceKey: dk }).catch(function () {});
+            }
+        });
+        api('/mine-list', { deviceKey: dk }).then(function (data) {
+            if (!data || !data.ok || !Array.isArray(data.recipes)) return;
+            var listed = {};
+            data.recipes.forEach(function (rec) {
+                listed[rec.id] = true;
+                boundIds[rec.id] = true;
+                var local = mine().filter(function (r) { return r.id === rec.id; })[0];
+                if (local) {
+                    if (!local.token) rememberMine(Object.assign({}, local, rec, { token: local.token }));
+                    render(rec);
+                    maybeResolve(rec);
+                    watchBuild(rec);
+                } else {
+                    rememberMine(rec);
+                    render(rec);
+                    maybeResolve(rec);
+                    watchBuild(rec);
+                }
+            });
+            mine().forEach(function (r) {
+                if (r && r.id && !r.token && !listed[r.id]) forgetMine(r.id);
+            });
+            document.dispatchEvent(new Event('jbo-identity'));
+        }).catch(function () {});
+    }
+    window.__jboIdentitySync = identitySync;
+    identitySync();
+
     api('/approved').then(function (data) {
         (data.recipes || []).forEach(function (rec) {
             if (rendered[rec.id]) { render(Object.assign({}, records[rec.id], rec, { status: 'approved' })); forgetMine(rec.id); }
@@ -21818,6 +22167,384 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             openFromHash();
         }).catch(function () {});
     }
+})();
+</script>
+<style>
+    /* ---- Identity binding + recipe views (2026-12-01) ----
+       The view toggle is the site's segmented control (the frame
+       toggle's metrics, verbatim); the door is the owner bar's slim
+       row; the sheets ride the shared glass-scrim + glass-bubble. */
+    .view-toggle-row { display: flex; align-items: center; margin: 0 0 0.55rem; }
+    .view-toggle { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border-color); border-radius: 999px; background: var(--badge-bg); }
+    .view-toggle button { border: 0; background: transparent; color: var(--subtext-color); font: inherit; font-size: 0.8rem; font-weight: 600; line-height: 1.2; padding: 0.32rem 0.8rem; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+    .view-toggle button.active { background: var(--link-color); color: #fff; }
+    .view-toggle button[hidden] { display: none; }
+    @media (pointer: coarse) { .view-toggle button { padding: 0.6rem 0.85rem; } }
+    .bind-door { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: 16px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.45)); background: var(--card-bg, rgba(127, 127, 127, 0.08)); font-size: 0.92rem; }
+    .bind-door-btn { margin-left: auto; cursor: pointer; border: 1px solid var(--border-color); background: transparent; color: var(--link-color); border-radius: 999px; padding: 0.34rem 0.85rem; font: inherit; font-size: 0.82rem; font-weight: 700; white-space: nowrap; }
+    .bind-door-x { cursor: pointer; border: 0; background: transparent; color: var(--subtext-color); font-size: 1.05rem; line-height: 1; padding: 4px 6px; }
+    .bind-scrim { position: fixed; inset: 0; z-index: 1300; display: flex; align-items: center; justify-content: center; padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px)); }
+    .bind-sheet { width: min(480px, 100%); max-height: min(86dvh, 760px); overflow-y: auto; padding: 1.1rem 1.15rem 1.15rem; box-sizing: border-box; }
+    .bind-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-weight: 700; font-size: 1rem; margin-bottom: 0.4rem; }
+    .bind-sheet-x { cursor: pointer; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); border-radius: 999px; width: 30px; height: 30px; font-size: 1rem; line-height: 1; padding: 0; flex: none; }
+    .bind-sheet-line { font-size: 0.92rem; line-height: 1.55; color: var(--text-color); margin: 0.2rem 0 0.9rem; }
+    .bind-block { margin-top: 1rem; }
+    .bind-label { display: block; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--subtext-color); margin-bottom: 0.45rem; }
+    .bind-email-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .bind-email-row input { flex: 1 1 200px; min-width: 0; font: inherit; font-size: 16px; padding: 0.55rem 0.8rem; border-radius: 999px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); }
+    .bind-main { cursor: pointer; border: 0; background: var(--link-color); color: #fff; border-radius: 999px; padding: 0.55rem 1.05rem; font: inherit; font-size: 0.88rem; font-weight: 700; white-space: nowrap; }
+    .bind-ghost { cursor: pointer; border: 1px solid var(--border-color); background: transparent; color: var(--text-color); border-radius: 999px; padding: 0.55rem 1.05rem; font: inherit; font-size: 0.88rem; font-weight: 600; white-space: nowrap; }
+    .bind-note { font-size: 0.82rem; line-height: 1.45; color: var(--subtext-color); margin: 0.5rem 0 0; }
+    .bind-note:empty { display: none; }
+    .bind-qr { display: flex; justify-content: center; padding: 0.4rem 0 0.1rem; }
+    .bind-qr img { width: 196px; height: 196px; border-radius: 12px; background: #fff; padding: 8px; box-sizing: border-box; }
+    .bind-sheet-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 1.15rem; }
+</style>
+<script>
+/* The device key (2026-12-01): a random secret this device keeps in
+   localStorage — the submitter's half of cross-device identity. The
+   Worker only ever sees it inside request bodies and stores only
+   its SHA-256 hash; it is never a record field and never leaves
+   this device except to the recipe inbox itself. Defined before
+   every consumer; the panel and the live module call it lazily. */
+window.__jboDeviceKey = function () {
+    var LS = 'jbo-device-key-v1';
+    try {
+        var k = localStorage.getItem(LS);
+        if (k && k.length >= 16) return k;
+        var bytes = new Uint8Array(32);
+        if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+        else for (var i = 0; i < 32; i++) bytes[i] = Math.floor(Math.random() * 256);
+        k = Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        localStorage.setItem(LS, k);
+        return k;
+    } catch (e) { return ''; }
+};
+</script>
+<script>
+/* QR code generation, on-device: qrcode-generator 1.4.4 (MIT, Kazuhiko Arase — https://github.com/kazuhikoarase/qrcode-generator). Vendored so a binding code never touches a third-party QR service. */
+/**
+ * Minified by jsDelivr using Terser v5.37.0.
+ * Original file: /npm/qrcode-generator@1.4.4/qrcode.js
+ *
+ * Do NOT use SRI with dynamically generated files! More information: https://www.jsdelivr.com/using-sri-with-dynamic-files
+ */
+var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],f={},c=function(t,r){o=function(t){for(var r=new Array(t),e=0;e<t;e+=1){r[e]=new Array(t);for(var n=0;n<t;n+=1)r[e][n]=null}return r}(i=4*e+17),l(0,0),l(i-7,0),l(0,i-7),s(),h(),d(t,r),e>=7&&v(t),null==a&&(a=p(e,n,u)),w(a,r)},l=function(t,r){for(var e=-1;e<=7;e+=1)if(!(t+e<=-1||i<=t+e))for(var n=-1;n<=7;n+=1)r+n<=-1||i<=r+n||(o[t+e][r+n]=0<=e&&e<=6&&(0==n||6==n)||0<=n&&n<=6&&(0==e||6==e)||2<=e&&e<=4&&2<=n&&n<=4)},h=function(){for(var t=8;t<i-8;t+=1)null==o[t][6]&&(o[t][6]=t%2==0);for(var r=8;r<i-8;r+=1)null==o[6][r]&&(o[6][r]=r%2==0)},s=function(){for(var t=B.getPatternPosition(e),r=0;r<t.length;r+=1)for(var n=0;n<t.length;n+=1){var i=t[r],a=t[n];if(null==o[i][a])for(var u=-2;u<=2;u+=1)for(var f=-2;f<=2;f+=1)o[i+u][a+f]=-2==u||2==u||-2==f||2==f||0==u&&0==f}},v=function(t){for(var r=B.getBCHTypeNumber(e),n=0;n<18;n+=1){var a=!t&&1==(r>>n&1);o[Math.floor(n/3)][n%3+i-8-3]=a}for(n=0;n<18;n+=1){a=!t&&1==(r>>n&1);o[n%3+i-8-3][Math.floor(n/3)]=a}},d=function(t,r){for(var e=n<<3|r,a=B.getBCHTypeInfo(e),u=0;u<15;u+=1){var f=!t&&1==(a>>u&1);u<6?o[u][8]=f:u<8?o[u+1][8]=f:o[i-15+u][8]=f}for(u=0;u<15;u+=1){f=!t&&1==(a>>u&1);u<8?o[8][i-u-1]=f:u<9?o[8][15-u-1+1]=f:o[8][15-u-1]=f}o[i-8][8]=!t},w=function(t,r){for(var e=-1,n=i-1,a=7,u=0,f=B.getMaskFunction(r),c=i-1;c>0;c-=2)for(6==c&&(c-=1);;){for(var g=0;g<2;g+=1)if(null==o[n][c-g]){var l=!1;u<t.length&&(l=1==(t[u]>>>a&1)),f(n,c-g)&&(l=!l),o[n][c-g]=l,-1==(a-=1)&&(u+=1,a=7)}if((n+=e)<0||i<=n){n-=e,e=-e;break}}},p=function(t,r,e){for(var n=A.getRSBlocks(t,r),o=b(),i=0;i<e.length;i+=1){var a=e[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var u=0;for(i=0;i<n.length;i+=1)u+=n[i].dataCount;if(o.getLengthInBits()>8*u)throw"code length overflow. ("+o.getLengthInBits()+">"+8*u+")";for(o.getLengthInBits()+4<=8*u&&o.put(0,4);o.getLengthInBits()%8!=0;)o.putBit(!1);for(;!(o.getLengthInBits()>=8*u||(o.put(236,8),o.getLengthInBits()>=8*u));)o.put(17,8);return function(t,r){for(var e=0,n=0,o=0,i=new Array(r.length),a=new Array(r.length),u=0;u<r.length;u+=1){var f=r[u].dataCount,c=r[u].totalCount-f;n=Math.max(n,f),o=Math.max(o,c),i[u]=new Array(f);for(var g=0;g<i[u].length;g+=1)i[u][g]=255&t.getBuffer()[g+e];e+=f;var l=B.getErrorCorrectPolynomial(c),h=k(i[u],l.getLength()-1).mod(l);for(a[u]=new Array(l.getLength()-1),g=0;g<a[u].length;g+=1){var s=g+h.getLength()-a[u].length;a[u][g]=s>=0?h.getAt(s):0}}var v=0;for(g=0;g<r.length;g+=1)v+=r[g].totalCount;var d=new Array(v),w=0;for(g=0;g<n;g+=1)for(u=0;u<r.length;u+=1)g<i[u].length&&(d[w]=i[u][g],w+=1);for(g=0;g<o;g+=1)for(u=0;u<r.length;u+=1)g<a[u].length&&(d[w]=a[u][g],w+=1);return d}(o,n)};f.addData=function(t,r){var e=null;switch(r=r||"Byte"){case"Numeric":e=M(t);break;case"Alphanumeric":e=x(t);break;case"Byte":e=m(t);break;case"Kanji":e=L(t);break;default:throw"mode:"+r}u.push(e),a=null},f.isDark=function(t,r){if(t<0||i<=t||r<0||i<=r)throw t+","+r;return o[t][r]},f.getModuleCount=function(){return i},f.make=function(){if(e<1){for(var t=1;t<40;t++){for(var r=A.getRSBlocks(t,n),o=b(),i=0;i<u.length;i++){var a=u[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var g=0;for(i=0;i<r.length;i++)g+=r[i].dataCount;if(o.getLengthInBits()<=8*g)break}e=t}c(!1,function(){for(var t=0,r=0,e=0;e<8;e+=1){c(!0,e);var n=B.getLostPoint(f);(0==e||t>n)&&(t=n,r=e)}return r}())},f.createTableTag=function(t,r){t=t||2;var e="";e+='<table style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: "+(r=void 0===r?4*t:r)+"px;",e+='">',e+="<tbody>";for(var n=0;n<f.getModuleCount();n+=1){e+="<tr>";for(var o=0;o<f.getModuleCount();o+=1)e+='<td style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: 0px;",e+=" width: "+t+"px;",e+=" height: "+t+"px;",e+=" background-color: ",e+=f.isDark(n,o)?"#000000":"#ffffff",e+=";",e+='"/>';e+="</tr>"}return e+="</tbody>",e+="</table>"},f.createSvgTag=function(t,r,e,n){var o={};"object"==typeof arguments[0]&&(t=(o=arguments[0]).cellSize,r=o.margin,e=o.alt,n=o.title),t=t||2,r=void 0===r?4*t:r,(e="string"==typeof e?{text:e}:e||{}).text=e.text||null,e.id=e.text?e.id||"qrcode-description":null,(n="string"==typeof n?{text:n}:n||{}).text=n.text||null,n.id=n.text?n.id||"qrcode-title":null;var i,a,u,c,g=f.getModuleCount()*t+2*r,l="";for(c="l"+t+",0 0,"+t+" -"+t+",0 0,-"+t+"z ",l+='<svg version="1.1" xmlns="http://www.w3.org/2000/svg"',l+=o.scalable?"":' width="'+g+'px" height="'+g+'px"',l+=' viewBox="0 0 '+g+" "+g+'" ',l+=' preserveAspectRatio="xMinYMin meet"',l+=n.text||e.text?' role="img" aria-labelledby="'+y([n.id,e.id].join(" ").trim())+'"':"",l+=">",l+=n.text?'<title id="'+y(n.id)+'">'+y(n.text)+"</title>":"",l+=e.text?'<description id="'+y(e.id)+'">'+y(e.text)+"</description>":"",l+='<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>',l+='<path d="',a=0;a<f.getModuleCount();a+=1)for(u=a*t+r,i=0;i<f.getModuleCount();i+=1)f.isDark(a,i)&&(l+="M"+(i*t+r)+","+u+c);return l+='" stroke="transparent" fill="black"/>',l+="</svg>"},f.createDataURL=function(t,r){t=t||2,r=void 0===r?4*t:r;var e=f.getModuleCount()*t+2*r,n=r,o=e-r;return I(e,e,(function(r,e){if(n<=r&&r<o&&n<=e&&e<o){var i=Math.floor((r-n)/t),a=Math.floor((e-n)/t);return f.isDark(a,i)?0:1}return 1}))},f.createImgTag=function(t,r,e){t=t||2,r=void 0===r?4*t:r;var n=f.getModuleCount()*t+2*r,o="";return o+="<img",o+=' src="',o+=f.createDataURL(t,r),o+='"',o+=' width="',o+=n,o+='"',o+=' height="',o+=n,o+='"',e&&(o+=' alt="',o+=y(e),o+='"'),o+="/>"};var y=function(t){for(var r="",e=0;e<t.length;e+=1){var n=t.charAt(e);switch(n){case"<":r+="&lt;";break;case">":r+="&gt;";break;case"&":r+="&amp;";break;case'"':r+="&quot;";break;default:r+=n}}return r};return f.createASCII=function(t,r){if((t=t||1)<2)return function(t){t=void 0===t?2:t;var r,e,n,o,i,a=1*f.getModuleCount()+2*t,u=t,c=a-t,g={"██":"█","█ ":"▀"," █":"▄","  ":" "},l={"██":"▀","█ ":"▀"," █":" ","  ":" "},h="";for(r=0;r<a;r+=2){for(n=Math.floor((r-u)/1),o=Math.floor((r+1-u)/1),e=0;e<a;e+=1)i="█",u<=e&&e<c&&u<=r&&r<c&&f.isDark(n,Math.floor((e-u)/1))&&(i=" "),u<=e&&e<c&&u<=r+1&&r+1<c&&f.isDark(o,Math.floor((e-u)/1))?i+=" ":i+="█",h+=t<1&&r+1>=c?l[i]:g[i];h+="\n"}return a%2&&t>0?h.substring(0,h.length-a-1)+Array(a+1).join("▀"):h.substring(0,h.length-1)}(r);t-=1,r=void 0===r?2*t:r;var e,n,o,i,a=f.getModuleCount()*t+2*r,u=r,c=a-r,g=Array(t+1).join("██"),l=Array(t+1).join("  "),h="",s="";for(e=0;e<a;e+=1){for(o=Math.floor((e-u)/t),s="",n=0;n<a;n+=1)i=1,u<=n&&n<c&&u<=e&&e<c&&f.isDark(o,Math.floor((n-u)/t))&&(i=0),s+=i?g:l;for(o=0;o<t;o+=1)h+=s+"\n"}return h.substring(0,h.length-1)},f.renderTo2dContext=function(t,r){r=r||2;for(var e=f.getModuleCount(),n=0;n<e;n++)for(var o=0;o<e;o++)t.fillStyle=f.isDark(n,o)?"black":"white",t.fillRect(n*r,o*r,r,r)},f};t.stringToBytes=(t.stringToBytesFuncs={default:function(t){for(var r=[],e=0;e<t.length;e+=1){var n=t.charCodeAt(e);r.push(255&n)}return r}}).default,t.createStringToBytes=function(t,r){var e=function(){for(var e=S(t),n=function(){var t=e.read();if(-1==t)throw"eof";return t},o=0,i={};;){var a=e.read();if(-1==a)break;var u=n(),f=n()<<8|n();i[String.fromCharCode(a<<8|u)]=f,o+=1}if(o!=r)throw o+" != "+r;return i}(),n="?".charCodeAt(0);return function(t){for(var r=[],o=0;o<t.length;o+=1){var i=t.charCodeAt(o);if(i<128)r.push(i);else{var a=e[t.charAt(o)];"number"==typeof a?(255&a)==a?r.push(a):(r.push(a>>>8),r.push(255&a)):r.push(n)}}return r}};var r,e,n,o,i,a=1,u=2,f=4,c=8,g={L:1,M:0,Q:3,H:2},l=0,h=1,s=2,v=3,d=4,w=5,p=6,y=7,B=(r=[[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],[6,26,50,74],[6,30,54,78],[6,30,56,82],[6,30,58,86],[6,34,62,90],[6,28,50,72,94],[6,26,50,74,98],[6,30,54,78,102],[6,28,54,80,106],[6,32,58,84,110],[6,30,58,86,114],[6,34,62,90,118],[6,26,50,74,98,122],[6,30,54,78,102,126],[6,26,52,78,104,130],[6,30,56,82,108,134],[6,34,60,86,112,138],[6,30,58,86,114,142],[6,34,62,90,118,146],[6,30,54,78,102,126,150],[6,24,50,76,102,128,154],[6,28,54,80,106,132,158],[6,32,58,84,110,136,162],[6,26,54,82,110,138,166],[6,30,58,86,114,142,170]],e=1335,n=7973,i=function(t){for(var r=0;0!=t;)r+=1,t>>>=1;return r},(o={}).getBCHTypeInfo=function(t){for(var r=t<<10;i(r)-i(e)>=0;)r^=e<<i(r)-i(e);return 21522^(t<<10|r)},o.getBCHTypeNumber=function(t){for(var r=t<<12;i(r)-i(n)>=0;)r^=n<<i(r)-i(n);return t<<12|r},o.getPatternPosition=function(t){return r[t-1]},o.getMaskFunction=function(t){switch(t){case l:return function(t,r){return(t+r)%2==0};case h:return function(t,r){return t%2==0};case s:return function(t,r){return r%3==0};case v:return function(t,r){return(t+r)%3==0};case d:return function(t,r){return(Math.floor(t/2)+Math.floor(r/3))%2==0};case w:return function(t,r){return t*r%2+t*r%3==0};case p:return function(t,r){return(t*r%2+t*r%3)%2==0};case y:return function(t,r){return(t*r%3+(t+r)%2)%2==0};default:throw"bad maskPattern:"+t}},o.getErrorCorrectPolynomial=function(t){for(var r=k([1],0),e=0;e<t;e+=1)r=r.multiply(k([1,C.gexp(e)],0));return r},o.getLengthInBits=function(t,r){if(1<=r&&r<10)switch(t){case a:return 10;case u:return 9;case f:case c:return 8;default:throw"mode:"+t}else if(r<27)switch(t){case a:return 12;case u:return 11;case f:return 16;case c:return 10;default:throw"mode:"+t}else{if(!(r<41))throw"type:"+r;switch(t){case a:return 14;case u:return 13;case f:return 16;case c:return 12;default:throw"mode:"+t}}},o.getLostPoint=function(t){for(var r=t.getModuleCount(),e=0,n=0;n<r;n+=1)for(var o=0;o<r;o+=1){for(var i=0,a=t.isDark(n,o),u=-1;u<=1;u+=1)if(!(n+u<0||r<=n+u))for(var f=-1;f<=1;f+=1)o+f<0||r<=o+f||0==u&&0==f||a==t.isDark(n+u,o+f)&&(i+=1);i>5&&(e+=3+i-5)}for(n=0;n<r-1;n+=1)for(o=0;o<r-1;o+=1){var c=0;t.isDark(n,o)&&(c+=1),t.isDark(n+1,o)&&(c+=1),t.isDark(n,o+1)&&(c+=1),t.isDark(n+1,o+1)&&(c+=1),0!=c&&4!=c||(e+=3)}for(n=0;n<r;n+=1)for(o=0;o<r-6;o+=1)t.isDark(n,o)&&!t.isDark(n,o+1)&&t.isDark(n,o+2)&&t.isDark(n,o+3)&&t.isDark(n,o+4)&&!t.isDark(n,o+5)&&t.isDark(n,o+6)&&(e+=40);for(o=0;o<r;o+=1)for(n=0;n<r-6;n+=1)t.isDark(n,o)&&!t.isDark(n+1,o)&&t.isDark(n+2,o)&&t.isDark(n+3,o)&&t.isDark(n+4,o)&&!t.isDark(n+5,o)&&t.isDark(n+6,o)&&(e+=40);var g=0;for(o=0;o<r;o+=1)for(n=0;n<r;n+=1)t.isDark(n,o)&&(g+=1);return e+=Math.abs(100*g/r/r-50)/5*10},o),C=function(){for(var t=new Array(256),r=new Array(256),e=0;e<8;e+=1)t[e]=1<<e;for(e=8;e<256;e+=1)t[e]=t[e-4]^t[e-5]^t[e-6]^t[e-8];for(e=0;e<255;e+=1)r[t[e]]=e;var n={glog:function(t){if(t<1)throw"glog("+t+")";return r[t]},gexp:function(r){for(;r<0;)r+=255;for(;r>=256;)r-=255;return t[r]}};return n}();function k(t,r){if(void 0===t.length)throw t.length+"/"+r;var e=function(){for(var e=0;e<t.length&&0==t[e];)e+=1;for(var n=new Array(t.length-e+r),o=0;o<t.length-e;o+=1)n[o]=t[o+e];return n}(),n={getAt:function(t){return e[t]},getLength:function(){return e.length},multiply:function(t){for(var r=new Array(n.getLength()+t.getLength()-1),e=0;e<n.getLength();e+=1)for(var o=0;o<t.getLength();o+=1)r[e+o]^=C.gexp(C.glog(n.getAt(e))+C.glog(t.getAt(o)));return k(r,0)},mod:function(t){if(n.getLength()-t.getLength()<0)return n;for(var r=C.glog(n.getAt(0))-C.glog(t.getAt(0)),e=new Array(n.getLength()),o=0;o<n.getLength();o+=1)e[o]=n.getAt(o);for(o=0;o<t.getLength();o+=1)e[o]^=C.gexp(C.glog(t.getAt(o))+r);return k(e,0).mod(t)}};return n}var A=function(){var t=[[1,26,19],[1,26,16],[1,26,13],[1,26,9],[1,44,34],[1,44,28],[1,44,22],[1,44,16],[1,70,55],[1,70,44],[2,35,17],[2,35,13],[1,100,80],[2,50,32],[2,50,24],[4,25,9],[1,134,108],[2,67,43],[2,33,15,2,34,16],[2,33,11,2,34,12],[2,86,68],[4,43,27],[4,43,19],[4,43,15],[2,98,78],[4,49,31],[2,32,14,4,33,15],[4,39,13,1,40,14],[2,121,97],[2,60,38,2,61,39],[4,40,18,2,41,19],[4,40,14,2,41,15],[2,146,116],[3,58,36,2,59,37],[4,36,16,4,37,17],[4,36,12,4,37,13],[2,86,68,2,87,69],[4,69,43,1,70,44],[6,43,19,2,44,20],[6,43,15,2,44,16],[4,101,81],[1,80,50,4,81,51],[4,50,22,4,51,23],[3,36,12,8,37,13],[2,116,92,2,117,93],[6,58,36,2,59,37],[4,46,20,6,47,21],[7,42,14,4,43,15],[4,133,107],[8,59,37,1,60,38],[8,44,20,4,45,21],[12,33,11,4,34,12],[3,145,115,1,146,116],[4,64,40,5,65,41],[11,36,16,5,37,17],[11,36,12,5,37,13],[5,109,87,1,110,88],[5,65,41,5,66,42],[5,54,24,7,55,25],[11,36,12,7,37,13],[5,122,98,1,123,99],[7,73,45,3,74,46],[15,43,19,2,44,20],[3,45,15,13,46,16],[1,135,107,5,136,108],[10,74,46,1,75,47],[1,50,22,15,51,23],[2,42,14,17,43,15],[5,150,120,1,151,121],[9,69,43,4,70,44],[17,50,22,1,51,23],[2,42,14,19,43,15],[3,141,113,4,142,114],[3,70,44,11,71,45],[17,47,21,4,48,22],[9,39,13,16,40,14],[3,135,107,5,136,108],[3,67,41,13,68,42],[15,54,24,5,55,25],[15,43,15,10,44,16],[4,144,116,4,145,117],[17,68,42],[17,50,22,6,51,23],[19,46,16,6,47,17],[2,139,111,7,140,112],[17,74,46],[7,54,24,16,55,25],[34,37,13],[4,151,121,5,152,122],[4,75,47,14,76,48],[11,54,24,14,55,25],[16,45,15,14,46,16],[6,147,117,4,148,118],[6,73,45,14,74,46],[11,54,24,16,55,25],[30,46,16,2,47,17],[8,132,106,4,133,107],[8,75,47,13,76,48],[7,54,24,22,55,25],[22,45,15,13,46,16],[10,142,114,2,143,115],[19,74,46,4,75,47],[28,50,22,6,51,23],[33,46,16,4,47,17],[8,152,122,4,153,123],[22,73,45,3,74,46],[8,53,23,26,54,24],[12,45,15,28,46,16],[3,147,117,10,148,118],[3,73,45,23,74,46],[4,54,24,31,55,25],[11,45,15,31,46,16],[7,146,116,7,147,117],[21,73,45,7,74,46],[1,53,23,37,54,24],[19,45,15,26,46,16],[5,145,115,10,146,116],[19,75,47,10,76,48],[15,54,24,25,55,25],[23,45,15,25,46,16],[13,145,115,3,146,116],[2,74,46,29,75,47],[42,54,24,1,55,25],[23,45,15,28,46,16],[17,145,115],[10,74,46,23,75,47],[10,54,24,35,55,25],[19,45,15,35,46,16],[17,145,115,1,146,116],[14,74,46,21,75,47],[29,54,24,19,55,25],[11,45,15,46,46,16],[13,145,115,6,146,116],[14,74,46,23,75,47],[44,54,24,7,55,25],[59,46,16,1,47,17],[12,151,121,7,152,122],[12,75,47,26,76,48],[39,54,24,14,55,25],[22,45,15,41,46,16],[6,151,121,14,152,122],[6,75,47,34,76,48],[46,54,24,10,55,25],[2,45,15,64,46,16],[17,152,122,4,153,123],[29,74,46,14,75,47],[49,54,24,10,55,25],[24,45,15,46,46,16],[4,152,122,18,153,123],[13,74,46,32,75,47],[48,54,24,14,55,25],[42,45,15,32,46,16],[20,147,117,4,148,118],[40,75,47,7,76,48],[43,54,24,22,55,25],[10,45,15,67,46,16],[19,148,118,6,149,119],[18,75,47,31,76,48],[34,54,24,34,55,25],[20,45,15,61,46,16]],r=function(t,r){var e={};return e.totalCount=t,e.dataCount=r,e},e={};return e.getRSBlocks=function(e,n){var o=function(r,e){switch(e){case g.L:return t[4*(r-1)+0];case g.M:return t[4*(r-1)+1];case g.Q:return t[4*(r-1)+2];case g.H:return t[4*(r-1)+3];default:return}}(e,n);if(void 0===o)throw"bad rs block @ typeNumber:"+e+"/errorCorrectionLevel:"+n;for(var i=o.length/3,a=[],u=0;u<i;u+=1)for(var f=o[3*u+0],c=o[3*u+1],l=o[3*u+2],h=0;h<f;h+=1)a.push(r(c,l));return a},e}(),b=function(){var t=[],r=0,e={getBuffer:function(){return t},getAt:function(r){var e=Math.floor(r/8);return 1==(t[e]>>>7-r%8&1)},put:function(t,r){for(var n=0;n<r;n+=1)e.putBit(1==(t>>>r-n-1&1))},getLengthInBits:function(){return r},putBit:function(e){var n=Math.floor(r/8);t.length<=n&&t.push(0),e&&(t[n]|=128>>>r%8),r+=1}};return e},M=function(t){var r=a,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+2<r.length;)t.put(o(r.substring(n,n+3)),10),n+=3;n<r.length&&(r.length-n==1?t.put(o(r.substring(n,n+1)),4):r.length-n==2&&t.put(o(r.substring(n,n+2)),7))}},o=function(t){for(var r=0,e=0;e<t.length;e+=1)r=10*r+i(t.charAt(e));return r},i=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);throw"illegal char :"+t};return n},x=function(t){var r=u,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+1<r.length;)t.put(45*o(r.charAt(n))+o(r.charAt(n+1)),11),n+=2;n<r.length&&t.put(o(r.charAt(n)),6)}},o=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);if("A"<=t&&t<="Z")return t.charCodeAt(0)-"A".charCodeAt(0)+10;switch(t){case" ":return 36;case"$":return 37;case"%":return 38;case"*":return 39;case"+":return 40;case"-":return 41;case".":return 42;case"/":return 43;case":":return 44;default:throw"illegal char :"+t}};return n},m=function(r){var e=f,n=t.stringToBytes(r),o={getMode:function(){return e},getLength:function(t){return n.length},write:function(t){for(var r=0;r<n.length;r+=1)t.put(n[r],8)}};return o},L=function(r){var e=c,n=t.stringToBytesFuncs.SJIS;if(!n)throw"sjis not supported.";!function(){var t=n("友");if(2!=t.length||38726!=(t[0]<<8|t[1]))throw"sjis not supported."}();var o=n(r),i={getMode:function(){return e},getLength:function(t){return~~(o.length/2)},write:function(t){for(var r=o,e=0;e+1<r.length;){var n=(255&r[e])<<8|255&r[e+1];if(33088<=n&&n<=40956)n-=33088;else{if(!(57408<=n&&n<=60351))throw"illegal char at "+(e+1)+"/"+n;n-=49472}n=192*(n>>>8&255)+(255&n),t.put(n,13),e+=2}if(e<r.length)throw"illegal char at "+(e+1)}};return i},D=function(){var t=[],r={writeByte:function(r){t.push(255&r)},writeShort:function(t){r.writeByte(t),r.writeByte(t>>>8)},writeBytes:function(t,e,n){e=e||0,n=n||t.length;for(var o=0;o<n;o+=1)r.writeByte(t[o+e])},writeString:function(t){for(var e=0;e<t.length;e+=1)r.writeByte(t.charCodeAt(e))},toByteArray:function(){return t},toString:function(){var r="";r+="[";for(var e=0;e<t.length;e+=1)e>0&&(r+=","),r+=t[e];return r+="]"}};return r},S=function(t){var r=t,e=0,n=0,o=0,i={read:function(){for(;o<8;){if(e>=r.length){if(0==o)return-1;throw"unexpected end of file./"+o}var t=r.charAt(e);if(e+=1,"="==t)return o=0,-1;t.match(/^\s$/)||(n=n<<6|a(t.charCodeAt(0)),o+=6)}var i=n>>>o-8&255;return o-=8,i}},a=function(t){if(65<=t&&t<=90)return t-65;if(97<=t&&t<=122)return t-97+26;if(48<=t&&t<=57)return t-48+52;if(43==t)return 62;if(47==t)return 63;throw"c:"+t};return i},I=function(t,r,e){for(var n=function(t,r){var e=t,n=r,o=new Array(t*r),i={setPixel:function(t,r,n){o[r*e+t]=n},write:function(t){t.writeString("GIF87a"),t.writeShort(e),t.writeShort(n),t.writeByte(128),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(255),t.writeByte(255),t.writeByte(255),t.writeString(","),t.writeShort(0),t.writeShort(0),t.writeShort(e),t.writeShort(n),t.writeByte(0);var r=a(2);t.writeByte(2);for(var o=0;r.length-o>255;)t.writeByte(255),t.writeBytes(r,o,255),o+=255;t.writeByte(r.length-o),t.writeBytes(r,o,r.length-o),t.writeByte(0),t.writeString(";")}},a=function(t){for(var r=1<<t,e=1+(1<<t),n=t+1,i=u(),a=0;a<r;a+=1)i.add(String.fromCharCode(a));i.add(String.fromCharCode(r)),i.add(String.fromCharCode(e));var f,c,g,l=D(),h=(f=l,c=0,g=0,{write:function(t,r){if(t>>>r!=0)throw"length over";for(;c+r>=8;)f.writeByte(255&(t<<c|g)),r-=8-c,t>>>=8-c,g=0,c=0;g|=t<<c,c+=r},flush:function(){c>0&&f.writeByte(g)}});h.write(r,n);var s=0,v=String.fromCharCode(o[s]);for(s+=1;s<o.length;){var d=String.fromCharCode(o[s]);s+=1,i.contains(v+d)?v+=d:(h.write(i.indexOf(v),n),i.size()<4095&&(i.size()==1<<n&&(n+=1),i.add(v+d)),v=d)}return h.write(i.indexOf(v),n),h.write(e,n),h.flush(),l.toByteArray()},u=function(){var t={},r=0,e={add:function(n){if(e.contains(n))throw"dup key:"+n;t[n]=r,r+=1},size:function(){return r},indexOf:function(r){return t[r]},contains:function(r){return void 0!==t[r]}};return e};return i}(t,r),o=0;o<r;o+=1)for(var i=0;i<t;i+=1)n.setPixel(i,o,e(i,o));var a=D();n.write(a);for(var u=function(){var t=0,r=0,e=0,n="",o={},i=function(t){n+=String.fromCharCode(a(63&t))},a=function(t){if(t<0);else{if(t<26)return 65+t;if(t<52)return t-26+97;if(t<62)return t-52+48;if(62==t)return 43;if(63==t)return 47}throw"n:"+t};return o.writeByte=function(n){for(t=t<<8|255&n,r+=8,e+=1;r>=6;)i(t>>>r-6),r-=6},o.flush=function(){if(r>0&&(i(t<<6-r),t=0,r=0),e%3!=0)for(var o=3-e%3,a=0;a<o;a+=1)n+="="},o.toString=function(){return n},o}(),f=a.toByteArray(),c=0;c<f.length;c+=1)u.writeByte(f[c]);return u.flush(),"data:image/gif;base64,"+u};return t}();qrcode.stringToBytesFuncs["UTF-8"]=function(t){return function(t){for(var r=[],e=0;e<t.length;e++){var n=t.charCodeAt(e);n<128?r.push(n):n<2048?r.push(192|n>>6,128|63&n):n<55296||n>=57344?r.push(224|n>>12,128|n>>6&63,128|63&n):(e++,n=65536+((1023&n)<<10|1023&t.charCodeAt(e)),r.push(240|n>>18,128|n>>12&63,128|n>>6&63,128|63&n))}return r}(t)},function(t){"function"==typeof define&&define.amd?define([],t):"object"==typeof exports&&(module.exports=t())}((function(){return qrcode}));
+//# sourceMappingURL=/sm/26b4b0d0b1e283d6b3ec9857ac597d7a60c76ac17be1ef4c965f03086de426bb.map
+</script>
+<script>
+/* Identity + views (2026-12-01, Johnny's rulings): a submitter's
+   recipes are theirs on every device — binding by email link AND
+   QR, offered once, gently, never required — and the Recipes grid
+   gains ONE view control in its header: Johnny's (the official
+   collection) · All (Johnny's + every approved community recipe) ·
+   Mine (this device's own, any status — only when the device holds
+   submissions). The category Filter keeps its own job inside the
+   active view, and its counts follow the view. */
+(function () {
+    'use strict';
+    var API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var MINE_LS = 'jbo-my-recipes-v1';
+    var DISMISS_LS = 'jbo-bind-dismissed-v1';
+    var state = { devices: 0, bound: false, ready: false, mineIds: {} };
+    var view = 'johnnys';
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function api(path, body) {
+        var opts = { headers: { 'Content-Type': 'application/json' } };
+        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(body); }
+        return fetch(API + path, opts).then(function (r) {
+            return r.json().then(function (j) { return { status: r.status, data: j }; }).catch(function () { return { status: r.status, data: {} }; });
+        });
+    }
+    function deviceKey() { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ''; }
+
+    /* ---------- whose card is this? ---------- */
+    function localMineIds() {
+        var ids = {};
+        try {
+            (JSON.parse(localStorage.getItem(MINE_LS) || '[]') || []).forEach(function (r) { if (r && r.id) ids[r.id] = true; });
+        } catch (e) {}
+        return ids;
+    }
+    function refreshMineIds() {
+        var ids = localMineIds();
+        if (window.__jboBoundIds) Object.keys(window.__jboBoundIds).forEach(function (id) { ids[id] = true; });
+        state.mineIds = ids;
+        return ids;
+    }
+    function classify(w) {
+        /* The open card is never filed away mid-look: a card the
+           visitor has expanded — above all the one they just
+           submitted and are watching build — stays in view in
+           every view; the filing governs the browsing grid, and
+           resumes the moment the card is closed. */
+        if (w.classList && w.classList.contains('expanded')) return { johnnys: true, all: true, mine: true };
+        if (!w.classList || !w.classList.contains('live-recipe')) return { johnnys: true, all: true, mine: false };
+        var id = w.getAttribute('data-live-id');
+        var st = w.getAttribute('data-vstatus') || '';
+        return { johnnys: false, all: st === 'approved', mine: !!(id && state.mineIds[id]) };
+    }
+    window.__jboView = function () { return view; };
+    window.__jboInView = function (w) { return !!classify(w)[view]; };
+    window.__jboViewCount = function () {
+        var n = 0;
+        document.querySelectorAll('.recipe-wrapper').forEach(function (w) { if (classify(w)[view]) n++; });
+        return n;
+    };
+
+    /* ---------- the view control ---------- */
+    var viewBar = null, mineBtn = null;
+    function recount() {
+        document.querySelectorAll('.recipe-filters .filter-pill, #filterPopPills .filter-pill').forEach(function (p) {
+            var f = p.getAttribute('data-filter');
+            if (!f || f === 'vitamin' || f === 'pantry') return;
+            var label = p.textContent.replace(/\s*\(\d+\)\s*$/, '');
+            var n = 0;
+            document.querySelectorAll('.recipe-wrapper').forEach(function (w) {
+                if (!window.__jboInView(w)) return;
+                if (f === 'all' || (w.getAttribute('data-tags') || '').split(' ').indexOf(f) !== -1) n++;
+            });
+            p.textContent = label + ' (' + n + ')';
+        });
+        document.dispatchEvent(new Event('lo-refresh'));
+    }
+    function reapply() {
+        var active = document.querySelector('.recipe-filters .filter-pill.active');
+        if (active) active.click();
+    }
+    function buildViewControl() {
+        if (viewBar || document.getElementById('viewToggle')) return;
+        var controls = document.querySelector('.recipe-controls');
+        if (!controls || !controls.parentNode) return;
+        viewBar = document.createElement('div');
+        viewBar.className = 'view-toggle-row';
+        viewBar.innerHTML = '<div class="view-toggle" id="viewToggle" role="group" aria-label="Choose whose recipes to show">'
+            + '<button type="button" data-view="johnnys" class="active" aria-pressed="true">Johnny\u2019s</button>'
+            + '<button type="button" data-view="all" aria-pressed="false">All</button>'
+            + '<button type="button" data-view="mine" aria-pressed="false" hidden>Mine</button></div>';
+        controls.parentNode.insertBefore(viewBar, controls);
+        mineBtn = viewBar.querySelector('[data-view="mine"]');
+        viewBar.addEventListener('click', function (e) {
+            var b = e.target && e.target.closest ? e.target.closest('button[data-view]') : null;
+            if (b) setView(b.getAttribute('data-view'));
+        });
+    }
+    function setView(v) {
+        refreshMineIds();
+        if (v === 'mine' && !Object.keys(state.mineIds).length) v = 'johnnys';
+        view = v;
+        if (viewBar) viewBar.querySelectorAll('button[data-view]').forEach(function (b) {
+            var on = b.getAttribute('data-view') === v;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        recount();
+        reapply();
+    }
+    function syncViewControl() {
+        buildViewControl();
+        refreshMineIds();
+        var hasMine = Object.keys(state.mineIds).length > 0;
+        if (mineBtn) mineBtn.hidden = !hasMine;
+        if (!hasMine && view === 'mine') setView('johnnys');
+    }
+
+    /* ---------- identity state ---------- */
+    function refreshIdentity() {
+        var dk = deviceKey();
+        if (!dk) { state.ready = true; syncDoor(); syncViewControl(); return; }
+        api('/device', { deviceKey: dk }).then(function (res) {
+            if (res.data && res.data.ok) { state.devices = res.data.devices || 0; state.bound = !!res.data.bound; }
+            return api('/mine-list', { deviceKey: dk });
+        }).then(function (res) {
+            if (res && res.data && res.data.ok) {
+                state.devices = res.data.devices || state.devices;
+                state.bound = !!res.data.bound;
+                if (window.__jboBoundIds) (res.data.recipes || []).forEach(function (r) { window.__jboBoundIds[r.id] = true; });
+            }
+        }).catch(function () {}).then(function () {
+            state.ready = true;
+            refreshMineIds();
+            syncDoor();
+            syncViewControl();
+        });
+    }
+    document.addEventListener('jbo-identity', function () {
+        refreshMineIds();
+        refreshIdentity();
+    });
+
+    /* ---------- the door: one gentle offer ---------- */
+    var doorBar = null;
+    function dismissed() { try { return !!localStorage.getItem(DISMISS_LS); } catch (e) { return false; } }
+    function syncDoor() {
+        var show = state.ready && !state.bound && !dismissed() && Object.keys(state.mineIds).length > 0;
+        if (!show) { if (doorBar) { doorBar.remove(); doorBar = null; } return; }
+        if (doorBar) return;
+        var grid = document.getElementById('recipe-grid');
+        if (!grid || !grid.parentNode) return;
+        doorBar = document.createElement('div');
+        doorBar.className = 'bind-door';
+        doorBar.innerHTML = '<span class="bind-door-text">Your recipes live on this device.</span>'
+            + '<button type="button" class="bind-door-btn">Your recipes, on all your devices</button>'
+            + '<button type="button" class="bind-door-x" aria-label="Not now">&times;</button>';
+        grid.parentNode.insertBefore(doorBar, grid);
+        doorBar.querySelector('.bind-door-btn').addEventListener('click', openSheet);
+        doorBar.querySelector('.bind-door-x').addEventListener('click', function () {
+            try { localStorage.setItem(DISMISS_LS, '1'); } catch (e) {}
+            syncDoor();
+        });
+    }
+
+    /* ---------- the binding sheet (email link + QR) ---------- */
+    var sheet = null;
+    function openSheet() {
+        if (sheet) { sheet.hidden = false; sheet.style.display = ''; mintQr(); return; }
+        sheet = document.createElement('div');
+        sheet.className = 'glass-scrim bind-scrim';
+        sheet.innerHTML = '<div class="bind-sheet glass-bubble" role="dialog" aria-modal="true" aria-label="Your recipes, on all your devices">'
+            + '<div class="bind-sheet-head"><span>Your recipes, on all your devices</span><button type="button" class="bind-sheet-x" aria-label="Close">&times;</button></div>'
+            + '<p class="bind-sheet-line">Recipes you submit are kept on this device. Link another device and they will be there too \u2014 same recipes, yours to open and edit from either place. No account, no password.</p>'
+            + '<div class="bind-block"><label class="bind-label" for="bindEmail">Email me a link</label>'
+            + '<div class="bind-email-row"><input type="email" id="bindEmail" placeholder="you@example.com" autocomplete="email"><button type="button" class="bind-main" id="bindSend">Send the link</button></div>'
+            + '<p class="bind-note" id="bindEmailNote" role="status"></p></div>'
+            + '<div class="bind-block"><span class="bind-label">Or scan with the other device</span>'
+            + '<div class="bind-qr" id="bindQr"></div>'
+            + '<p class="bind-note">Point the other device\u2019s camera at the code, then tap Link this device there. The code works once, for about 15 minutes.</p></div>'
+            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" id="bindDone">Not now</button></div>'
+            + '</div>';
+        document.body.appendChild(sheet);
+        var savedOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        function close() {
+            sheet.hidden = true;
+            sheet.style.display = 'none';
+            document.body.style.overflow = savedOverflow;
+            /* A code left on a closed sheet dies with it. */
+            api('/bind-revoke', { deviceKey: deviceKey() }).catch(function () {});
+            document.removeEventListener('keydown', onKey, true);
+        }
+        function onKey(e) { if (e.key === 'Escape') close(); }
+        document.addEventListener('keydown', onKey, true);
+        sheet.addEventListener('click', function (e) { if (e.target === sheet) close(); });
+        sheet.querySelector('.bind-sheet-x').addEventListener('click', close);
+        sheet.querySelector('#bindDone').addEventListener('click', close);
+        sheet.querySelector('#bindSend').addEventListener('click', function () {
+            var input = sheet.querySelector('#bindEmail');
+            var note = sheet.querySelector('#bindEmailNote');
+            var email = input ? input.value.trim() : '';
+            if (!email) { note.textContent = 'Type your email first.'; return; }
+            note.textContent = 'Sending\u2026';
+            api('/bind-email', { deviceKey: deviceKey(), email: email }).then(function (res) {
+                if (res.data && res.data.ok) note.textContent = 'Link sent \u2014 open the email on the other device and tap the button there.';
+                else note.textContent = (res.data && res.data.error) || 'The email could not be sent \u2014 the code below works instead.';
+            }).catch(function () { note.textContent = 'The email could not be sent \u2014 the code below works instead.'; });
+        });
+        mintQr();
+    }
+    function mintQr() {
+        if (!sheet) return;
+        api('/bind-code', { deviceKey: deviceKey() }).then(function (res) {
+            if (!(res.data && res.data.ok && res.data.code) || !sheet) return;
+            var link = 'https://johnny-oneal.com/recipes.html#bind=' + res.data.code;
+            var box = sheet.querySelector('#bindQr');
+            if (!box) return;
+            try {
+                var qr = qrcode(0, 'M');
+                qr.addData(link);
+                qr.make();
+                box.innerHTML = '<img alt="A code to scan with your other device" src="' + qr.createDataURL(6, 12) + '">';
+            } catch (e) {
+                box.innerHTML = '<p class="bind-note">' + esc(link) + '</p>';
+            }
+        }).catch(function () {});
+    }
+
+    /* ---------- the landing: a link arrives on a new device ---------- */
+    function bindLanding() {
+        var m = (window.location.hash || '').match(/bind=([0-9a-f]{32,})/i);
+        if (!m) return;
+        var code = m[1];
+        /* The code is a credential — out of the address bar at once. */
+        try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+        var scrim = document.createElement('div');
+        scrim.className = 'glass-scrim bind-scrim';
+        scrim.innerHTML = '<div class="bind-sheet glass-bubble" role="dialog" aria-modal="true" aria-label="Link this device">'
+            + '<div class="bind-sheet-head"><span>Link this device?</span></div>'
+            + '<p class="bind-sheet-line">This link joins this device to recipes submitted from another of your devices. Your recipes \u2014 drafts, pending, all of them \u2014 will show here, yours to open and edit. Nothing is shared with anyone else.</p>'
+            + '<p class="bind-note" id="bindConfirmNote" role="status"></p>'
+            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" id="bindNo">Not now</button>'
+            + '<button type="button" class="bind-main" id="bindYes">Link this device</button></div></div>';
+        document.body.appendChild(scrim);
+        var savedOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        function close() {
+            scrim.remove();
+            document.body.style.overflow = savedOverflow;
+            document.removeEventListener('keydown', onKey, true);
+        }
+        function onKey(e) { if (e.key === 'Escape') close(); }
+        document.addEventListener('keydown', onKey, true);
+        scrim.addEventListener('click', function (e) { if (e.target === scrim) close(); });
+        scrim.querySelector('#bindNo').addEventListener('click', close);
+        scrim.querySelector('#bindYes').addEventListener('click', function () {
+            var note = scrim.querySelector('#bindConfirmNote');
+            var yes = scrim.querySelector('#bindYes');
+            yes.disabled = true;
+            api('/bind', { code: code, deviceKey: deviceKey() }).then(function (res) {
+                if (res.data && res.data.ok) {
+                    note.textContent = 'Linked \u2014 your recipes are here.';
+                    if (window.__jboIdentitySync) window.__jboIdentitySync();
+                    refreshIdentity();
+                    setTimeout(close, 1000);
+                } else {
+                    yes.disabled = false;
+                    note.textContent = (res.data && res.data.error) || 'That link did not work \u2014 ask the other device for a fresh one.';
+                }
+            }).catch(function () {
+                yes.disabled = false;
+                note.textContent = 'That link did not work \u2014 ask the other device for a fresh one.';
+            });
+        });
+    }
+
+    /* ---------- init ---------- */
+    function init() {
+        deviceKey();
+        buildViewControl();
+        syncViewControl();
+        recount();
+        reapply();
+        if (window.__jboIdentitySync) window.__jboIdentitySync();
+        refreshIdentity();
+        bindLanding();
+        var grid = document.getElementById('recipe-grid');
+        if (grid && window.MutationObserver) {
+            var t = null;
+            new MutationObserver(function () {
+                if (t) return;
+                t = setTimeout(function () {
+                    t = null;
+                    syncViewControl();
+                    syncDoor();
+                    recount();
+                    reapply();
+                }, 80);
+            }).observe(grid, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+            /* Class changes are observed too: a card opening or
+               closing is a view event — the open card is exempt
+               from filing (see classify), so the view must
+               re-evaluate the moment a card expands or collapses,
+               not only when the grid's children change. */
+        }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
 })();
 </script>
 </body>
