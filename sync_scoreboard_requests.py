@@ -39,7 +39,7 @@ TITLE_RE = re.compile(
 CORE_TICKERS = [
     "GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN", "AAOI",
     "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR", "TSM",
-    "LLY", "WM", "COST", "JPM", "WMT", "CNSWF", "CRWV", "BRK.B",
+    "LLY", "WM", "COST", "JPM", "WMT", "CNSWF", "CRWV", "BRK.B", "ANT",
 ]
 
 
