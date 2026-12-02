@@ -679,22 +679,24 @@ def fetch_yahoo(symbol, period1, period2):
             d = datetime.fromtimestamp(ts, tz=timezone.utc).date()
             fri = week_friday(d).isoformat()
             vol = vols[i] if i < len(vols) and vols[i] is not None else 0
-            bar = [fri, round(num(opens), 4), round(num(highs), 4),
-                   round(num(lows), 4), round(float(close), 4),
-                   int(vol)]
+            by_friday[fri] = [fri, round(num(opens), 4), round(num(highs), 4),
+                              round(num(lows), 4), round(float(close), 4),
+                              int(vol)]
+        # Malformed-bar discipline (2026-12-02; see _bar_sane):
+        # a disordered bar inside the judged window is never
+        # emitted — the missing week is the date guards' and
+        # the primary weekly fill's to judge. Deep-history
+        # spliced bars stand as the published record.
+        fridays = sorted(by_friday)
+        for fri in fridays[-MALFORMED_WINDOW:]:
+            bar = by_friday[fri]
             if not _bar_sane(bar):
-                # Same rule as the daily fetch: a malformed bar
-                # is never emitted (see _bar_sane); the missing
-                # week is the date guards' to judge. A sane bar
-                # for the same week (a duplicate timestamp)
-                # stands.
-                if fri not in by_friday:
-                    log("  MALFORMED weekly bar for %s %s dropped "
-                        "(o %s h %s l %s c %s)"
-                        % (symbol, fri, bar[1], bar[2], bar[3],
-                           bar[4]))
-                continue
-            by_friday[fri] = bar
+                del by_friday[fri]
+                log("  MALFORMED weekly bar for %s %s dropped "
+                    "(o %s h %s l %s c %s) — the week is missing "
+                    "for the guards to judge"
+                    % (symbol, fri, bar[1], bar[2], bar[3],
+                       bar[4]))
         return [by_friday[k] for k in sorted(by_friday)]
     raise last_exc if last_exc else ValueError("no host answered")
 
@@ -725,24 +727,40 @@ def fetch_yahoo_daily(symbol, period1, period2):
     return bars
 
 
+# The judged window for the malformed-bar discipline: the
+# verify gate checks OHLC sanity on a series' last 30 bars,
+# and the builders clip a few still-forming bars off the tail
+# before publishing, so the builders judge the last 45 fetched
+# bars — the gate's window plus clip slack. Bars deeper than
+# the window are the feed's settled record: Yahoo's deep
+# futures and FX history carries spliced bars no source can
+# refill (the early-2000s grain rows whose open/high/low sit
+# on one print while the close is the settlement), the
+# published archive carries them, and the no-vanished guard
+# defends them — dropping them would shrink settled history
+# to satisfy a check that has never judged them.
+MALFORMED_WINDOW = 45
+
+
 def _bar_sane(bar):
     """OHLC sanity — the verify step's own predicate, applied at
-    the source: positive prices, low at or below both open and
-    close, high at or above both (the gate's 0.15% tolerance on
-    each side), low at or below high. A bar that fails it is
-    malformed: its fields were snapshotted at different moments
-    and no real session traded it. The recurring case is the
-    still-forming current-day bar — on 2026-12-02 the feed
-    served BRENT (BZ=F) with low 94.45 above open 91.80 and
-    CARR with low 53.75 above open 53.65, and every run that
-    day died at the verify gate over those two bars. A
-    malformed bar must never be emitted: the day is treated
-    as a hole, and the pipeline's own failover fill (the
-    exchange's official history, cross-checked) and the
-    completeness guard judge it, exactly as they judge a
-    nulled bar. Nothing is clamped or synthesized here — a
-    day no clean source can fill stays absent and the guard
-    says so."""
+    the source over the judged window (MALFORMED_WINDOW):
+    positive prices, low at or below both open and close,
+    high at or above both (the gate's 0.15% tolerance on each
+    side), low at or below high. A bar that fails it inside
+    the window is malformed: its fields were snapshotted at
+    different moments and no real session traded it. The
+    recurring case is the still-forming current-day bar — on
+    2026-12-02 the feed served BRENT (BZ=F) with low 94.45
+    above open 91.80 and CARR with low 53.75 above open
+    53.65, and every run that day died at the verify gate
+    over those two bars. Inside the window a malformed bar
+    is never emitted: the day is treated as a hole, and the
+    pipeline's own failover fill (the exchange's official
+    history, cross-checked) and the completeness guard judge
+    it, exactly as they judge a nulled bar. Nothing is
+    clamped or synthesized — a day no clean source can fill
+    stays absent and the guard says so."""
     o, h, l, c = bar[1], bar[2], bar[3], bar[4]
     return (c > 0 and l > 0
             and l <= min(o, c) * 1.0015
@@ -770,9 +788,10 @@ def fetch_yahoo_daily_holed(symbol, period1, period2):
     the guards run; a still-forming current day lands here too
     and is filtered out by the caller's through-date.
 
-    A timestamp whose bar is malformed (disordered OHLC — see
-    _bar_sane) is returned in hole_dates the same way: the feed
-    carried a row for the day, but no usable bar.
+    A timestamp whose bar is malformed (disordered OHLC inside
+    the judged window — see _bar_sane) is returned in
+    hole_dates the same way: the feed carried a row for the
+    day, but no usable bar.
     """
     last_exc = None
     for host in HOSTS:
@@ -813,26 +832,26 @@ def fetch_yahoo_daily_holed(symbol, period1, period2):
                 v = arr[i] if i < len(arr) else None
                 return float(v) if v is not None else float(close)
             vol = vols[i] if i < len(vols) and vols[i] is not None else 0
-            bar = [d, round(num(opens), 4), round(num(highs), 4),
-                   round(num(lows), 4), round(float(close), 4),
-                   int(vol)]
+            by_date[d] = [d, round(num(opens), 4), round(num(highs), 4),
+                          round(num(lows), 4), round(float(close), 4),
+                          int(vol)]
+        # Malformed-bar discipline (2026-12-02; see _bar_sane):
+        # a disordered bar inside the judged window is never
+        # emitted — its date joins the holes, and the failover
+        # fill and the completeness guard judge it exactly as
+        # they judge a nulled bar. Deep-history bars stand as
+        # the feed's settled record (see _bar_sane).
+        dates = sorted(by_date)
+        for d in dates[-MALFORMED_WINDOW:]:
+            bar = by_date[d]
             if not _bar_sane(bar):
-                # A malformed bar is no bar (see _bar_sane):
-                # the day joins the holes for the failover
-                # fill and the completeness guard to judge.
-                # A sane bar for the same date (a duplicate
-                # timestamp) stands, and a sane duplicate
-                # arriving later clears the hole below.
-                if d not in by_date:
-                    holes.add(d)
-                    log("  MALFORMED bar for %s %s dropped "
-                        "(o %s h %s l %s c %s) — the day is a "
-                        "hole for the failover fill to judge"
-                        % (symbol, d, bar[1], bar[2], bar[3],
-                           bar[4]))
-                continue
-            by_date[d] = bar
-            holes.discard(d)
+                del by_date[d]
+                holes.add(d)
+                log("  MALFORMED bar for %s %s dropped "
+                    "(o %s h %s l %s c %s) — the day is a "
+                    "hole for the failover fill to judge"
+                    % (symbol, d, bar[1], bar[2], bar[3],
+                       bar[4]))
         return [by_date[k] for k in sorted(by_date)], sorted(holes)
     raise last_exc if last_exc else ValueError("no host answered")
 
