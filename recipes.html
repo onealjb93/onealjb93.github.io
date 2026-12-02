@@ -2196,7 +2196,13 @@
 body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .live-cover { background: linear-gradient(150deg, #7ba889 0%, #4c7263 55%, #33503f 100%); }
 .recipe-grid .recipe-wrapper.expanded .live-cover { display: block; width: 100%; aspect-ratio: 6 / 5; border-radius: 22px 22px 0 0; background: linear-gradient(150deg, #2e4a38 0%, #1d2b26 55%, #141d18 100%); }
 body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: linear-gradient(150deg, #7ba889 0%, #4c7263 55%, #33503f 100%); }
-.live-pending-badge { position: absolute; top: 10px; left: 54px; z-index: 3; padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: #ffe9a8; background: rgba(8, 12, 10, 0.55); border: 1px solid rgba(255, 233, 168, 0.45); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); pointer-events: none; }
+/* The status badge's own slot (Johnny, 2026-12-01 23:06): the left
+   column of the photo's overlay, under the share button. It used to
+   sit beside the share (left: 54px) — on a half-width grid card that
+   ran the badge straight under the Cook pill and its words were
+   covered. Under the share it is clear of Cook at every width, in
+   the grid and expanded alike, with its full words showing. */
+.live-pending-badge { position: absolute; top: 55px; left: 10px; z-index: 3; padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: #ffe9a8; background: rgba(8, 12, 10, 0.55); border: 1px solid rgba(255, 233, 168, 0.45); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); pointer-events: none; }
 .live-unsent-badge { color: #ffb4a8; border-color: rgba(255, 180, 168, 0.5); }
 /* Draft stage: a draft is the submitter's private work-in-progress —
    same badge, a cooler tint than Pending's amber. */
@@ -2364,18 +2370,54 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
    pinned in view for exactly as long as the card is on screen:
    Edit and Final submit always in reach at any scroll position
    inside the card, the state carried by one compact label. It
-   pins below the pinned stack (the build module measures the
-   stack live and travels the strip — the card wrapper's
-   overflow:hidden leaves CSS sticky no scrollport to stick to),
-   travels with the card, and retires when the draft is submitted —
-   its disappearance is itself the submitted signal. */
-.live-controls.live-review-strip { position: relative; z-index: 6; will-change: transform;
-    margin: 0 0 .6rem; padding: 8px 10px; align-items: center;
+   pins below the pinned stack, travels with the card, and retires
+   when the draft is submitted — its disappearance is itself the
+   submitted signal.
+   Travel reworked (Johnny, 23:00 — the strip glitched up and down
+   as he scrolled): the first version travelled the strip by
+   transform from a scroll handler; on a phone the script always
+   trails the compositor's scroll, so the strip stepped and
+   bounced. The strip is now native position:sticky — the browser
+   moves it with the scroll itself, locked, no script in the loop.
+   Two enablers, both scoped to cards wearing the strip: the card
+   wrapper takes overflow:clip (the page's own precedent — it
+   keeps the corner clipping without becoming the scrollport that
+   silently kills sticky), and in the desktop split layout the
+   strip takes a full-width first row instead of being stretched
+   into a sliver beside the columns. The sticky top is the pinned
+   stack's measured bottom + 8px, fed through --jbo-strip-top by
+   the build module and refreshed only when the stack itself
+   changes — never per scroll frame.
+   Size trimmed (Johnny, 23:00): "a little bit of a smaller pinned
+   header… not too much smaller, still kind of big" — padding,
+   gaps and type a touch down, about a fifth off the height, every
+   element (state label, Edit, Delete, the build dial, Final
+   submit) still fully legible and tappable. */
+.live-controls.live-review-strip { position: sticky; top: var(--jbo-strip-top, 63px); z-index: 6;
+    margin: 0 0 .6rem; padding: 6px 9px; align-items: center; gap: 6px;
     border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); border-radius: 12px;
     background: var(--card-bg, rgba(127, 127, 127, 0.07));
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-.live-strip-state { font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--subtext-color); }
+.recipe-wrapper.live-strip-host { overflow: clip; }
+.recipe-content.card-split:has(> .live-review-strip) { flex-wrap: wrap; }
+.recipe-content.card-split > .live-review-strip { flex: 0 0 100%; align-self: flex-start; order: -2; }
+.recipe-content.card-split > .live-build-line { flex: 0 0 100%; order: -1; }
+.live-strip-state { font-size: .74rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--subtext-color); }
+.live-review-strip .live-btn { padding: 5px 12px; font-size: .85rem; line-height: 1.25; }
 .live-review-strip .live-btn[disabled] { opacity: .55; cursor: default; }
+/* The honest progress dial (Johnny, 2026-12-01 23:00): a ring that
+   sweeps 0 to 100 beside the building state in the strip. Its
+   number is computed from the record's real workup state and
+   nothing else — it steps when a stage write lands, holds between
+   writes, and reads 100 only when the workup is actually done.
+   No transition: the ring never sweeps through a value the
+   pipeline has not reported. */
+.live-fin-cell { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
+.live-dial { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.live-dial svg { display: block; }
+.live-dial-track { fill: none; stroke: var(--border-color, rgba(127, 127, 127, 0.45)); stroke-width: 2.5; }
+.live-dial-arc { fill: none; stroke: #2f7d46; stroke-width: 2.5; stroke-linecap: round; }
+.live-dial-pct { font-size: .85rem; font-weight: 700; color: var(--text-color); min-width: 2.3em; }
 </style>
 </head>
 <body>
@@ -15139,6 +15181,11 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             if (chip) state.ingCol.appendChild(chip);
             state.order.forEach(function (n) {
                 if (n.nodeType !== 1) return;
+                /* The submit feature's review strip and build line
+                   are full-width bars ABOVE the columns (their own
+                   card-split CSS) — never swept into a column. */
+                if (n.classList && (n.classList.contains('live-review-strip')
+                    || n.classList.contains('live-build-line'))) return;
                 if (inBlock.indexOf(n) !== -1) state.ingCol.appendChild(n);
                 else state.restCol.appendChild(n);
             });
@@ -17980,46 +18027,93 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             }
             return b;
         }
-        /* Landing correction (2026-12-01, Johnny's device verdict):
-           a press lands ON its result, fully visible, never short.
-           The first scroll gets close; this loop then re-measures
-           the target against the pinned stack's real bottom and
-           corrects the remainder until the target rests GAP px
-           below it — no constant, and no height measured in the
-           wrong state, can leave the landing short. The reader's
-           own scroll (wheel or touch) cancels at once, and a newer
-           landing supersedes an older loop. */
+        /* The pinned stack's bottom as it will stand once the page
+           rests at a landing BELOW the stack: each sticky element
+           counted at its stuck position (its CSS top + its height),
+           fixed elements at their rects. Measured this way the
+           number does not move while the page scrolls — unlike the
+           head unit's live rect, which retreats as the page moves
+           and made the old correction loop chase it (below). */
+        function stackStuckBottom() {
+            var b = 0;
+            var nav = document.querySelector('.site-nav');
+            if (nav) b = Math.max(b, nav.getBoundingClientRect().bottom);
+            var unit = document.getElementById('cookHeadUnit');
+            if (unit && !unit.classList.contains('covered')) {
+                var ucs = window.getComputedStyle(unit);
+                var ut = ucs.position === 'sticky' ? parseFloat(ucs.top) : NaN;
+                b = Math.max(b, !isNaN(ut) ? ut + unit.offsetHeight
+                                           : unit.getBoundingClientRect().bottom);
+            }
+            var nb = document.getElementById('recipeStickyName');
+            if (nb && nb.classList.contains('show')) b = Math.max(b, nb.getBoundingClientRect().bottom);
+            var rows = document.querySelectorAll('.info-toggle, .recipes-head-row, .tips-outer > summary, .tip-group > summary');
+            for (var i = 0; i < rows.length; i++) {
+                var cs = window.getComputedStyle(rows[i]);
+                if (cs.position !== 'sticky' && !rows[i].classList.contains('row-pinned')) continue;
+                var rt = parseFloat(cs.top);
+                var st = !isNaN(rt) ? rt : rows[i].getBoundingClientRect().top;
+                var sb = st + rows[i].offsetHeight;
+                if (st <= b + 1.5 && sb > b) b = sb;
+            }
+            return b;
+        }
+        /* Landing (2026-12-01, reworked 23:00 on Johnny's device
+           verdict): a press lands ON its result, fully visible,
+           never short — in ONE clean motion. The previous version
+           jumped close, then corrected in a 140 ms interval loop;
+           the loop measured the head unit's live bottom edge, which
+           retreats exactly as fast as the page scrolls, so its
+           delta never closed and the page crept +4px at a time for
+           two seconds (his recording: "that really slow glitchy
+           scroll"). Now the target is computed once, against the
+           stack's stuck bottom (above), and the page makes a single
+           smooth scroll to it. Only once the motion has fully
+           rested does a verification pass run — a single instant
+           snap, and only if the resting place is off its mark by
+           more than 2px (a late font or image shift). The reader's
+           own scroll (wheel or touch) cancels the snap at once,
+           and a newer landing supersedes an older one. */
         var landingRun = 0;
-        function correctLanding(topFn, gap) {
+        function landOnce(topFn, gap) {
             var run = ++landingRun;
+            var top = topFn();
+            if (top === null) return;
+            var dest = Math.max(0, Math.round(top + window.scrollY - stackStuckBottom() - gap));
+            var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            window.scrollTo({ top: dest, behavior: reduce ? 'auto' : 'smooth' });
             var cancelled = false;
             function cancel() { cancelled = true; }
             window.addEventListener('wheel', cancel, { passive: true });
             window.addEventListener('touchmove', cancel, { passive: true });
-            var n = 0;
-            var iv = setInterval(function () {
-                var top = topFn();
-                var done = cancelled || run !== landingRun || top === null || ++n > 14;
-                if (!done) {
-                    var delta = top - (stackBottomNow() + gap);
-                    if (Math.abs(delta) <= 1) done = true;
-                    else window.scrollBy(0, Math.round(delta));
+            function cleanup() {
+                window.removeEventListener('wheel', cancel);
+                window.removeEventListener('touchmove', cancel);
+            }
+            var lastY = null, still = 0, frames = 0;
+            (function settle() {
+                if (cancelled || run !== landingRun) { cleanup(); return; }
+                var y = window.scrollY;
+                if (lastY !== null && Math.abs(y - lastY) <= 0.5) still++; else still = 0;
+                lastY = y;
+                if (++frames > 300) { cleanup(); return; }
+                if (still < 3) { requestAnimationFrame(settle); return; }
+                var t2 = topFn();
+                if (t2 !== null) {
+                    /* Snap only a landing that fell outside the
+                       accepted band — the panel's natural flow gap
+                       under the head unit (14px) is a resting place,
+                       not an error to chase. */
+                    var gapNow = t2 - stackBottomNow();
+                    if (gapNow < 2 || gapNow > 28) {
+                        window.scrollTo(0, Math.max(0, Math.round(y + gapNow - gap)));
+                    }
                 }
-                if (done) {
-                    clearInterval(iv);
-                    window.removeEventListener('wheel', cancel);
-                    window.removeEventListener('touchmove', cancel);
-                }
-            }, 140);
+                cleanup();
+            })();
         }
         function bringPanelToView() {
-            var unit = document.getElementById('cookHeadUnit');
-            var unitH = unit ? unit.getBoundingClientRect().height : 0;
-            var nav = document.querySelector('.site-nav');
-            var navH = nav ? nav.getBoundingClientRect().height : 55;
-            var docTop = panel.getBoundingClientRect().top + window.scrollY;
-            window.scrollTo(0, Math.max(0, Math.round(docTop - navH - unitH - 10)));
-            correctLanding(function () { return panel.getBoundingClientRect().top; }, 10);
+            landOnce(function () { return panel.getBoundingClientRect().top; }, 10);
         }
         /* After Send, the recipe card lands at the top of the
            recipes grid: travel to the card itself, so its title,
@@ -18027,14 +18121,10 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
            visitor sees — the door glide alone stops at the
            section's top, a screen short of the card. */
         function travelToCard(id) {
-            function top() {
+            landOnce(function () {
                 var w = document.querySelector('.live-recipe[data-live-id="' + id + '"]');
                 return w ? w.getBoundingClientRect().top : null;
-            }
-            var t = top();
-            if (t === null) return;
-            window.scrollTo(0, Math.max(0, Math.round(t + window.scrollY - stackBottomNow() - 10)));
-            correctLanding(top, 10);
+            }, 10);
         }
         window.__jboBringPanelToView = bringPanelToView;
         function openPanel() {
@@ -21045,12 +21135,105 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         return !!rec && !rec.unsent && (rec.status === 'draft' || rec.status === 'pending')
             && ((rec.links && rec.links.length) || rec.sourceMode === 'photo');
     }
-    function buildStageText(rec) {
-        return buildHasAnatomy(rec) ? 'Building your scorecard\u2026' : 'Building your recipe\u2026';
+    /* The stage words name what the visitor is WATCHING being
+       built (Johnny, 2026-12-01 23:31): "building recipe" while
+       the recipe assembles, "building scorecard" once the recipe
+       has been shown and the scorecard is the live edge. The flip
+       is keyed to the recipe reveal COMPLETING (anatomyShown),
+       not to the anatomy data merely arriving — during the
+       reveal the words must not claim a stage the screen hasn't
+       reached. */
+    function buildStageText(rec, id) {
+        return (buildHasAnatomy(rec) && anatomyShown[id]) ? 'Building your scorecard\u2026' : 'Building your recipe\u2026';
+    }
+    /* The strip's Final submit names its wait without the ellipsis —
+       the dial beside it is the build's face now (Johnny, 23:00). */
+    function buildStageName(rec, id) {
+        return (buildHasAnatomy(rec) && anatomyShown[id]) ? 'Building your scorecard' : 'Building your recipe';
     }
     function buildWorkupSig(rec) {
         var wk = (rec && rec.workup) || null;
         return wk ? [wk.stage || '', wk.matched || 0, wk.total || 0].join('|') : '';
+    }
+    /* The dial's truth (Johnny, 2026-12-01 23:00): the percentage is
+       computed from the record's real workup state and nothing else.
+       The mapping, fixed and documented in DESIGN-SPEC.md: no workup
+       write yet — the pipeline has reported nothing beyond the
+       record's birth — 0. Extraction confirmed (stage "extracted")
+       — 10. Matching — 10 plus the matched share of the remaining
+       80, from the write's own matched/total. Stuck — the same
+       matching-band value: the work stopped where it stopped, and
+       the dial says exactly where. Done — 100, and only then; the
+       completion behaviour retires the dial in the same pass. An
+       unrecognised stage reports 0 rather than inventing progress.
+       The shown value never decreases (a stale read can never pull
+       it backwards) and never runs ahead of a write: between writes
+       it holds at the last true value. */
+    function buildProgress(rec) {
+        var wk = (rec && rec.workup) || null;
+        if (!wk) return 0;
+        var st = wk.stage || '';
+        if (st === 'done') return 100;
+        if (st === 'extracted') return 10;
+        if (st === 'matching' || st === 'stuck') {
+            var t = wk.total || 0;
+            if (t <= 0) return 10;
+            var m = Math.max(0, Math.min(wk.matched || 0, t));
+            return 10 + Math.round(80 * m / t);
+        }
+        return 0;
+    }
+    var dialShown = {};
+    var DIAL_C = 2 * Math.PI * 9.5;
+    function buildDial(id, rec, complete) {
+        var w = rendered[id];
+        if (!w) return;
+        var bar = w.querySelector('.live-review-strip');
+        var dial = bar ? bar.querySelector('.live-dial') : null;
+        if (complete || !bar) {
+            if (dial) dial.remove();
+            delete dialShown[id];
+            /* the fin cell unwraps with the dial — the completed
+               strip returns to its plain structure */
+            var finD = bar ? bar.querySelector('.live-finalize') : null;
+            if (finD && finD.parentElement && finD.parentElement.classList.contains('live-fin-cell')) {
+                var cellD = finD.parentElement;
+                cellD.parentNode.insertBefore(finD, cellD);
+                cellD.remove();
+            }
+            return;
+        }
+        var fin = bar.querySelector('.live-finalize');
+        if (!fin) { if (dial) dial.remove(); return; }
+        /* Final submit and its dial are one unbreakable unit: the
+           strip wraps whole rows, and the dial must never be the
+           piece that wraps away alone (gate L13 caught exactly
+           that at 393px — Delete + "Building your recipe" filled
+           the row and the dial fell to a row of its own). */
+        var cell = fin.parentElement;
+        if (!cell || !cell.classList.contains('live-fin-cell')) {
+            cell = document.createElement('span');
+            cell.className = 'live-fin-cell';
+            fin.parentNode.insertBefore(cell, fin);
+            cell.appendChild(fin);
+        }
+        if (!dial) {
+            dial = document.createElement('span');
+            dial.className = 'live-dial';
+            dial.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">'
+                + '<circle class="live-dial-track" cx="12" cy="12" r="9.5"></circle>'
+                + '<circle class="live-dial-arc" cx="12" cy="12" r="9.5" transform="rotate(-90 12 12)"></circle>'
+                + '</svg><span class="live-dial-pct"></span>';
+            cell.appendChild(dial);
+        }
+        var pct = Math.max(dialShown[id] || 0, buildProgress(rec));
+        dialShown[id] = pct;
+        dial.setAttribute('role', 'img');
+        dial.setAttribute('aria-label', 'Build progress ' + pct + ' percent');
+        var arc = dial.querySelector('.live-dial-arc');
+        arc.setAttribute('stroke-dasharray', DIAL_C.toFixed(1));
+        arc.setAttribute('stroke-dashoffset', (DIAL_C * (1 - pct / 100)).toFixed(1));
+        dial.querySelector('.live-dial-pct').textContent = pct + '%';
     }
     /* The review strip (Johnny, 2026-12-01 22:24–22:27): a built
        card looks exactly like a finished recipe card, so "built"
@@ -21080,6 +21263,10 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         var bar = w.querySelector('.live-mine-controls');
         if (!content || !bar) return;
         bar.classList.add('live-review-strip');
+        /* The wrapper gives up its scrollport for exactly the cards
+           wearing a strip, so the strip's native sticky can travel
+           (see the CSS note at .live-strip-host). */
+        w.classList.add('live-strip-host');
         if (bar.parentNode !== content || content.firstChild !== bar) {
             content.insertBefore(bar, content.firstChild);
         }
@@ -21092,16 +21279,22 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         var ed = bar.querySelector('.live-edit');
         if (ed) ed.disabled = !buildHasAnatomy(rec);
         stripCards[id] = true;
-        stripLayout();
+        stripSync();
     }
-    /* The pinning itself: the strip's natural home is the card's
-       top; while the card scrolls through the view, the strip is
-       travelled down by exactly the distance that keeps it resting
-       8px below the pinned stack's live-measured bottom — never
-       above it, never past the card's own end. The stack is
-       measured the same way the landing code measures it (nav, the
-       head unit unless covered, the sticky name bar when it shows,
-       any pinned section row at the stack's edge). */
+    /* The pinning itself (reworked 2026-12-01 23:00): the strip is
+       position:sticky; the browser travels it with the scroll, so
+       there is nothing in the scroll loop to lag, step, or bounce.
+       Script keeps only the strip's sticky top honest: the pinned
+       stack's measured bottom + 8px, written to --jbo-strip-top
+       when — and only when — the stack itself changes (the name
+       bar showing, the head unit standing covered, a resize). The
+       stack is measured the same way the landing code measures it
+       (nav, the head unit unless covered, the sticky name bar when
+       it shows, any pinned section row at the stack's edge). A
+       re-home guard rides the same pass: if a layout reshuffle
+       (the desktop split gathering children into columns) ever
+       parks the strip inside a column, it is restored to the
+       card's top on the next pass. */
     var stripCards = {};
     function stripStackBottom() {
         var b = 0;
@@ -21119,32 +21312,81 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         }
         return b;
     }
-    function stripLayout() {
-        var stack = null;
+    function stripSync() {
         Object.keys(stripCards).forEach(function (id) {
             var w = rendered[id];
             if (!w) { delete stripCards[id]; return; }
             var bar = w.querySelector('.live-review-strip');
             if (!bar) { delete stripCards[id]; return; }
-            if (!w.classList.contains('expanded') || !bar.offsetParent) { bar.style.transform = ''; return; }
-            if (stack === null) stack = stripStackBottom();
             var content = w.querySelector('.recipe-content');
-            var wTop = w.getBoundingClientRect().top + window.scrollY;
-            var nat = wTop + bar.offsetTop;
-            var maxTop = content ? (wTop + content.offsetTop + content.offsetHeight - bar.offsetHeight) : nat;
-            var target = Math.min(Math.max(nat, window.scrollY + stack + 8), Math.max(nat, maxTop));
-            var d = Math.round(target - nat);
-            bar.style.transform = d > 0 ? 'translateY(' + d + 'px)' : '';
+            if (content && bar.parentNode !== content) buildStrip(id);
         });
+        if (!Object.keys(stripCards).length) return;
+        var b = stripStackBottom() + 8;
+        var cur = parseFloat(document.documentElement.style.getPropertyValue('--jbo-strip-top')) || 0;
+        if (Math.abs(b - cur) >= 0.5) document.documentElement.style.setProperty('--jbo-strip-top', b + 'px');
     }
     var stripRaf = false;
     function stripOnScroll() {
         if (stripRaf) return;
         stripRaf = true;
-        requestAnimationFrame(function () { stripRaf = false; stripLayout(); });
+        requestAnimationFrame(function () { stripRaf = false; stripSync(); });
     }
     window.addEventListener('scroll', stripOnScroll, { passive: true });
     window.addEventListener('resize', stripOnScroll);
+    if (window.MutationObserver) {
+        var stripObs = new MutationObserver(stripOnScroll);
+        ['cookHeadUnit', 'recipeStickyName'].forEach(function (sid) {
+            var el = document.getElementById(sid);
+            if (el) stripObs.observe(el, { attributes: true, attributeFilter: ['class'] });
+        });
+        stripObs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
+    /* --- The cinema (Johnny, 2026-12-01 23:31–23:34, final form
+       after three refinements): ONE experience — no toggle, no
+       "See progress", no mode choice anywhere. After Send the
+       visitor presses nothing and scrolls nothing: the view
+       follows the assembling edge on its own, each piece that
+       lands brings the view with it, the stage switch glides to
+       the scorecard, step by step until the build completes —
+       "you don't press or scroll or do anything — it just shows
+       you step by step by step until it's complete." The honest
+       dial rides in the pinned strip the whole way, so progress
+       shows alongside the show. Following is keyed to the build's
+       own events — a reveal row landing, the matching count
+       moving — never to a timer, and it only ever moves down the
+       card, never back up. */
+    var followDest = {};
+    var countShown = {};
+    var anatomyShown = {};
+    /* instant=true for a reveal row: rows land every few dozen
+       milliseconds, and a smooth scroll chases them at a lag the
+       visitor can see — the row must land already in view, like a
+       typewriter feed. Stage events (the scorecard glide) travel
+       far and read as one journey, so those stay smooth. */
+    function buildFollow(id, el, instant) {
+        if (!el || !buildWatch[id]) return;
+        var w = rendered[id];
+        if (!w || !document.body.contains(el)) return;
+        var r = el.getBoundingClientRect();
+        var stack = stripStackBottom();
+        if (r.top >= stack - 2 && r.bottom <= window.innerHeight) return;
+        var dest;
+        if (r.height > window.innerHeight - stack - 60) {
+            dest = Math.round(r.top + window.scrollY - stack - 10);
+        } else {
+            dest = Math.round(r.bottom + window.scrollY - window.innerHeight + 36);
+        }
+        if (followDest[id] !== undefined) dest = Math.max(dest, followDest[id]);
+        if (dest <= window.scrollY + 2) return;
+        followDest[id] = dest;
+        window.scrollTo({ top: dest, behavior: (instant || BUILD_REDUCED) ? 'auto' : 'smooth' });
+    }
+    function buildFollowFrame(id) {
+        var w = rendered[id];
+        var frame = w ? w.querySelector('.live-score-frame') : null;
+        if (frame) buildFollow(id, frame);
+    }
     function buildPresent(id) {
         var rec = records[id], w = rendered[id];
         if (!rec || !w) return;
@@ -21163,7 +21405,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                 if (stripEl) content.insertBefore(line, stripEl.nextSibling);
                 else content.insertBefore(line, content.firstChild);
             }
-            line.textContent = buildStageText(rec);
+            line.textContent = buildStageText(rec, id);
         } else if (line) line.remove();
         var panel = content.querySelector('.nutrition-panel');
         var frame = content.querySelector('.live-score-frame');
@@ -21186,14 +21428,24 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
                     count.className = 'live-score-count';
                     frame.appendChild(count);
                 }
-                count.textContent = 'Matching ingredients — ' + (wk.matched || 0) + ' of ' + wk.total;
+                var countText = 'Matching ingredients — ' + (wk.matched || 0) + ' of ' + wk.total;
+                count.textContent = countText;
+                /* A moved count is a stage event: the view glides
+                   to the scorecard and stays with it (the cinema).
+                   Only once the recipe itself has been shown — a
+                   count that already exists at the first read must
+                   not steal the recipe's own reveal. */
+                if (countShown[id] !== countText) {
+                    countShown[id] = countText;
+                    if (anatomyShown[id]) buildFollowFrame(id);
+                }
             } else if (count) count.remove();
         } else if (frame) frame.remove();
         var fin = w.querySelector('.live-finalize');
         if (fin) {
             if (!complete) {
                 fin.disabled = true;
-                fin.textContent = buildStageText(rec);
+                fin.textContent = buildStageName(rec, id);
                 fin.classList.add('live-finalize-waiting');
             } else if (fin.classList.contains('live-finalize-waiting')) {
                 fin.disabled = false;
@@ -21202,6 +21454,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             }
         }
         buildStrip(id);
+        buildDial(id, rec, complete);
     }
     function buildReveal(id, kind, done) {
         var w = rendered[id];
@@ -21224,10 +21477,19 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         void content.offsetWidth;
         var step = rows.length > 24 ? 25 : 50;
         rows.forEach(function (el, i) {
-            setTimeout(function () { el.classList.add('in'); }, 40 + i * step);
+            setTimeout(function () {
+                el.classList.add('in');
+                /* The cinema: each piece that lands brings the
+                   view with it — the assembling edge stays on
+                   screen without the visitor touching anything. */
+                buildFollow(id, el, true);
+            }, 40 + i * step);
         });
         setTimeout(function () {
             rows.forEach(function (el) { el.classList.remove('build-row', 'in'); });
+            /* The recipe has landed; the waiting place is now the
+               scorecard frame — glide to it and stay with it. */
+            if (kind === 'anatomy') { anatomyShown[id] = true; buildFollowFrame(id); }
             finish();
         }, 40 + rows.length * step + 520);
         /* Safety: a reveal never leaves a row hidden. */
@@ -21239,6 +21501,9 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         var st = buildWatch[id];
         if (st && st.timer) clearInterval(st.timer);
         delete buildWatch[id];
+        delete followDest[id];
+        delete countShown[id];
+        delete anatomyShown[id];
         if (release) {
             var w = rendered[id];
             var fin = w ? w.querySelector('.live-finalize') : null;
@@ -21249,6 +21514,16 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
             }
             var ed = w ? w.querySelector('.live-edit') : null;
             if (ed) ed.disabled = false;
+            /* The wait is over, so the dial retires with it — the
+               card no longer promises a build in progress. */
+            var dl = w ? w.querySelector('.live-dial') : null;
+            if (dl) dl.remove();
+            delete dialShown[id];
+            if (fin && fin.parentElement && fin.parentElement.classList.contains('live-fin-cell')) {
+                var cellR = fin.parentElement;
+                cellR.parentNode.insertBefore(fin, cellR);
+                cellR.remove();
+            }
         }
     }
     function buildTick(id) {
@@ -21310,6 +21585,10 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
         }
         buildWatch[rec.id] = { timer: null };
         buildPresent(rec.id);
+        /* A resumed watch (the page reloaded mid-build): the recipe
+           is already on the table, so the scorecard is the live
+           edge from the start. */
+        if (!fresh && buildHasAnatomy(rec)) anatomyShown[rec.id] = true;
         if (fresh && w) {
             w.classList.add('live-born');
             setTimeout(function () { w.classList.remove('live-born'); }, 750);
