@@ -277,6 +277,21 @@ INSTRUMENTS = [
     # list and the alert watch list keep their own definitions
     # and do not gain it.
     ("BE", "BE", "Bloom Energy"),
+    # Hims & Hers Health, Duolingo and Nautilus Biotechnology
+    # (added 2026-12-02, Johnny's direct instruction — he named the
+    # three tickers himself). Covered stocks like any other — full
+    # weekly and daily history, P/E attempted from EDGAR, signals
+    # and score computed, fine rungs built, latest dots carried —
+    # but not among the 19: EARNINGS_KEYS, the backtest set, the
+    # scoreboard list and the alert watch list keep their own
+    # definitions and do not gain them. They belong to none of the
+    # page's dropdown groups (not the 19, not Nasdaq-100, not the
+    # futures band, not the congress wave); they stand as plain
+    # series keys in finance-chart-data.json, where a page-side
+    # group enumerating every built name can include them.
+    ("HIMS", "HIMS", "Hims & Hers Health"),
+    ("DUOL", "DUOL", "Duolingo"),
+    ("NAUT", "NAUT", "Nautilus Biotechnology"),
 ]
 
 # The Nasdaq-100 constituents (ticker, display name) — Wikipedia's
