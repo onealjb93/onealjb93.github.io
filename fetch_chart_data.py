@@ -1794,6 +1794,191 @@ def fetch_yahoo_adjclose(symbol, period1, period2):
     raise last_exc if last_exc else ValueError("no host answered")
 
 
+# --- Sector Rotation block data (2026-12-02) ---------------------------
+# The Finance page's Sector Rotation block (inside Stock Review)
+# reads its data from the daily file's "sectors" key: for each of
+# the eleven Select Sector SPDR funds, the full daily history as
+# compact points [yyyymmdd, adjClose, close, volumeShares] — the
+# adjusted close drives the block's Performance, Momentum and RSI
+# lines, the raw close times share volume is its dollar volume —
+# plus one trailing P/E per fund from Yahoo's quote data, fetched
+# in this same run. Market context only: these funds never join
+# the chart's own series, the scoreboard, the alert watch list or
+# the stock picker groups.
+#
+# Failure discipline matches the rest of this file. A fund whose
+# history cannot be fetched publishes its previous points (the
+# payload's own as-of date and the points' own last day keep that
+# honest on the page). A P/E the quote call does not return is
+# simply absent — never estimated, never carried from a previous
+# run.
+SECTOR_ROTATION_FUNDS = ["XLK", "XLF", "XLV", "XLE", "XLY", "XLP",
+                         "XLI", "XLB", "XLU", "XLRE", "XLC"]
+
+
+def fetch_sector_points(symbol, through_iso):
+    """One fund's full daily history as compact points.
+
+    [yyyymmdd, adjClose, close, volumeShares], oldest first, from
+    the same v8 chart response the rest of this builder reads:
+    indicators.quote for the raw close and volume,
+    indicators.adjclose for the dividend- and split-adjusted
+    close (a bar with no adjusted close falls back to its raw
+    close, the mock's convention). Bars with no close are
+    skipped; nothing past through_iso (the last completed day)
+    ships, so a still-forming bar never reaches the page.
+    """
+    last_exc = None
+    for host in HOSTS:
+        url = "https://%s/v8/finance/chart/%s" % (host, symbol)
+        try:
+            resp = requests.get(
+                url,
+                params={"period1": 0, "period2": int(time.time()),
+                        "interval": "1d", "events": "div,split"},
+                headers=HEADERS,
+                timeout=60,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as exc:  # try the mirror host before giving up
+            last_exc = exc
+            continue
+        result = (data.get("chart") or {}).get("result") or []
+        if not result:
+            err = (data.get("chart") or {}).get("error") or {}
+            raise ValueError("no chart result: %s" % err)
+        indicators = result[0].get("indicators", {})
+        quote = (indicators.get("quote") or [{}])[0]
+        closes = quote.get("close") or []
+        vols = quote.get("volume") or []
+        adj = (indicators.get("adjclose")
+               or [{}])[0].get("adjclose") or []
+        stamps = result[0].get("timestamp") or []
+        by_date = {}
+        for i, ts in enumerate(stamps):
+            close = closes[i] if i < len(closes) else None
+            if close is None or float(close) <= 0:
+                continue
+            d = datetime.fromtimestamp(ts, tz=timezone.utc).date()
+            iso = d.isoformat()
+            if iso > through_iso:
+                continue  # a still-forming day never ships
+            a = adj[i] if i < len(adj) else None
+            if a is None or float(a) <= 0:
+                a = close
+            vol = vols[i] if i < len(vols) and vols[i] is not None else 0
+            by_date[iso] = [int(d.strftime("%Y%m%d")), round(float(a), 2),
+                            round(float(close), 2), int(vol)]
+        points = [by_date[k] for k in sorted(by_date)]
+        if not points:
+            raise ValueError("no usable bars for %s" % symbol)
+        return points
+    raise last_exc if last_exc else ValueError("no host answered")
+
+
+def fetch_sector_pe(symbols):
+    """Trailing P/E per symbol from Yahoo's v7 quote API.
+
+    The quote API wants the cookie + crumb handshake (fc.yahoo.com
+    sets the cookie; v1/test/getcrumb issues the crumb). A browser
+    user agent is required — the same arrangement as the Nasdaq
+    history fetch above. Returns {symbol: trailingPE} holding only
+    the symbols the response actually priced; raises on a failed
+    handshake so the caller can ship the run with no P/E figures
+    at all rather than a partial guess.
+    """
+    sess = requests.Session()
+    headers = dict(NASDAQ_HEADERS)
+    try:
+        sess.get("https://fc.yahoo.com", headers=headers, timeout=30)
+    except Exception:
+        pass  # the cookie may still be set on an error response
+    crumb = None
+    for host in HOSTS:
+        try:
+            resp = sess.get(
+                "https://%s/v1/test/getcrumb" % host,
+                headers=headers, timeout=30)
+            text = (resp.text or "").strip()
+            if text and len(text) <= 32 and "<" not in text \
+                    and " " not in text:
+                crumb = text
+                break
+        except Exception:
+            continue
+    if not crumb:
+        raise ValueError("no crumb issued")
+    url = ("https://%s/v7/finance/quote?symbols=%s&crumb=%s"
+           % (HOSTS[0], ",".join(symbols), crumb))
+    resp = sess.get(url, headers=headers, timeout=30)
+    resp.raise_for_status()
+    result = ((resp.json().get("quoteResponse") or {}).get("result")
+              or [])
+    pe = {}
+    for quote in result:
+        value = quote.get("trailingPE")
+        if isinstance(value, (int, float)) and value > 0:
+            pe[quote["symbol"]] = round(float(value), 2)
+    return pe
+
+
+def build_sector_rotation(today, through_day, prev):
+    """The daily file's "sectors" payload (see the section note).
+
+    Per fund: fresh points, or the previous run's points when the
+    fetch fails. The payload's as-of date is the run date when at
+    least one fund refreshed; when nothing refreshed, the previous
+    payload's points stand under their original as-of date. P/E
+    figures are this run's or absent — "pe_asof" dates them.
+    """
+    prev = prev or {}
+    prev_funds = prev.get("funds") or {}
+    through_iso = through_day.isoformat()
+    funds = {}
+    fresh = 0
+    for sym in SECTOR_ROTATION_FUNDS:
+        try:
+            points = fetch_sector_points(sym, through_iso)
+            if len(points) < 250:
+                raise ValueError("only %d points" % len(points))
+            funds[sym] = points
+            fresh += 1
+            log("  sectors: %s — %d daily points through %d"
+                % (sym, len(points), points[-1][0]))
+        except Exception as exc:
+            if prev_funds.get(sym):
+                funds[sym] = prev_funds[sym]
+                log("  sectors: %s FAILED (%s) — its previous %d "
+                    "points stand" % (sym, exc, len(prev_funds[sym])))
+            else:
+                log("  sectors: %s FAILED (%s) — no previous points; "
+                    "the fund is absent this run" % (sym, exc))
+        time.sleep(0.4)  # be polite to the endpoint
+    if not funds:
+        return None
+    try:
+        pe = fetch_sector_pe(SECTOR_ROTATION_FUNDS)
+        log("  sectors: trailing P/E for %d of %d funds"
+            % (len(pe), len(SECTOR_ROTATION_FUNDS)))
+    except Exception as exc:
+        pe = {}
+        log("  sectors: P/E fetch failed (%s) — no P/E figures "
+            "this run" % exc)
+    payload = {
+        "asof": today.isoformat() if fresh else prev.get("asof"),
+        "source": "Yahoo Finance — v8 chart API daily history "
+                  "(dividend- and split-adjusted closes) and v7 "
+                  "quote trailing P/E, fetched by this run",
+        "pe": pe,
+        "funds": funds,
+    }
+    if pe:
+        payload["pe_asof"] = today.isoformat()
+    return payload
+
+
+
 def fetch_edgar_json(url):
     resp = requests.get(url, headers=EDGAR_HEADERS, timeout=60)
     resp.raise_for_status()
@@ -4403,6 +4588,29 @@ def main():
                  "check": _f["check"], "close": _f["close"]})
         d_output["filled"] = {k: _filled_map[k]
                               for k in sorted(_filled_map)}
+    # ---- Sector Rotation block data (2026-12-02) ----
+    # The daily file's "sectors" key (see build_sector_rotation
+    # above): market context for the Finance page's Sector
+    # Rotation block, riding this same run. Isolated like the
+    # display layers below: a failure leaves the previous
+    # payload standing and never touches the chart data.
+    try:
+        try:
+            _prev_sectors = d_prev_doc.get("sectors")
+        except NameError:
+            _prev_sectors = None
+        _sectors = build_sector_rotation(today, through_day,
+                                         _prev_sectors)
+        if _sectors:
+            d_output["sectors"] = _sectors
+        elif _prev_sectors:
+            d_output["sectors"] = _prev_sectors
+            log("sectors: build returned nothing — the previous "
+                "payload stands")
+    except Exception as exc:
+        log("WARNING: sector rotation failed (%s) — the daily "
+            "file ships without fresh sector data" % exc)
+
     for line in revision_report("daily", d_series, d_previous,
                                 d_output["through"]
                                 or through_day.isoformat()):
