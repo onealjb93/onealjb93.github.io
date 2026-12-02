@@ -319,6 +319,20 @@ INSTRUMENTS = [
     # the filings data itself.
     ("CRWV", "CRWV", "CoreWeave"),
     ("BRK.B", "BRK-B", "Berkshire Hathaway"),
+    # Anthropic (added 2026-12-02, Johnny's direct instruction:
+    # "we need to add ANT to the finance page stocks"). A full
+    # member: the scoreboard set, the alert watch list, the
+    # backtest set and EARNINGS_KEYS all carry it, and it stands
+    # in the page's Johnny's-stocks group. ANT is a fresh IPO —
+    # first trade 2026-11-19, nine trading days of history — so
+    # its series carries the bars it has and no more, never
+    # backfilled (the XLRE/XLC rule); doors that need long
+    # windows simply do not fire until the history earns them.
+    # Its EDGAR record exists (Anthropic, PBC) but its
+    # companyfacts carry no us-gaap figures yet, so P/E and
+    # earnings events build honestly empty until its filings
+    # land — attempted, never required, never estimated.
+    ("ANT", "ANT", "Anthropic"),
 ]
 
 # The Nasdaq-100 constituents (ticker, display name) — Wikipedia's
@@ -2193,7 +2207,7 @@ def compute_pe(bars, facts, splits):
 EARNINGS_KEYS = ["GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN",
                  "AAOI", "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR",
                  "TSM", "LLY", "WM", "COST", "JPM", "WMT",
-                 "CNSWF", "CRWV", "BRK.B"]
+                 "CNSWF", "CRWV", "BRK.B", "ANT"]
 
 # Earnings for a member with no EDGAR record, carried in a
 # committed companyfacts-shaped file that build_earnings_events
