@@ -889,3 +889,52 @@ function initLogoIntro() {
         }, 750);
     }, true);
 })();
+
+/* Window Controls Overlay (installed desktop app, 2026-12-02): when
+ * Chrome runs the installed app with the overlay granted (manifest
+ * display_override), the page owns the title-bar region and Chrome
+ * keeps only the OS window controls and the single app menu. This
+ * watcher keeps the shared header (.site-nav) clear of those control
+ * zones: while the overlay is visible it flags <html> with .wco-on
+ * (style.css turns the header into the drag region there) and sets
+ * --wco-pad-left / --wco-pad-right to the exact extra padding the
+ * header needs on each side, measured from the overlay's own
+ * titlebar-area rect against the header's border box — so the logo
+ * never slides under the traffic lights and the theme toggle never
+ * slides under the app-menu zone, at any window width. In a normal
+ * tab, on phones, and in the standalone fallback the overlay is not
+ * visible (or the API does not exist) and this changes nothing. */
+(function () {
+    var overlay = navigator.windowControlsOverlay;
+    if (!overlay) return;
+    var root = document.documentElement;
+    function update() {
+        if (!overlay.visible) {
+            root.classList.remove('wco-on');
+            root.style.removeProperty('--wco-pad-left');
+            root.style.removeProperty('--wco-pad-right');
+            return;
+        }
+        var rect;
+        try { rect = overlay.getTitlebarAreaRect(); } catch (e) { return; }
+        if (!rect) return;
+        var nav = document.querySelector('.site-nav');
+        if (!nav) {
+            root.classList.add('wco-on');
+            return;
+        }
+        var nb = nav.getBoundingClientRect();
+        var padLeft = Math.max(0, Math.ceil(rect.x - nb.left));
+        var padRight = Math.max(0, Math.ceil(nb.right - (rect.x + rect.width)));
+        root.style.setProperty('--wco-pad-left', padLeft + 'px');
+        root.style.setProperty('--wco-pad-right', padRight + 'px');
+        root.classList.add('wco-on');
+    }
+    if (overlay.addEventListener) overlay.addEventListener('geometrychange', update);
+    window.addEventListener('resize', update);
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', update);
+    } else {
+        update();
+    }
+})();
