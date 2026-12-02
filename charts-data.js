@@ -39,21 +39,6 @@ window.CHARTS_DATA = [
     "deep": "<p>London in 1854 believed cholera travelled in foul air. Snow believed it was swallowed — in water. The Broad Street outbreak gave him a natural experiment: deaths were not spread evenly over Soho, they were stacked, house by house, around one pump. The map is the argument: find the densest stack of black bars, near the middle of the map on Broad Street (today's Broadwick Street), and you find the pump.</p><p>The exceptions prove it as much as the cluster. The workhouse on Poland Street, with its own well, sat in the middle of the outbreak and lost almost no one; the brewery on Broad Street, whose workers drank beer and the brewery's own water, lost none at all. Snow's dotted boundary line — a hand-drawn Voronoi diagram, decades before the term existed — marks the set of houses for which Broad Street was the nearest pump by walking distance, and the deaths fall inside it.</p><p>Honesty requires one footnote Snow himself acknowledged: the outbreak was already fading when the handle came off on 8 September, as the neighbourhood had largely fled. The map's triumph is not that it ended this outbreak, but that it showed how to find the cause of the next one.</p>"
   },
   {
-    "id": "dubois-two-fans",
-    "name": "The Two Fans",
-    "sub": "W.E.B. Du Bois, Paris Exposition, 1900 — the work of a state",
-    "overview": "Two fans opening from a single point: how Black and white Georgians earned their living in 1900, drawn by W.E.B. Du Bois and his Atlanta University students for the Paris Exposition. The red of farm work floods both fans almost identically — 62 of every 100 Black workers, 64 of every 100 white. The difference between the two lives hides in the thin slices at the edges.",
-    "details": [
-      "Black Georgians: farming 62%, domestic and personal service 28%, manufacturing 5%, trade and transport 4.5% — and the professions a hairline, about half of one percent.",
-      "White Georgians: farming 64%, manufacturing 13.5%, trade and transport 13%, domestic service 5.5%, the professions 4%.",
-      "The plate is one of 63 hand-drawn charts in the 'Exhibit of American Negroes' — assembled in a few months, shown in Paris in 1900, and awarded a gold medal."
-    ],
-    "img": "charts-img/dubois-occupations.webp",
-    "source": "https://www.loc.gov/item/2005676812/",
-    "credit": "W.E.B. Du Bois & Atlanta University (1900) — Library of Congress, public domain",
-    "deep": "<p>In 1900, Du Bois — sociologist, co-founder of the NAACP a decade later — was asked to represent Black American life at the Paris Exposition Universelle. He and his students answered with data: 63 plates of hand-drawn statistics, years before 'data visualisation' had a name, in a bold modern style of reds, yellows and blues that still looks startlingly fresh.</p><p>This plate rewards a slow look. The two fans are built from the same five occupations, in the same colours, so the eye compares slice by slice. Farming dominates both — this was an agricultural state for everyone. But where the Black fan's second slice is domestic service (28% — cooks, maids, laundresses, servants), the white fan spreads into manufacturing (13.5%) and trade (13%). And at the fan's edge, the professions: 4% of white workers, against a sliver of about 0.5% of Black workers — the teachers, doctors and lawyers a Jim Crow state made nearly impossible.</p><p>The plates were shown in Paris, then largely forgotten in a Library of Congress archive for a century. They are now recognised as landmarks of American design — drawn, as Du Bois put it, to present 'the history and present condition of a people' in a form no visitor could argue with.</p>"
-  },
-  {
     "id": "bitcoin-one-straight-line",
     "name": "One Straight Line",
     "sub": "Bitcoin against its power-law trend, 2010–2026 — this site's own chart",
