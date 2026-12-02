@@ -751,7 +751,7 @@ def check_rungs(suite, base_dir, daily_keys, through, allow_partial,
 _JOHNNY19 = {"GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN",
              "AAOI", "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR",
              "TSM", "LLY", "WM", "COST", "JPM", "WMT",
-             "CNSWF", "CRWV", "BRK.B"}
+             "CNSWF", "CRWV", "BRK.B", "ANT"}
 
 
 # ------------------------------------------------------------- cross-check
