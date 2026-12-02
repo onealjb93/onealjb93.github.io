@@ -399,6 +399,84 @@ NDX_INSTRUMENTS = [(ticker, ticker, name) for ticker, name in NASDAQ100
                    if ticker not in _BASE_KEYS]
 NDX_ONLY_KEYS = {key for key, _symbol, _name in NDX_INSTRUMENTS}
 
+# Congress-traded instruments (Wave A, 2026-12-01, Johnny's ruling:
+# "Heavy names first, long tail right behind"). The Politicians
+# section's filings name 1,064 tickers in the trailing window; only
+# about a hundred had a series here, so most disclosed trades could
+# not be charted and the finders' rows for them stayed plain. These
+# are the most-traded of the missing names — every ticker with 14
+# or more filed trades in the window (48 candidates, 945 trades) — added
+# as chart instruments exactly the way the Nasdaq-100 names are:
+# full weekly and daily history, P/E attempted from EDGAR, signals
+# and score computed, fine rungs built, Latest dots carried. They
+# are flagged "cgx" in the output and listed as "congress", so the
+# page keeps them out of Johnny's-stocks group (its Politicians'
+# stocks group picks them up from the series themselves) and out
+# of the scoreboard, the Stack runner and the backtest, whose sets
+# keep their own definitions. The long tail (every other filed
+# ticker) follows as Wave B on per-ticker files; this list is the
+# heavy wave only. One candidate is NOT in the list: WBD (15 filed
+# trades) — Warner Bros. Discovery's 2026 separation re-based the
+# ticker in the aggregator feeds, which currently serve a single
+# bar for it, so no verifiable history exists to admit today; it
+# stays uncharted (its finder rows stay plain) until the feeds
+# carry its history again. (page key, Yahoo symbol, display name)
+CONGRESS_TRADED = [
+    ("HD", "HD", "Home Depot"),
+    ("PG", "PG", "Procter & Gamble"),
+    ("IBM", "IBM", "IBM"),
+    ("ACN", "ACN", "Accenture"),
+    ("ABT", "ABT", "Abbott Laboratories"),
+    ("UNH", "UNH", "UnitedHealth Group"),
+    ("T", "T", "AT&T"),
+    ("BRK.B", "BRK-B", "Berkshire Hathaway"),
+    ("V", "V", "Visa"),
+    ("CVX", "CVX", "Chevron"),
+    ("JNJ", "JNJ", "Johnson & Johnson"),
+    ("UBER", "UBER", "Uber"),
+    ("BSX", "BSX", "Boston Scientific"),
+    ("CRM", "CRM", "Salesforce"),
+    ("GS", "GS", "Goldman Sachs"),
+    ("VZ", "VZ", "Verizon"),
+    ("NOW", "NOW", "ServiceNow"),
+    ("TKNO", "TKNO", "Alpha Teknova"),
+    ("TSCO", "TSCO", "Tractor Supply"),
+    ("ETN", "ETN", "Eaton"),
+    ("TTD", "TTD", "The Trade Desk"),
+    ("CHRW", "CHRW", "C.H. Robinson"),
+    ("MAYS", "MAYS", "J.W. Mays"),
+    ("TDG", "TDG", "TransDigm Group"),
+    ("BA", "BA", "Boeing"),
+    ("C", "C", "Citigroup"),
+    ("HUBB", "HUBB", "Hubbell"),
+    ("ZTS", "ZTS", "Zoetis"),
+    ("MCD", "MCD", "McDonald's"),
+    ("ORCL", "ORCL", "Oracle"),
+    ("STE", "STE", "STERIS"),
+    ("WFC", "WFC", "Wells Fargo"),
+    ("BRO", "BRO", "Brown & Brown"),
+    ("CVS", "CVS", "CVS Health"),
+    ("MLM", "MLM", "Martin Marietta"),
+    ("VIK", "VIK", "Viking Holdings"),
+    ("VRSK", "VRSK", "Verisk Analytics"),
+    ("CARR", "CARR", "Carrier Global"),
+    ("ENTG", "ENTG", "Entegris"),
+    ("FLEX", "FLEX", "Flex"),
+    ("LTH", "LTH", "Life Time Group"),
+    ("MIDD", "MIDD", "Middleby"),
+    ("MRK", "MRK", "Merck"),
+    ("NEE", "NEE", "NextEra Energy"),
+    ("PFE", "PFE", "Pfizer"),
+    ("SCI", "SCI", "Service Corporation International"),
+    ("WAB", "WAB", "Wabtec"),
+]
+CONGRESS_INSTRUMENTS = [(key, symbol, name)
+                        for key, symbol, name in CONGRESS_TRADED
+                        if key not in _BASE_KEYS
+                        and key not in NDX_ONLY_KEYS]
+CONGRESS_ONLY_KEYS = {key for key, _symbol, _name
+                      in CONGRESS_INSTRUMENTS}
+
 # The Market/Futures band's own instruments (pass 2, 2026-11-22):
 # the strip at the top of the Finance page became the chart's
 # selector, so every cell needs a real series behind it. Keys match
@@ -424,7 +502,8 @@ BAND_INSTRUMENTS = [
     ("WHEAT", "ZW=F", "Wheat"),
 ]
 BAND_KEYS = {key for key, _symbol, _name in BAND_INSTRUMENTS}
-ALL_INSTRUMENTS = INSTRUMENTS + NDX_INSTRUMENTS + BAND_INSTRUMENTS
+ALL_INSTRUMENTS = INSTRUMENTS + NDX_INSTRUMENTS \
+    + CONGRESS_INSTRUMENTS + BAND_INSTRUMENTS
 
 OUT_FILE = "finance-chart-data.json"
 DAILY_OUT_FILE = "finance-chart-daily.json"
@@ -3098,7 +3177,7 @@ def render_finance_snapshots(chart_output, out_dir):
         jobs.append(("SPX", os.path.join(out_dir, "og-finance.jpg")))
     for key in sorted(series):
         entry = series[key]
-        if key in _FIN_BENCH or entry.get("ndx"):
+        if key in _FIN_BENCH or entry.get("ndx") or entry.get("cgx"):
             continue
         if entry.get("bars"):
             jobs.append((key, os.path.join(
@@ -3169,6 +3248,7 @@ def build_first_file(d_output, out_dir, log=print):
         "series": {"SPX": entry},
         "latest": latest,
         "nasdaq100": d_output.get("nasdaq100"),
+        "congress": d_output.get("congress"),
     }
     out_path = os.path.join(out_dir, FIRST_OUT_FILE)
     tmp_path = out_path + ".tmp"
@@ -3717,6 +3797,12 @@ def main():
             # runner and backtest never see these; the second
             # (Nasdaq-100) dropdown works from "nasdaq100" below.
             entry["ndx"] = True
+        if key in CONGRESS_ONLY_KEYS:
+            # Congress-traded flag (Wave A): the same chart-only
+            # treatment as "ndx", under its own name — the page's
+            # Politicians' stocks group works from the series
+            # themselves, and "congress" below lists the wave.
+            entry["cgx"] = True
         if key in BAND_KEYS:
             # The band's own instruments (pass 2): the page's stock
             # dropdown skips "band" entries exactly like "ndx" ones;
@@ -3820,6 +3906,8 @@ def main():
         "through": max(last_dates) if last_dates else None,
         "series": series,
         "nasdaq100": [ticker for ticker, _name in NASDAQ100],
+        "congress": [key for key, _symbol, _name
+                     in CONGRESS_INSTRUMENTS],
     }
     for line in revision_report("weekly", series, previous,
                                 output["through"] or through.isoformat()):
@@ -3961,6 +4049,8 @@ def main():
         entry = {"name": name, "symbol": symbol, "bars": bars}
         if key in NDX_ONLY_KEYS:
             entry["ndx"] = True
+        if key in CONGRESS_ONLY_KEYS:
+            entry["cgx"] = True
         if key in BAND_KEYS:
             entry["band"] = True
         try:
@@ -4216,6 +4306,8 @@ def main():
         "through": max(d_last_dates) if d_last_dates else None,
         "series": d_series,
         "nasdaq100": [ticker for ticker, _name in NASDAQ100],
+        "congress": [key for key, _symbol, _name
+                     in CONGRESS_INSTRUMENTS],
     }
     if FILLS:
         _filled_map = {}
