@@ -3277,6 +3277,11 @@
     .la-slider .ss-tick.last { transform: translateX(-100%); }
     .la-slider .ss-tick.on { color: var(--accent-color); font-weight: 700; }
     .la-axis { margin: 0.35rem 0.05rem 0; }
+    /* A column's Show-all (the person desk's .ff-more, carried
+       into the Latest columns with the all-trades semantics):
+       sized to the column's own rhythm, not the desk's full
+       width. */
+    .fin-dots-col .ff-more { width: calc(100% - 0.9rem); margin: 0.45rem 0.45rem 0.65rem; }
     .ff-tr { display: flex; align-items: center; gap: 7px; width: 100%; margin: 0; padding: 6px; background: none; border: 0; border-radius: 10px; cursor: pointer; color: inherit; font: inherit; text-align: left; touch-action: manipulation; }
     .ff-tr:hover { background: var(--hover-bg); }
     .ff-tr-d { font-size: 0.74rem; color: var(--subtext-color); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -16887,10 +16892,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // loading. Politicians answer through the section
         // script's hook over the filings themselves; insiders
         // compute here from insData's own rows.
-        function plLatestRaw(kind, win) {
+        function plLatestRaw(kind) {
             if (kind === "pol") {
                 if (!window.__polLatestFor) return null;
-                return window.__polLatestFor(polMembersSel && polMembersSel.length ? polMembersSel : null, plChartable, win ? win.fromDay : null, win ? win.toDay : null);
+                return window.__polLatestFor(polMembersSel && polMembersSel.length ? polMembersSel : null, plChartable);
             }
             if (!insData || !insData.tickers) return null;
             var want = null;
@@ -16901,9 +16906,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 insData.tickers[k].forEach(function (r) {
                     var nm = r[4];
                     if (!nm || (want && !want[nm])) return;
-                    var e = { t: k, d: insIso(r[0]) };
-                    if (win && (e.d < win.fromIso || e.d > win.toIso)) return;
                     var p = per[nm] || (per[nm] = { name: nm, buy: null, sell: null });
+                    var e = { t: k, d: insIso(r[0]) };
                     if (r[1]) { if (!p.sell || e.d > p.sell.d) p.sell = e; }
                     else if (!p.buy || e.d > p.buy.d) p.buy = e;
                 });
@@ -16934,7 +16938,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             b.appendChild(left); b.appendChild(nm); b.appendChild(dt);
             return b;
         }
-        function plColumn(side, entries) {
+        function plColumn(side, entries, more) {
             var col = document.createElement("div");
             col.className = "fin-dots-col";
             var head = document.createElement("div");
@@ -16948,12 +16952,51 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             col.appendChild(head);
             if (entries.length) entries.forEach(function (e) { col.appendChild(plOption(e)); });
             else col.appendChild(dotsNote(side === "buy" ? "No buy trades yet." : "No sell trades yet."));
+            if (more) {
+                var mb = document.createElement("button");
+                mb.type = "button";
+                mb.className = "ff-more pl-more";
+                mb.textContent = "Show all " + more.n + (side === "buy" ? " buys" : " sells");
+                mb.addEventListener("click", function () { more.go(); });
+                col.appendChild(mb);
+            }
             return col;
+        }
+        // Every trade by the picked people inside the span
+        // (Johnny, 2026-12-01 23:39: "if I select three months
+        // it's all the trades in the past three months") —
+        // trade units, most recent first, the newest 24 of
+        // each side until the column's own Show-all opens the
+        // rest (the person desk's pattern). The expansion
+        // rests whenever the span or the picks change.
+        var plShowAll = { pol: { buy: false, sell: false }, ins: { buy: false, sell: false } };
+        var plSig = { pol: null, ins: null };
+        function plTradesRaw(kind, win) {
+            if (kind === "pol") {
+                if (!window.__polTradesFor) return null;
+                return window.__polTradesFor(polMembersSel && polMembersSel.length ? polMembersSel : null, plChartable, win ? win.fromDay : null, win ? win.toDay : null);
+            }
+            if (!insData || !insData.tickers) return null;
+            var want = null;
+            if (insSel && insSel.length) { want = {}; insSel.forEach(function (n) { want[n] = 1; }); }
+            var out = [];
+            Object.keys(insData.tickers).forEach(function (k) {
+                if (!plChartable(k)) return;
+                insData.tickers[k].forEach(function (r) {
+                    var nm = r[4];
+                    if (!nm || (want && !want[nm])) return;
+                    var e = { name: nm, t: k, d: insIso(r[0]), side: r[1] ? "sell" : "buy" };
+                    if (win && (e.d < win.fromIso || e.d > win.toIso)) return;
+                    out.push(e);
+                });
+            });
+            return out;
         }
         function plPopulate(kind) {
             var d = plDoors[kind];
             if (!d || !d.list) return;
-            var raw = plLatestRaw(kind, laWinFor(kind));
+            var win = laWinFor(kind);
+            var raw = plTradesRaw(kind, win);
             laRenderAxis(kind);
             d.list.textContent = "";
             if (!raw) {
@@ -16965,20 +17008,25 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 }
                 return;
             }
+            var sig = (win ? win.fromIso + ".." + win.toIso : "all") + "|" + (kind === "pol" ? (polMembersSel || []).join(",") : (insSel || []).join(","));
+            if (plSig[kind] !== sig) { plSig[kind] = sig; plShowAll[kind].buy = false; plShowAll[kind].sell = false; }
             var buys = [], sells = [];
-            raw.forEach(function (p) {
-                if (p.buy) buys.push({ name: p.name, t: p.buy.t, d: p.buy.d, side: "buy" });
-                if (p.sell) sells.push({ name: p.name, t: p.sell.t, d: p.sell.d, side: "sell" });
-            });
+            raw.forEach(function (e) { (e.side === "buy" ? buys : sells).push(e); });
             function byRecency(a, b) {
                 if (a.d !== b.d) return a.d < b.d ? 1 : -1;
-                return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+                if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+                return a.t < b.t ? -1 : (a.t > b.t ? 1 : 0);
             }
             buys.sort(byRecency); sells.sort(byRecency);
-            // Row 1's own cap: the newest 24 of each side.
             if (!buys.length && !sells.length) { d.list.appendChild(dotsNote("No trades in the chart's stocks yet.")); return; }
-            d.list.appendChild(plColumn("buy", buys.slice(0, 24)));
-            d.list.appendChild(plColumn("sell", sells.slice(0, 24)));
+            function colFor(side, entries) {
+                var open = plShowAll[kind][side];
+                var shown = open ? entries : entries.slice(0, 24);
+                var more = (!open && entries.length > 24) ? { n: entries.length, go: function () { plShowAll[kind][side] = true; plPopulate(kind); } } : null;
+                return plColumn(side, shown, more);
+            }
+            d.list.appendChild(colFor("buy", buys));
+            d.list.appendChild(colFor("sell", sells));
         }
         // A tap on a finder entry takes the chart to that
         // stock and day — goToDot's own motion, minus its
@@ -17057,15 +17105,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // glide as #chartRanges — sized to its row's data, with
         // the person desk's window axis (.ff-axis) directly
         // under it carrying the exact dates the list below
-        // covers. The period bounds the finder's own search:
-        // each picked person's (people rows) or each series'
-        // (indicator row) latest buy and latest sell INSIDE the
-        // span. The default is All — an unbounded search, which
-        // is exactly the list the page has always shown; nothing
-        // changes until the visitor moves the slider. The axis
-        // never claims more than the data holds: its left end
-        // stops at the data's own first date, its right end is
-        // the data's own last date.
+        // covers. The list's units are TRADES (Johnny's
+        // clarification, 2026-12-01 23:39 — "if I select three
+        // months it's all the trades in the past three
+        // months"): EVERY buy and sell by the picked people
+        // (people rows) or every buy/sell dot (indicator row)
+        // inside the span, most recent first, the newest 24 of
+        // each side until the column's own Show-all opens the
+        // rest — the person desk's pattern. All is simply the
+        // widest span: the full reach of the data itself. The
+        // axis never claims more than the data holds: its left
+        // end stops at the data's own first date, its right
+        // end is the data's own last date.
         var laState = { ind: { span: Infinity }, pol: { span: Infinity }, ins: { span: Infinity } };
         var laIndStartSrc = null, laIndStart = null;
         var laRenderers = {};
@@ -17676,8 +17727,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var s = dotsSrc.series[k];
                 if (!s) return;
                 var i, d;
-                if (s.buy && s.buy.length) { d = null; for (i = 0; i < s.buy.length; i++) { var bd = s.buy[i]; if (win && (bd < win.fromIso || bd > win.toIso)) continue; if (!d || bd > d) d = bd; } if (d) all.push({ key: k, date: d, side: "buy" }); }
-                if (s.sell && s.sell.length) { d = null; for (i = 0; i < s.sell.length; i++) { var sd2 = s.sell[i]; if (win && (sd2 < win.fromIso || sd2 > win.toIso)) continue; if (!d || sd2 > d) d = sd2; } if (d) all.push({ key: k, date: d, side: "sell" }); }
+                if (s.buy) s.buy.forEach(function (bd) { if (win && (bd < win.fromIso || bd > win.toIso)) return; all.push({ key: k, date: bd, side: "buy" }); });
+                if (s.sell) s.sell.forEach(function (sd) { if (win && (sd < win.fromIso || sd > win.toIso)) return; all.push({ key: k, date: sd, side: "sell" }); });
             });
             function byRecency(a, b) {
                 if (a.date !== b.date) return a.date < b.date ? 1 : -1;
@@ -17685,11 +17736,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 return a.side === b.side ? 0 : (a.side === "buy" ? -1 : 1);
             }
             all.sort(byRecency);
-            // The split keeps each side in its own recency order;
-            // the per-side cap of 24 applies inside each column.
+            // The split keeps each side in its own recency
+            // order; the sides return whole — populateDots
+            // applies the per-side cap of 24 and the column's
+            // Show-all, as the people rows do.
             var buys = [], sells = [];
             all.forEach(function (e) { (e.side === "buy" ? buys : sells).push(e); });
-            return { ready: true, buys: buys.slice(0, 24), sells: sells.slice(0, 24) };
+            return { ready: true, buys: buys, sells: sells };
         }
         function dotsOption(entry) {
             var b = document.createElement("button");
@@ -17715,7 +17768,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             b.appendChild(left); b.appendChild(dt);
             return b;
         }
-        function dotsColumn(side, entries) {
+        function dotsColumn(side, entries, more) {
             var col = document.createElement("div");
             col.className = "fin-dots-col";
             var head = document.createElement("div");
@@ -17729,6 +17782,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             col.appendChild(head);
             if (entries.length) entries.forEach(function (e) { col.appendChild(dotsOption(e)); });
             else col.appendChild(dotsNote(side === "buy" ? "No buy dots yet." : "No sell dots yet."));
+            if (more) {
+                var mb = document.createElement("button");
+                mb.type = "button";
+                mb.className = "ff-more dots-more";
+                mb.textContent = "Show all " + more.n + (side === "buy" ? " buys" : " sells");
+                mb.addEventListener("click", function () { more.go(); });
+                col.appendChild(mb);
+            }
             return col;
         }
         function dotsNote(text) {
@@ -17737,16 +17798,27 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             p.textContent = text;
             return p;
         }
+        var indShowAll = { buy: false, sell: false };
+        var indSig = null;
         function populateDots() {
             var listEl = document.getElementById("finDotsList");
             if (!listEl) return;
-            var d = latestDots(laWinFor("ind"));
+            var win = laWinFor("ind");
+            var d = latestDots(win);
             laRenderAxis("ind");
             listEl.textContent = "";
             if (!d.ready) { listEl.appendChild(dotsNote("Loading the daily data…")); return; }
+            var sig = win ? win.fromIso + ".." + win.toIso : "all";
+            if (indSig !== sig) { indSig = sig; indShowAll.buy = false; indShowAll.sell = false; }
             if (!d.buys.length && !d.sells.length) { listEl.appendChild(dotsNote("No dots in the data yet.")); return; }
-            listEl.appendChild(dotsColumn("buy", d.buys));
-            listEl.appendChild(dotsColumn("sell", d.sells));
+            function colFor(side, entries) {
+                var open = indShowAll[side];
+                var shown = open ? entries : entries.slice(0, 24);
+                var more = (!open && entries.length > 24) ? { n: entries.length, go: function () { indShowAll[side] = true; populateDots(); } } : null;
+                return dotsColumn(side, shown, more);
+            }
+            listEl.appendChild(colFor("buy", d.buys));
+            listEl.appendChild(colFor("sell", d.sells));
         }
         function setDotsOpen(open) {
             dotsOpen = open;
@@ -25306,7 +25378,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // the tapped trade. (The latest-only lens this hook
         // replaces narrowed the dots in the stock on screen;
         // it is retired, filter and all.)
-        window.__polLatestFor = function (mis, okT, fromDay, toDay) {
+        window.__polLatestFor = function (mis, okT) {
             if (!D) return null;
             var list = (mis && mis.length) ? mis : Object.keys(byMember).map(function (k) { return +k; });
             var out = [];
@@ -25315,7 +25387,6 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var buy = null, sell = null;
                 rows.forEach(function (r) {
                     if (okT && !okT(r[1])) return;
-                    if (fromDay != null && (r[7] < fromDay || r[7] > toDay)) return;
                     if (r[2]) { if (!sell || r[7] > sell[7]) sell = r; }
                     else if (!buy || r[7] > buy[7]) buy = r;
                 });
@@ -25324,6 +25395,25 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     name: D.members[mi] ? D.members[mi][0] : "",
                     buy: buy ? { t: buy[1], d: isoOf(buy[7]) } : null,
                     sell: sell ? { t: sell[1], d: isoOf(sell[7]) } : null
+                });
+            });
+            return out;
+        };
+        // The Latest alerts finder's trades hook (all-trades
+        // semantics, Johnny 2026-12-01 23:39): EVERY trade by
+        // the picked members inside the day bounds — the
+        // finder's units are trades, not each member's latest.
+        // Null bounds mean the filings' full reach.
+        window.__polTradesFor = function (mis, okT, fromDay, toDay) {
+            if (!D) return null;
+            var list = (mis && mis.length) ? mis : Object.keys(byMember).map(function (k) { return +k; });
+            var out = [];
+            list.forEach(function (mi) {
+                var name = D.members[mi] ? D.members[mi][0] : "";
+                (byMember[mi] || []).forEach(function (r) {
+                    if (okT && !okT(r[1])) return;
+                    if (fromDay != null && (r[7] < fromDay || r[7] > toDay)) return;
+                    out.push({ name: name, t: r[1], d: isoOf(r[7]), side: r[2] ? "sell" : "buy" });
                 });
             });
             return out;
