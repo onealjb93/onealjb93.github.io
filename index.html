@@ -9973,9 +9973,13 @@ window.BTC_FINE = (function () {
              bar share icon; in an app webview, 'Open in Safari'
              (provably in the app's own share sheet, which Download
              app opens there) and then Safari's toolbar Share button.
-             Download app in a real iOS browser keeps the guidance and
-             opens nothing; the card's Share door keeps its real job —
-             sharing the site. (This supersedes the two descriptions
+             Download app in a real iOS browser opens no sheet; its
+             press PRESENTS the guidance — the step line lifts into a
+             highlighted panel, pulsed once (fixed 2026-12-02, after
+             Johnny's Chrome-on-iPhone recording showed a press that
+             visibly did nothing: a dead control). Pressing again,
+             tapping outside the card, or Esc dismisses the panel.
+             The card's Share door keeps its real job — sharing the site. (This supersedes the two descriptions
              above that route iOS installs through the card's sheet
              and the Chrome hop; the hop still serves Android
              webviews.) Every iOS variant also carries one quiet line for
@@ -10010,6 +10014,13 @@ window.BTC_FINE = (function () {
             white-space:nowrap;touch-action:manipulation}
           .pwa-install-btn:active{transform:scale(.96)}
           .pwa-install-btn svg{flex:none}
+          #pwaGuideIOS.pwa-presenting #pwaGuideStep{background:var(--card-bg);border:1px solid var(--border-color);
+            border-radius:14px;padding:12px 14px;color:var(--text-color);font-size:.92rem;font-weight:600;
+            animation:pwaStepPulse 1s ease-out 1}
+          html.light-mode #pwaGuideIOS.pwa-presenting #pwaGuideStep{animation-name:pwaStepPulseL}
+          @keyframes pwaStepPulse{0%{box-shadow:0 0 0 0 rgba(247,241,227,.55)}100%{box-shadow:0 0 0 14px rgba(247,241,227,0)}}
+          @keyframes pwaStepPulseL{0%{box-shadow:0 0 0 0 rgba(15,51,39,.45)}100%{box-shadow:0 0 0 14px rgba(15,51,39,0)}}
+          @media (prefers-reduced-motion: reduce){#pwaGuideIOS.pwa-presenting #pwaGuideStep{animation:none}}
         </style>
         <div class="pwa-guide" id="pwaGuide" hidden>
           <div class="pwa-guide-head">
@@ -10019,7 +10030,7 @@ window.BTC_FINE = (function () {
           <div class="pwa-guide-main">
             <div id="pwaGuideIOS" hidden>
               <div class="pwa-guide-actions">
-                <button type="button" class="pwa-install-btn" id="pwaGuideInstallIOS">Download app</button>
+                <button type="button" class="pwa-install-btn" id="pwaGuideInstallIOS" aria-expanded="false" aria-controls="pwaGuideStep">Download app</button>
                 <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
               </div>
               <div class="pwa-guide-step" id="pwaGuideStep"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:5px"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Tap the Share button in Safari&rsquo;s toolbar, then &lsquo;Add to Home Screen&rsquo;.</div>
@@ -10114,13 +10125,42 @@ window.BTC_FINE = (function () {
             bipEvent.prompt();
             bipEvent.userChoice.then(function(){ card.hidden=true; bipEvent=null; }).catch(function(){});
           });
-          document.getElementById('pwaGuideInstallIOS').addEventListener('click',function(){
-            // iOS (re-ruled 2026-12-02): the sheet this button used to
-            // open contains no 'Add to Home Screen' in Safari or in
-            // Chrome — Johnny tested both, plus Private Safari. The
-            // step line above names the browser's own controls, and
-            // that line is the whole route: keep it, open nothing.
-            return;
+          // iOS browsers (fixed 2026-12-02): the sheet this button used
+          // to open contains no 'Add to Home Screen' in Safari or in
+          // Chrome — Johnny tested both, plus Private Safari — so the
+          // step line naming the browser's own controls is the whole
+          // route. But a press that visibly does nothing is a dead
+          // control (Johnny, Chrome on iPhone, 2026-12-02: "it doesnt
+          // do anything when i press download"). The press now
+          // PRESENTS that line: the step lifts into a highlighted
+          // panel, pulsed once, the card scrolled fully into view if
+          // needed. Pressing again, tapping outside the card, or Esc
+          // puts it back — structural exits only, no Close button
+          // (deletion principle).
+          var iosBox=document.getElementById('pwaGuideIOS');
+          var iosBtn=document.getElementById('pwaGuideInstallIOS');
+          var iosPresenting=false;
+          function iosDismiss(){
+            if(!iosPresenting) return;
+            iosPresenting=false;
+            iosBox.classList.remove('pwa-presenting');
+            iosBtn.setAttribute('aria-expanded','false');
+          }
+          iosBtn.addEventListener('click',function(){
+            if(iosPresenting){ iosDismiss(); return; }
+            iosPresenting=true;
+            iosBox.classList.add('pwa-presenting');
+            iosBtn.setAttribute('aria-expanded','true');
+            var r=card.getBoundingClientRect();
+            if(r.top<0||r.bottom>window.innerHeight){
+              try{ card.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){ card.scrollIntoView(); }
+            }
+          });
+          document.addEventListener('click',function(e){
+            if(iosPresenting&&!card.contains(e.target)) iosDismiss();
+          });
+          document.addEventListener('keydown',function(e){
+            if(iosPresenting&&(e.key==='Escape'||e.key==='Esc')) iosDismiss();
           });
           document.getElementById('pwaGuideInstallWV').addEventListener('click',function(){
             if(isIOS){
