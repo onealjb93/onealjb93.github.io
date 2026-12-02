@@ -21697,6 +21697,11 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
     .recipe-controls .filter-pill { display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 999px; background: transparent; font-size: 0.84rem; }
     .recipe-controls .filter-pill.on { background: #4ae88a; border-color: transparent; color: #0b1512; font-weight: 700; }
     body.light-mode .recipe-controls .filter-pill.on { background: #2e7d4f; color: #ffffff; }
+    /* Facet chips render only inside the Filter bubble now (Johnny, 2026-12-02):
+       the strip beside the Sort | Filter pair is gone at every width. The
+       elements stay in the DOM unrendered — the page's own recounts, the
+       cook tool's category chips, and the Pantry tab read them as data. */
+    .recipe-controls .recipe-filters .filter-pill { display: none; }
     .deck-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border-color); background: transparent; color: var(--text-color); font: inherit; font-size: 0.84rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
     .deck-pill:hover { border-color: var(--link-color); }
     .deck-caret { font-size: 0.7rem; color: var(--subtext-color); }
@@ -21891,29 +21896,45 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             queueApply();
         });
 
-        /* ---- Filter pill face: collection truth + filter state + live count ---- */
+        /* ---- Filter pill face (Johnny, 2026-12-02): the label always leads,
+           then the active selections by name — Standout, categories,
+           Leave-out choices, and the collection when it is not All recipes.
+           When the names would overflow the row the tail compresses to +N;
+           the full truth stays one tap away inside the bubble. ---- */
         function pillName(f) {
             var p = filtersEl.querySelector('.filter-pill[data-filter="' + f + '"]');
             return p ? p.textContent.replace(/\s*\(\d+\)\s*$/, '') : f;
         }
+        function loFaceNames() {
+            var names = [];
+            if (!window.__loActive || !bubbleBody) return names;
+            bubbleBody.querySelectorAll('.leave-out-chip[aria-pressed="true"]').forEach(function (c) {
+                names.push(c.textContent.trim());
+            });
+            return names;
+        }
+        function collFaceName(v) { return v === 'johnnys' ? 'Johnny\u2019s recipes' : 'My recipes'; }
+        function filterAvail() {
+            var row = filtersEl.clientWidth || 0;
+            var sortW = sortBtn.offsetWidth || 0;
+            return Math.max(140, row - sortW - 12);
+        }
         function syncFace() {
             var view = effView();
-            var label;
-            if (!facetsOn()) {
-                label = view === 'all' ? 'All (' + viewCount() + ')' : collName(view) + ' \u00B7 ' + viewCount();
-            } else {
-                var parts = [];
-                if (view !== 'all') parts.push(collName(view));
-                CATS.forEach(function (c) { if (sel[c]) parts.push(pillName(c)); });
-                if (standoutOn) parts.push('\u2605 Standout');
-                if (window.__loActive) parts.push('Leave out');
-                var name = parts.length <= 2 ? parts.join(' + ') : parts.length + ' filters';
-                label = name + ' \u00B7 ' + visibleCount;
-            }
-            if (mineOverride) label = collName('mine') + ' \u00B7 ' + visibleCount;
-            filterLabel.textContent = 'Filter';
+            var parts = [];
+            if (standoutOn) parts.push('Standout');
+            CATS.forEach(function (c) { if (sel[c]) parts.push(pillName(c)); });
+            loFaceNames().forEach(function (n) { parts.push(n); });
+            if (view !== 'all') parts.push(collFaceName(view));
             filterBtn.classList.toggle('on', facetsOn() || view !== 'all');
-            filterBtn.setAttribute('aria-label', 'Filter recipes \u2014 currently showing: ' + label);
+            filterBtn.setAttribute('aria-label', 'Filter recipes \u2014 currently showing: ' + (parts.length ? parts.join(', ') : 'All recipes'));
+            if (!parts.length) { filterLabel.textContent = 'Filter'; return; }
+            filterLabel.textContent = 'Filter \u2014 ' + parts.join(', ');
+            var shown = parts.length;
+            while (shown > 1 && filterBtn.offsetWidth > filterAvail()) {
+                shown--;
+                filterLabel.textContent = 'Filter \u2014 ' + parts.slice(0, shown).join(', ') + ' +' + (parts.length - shown);
+            }
         }
         filterBtn.addEventListener('click', function () {
             var ob = document.getElementById('filterOpenBtn');
@@ -21952,7 +21973,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         document.body.appendChild(menu);
         function syncSort() {
             var v = sortSel.value;
-            sortLabel.textContent = v === 'archive' ? 'Sort' : sortSel.options[sortSel.selectedIndex].textContent;
+            sortLabel.textContent = v === 'archive' ? 'Sort' : 'Sort \u2014 ' + sortSel.options[sortSel.selectedIndex].textContent;
             sortBtn.classList.toggle('sorted', v !== 'archive');
             sortBtn.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
             menu.querySelectorAll('button').forEach(function (b) {
@@ -21979,6 +22000,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             if (e.key === 'Escape' && !menu.hidden) { closeMenu(); sortBtn.focus(); }
         });
         window.addEventListener('resize', closeMenu);
+        window.addEventListener('resize', syncFace);
         window.addEventListener('scroll', function () { closeMenu(); }, { capture: true, passive: true });
         sortSel.addEventListener('change', syncSort);
 
