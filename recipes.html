@@ -1721,6 +1721,38 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 .live-dial-arc { fill: none; stroke: #2f7d46; stroke-width: 2.5; stroke-linecap: round; }
 .live-dial-pct { font-size: .85rem; font-weight: 700; color: var(--text-color); min-width: 2.3em; }
 </style>
+    <style id="scDoorStyle">
+    /* Nutrition Scorecard doors (2026-12-02, Johnny's ruling — "I don't
+       want to go around looking for it"): every recipe card carries its
+       scorecard in its header cluster. The compact card wears a glass
+       icon stacked under the share icon; the opened card wears a labelled
+       door in the title band, beside Cook. Either one opens the recipe's
+       scorecard as a liquid-glass bubble anchored at the card — the page
+       behind it never moves: no navigation, no scrolling, no scroll-
+       position change on open or close. Exits are structural: press the
+       icon or door again, tap outside the bubble, or press Esc. */
+    .sc-icon, .sc-door { position: absolute; z-index: 6; display: inline-flex; align-items: center; justify-content: center;
+        border: 1px solid rgba(255, 255, 255, 0.24); color: #ffffff; cursor: pointer; touch-action: manipulation;
+        background: rgba(8, 12, 10, 0.40); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15); }
+    .sc-icon { top: 54px; left: 10px; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
+    .sc-door { display: none; top: 11px; right: 88px; height: 26px; padding: 5px 10px; border-radius: 999px;
+        font-size: 0.75rem; font-weight: 700; gap: 6px; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+    @media (max-width: 768px) { .sc-door { top: 45px; right: 10px; } }
+    .recipe-wrapper.expanded .sc-icon { display: none; }
+    .recipe-wrapper.expanded .sc-door { display: inline-flex; }
+    .sc-icon:hover, .sc-door:hover { color: var(--link-color); border-color: var(--link-color); }
+    .sc-icon:focus-visible, .sc-door:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+    .sc-icon[aria-expanded="true"], .sc-door[aria-expanded="true"] { color: var(--link-color); border-color: var(--link-color); }
+    .sc-bubble { position: absolute; z-index: 1250; width: min(460px, calc(100vw - 20px)); max-height: min(76dvh, 720px);
+        display: flex; flex-direction: column; overflow: hidden; background: var(--glass-bg);
+        border: 1px solid var(--border-color); animation: scBubbleIn 0.18s ease both; }
+    .sc-bubble[hidden] { display: none; }
+    .sc-bubble-head { flex: none; padding: 0.65rem 1rem 0.35rem; font-weight: 700; font-size: 0.95rem; }
+    .sc-bubble-body { overflow-y: auto; padding: 0.35rem 1rem 1rem; -webkit-overflow-scrolling: touch; }
+    @keyframes scBubbleIn { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .sc-bubble { animation: none; } }
+    </style>
 </head>
 <body>
     <script>
@@ -20270,5 +20302,163 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     else init();
 })();
 </script>
+    <script id="scDoorScript">
+    /* Nutrition Scorecard doors + glass bubble (2026-12-02). One shared
+       bubble serves every card; its content is the page's own scorecard
+       renderer (__jboCookScorecard) for that single recipe — the same
+       verified data the Cook and Combiner surfaces show. Doors are added
+       to a card only when its scorecard actually computes, so a card
+       whose workup is still building grows its doors the moment its
+       scorecard lands (the observer below re-checks on grid mutations). */
+    (function () {
+        'use strict';
+        var SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h16"/><path d="M7.5 20v-4.5"/><path d="M12 20V10"/><path d="M16.5 20V6.5"/></svg>';
+        var bubble = null, anchor = null, anchorId = null;
+
+        function scoreHTML(id) {
+            if (!id || typeof window.__jboCookScorecard !== 'function') return '';
+            var desc = '';
+            try { desc = window.__jboDescriptionFor ? (window.__jboDescriptionFor([id]) || '') : ''; } catch (e) { desc = ''; }
+            try { return window.__jboCookScorecard([id], 'cook', null, null, desc, false) || ''; }
+            catch (e) { return ''; }
+        }
+        function recipeName(wrapper) {
+            var t = wrapper.querySelector('.recipe-card-title');
+            if (!t) return 'this recipe';
+            var badge = t.querySelector('.standout-badge');
+            var name = t.textContent || '';
+            if (badge) name = name.replace(badge.textContent, '');
+            return name.replace(/\s+/g, ' ').trim() || 'this recipe';
+        }
+        function makeBtn(cls, id, name, labelled) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = cls;
+            b.setAttribute('data-sc-for', id);
+            b.setAttribute('aria-haspopup', 'dialog');
+            b.setAttribute('aria-expanded', 'false');
+            b.setAttribute('aria-controls', 'scBubble');
+            if (labelled) {
+                b.innerHTML = SVG + '<span>Nutrition Scorecard</span>';
+                b.setAttribute('aria-label', 'Nutrition Scorecard for ' + name);
+            } else {
+                b.innerHTML = SVG;
+                b.setAttribute('aria-label', 'Nutrition Scorecard for ' + name);
+                b.title = 'Nutrition Scorecard';
+            }
+            return b;
+        }
+        function ensureDoors(wrapper) {
+            if (!wrapper || wrapper.getAttribute('data-sc-doors')) return;
+            var content = wrapper.querySelector('.recipe-content');
+            if (!content || !content.id) return;
+            if (!scoreHTML(content.id)) return;
+            var name = recipeName(wrapper);
+            wrapper.appendChild(makeBtn('sc-icon', content.id, name, false));
+            wrapper.appendChild(makeBtn('sc-door', content.id, name, true));
+            wrapper.setAttribute('data-sc-doors', '1');
+        }
+        function scan() {
+            Array.prototype.forEach.call(document.querySelectorAll('.recipe-wrapper'), ensureDoors);
+        }
+        function ensureBubble() {
+            if (bubble) return bubble;
+            bubble = document.createElement('div');
+            bubble.id = 'scBubble';
+            bubble.className = 'sc-bubble glass-bubble';
+            bubble.setAttribute('role', 'dialog');
+            bubble.setAttribute('aria-label', 'Nutrition Scorecard');
+            bubble.tabIndex = -1;
+            bubble.hidden = true;
+            bubble.innerHTML = '<div class="sc-bubble-head">Nutrition Scorecard</div><div class="sc-bubble-body"></div>';
+            document.body.appendChild(bubble);
+            return bubble;
+        }
+        function setExpanded(id, on) {
+            Array.prototype.forEach.call(document.querySelectorAll('[data-sc-for="' + id + '"]'), function (b) {
+                b.setAttribute('aria-expanded', on ? 'true' : 'false');
+            });
+        }
+        function place() {
+            if (!bubble || bubble.hidden || !anchor) return;
+            /* Document coordinates: the bubble scrolls with the page and
+               stays glued to its card — opening or closing it never moves
+               the page, and the page moving never detaches it. */
+            var a = anchor.getBoundingClientRect();
+            var vw = window.innerWidth, vh = window.innerHeight;
+            var sx = window.scrollX, sy = window.scrollY;
+            var bw = bubble.offsetWidth, bh = bubble.offsetHeight;
+            var x = a.left + sx + a.width / 2 - bw / 2;
+            x = Math.max(sx + 10, Math.min(x, sx + vw - 10 - bw));
+            var below = a.top + sy + a.height + 8, above = a.top + sy - 8 - bh;
+            var y = (a.bottom + 8 + bh <= vh - 10) ? below : (a.top - 8 - bh >= 10 ? above : below);
+            bubble.style.left = x + 'px';
+            bubble.style.top = y + 'px';
+        }
+        function open(btn) {
+            var id = btn.getAttribute('data-sc-for');
+            var html = scoreHTML(id);
+            if (!html) return;
+            ensureBubble();
+            if (anchorId && anchorId !== id) setExpanded(anchorId, false);
+            anchor = btn; anchorId = id;
+            bubble.querySelector('.sc-bubble-body').innerHTML = html;
+            /* One card (stuffingRecipe) was never entered in the page's
+               recipe registry, so the renderer's legend falls back to its
+               code id. In this bubble the legend carries the card's real
+               title instead; the registry gap itself is reported, not
+               silently papered over across the page's other surfaces. */
+            var leg = bubble.querySelector('.bd-leg-name');
+            if (leg && leg.textContent.trim() === id) {
+                var w = btn.closest('.recipe-wrapper');
+                if (w) leg.textContent = recipeName(w);
+            }
+            bubble.hidden = false;
+            setExpanded(id, true);
+            place();
+            try { bubble.focus({ preventScroll: true }); } catch (e) { bubble.focus(); }
+        }
+        function close() {
+            if (!bubble || bubble.hidden) return;
+            bubble.hidden = true;
+            if (anchorId) setExpanded(anchorId, false);
+            var back = anchor;
+            anchor = null; anchorId = null;
+            if (back && document.contains(back)) { try { back.focus({ preventScroll: true }); } catch (e) {} }
+        }
+        document.addEventListener('click', function (e) {
+            var t = e.target && e.target.closest ? e.target : null;
+            if (!t) return;
+            var btn = t.closest('.sc-icon, .sc-door');
+            if (btn) {
+                if (anchor === btn && bubble && !bubble.hidden) close(); else open(btn);
+                return;
+            }
+            if (bubble && !bubble.hidden && t.closest('.recipe-toggle')) close();
+        });
+        document.addEventListener('pointerdown', function (e) {
+            if (!bubble || bubble.hidden) return;
+            var t = e.target;
+            if (bubble.contains(t)) return;
+            if (t.closest && t.closest('.sc-icon, .sc-door')) return;
+            close();
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' || e.key === 'Esc') close();
+        });
+        window.addEventListener('resize', place);
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+        else scan();
+        var pending = false;
+        var mo = new MutationObserver(function () {
+            if (pending) return;
+            pending = true;
+            setTimeout(function () { pending = false; scan(); }, 300);
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('.recipe-grid'), function (g) {
+            mo.observe(g, { childList: true, subtree: true });
+        });
+    })();
+    </script>
 </body>
 </html>
