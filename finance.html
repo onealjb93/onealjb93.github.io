@@ -7169,6 +7169,830 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         </div>
         <p class="dil-loading" id="dilLoading">Loading share counts&hellip;</p>
     </div>
+    <!-- Sector Rotation (2026-12-02): the Stock Review's fourth
+         part — the eleven Select Sector SPDR funds as rebased
+         lines (Performance / Momentum / RSI), a selection set
+         (legend rows toggle; All / None; a line tap solos), the
+         selection leader's dollar volume, one trailing P/E per
+         fund and a 200-day trend mark per row. Data: the daily
+         file's "sectors" key, built by fetch_chart_data.py in the
+         same nightly run — Yahoo Finance daily history (adjusted
+         closes) and v7 quote trailing P/E. Market context only:
+         these funds are not chart series, scoreboard names, alert
+         names or picker entries. -->
+    <style>
+    #sectorrotation.sr-part { border-top: 1px solid var(--border-color); margin-top: 20px; padding-top: 4px; }
+    #sectorrotation {
+      --srot-card: var(--card-bg);
+      --srot-ink: var(--text-color);
+      --srot-muted: var(--subtext-color);
+      --srot-line: var(--border-color);
+      --srot-grid: rgba(240,243,246,.07);
+      --srot-accent: #8FC1AB;
+      --srot-chip: var(--hover-bg);
+      --srot-face: rgba(240,243,246,.13);
+      --srot-track: rgba(240,243,246,.22);
+      --srot-pos: #6FCF97;
+      --srot-neg: #EB7A6B;
+      --srot-shadow: 0 10px 34px rgba(0,0,0,.45);
+    }
+    body.light-mode #sectorrotation {
+      --srot-grid: rgba(30,41,59,.08);
+      --srot-accent: #0F3227;
+      --srot-face: rgba(255,255,255,.55);
+      --srot-track: rgba(30,41,59,.18);
+      --srot-pos: #2E7D4F;
+      --srot-neg: #B3402F;
+      --srot-shadow: 0 10px 34px rgba(20,30,24,.10);
+    }
+    .srot-card { background: var(--srot-card); border: 1px solid var(--srot-line);
+      border-radius: 20px; box-shadow: var(--srot-shadow); padding: 18px 18px 14px; }
+    .srot-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .srot-line { margin: 3px 0 0; font-size: 12.5px; color: var(--srot-muted); line-height: 1.45; flex: 1 1 auto; }
+    .srot-line b { color: var(--srot-ink); font-weight: 600; }
+    .srot-tools { display: flex; gap: 8px; align-items: center; flex: none; }
+    .srot-seg { display: flex; background: var(--srot-chip); border: 1px solid var(--srot-line); border-radius: 999px; padding: 2px; }
+    .srot-seg button { appearance: none; border: 0; background: transparent; color: var(--srot-muted);
+      font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 7px 12px; border-radius: 999px; cursor: pointer; touch-action: manipulation; }
+    .srot-seg button[aria-pressed="true"] { background: var(--srot-face); color: var(--srot-ink);
+      box-shadow: 0 1px 5px rgba(0,0,0,.18); }
+    .srot-seg button:active { transform: scale(.96); }
+    .srot-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin: 14px 0 4px; min-height: 44px; }
+    .srot-who { display: flex; align-items: center; gap: 8px; font-size: 16.5px; font-weight: 650; }
+    .srot-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+    .srot-tick { font-size: 12px; font-weight: 700; color: var(--srot-muted); letter-spacing: .4px; }
+    .srot-tag { font-size: 11px; color: var(--srot-muted); border: 1px solid var(--srot-line); border-radius: 999px; padding: 2.5px 8px; }
+    .srot-stats { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+    .srot-stat { font-size: 12px; color: var(--srot-muted); }
+    .srot-stat b { display: block; font-size: 15.5px; color: var(--srot-ink); font-weight: 650; margin-top: 1px; }
+    .srot-stat b.pos { color: var(--srot-pos); } .srot-stat b.neg { color: var(--srot-neg); }
+    .srot-chartwrap { position: relative; margin-top: 6px; }
+    .srot-chartwrap canvas { display: block; width: 100%; }
+    #srotMain { height: 330px; touch-action: pan-y; cursor: grab; }
+    #srotMain:active { cursor: grabbing; }
+    #srotVol { height: 66px; margin-top: 2px; }
+    .srot-vol-label { font-size: 11px; color: var(--srot-muted); margin: 8px 0 0; display: flex; justify-content: space-between; gap: 10px; }
+    .srot-slider { margin: 14px 2px 2px; padding: 10px 10px 4px; border: 1px solid var(--srot-line); border-radius: 14px; background: var(--srot-chip); }
+    .srot-track { position: relative; height: 22px; touch-action: pan-y; cursor: pointer; }
+    .srot-track::before { content: ""; position: absolute; left: 22px; right: 22px; top: 10px; height: 2px; background: var(--srot-track); border-radius: 2px; }
+    .srot-stopdot { position: absolute; top: 7px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--srot-muted); opacity: .55; }
+    .srot-knob { position: absolute; top: 2px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%;
+      background: var(--srot-accent); border: 2.5px solid var(--srot-card); box-shadow: 0 1px 6px rgba(0,0,0,.35); pointer-events: none; }
+    .srot-stops { position: relative; height: 24px; margin-top: 2px; }
+    .srot-stops button { position: absolute; transform: translateX(-50%); appearance: none; border: 0; background: transparent; color: var(--srot-muted);
+      font: 600 11.5px/1 -apple-system, sans-serif; letter-spacing: .3px; padding: 5px 6px; cursor: pointer; touch-action: manipulation; min-width: 44px; }
+    .srot-stops button.on { color: var(--srot-ink); }
+    .srot-stops button:active { transform: scale(.96); }
+    .srot-selbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+    .srot-selcount { font-size: 12px; color: var(--srot-muted); }
+    .srot-selbtns { display: flex; gap: 8px; flex: none; }
+    .srot-sel-btn { appearance: none; border: 1px solid var(--srot-line); background: var(--srot-chip); color: var(--srot-ink);
+      font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 8px 14px; border-radius: 999px; cursor: pointer; touch-action: manipulation; }
+    .srot-sel-btn:active { transform: scale(.96); }
+    .srot-legend { margin-top: 8px; border-top: 1px solid var(--srot-line); }
+    .srot-lrow { display: flex; align-items: center; gap: 10px; width: 100%; appearance: none; border: 0; border-bottom: 1px solid var(--srot-line);
+      background: transparent; color: var(--srot-ink); padding: 9px 4px; cursor: pointer; text-align: left; touch-action: manipulation;
+      font: 400 13.5px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .srot-lrow:active { transform: scale(.995); }
+    .srot-lrow .srot-sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+    .srot-lrow .srot-nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .srot-lrow .srot-nm .srot-tk { color: var(--srot-muted); font-size: 11.5px; font-weight: 700; letter-spacing: .4px; margin-left: 7px; }
+    .srot-lrow .srot-trend { font-size: 9px; margin-left: 6px; }
+    .srot-lrow .srot-trend.up { color: var(--srot-pos); }
+    .srot-lrow .srot-trend.dn { color: var(--srot-neg); }
+    .srot-lrow .srot-pe { font-size: 11px; color: var(--srot-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .srot-lrow .srot-vl { font-weight: 650; font-variant-numeric: tabular-nums; }
+    .srot-lrow .srot-vl.pos { color: var(--srot-pos); } .srot-lrow .srot-vl.neg { color: var(--srot-neg); }
+    .srot-lrow.off { opacity: .42; }
+    .srot-fine { margin: 12px 0 2px; font-size: 11px; line-height: 1.55; color: var(--srot-muted); }
+    #srotCard[data-state="waiting"] .srot-readout, #srotCard[data-state="waiting"] .srot-chartwrap,
+    #srotCard[data-state="waiting"] .srot-slider, #srotCard[data-state="waiting"] .srot-selbar,
+    #srotCard[data-state="waiting"] .srot-legend, #srotCard[data-state="waiting"] .srot-fine,
+    #srotCard[data-state="waiting"] .srot-tools { display: none; }
+    @media (max-width: 560px) {
+      .srot-card { padding: 14px 12px 10px; border-radius: 16px; }
+      #srotMain { height: 296px; }
+      .srot-readout { gap: 4px 14px; }
+      .srot-head { flex-direction: column; gap: 10px; }
+      .srot-tools { width: 100%; }
+      .srot-seg { flex: 1; }
+      .srot-seg button { flex: 1; padding-left: 6px; padding-right: 6px; }
+    }
+    </style>
+    <div class="sr-part" id="sectorrotation">
+        <h3 class="sr-part-title">Sector Rotation</h3>
+        <div class="srot-card" id="srotCard" data-state="waiting">
+            <div class="srot-head">
+                <p class="srot-line" id="srotLine">Loading sector data&hellip;</p>
+                <div class="srot-tools">
+                    <div class="srot-seg" role="group" aria-label="Chart view">
+                        <button id="srotPerf" aria-pressed="true">Performance</button>
+                        <button id="srotMom" aria-pressed="false">Momentum</button>
+                        <button id="srotRsi" aria-pressed="false">RSI</button>
+                    </div>
+                </div>
+            </div>
+            <div class="srot-readout" id="srotReadout" aria-live="polite"></div>
+            <div class="srot-chartwrap">
+                <canvas id="srotMain"></canvas>
+                <canvas id="srotVol"></canvas>
+                <div class="srot-vol-label"><span id="srotVolName">Dollar volume</span><span id="srotVolMax"></span></div>
+            </div>
+            <div class="srot-slider" aria-label="Time span">
+                <div class="srot-track" id="srotTrack">
+                    <div class="srot-knob" id="srotKnob"></div>
+                </div>
+                <div class="srot-stops" id="srotStops"></div>
+            </div>
+            <div class="srot-selbar">
+                <span class="srot-selcount" id="srotCount"></span>
+                <div class="srot-selbtns" role="group" aria-label="Show all or no sectors">
+                    <button class="srot-sel-btn" id="srotAll">All</button>
+                    <button class="srot-sel-btn" id="srotNone">None</button>
+                </div>
+            </div>
+            <div class="srot-legend" id="srotLegend"></div>
+            <p class="srot-fine" id="srotFine"></p>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+    "use strict";
+    /* Sector Rotation — see the part's head comment. The chart
+       machinery is the approved mock's, carried whole: rebased
+       lines, the settled pan/zoom/tap mechanism, the span slider.
+       The additions ride the same data: RSI(14) by Wilder's
+       smoothing on the adjusted closes, a trailing P/E per legend
+       row from the run's quote fetch, a 200-day trend mark per
+       row, and — for a single selected sector only — its 50-day
+       and 200-day average lines on the Performance chart. */
+    var SECTORS = [
+      {t:"XLK",  name:"Technology",             color:"#4E79A7"},
+      {t:"XLC",  name:"Communication Services", color:"#8E6BC8"},
+      {t:"XLY",  name:"Consumer Discretionary", color:"#E07B39"},
+      {t:"XLP",  name:"Consumer Staples",       color:"#4E9A51"},
+      {t:"XLV",  name:"Health Care",            color:"#2A9D8F"},
+      {t:"XLF",  name:"Financials",             color:"#C9A227"},
+      {t:"XLE",  name:"Energy",                 color:"#C44536"},
+      {t:"XLI",  name:"Industrials",            color:"#8C8C94"},
+      {t:"XLB",  name:"Materials",              color:"#9C6644"},
+      {t:"XLU",  name:"Utilities",              color:"#C65D8F"},
+      {t:"XLRE", name:"Real Estate",            color:"#5DA5DA"}
+    ];
+    var DAY = 86400000;
+    function $(id){ return document.getElementById(id); }
+    var cardEl = $("srotCard");
+    if (!cardEl) return;
+    var mainC = $("srotMain"), volC = $("srotVol");
+    var mtx = mainC.getContext("2d"), vtx = volC.getContext("2d");
+
+    var RAW = null, PE = {}, PE_ASOF = "", PRESENT = [];
+    var F = {}, MIN_T = Infinity, MAX_T = -Infinity, LATEST_LABEL = "";
+    var ready = false, rendered = false;
+
+    function dnum(n){ return Date.UTC((n/10000)|0, (((n/100)%100)|0)-1, n%100); }
+    function sma(P, k){
+      var n = P.length, out = new Float64Array(n).fill(NaN), run = 0;
+      for (var i=0;i<n;i++){ run += P[i]; if (i>=k) run -= P[i-k]; if (i>=k-1) out[i] = run/k; }
+      return out;
+    }
+    function rsiSeries(P){
+      var n = P.length, out = new Float64Array(n).fill(NaN);
+      if (n < 16) return out;
+      var g = 0, l = 0, i, d;
+      for (i=1;i<=14;i++){ d = P[i]-P[i-1]; if (d>0) g += d; else l -= d; }
+      g /= 14; l /= 14;
+      out[14] = l===0 ? 100 : 100 - 100/(1+g/l);
+      for (i=15;i<n;i++){
+        d = P[i]-P[i-1];
+        g = (g*13 + Math.max(d,0))/14;
+        l = (l*13 + Math.max(-d,0))/14;
+        out[i] = l===0 ? 100 : 100 - 100/(1+g/l);
+      }
+      return out;
+    }
+    function prepData(sectors){
+      RAW = sectors.funds || {};
+      PE = sectors.pe || {};
+      PE_ASOF = sectors.pe_asof || sectors.asof || "";
+      PRESENT = SECTORS.filter(function (s){ return RAW[s.t] && RAW[s.t].length > 20; });
+      for (var si=0; si<PRESENT.length; si++){
+        var s = PRESENT[si], rows = RAW[s.t], n = rows.length;
+        var T=new Float64Array(n), P=new Float64Array(n), C=new Float64Array(n),
+            V=new Float64Array(n), W=new Float64Array(n), MOM=new Float64Array(n);
+        for (var i=0;i<n;i++){ T[i]=dnum(rows[i][0]); P[i]=rows[i][1]; C[i]=rows[i][2]; V[i]=rows[i][3]; }
+        for (i=0;i<n;i++){ W[i] = i===0 ? 1 : ((T[i]-T[i-1] > 6*DAY) ? 5 : 1); }
+        for (i=0;i<n;i++){                       // trailing 3-calendar-month rate of change
+          var dt = new Date(T[i]); dt.setUTCMonth(dt.getUTCMonth()-3);
+          var target = dt.getTime();
+          var lo=0, hi=i, j=-1;
+          while (lo<=hi){ var mid=(lo+hi)>>1; if (T[mid]<=target){ j=mid; lo=mid+1; } else hi=mid-1; }
+          MOM[i] = j>=0 ? (P[i]/P[j]-1)*100 : NaN;
+        }
+        var MA50 = sma(P, 50), MA200 = sma(P, 200);
+        F[s.t] = {T:T, P:P, C:C, V:V, W:W, MOM:MOM, RSI:rsiSeries(P), MA50:MA50, MA200:MA200, n:n,
+                  trendUp: n>=200 ? (P[n-1] >= MA200[n-1]) : null};
+        MIN_T = Math.min(MIN_T, T[0]); MAX_T = Math.max(MAX_T, T[n-1]);
+      }
+      LATEST_LABEL = new Date(MAX_T).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric",timeZone:"UTC"});
+      state.sel = new Set(PRESENT.map(function (s){ return s.t; }));
+      ready = true;
+    }
+
+    /* ================= STATE ================= */
+    var SPANS = [ {k:"1Y",y:1},{k:"2Y",y:2},{k:"3Y",y:3},{k:"5Y",y:5},{k:"All",y:0} ];
+    var state = { view:"perf", a:0, b:0, span:"1Y", sel:new Set() };
+    function spanWindow(k){
+      if (k==="All") return {a:MIN_T, b:MAX_T};
+      var y = SPANS.find(function (s){ return s.k===k; }).y, d = new Date(MAX_T);
+      d.setUTCFullYear(d.getUTCFullYear()-y);
+      return {a:d.getTime(), b:MAX_T};
+    }
+    function setSpan(k){ var w = spanWindow(k); state.a=w.a; state.b=w.b; state.span=k; render(); }
+    function matchSpan(){
+      for (var i=0;i<SPANS.length;i++){ var w = spanWindow(SPANS[i].k);
+        if (Math.abs(w.a-state.a)<2*DAY && Math.abs(w.b-state.b)<2*DAY) return SPANS[i].k; }
+      return null;
+    }
+
+    /* ================= DERIVED VALUES ================= */
+    function sliceIdx(f, a, b){
+      var lo=0, hi=f.n-1, i0=f.n, i1=-1, m;
+      while (lo<=hi){ m=(lo+hi)>>1; if (f.T[m]>=a){ i0=m; hi=m-1; } else lo=m+1; }
+      lo=0; hi=f.n-1;
+      while (lo<=hi){ m=(lo+hi)>>1; if (f.T[m]<=b){ i1=m; lo=m+1; } else hi=m-1; }
+      return [i0, i1];
+    }
+    function fundStats(t){
+      var f = F[t], ix = sliceIdx(f, state.a, state.b), i0 = ix[0], i1 = ix[1];
+      if (i1<i0 || i1<0) return null;
+      var base = f.P[i0];
+      var perf = (f.P[i1]/base-1)*100;
+      var mom = f.MOM[i1];
+      var rsi = f.RSI[i1];
+      var dollars=0, days=0;
+      for (var i=i0;i<=i1;i++){ dollars += f.V[i]*f.C[i]; days += f.W[i]; }
+      return { i0:i0, i1:i1, base:base, perf:perf, mom:mom, rsi:rsi,
+               avgDv: days>0 ? dollars/days : 0,
+               metric: state.view==="perf" ? perf : state.view==="mom" ? mom : rsi };
+    }
+    function ranked(){
+      return PRESENT.map(function (s){ return {s:s, st:fundStats(s.t)}; })
+        .filter(function (r){ return r.st && isFinite(r.st.metric); })
+        .sort(function (x,y){ return y.st.metric-x.st.metric; });
+    }
+    function focusTicker(){
+      var rk = ranked();
+      for (var i=0;i<rk.length;i++) if (state.sel.has(rk[i].s.t)) return rk[i].s.t;
+      return null;
+    }
+
+    /* ================= FORMAT ================= */
+    var fmtPct = function (v){ return isFinite(v) ? (v>0?"+":"") + v.toFixed(1) + "%" : "—"; };
+    var fmtRsi = function (v){ return isFinite(v) ? v.toFixed(1) : "—"; };
+    function fmtDv(v){
+      if (!isFinite(v) || v<=0) return "—";
+      if (v>=1e9) return "$"+(v/1e9).toFixed(2)+"B";
+      if (v>=1e6) return "$"+(v/1e6).toFixed(0)+"M";
+      return "$"+(v/1e3).toFixed(0)+"K";
+    }
+    var MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    function fmtDate(t, yearly){
+      var d = new Date(t);
+      return yearly ? String(d.getUTCFullYear()) : MON[d.getUTCMonth()]+" ’"+String(d.getUTCFullYear()).slice(2);
+    }
+    function rsiClass(v){ return v>=70 ? "neg" : v<=30 ? "pos" : ""; }
+
+    /* ================= DRAW ================= */
+    var plot = {x:0,y:0,w:0,h:0,ymin:0,ymax:1}, volPlot = {x:0,y:0,w:0,h:0};
+    var lastDrawn = 0, lastMa = [];
+    function css(v){ return getComputedStyle(cardEl).getPropertyValue(v).trim(); }
+    function fitCanvas(c){
+      var dpr = window.devicePixelRatio||1, r = c.getBoundingClientRect();
+      c.width = Math.max(1, Math.round(r.width*dpr)); c.height = Math.max(1, Math.round(r.height*dpr));
+      var ctx = c.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0);
+      return {w:r.width, h:r.height};
+    }
+    function X(t){ return plot.x + (t-state.a)/(state.b-state.a)*plot.w; }
+    function Y(v){ return plot.y + (1-(v-plot.ymin)/(plot.ymax-plot.ymin))*plot.h; }
+
+    function seriesValues(t){
+      var f = F[t], st = fundStats(t); if (!st) return null;
+      var from = Math.max(0, st.i0-1), to = Math.min(f.n-1, st.i1+1);
+      var pts = [];
+      for (var i=from;i<=to;i++){
+        var v = state.view==="perf" ? (f.P[i]/st.base-1)*100
+              : state.view==="mom" ? f.MOM[i] : f.RSI[i];
+        if (isFinite(v)) pts.push([f.T[i], v]);
+      }
+      return pts;
+    }
+
+    function draw(){
+      if (!ready) return;
+      var mf = fitCanvas(mainC), vf = fitCanvas(volC);
+      var axisW = 46, axisH = 20;
+      plot = {x:axisW, y:8, w:Math.max(40, mf.w-axisW-8), h:Math.max(40, mf.h-axisH-14), ymin:0, ymax:1};
+      volPlot = {x:axisW, y:4, w:plot.w, h:Math.max(20, vf.h-8)};
+      var ymin, ymax, s, pts, i;
+      if (state.view==="rsi"){ ymin = 0; ymax = 100; }
+      else {
+        ymin=Infinity; ymax=-Infinity;
+        var all = {};
+        for (i=0;i<PRESENT.length;i++){
+          s = PRESENT[i];
+          if (!state.sel.has(s.t)){ all[s.t]=null; continue; }
+          pts = seriesValues(s.t); all[s.t]=pts; if (!pts) continue;
+          for (var q=0;q<pts.length;q++){ var t=pts[q][0], v=pts[q][1];
+            if (t>=state.a-DAY && t<=state.b+DAY){ ymin=Math.min(ymin,v); ymax=Math.max(ymax,v); } }
+        }
+        if (!isFinite(ymin)){ ymin=-1; ymax=1; }
+        var pad = Math.max(1,(ymax-ymin)*0.07); ymin-=pad; ymax+=pad;
+      }
+      plot.ymin=ymin; plot.ymax=ymax;
+      var grid = css("--srot-grid"), ink = css("--srot-muted"), line = css("--srot-line"),
+          accent = css("--srot-accent");
+      mtx.clearRect(0,0,mf.w,mf.h);
+      // horizontal gridlines + y labels
+      var rawStep = (ymax-ymin)/4.2;
+      var mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+      var step = mag; var mults = [1,2,2.5,5,10];
+      for (i=0;i<mults.length;i++) if (mag*mults[i]>=rawStep){ step=mag*mults[i]; break; }
+      mtx.font = "10.5px -apple-system, sans-serif"; mtx.textBaseline="middle";
+      for (var gv=Math.ceil(ymin/step)*step; gv<=ymax; gv+=step){
+        var y = Y(gv);
+        var isZero = Math.abs(gv)<1e-9 && state.view!=="rsi";
+        mtx.strokeStyle = isZero ? line : grid; mtx.lineWidth = isZero ? 1.2 : 1;
+        mtx.beginPath(); mtx.moveTo(plot.x, y); mtx.lineTo(plot.x+plot.w, y); mtx.stroke();
+        mtx.fillStyle = ink; mtx.textAlign="right";
+        mtx.fillText(state.view==="rsi" ? String(Math.round(gv)) : (gv>0?"+":"")+Math.round(gv)+"%", plot.x-7, y);
+      }
+      // RSI bands: 70 stretched / 30 washed out, drawn and labeled
+      if (state.view==="rsi"){
+        mtx.save();
+        mtx.strokeStyle = accent; mtx.globalAlpha = 0.75; mtx.lineWidth = 1;
+        mtx.setLineDash([4,4]);
+        [70, 30].forEach(function (bv){
+          var by = Y(bv);
+          mtx.beginPath(); mtx.moveTo(plot.x, by); mtx.lineTo(plot.x+plot.w, by); mtx.stroke();
+        });
+        mtx.setLineDash([]);
+        mtx.fillStyle = ink; mtx.textAlign = "right"; mtx.textBaseline = "bottom";
+        mtx.font = "9.5px -apple-system, sans-serif";
+        mtx.fillText("70 · stretched", plot.x+plot.w-2, Y(70)-2);
+        mtx.fillText("30 · washed out", plot.x+plot.w-2, Y(30)-2);
+        mtx.restore();
+      }
+      // x labels — edge ticks aligned inward so they never clip
+      mtx.textBaseline="top";
+      var yearly = (state.b-state.a) > 4.2*365.25*DAY;
+      for (i=0;i<=4;i++){
+        var tt = state.a + (state.b-state.a)*i/4;
+        mtx.fillStyle = ink;
+        mtx.textAlign = i===0 ? "left" : i===4 ? "right" : "center";
+        var lx = i===0 ? plot.x : i===4 ? plot.x+plot.w : X(tt);
+        mtx.fillText(fmtDate(tt, yearly), lx, plot.y+plot.h+6);
+      }
+      // lines — selected only, worst-ranked first, the selection's
+      // leader last (on top) with the focus end-dot
+      var ft = focusTicker();
+      var rkOrder = ranked().map(function (r){ return r.s.t; })
+        .filter(function (t){ return state.sel.has(t); }).reverse();
+      var rest = PRESENT.map(function (s){ return s.t; })
+        .filter(function (t){ return state.sel.has(t) && rkOrder.indexOf(t)<0; });
+      var order = rest.concat(rkOrder).map(function (t){ return SECTORS.find(function (s){ return s.t===t; }); })
+        .filter(function (s){ return s.t!==ft; })
+        .concat(SECTORS.filter(function (s){ return s.t===ft; }));
+      lastDrawn = 0;
+      var drawnPts = {};
+      for (i=0;i<order.length;i++){
+        s = order[i];
+        pts = seriesValues(s.t); if (!pts || pts.length<2) continue;
+        drawnPts[s.t] = pts;
+        lastDrawn++;
+        var isFocus = ft===s.t;
+        mtx.save();
+        mtx.beginPath(); mtx.rect(plot.x, 0, plot.w, mf.h); mtx.clip();
+        mtx.strokeStyle = s.color; mtx.globalAlpha = 0.92;
+        mtx.lineWidth = isFocus ? 2.4 : 1.6; mtx.lineJoin="round"; mtx.lineCap="round";
+        mtx.beginPath();
+        pts.forEach(function (pv, k){ var x=X(pv[0]), y=Y(pv[1]); k?mtx.lineTo(x,y):mtx.moveTo(x,y); });
+        mtx.stroke();
+        if (isFocus){ var last = pts[pts.length-1];
+          mtx.globalAlpha=1; mtx.fillStyle=s.color;
+          mtx.beginPath(); mtx.arc(X(last[0]), Y(last[1]), 3.4, 0, 7); mtx.fill(); }
+        mtx.restore();
+      }
+      /* ---- solo averages: one sector shown, Performance view ----
+         the sector's own 50-day and 200-day average lines, rebased
+         by the same window base as its price line. Two or more
+         sectors shown: no average lines (the spaghetti rule). */
+      lastMa = [];
+      if (state.view==="perf" && ft && state.sel.size===1){
+        var fst = fundStats(ft), ff = F[ft], fsec = SECTORS.find(function (s){ return s.t===ft; });
+        if (fst){
+          var maDefs = [ {arr:ff.MA50, k:50, dash:[5,4], label:"50-day average"},
+                         {arr:ff.MA200, k:200, dash:[1.5,3.5], label:"200-day average"} ];
+          for (var mi=0; mi<maDefs.length; mi++){
+            var md = maDefs[mi], mpts = [];
+            for (i=Math.max(fst.i0, md.k-1); i<=fst.i1; i++){
+              if (isFinite(md.arr[i])) mpts.push([ff.T[i], (md.arr[i]/fst.base-1)*100]);
+            }
+            if (mpts.length<2) continue;
+            lastMa.push(md.k);
+            mtx.save();
+            mtx.beginPath(); mtx.rect(plot.x, 0, plot.w, mf.h); mtx.clip();
+            mtx.strokeStyle = fsec.color; mtx.globalAlpha = 0.75;
+            mtx.lineWidth = 1.3; mtx.lineJoin="round"; mtx.lineCap="round";
+            mtx.setLineDash(md.dash);
+            mtx.beginPath();
+            mpts.forEach(function (pv, k){ var x=X(pv[0]), y=Y(pv[1]); k?mtx.lineTo(x,y):mtx.moveTo(x,y); });
+            mtx.stroke();
+            mtx.setLineDash([]);
+            mtx.globalAlpha = 0.95; mtx.fillStyle = fsec.color;
+            mtx.font = "9.5px -apple-system, sans-serif"; mtx.textAlign = "right";
+            var lp = mpts[mpts.length-1];
+            mtx.textBaseline = md.k===50 ? "bottom" : "top";
+            mtx.fillText(md.label, plot.x+plot.w-2, Y(lp[1]) + (md.k===50 ? -2 : 2));
+            mtx.restore();
+          }
+        }
+      }
+      /* ---- volume pane: focus sector dollar volume ---- */
+      vtx.clearRect(0,0,vf.w,vf.h);
+      var f2 = ft ? F[ft] : null, fst2 = ft ? fundStats(ft) : null;
+      var fsec2 = ft ? SECTORS.find(function (s){ return s.t===ft; }) : null;
+      if (!fst2){ $("srotVolName").textContent = "Dollar volume"; $("srotVolMax").textContent = ""; }
+      if (fst2){
+        var bins = new Map();
+        for (i=fst2.i0;i<=fst2.i1;i++){
+          var key = (state.b-state.a) > 2*365.25*DAY ? Math.floor(f2.T[i]/(7*DAY)) : i;
+          var cur = bins.get(key) || {t:f2.T[i], dv:0};
+          cur.dv += f2.V[i]*f2.C[i]; cur.t = f2.T[i]; bins.set(key, cur);
+        }
+        var arr = Array.from(bins.values()).sort(function (a,b){ return a.t-b.t; });
+        var max = Math.max.apply(null, arr.map(function (b){ return b.dv; }).concat([1]));
+        var bw = Math.max(1, plot.w/Math.max(arr.length,1)*0.72);
+        vtx.fillStyle = fsec2.color; vtx.globalAlpha = 0.55;
+        for (i=0;i<arr.length;i++){
+          var h = arr[i].dv/max*volPlot.h;
+          vtx.fillRect(X(arr[i].t)-bw/2, volPlot.y+volPlot.h-h, bw, h);
+        }
+        vtx.globalAlpha = 1;
+        $("srotVolName").textContent = "Dollar volume — " + fsec2.name + " (" + ft + ")";
+        $("srotVolMax").textContent = "peak " + fmtDv(max / ((state.b-state.a) > 2*365.25*DAY ? 5 : 1)) + " / day";
+      }
+    }
+
+    /* ================= READOUT / LEGEND / HEADER ================= */
+    function renderReadout(){
+      var rk = ranked();
+      if (!rk.length) return;
+      var lead = rk[0], lag = rk[rk.length-1];
+      var spanTxt = state.span ? state.span==="All" ? "since 1998" : "the past "+state.span.replace("Y"," year").replace("2 year","2 years").replace("3 year","3 years").replace("5 year","5 years") : "this window";
+      if (state.view==="perf")
+        $("srotLine").innerHTML = "<b>"+lead.s.name+"</b> leads "+spanTxt+" · <b>"+lag.s.name+"</b> trails — every line starts at 0%, so a climb here is ground another sector gave up.";
+      else if (state.view==="mom")
+        $("srotLine").innerHTML = "<b>"+lead.s.name+"</b> carries the strongest 3-month momentum · <b>"+lag.s.name+"</b> the weakest — momentum is each sector’s own trailing 3-month climb or slide.";
+      else
+        $("srotLine").innerHTML = "<b>"+lead.s.name+"</b> runs hottest — RSI "+fmtRsi(lead.st.rsi)+" · <b>"+lag.s.name+"</b> coolest at "+fmtRsi(lag.st.rsi)+" — the 14-day RSI measures the force of a sector’s recent climb: above 70 stretched, below 30 washed out.";
+      var el = $("srotReadout"), ft = focusTicker();
+      if (!ft){
+        el.innerHTML = '<span class="srot-who" style="font-weight:600; color:var(--srot-muted);">No sectors selected — tap All, or tap a row to add one.</span>';
+        return;
+      }
+      var s = SECTORS.find(function (x){ return x.t===ft; }), st = fundStats(ft);
+      if (!st){ el.innerHTML=""; return; }
+      var n = state.sel.size;
+      var tag = n===PRESENT.length
+        ? '<span class="srot-tag">Window leader — tap a row to add or remove a sector · tap a line to see it alone</span>'
+        : n===1
+        ? '<span class="srot-tag">Only sector shown — tap All to bring the rest back</span>'
+        : '<span class="srot-tag">Leader of your selection — tap All to bring every sector back</span>';
+      var leadStat = state.view==="rsi"
+        ? '<span class="srot-stat">RSI · 14-day<b class="'+rsiClass(st.rsi)+'">'+fmtRsi(st.rsi)+'</b></span>'
+        : '<span class="srot-stat">This window<b class="'+(st.perf>=0?"pos":"neg")+'">'+fmtPct(st.perf)+'</b></span>';
+      var midStat = state.view==="rsi"
+        ? '<span class="srot-stat">This window<b class="'+(st.perf>=0?"pos":"neg")+'">'+fmtPct(st.perf)+'</b></span>'
+        : '<span class="srot-stat">Momentum · 3-month<b class="'+(st.mom>=0?"pos":"neg")+'">'+fmtPct(st.mom)+'</b></span>';
+      el.innerHTML =
+        '<span class="srot-who"><span class="srot-dot" style="background:'+s.color+'"></span>'+s.name+
+        ' <span class="srot-tick">'+s.t+'</span></span>'+
+        tag+
+        '<span class="srot-stats">'+
+        leadStat + midStat +
+        '<span class="srot-stat">Avg dollar volume<b>'+fmtDv(st.avgDv)+' / day</b></span>'+
+        '</span>';
+    }
+    function toggleSel(t){
+      if (state.sel.has(t)) state.sel.delete(t); else state.sel.add(t);
+      render();
+    }
+    function renderLegend(){
+      var rk = ranked();
+      var order = rk.map(function (r){ return r.s.t; });
+      var rest = PRESENT.filter(function (s){ return order.indexOf(s.t)<0; }).map(function (s){ return s.t; });
+      var el = $("srotLegend"); el.innerHTML="";
+      order.concat(rest).forEach(function (t){
+        var s = SECTORS.find(function (x){ return x.t===t; }), st = fundStats(t);
+        var on = state.sel.has(t);
+        var b = document.createElement("button");
+        b.className = "srot-lrow" + (on ? "" : " off");
+        b.dataset.ticker = t;
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        var v = st ? st.metric : NaN;
+        var vTxt = state.view==="rsi" ? fmtRsi(v) : fmtPct(v);
+        var vCls = state.view==="rsi" ? rsiClass(v) : (v>=0?"pos":"neg");
+        var trend = F[t] && F[t].trendUp!==null
+          ? '<span class="srot-trend '+(F[t].trendUp?"up":"dn")+'" title="'+
+            (F[t].trendUp ? "Above" : "Below")+' its 200-day average">'+(F[t].trendUp?"▲":"▼")+'</span>'
+          : '';
+        var pe = (typeof PE[t] === "number" && PE[t] > 0)
+          ? '<span class="srot-pe">P/E '+PE[t].toFixed(1)+'</span>' : '';
+        b.innerHTML = '<span class="srot-sw" style="'+(on
+          ? 'background:'+s.color
+          : 'background:transparent; box-shadow:inset 0 0 0 2px '+s.color)+'"></span>'+
+          '<span class="srot-nm">'+s.name+trend+'<span class="srot-tk">'+t+'</span></span>'+
+          pe+
+          '<span class="srot-vl '+vCls+'">'+vTxt+'</span>';
+        b.addEventListener("click", function (){ toggleSel(t); });
+        el.appendChild(b);
+      });
+      var n = state.sel.size;
+      $("srotCount").textContent = n===PRESENT.length ? "All "+PRESENT.length+" sectors shown"
+        : n===0 ? "No sectors shown" : n + " of " + PRESENT.length + " sectors shown";
+    }
+    var stopsBuilt = false;
+    function renderStops(){
+      if (!stopsBuilt){
+        stopsBuilt = true;
+        var el = $("srotStops");
+        SPANS.forEach(function (sp, i){
+          var frac = i/(SPANS.length-1);
+          var at = "calc(22px + " + frac + " * (100% - 44px))";
+          var b = document.createElement("button");
+          b.textContent = sp.k; b.dataset.span = sp.k;
+          b.style.left = at;
+          b.addEventListener("click", function (){ setSpan(sp.k); });
+          el.appendChild(b);
+          var dot = document.createElement("div");
+          dot.className="srot-stopdot"; dot.style.left = at;
+          $("srotTrack").insertBefore(dot, $("srotKnob"));
+        });
+      }
+      document.querySelectorAll("#srotStops button").forEach(function (b){
+        b.classList.toggle("on", state.span===b.dataset.span);
+      });
+      moveKnob();
+    }
+    function moveKnob(){
+      var widths = SPANS.map(function (sp){ var w=spanWindow(sp.k); return Math.log(w.b-w.a); });
+      var cur = Math.log(state.b-state.a);
+      var pos = 0, i;
+      if (cur<=widths[0]) pos=0; else if (cur>=widths[widths.length-1]) pos=1;
+      else for (i=0;i<widths.length-1;i++)
+        if (cur>=widths[i] && cur<=widths[i+1]) pos = (i + (cur-widths[i])/(widths[i+1]-widths[i]))/(widths.length-1);
+      var tw = $("srotTrack").clientWidth || 300;
+      $("srotKnob").style.left = (22 + pos*(tw-44)) + "px";
+    }
+    function select(t){ state.sel = new Set(t ? [t] : []); render(); }
+    function render(){
+      if (!ready) return;
+      state.span = matchSpan();
+      draw(); renderReadout(); renderLegend(); renderStops();
+      rendered = true;
+    }
+
+    /* ================= ALL / NONE ================= */
+    $("srotAll").addEventListener("click", function (){ state.sel = new Set(PRESENT.map(function (s){ return s.t; })); render(); });
+    $("srotNone").addEventListener("click", function (){ state.sel = new Set(); render(); });
+
+    /* ================= VIEW SWITCH ================= */
+    function setView(v){
+      state.view = v;
+      $("srotPerf").setAttribute("aria-pressed", v==="perf" ? "true" : "false");
+      $("srotMom").setAttribute("aria-pressed", v==="mom" ? "true" : "false");
+      $("srotRsi").setAttribute("aria-pressed", v==="rsi" ? "true" : "false");
+      render();
+    }
+    $("srotPerf").addEventListener("click", function (){ setView("perf"); });
+    $("srotMom").addEventListener("click", function (){ setView("mom"); });
+    $("srotRsi").addEventListener("click", function (){ setView("rsi"); });
+
+    /* ================= SPAN TRACK DRAG ================= */
+    (function (){
+      var track = $("srotTrack"), dragging=false;
+      function toSpan(e){
+        var r = track.getBoundingClientRect();
+        var p = Math.min(1, Math.max(0, (e.clientX-r.left-22)/(r.width-44)));
+        return SPANS[Math.round(p*(SPANS.length-1))].k;
+      }
+      track.addEventListener("pointerdown", function (e){ dragging=true; track.setPointerCapture(e.pointerId); setSpan(toSpan(e)); });
+      track.addEventListener("pointermove", function (e){ if (dragging) setSpan(toSpan(e)); });
+      track.addEventListener("pointerup", function (){ dragging=false; });
+      track.addEventListener("pointercancel", function (){ dragging=false; });
+    })();
+
+    /* ================= CHART PAN / ZOOM / TAP (settled mechanism) ================= */
+    (function (){
+      var el = mainC, pointers = new Map();
+      var pan = null, pinch = null;
+      function clampWin(){
+        var w = state.b-state.a;
+        var minW = 14*DAY, maxW = MAX_T-MIN_T;
+        if (w<minW){ var c=(state.a+state.b)/2; state.a=c-minW/2; state.b=c+minW/2; w=minW; }
+        if (w>maxW){ state.a=MIN_T; state.b=MAX_T; return; }
+        if (state.a<MIN_T){ state.b+=MIN_T-state.a; state.a=MIN_T; }
+        if (state.b>MAX_T){ state.a-=state.b-MAX_T; state.b=MAX_T; }
+        if (state.a<MIN_T) state.a=MIN_T;
+      }
+      el.addEventListener("pointerdown", function (e){
+        el.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+        if (pointers.size===2){
+          var pv = Array.from(pointers.values());
+          pinch = { d: Math.hypot(pv[0].x-pv[1].x, pv[0].y-pv[1].y), a: state.a, b: state.b,
+                    cx: (pv[0].x+pv[1].x)/2 };
+          pan = null;
+        } else {
+          pan = { x0:e.clientX, y0:e.clientY, a:state.a, b:state.b,
+                  decided:false, yielded:false, t0:performance.now() };
+        }
+      });
+      el.addEventListener("pointermove", function (e){
+        if (!pointers.has(e.pointerId)) return;
+        pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+        if (pinch && pointers.size===2){
+          var pv = Array.from(pointers.values());
+          var d = Math.hypot(pv[0].x-pv[1].x, pv[0].y-pv[1].y);
+          if (d>0 && pinch.d>0){
+            var r = el.getBoundingClientRect();
+            var cxT = pinch.a + ((pinch.cx-r.left-plot.x)/plot.w)*(pinch.b-pinch.a);
+            var w = (pinch.b-pinch.a) * (pinch.d/d);
+            state.a = cxT - ((pinch.cx-r.left-plot.x)/plot.w)*w;
+            state.b = state.a + w; clampWin(); render();
+          }
+          return;
+        }
+        if (!pan || pan.yielded) return;
+        var dx = e.clientX-pan.x0, dy = e.clientY-pan.y0;
+        if (!pan.decided){
+          if (Math.abs(dx)>10 && Math.abs(dx)>Math.abs(dy)) pan.decided = true;
+          else if (Math.abs(dy)>10 && Math.abs(dy)>=Math.abs(dx)){ pan.yielded = true; return; }
+          else return;
+        }
+        var msPerPx = (pan.b-pan.a)/plot.w;
+        state.a = pan.a - dx*msPerPx; state.b = pan.b - dx*msPerPx;
+        clampWin(); render();
+      });
+      function endPointer(e){
+        var wasTap = pan && !pan.decided && !pan.yielded && pointers.size===1 &&
+                     performance.now()-pan.t0 < 400;
+        pointers.delete(e.pointerId);
+        if (pointers.size<2) pinch = null;
+        if (pointers.size===0){
+          if (wasTap) tapSelect(e);
+          pan = null;
+        }
+      }
+      el.addEventListener("pointerup", endPointer);
+      el.addEventListener("pointercancel", function (){ pointers.clear(); pan=null; pinch=null; });
+      el.addEventListener("wheel", function (e){
+        e.preventDefault();
+        var r = el.getBoundingClientRect();
+        var fx = Math.min(1, Math.max(0, (e.clientX-r.left-plot.x)/plot.w));
+        var cT = state.a + fx*(state.b-state.a);
+        var w = (state.b-state.a) * Math.exp(e.deltaY*0.0016);
+        state.a = cT - fx*w; state.b = state.a + w;
+        clampWin(); render();
+      }, {passive:false});
+      function tapSelect(e){
+        var r = el.getBoundingClientRect();
+        var px = e.clientX-r.left, py = e.clientY-r.top;
+        var best=null, bestD=17;
+        for (var si=0; si<PRESENT.length; si++){
+          var s = PRESENT[si];
+          if (!state.sel.has(s.t)) continue;   // only drawn lines can be tapped
+          var f = F[s.t], st = fundStats(s.t); if (!st) continue;
+          var lo=st.i0, hi=st.i1, idx=st.i0;
+          var tAt = state.a + (px-plot.x)/plot.w*(state.b-state.a);
+          while (lo<=hi){ var m=(lo+hi)>>1; if (f.T[m]<=tAt){ idx=m; lo=m+1; } else hi=m-1; }
+          [idx, Math.min(st.i1, idx+1)].forEach(function (i){
+            var v = state.view==="perf" ? (f.P[i]/st.base-1)*100
+                  : state.view==="mom" ? f.MOM[i] : f.RSI[i];
+            if (!isFinite(v)) return;
+            var d = Math.abs(Y(v)-py);
+            if (d<bestD){ bestD=d; best=s.t; }
+          });
+        }
+        // solo survives: a line tap makes the set just that sector; a
+        // tap on empty plot changes nothing (the legend and All are
+        // the way back)
+        if (best) select(best);
+      }
+    })();
+
+    /* ================= FINE PRINT ================= */
+    function writeFine(){
+      var peBit = Object.keys(PE).length
+        ? " P/E is the trailing twelve-month price-to-earnings ratio from Yahoo Finance quote data as of "+
+          new Date(PE_ASOF+"T00:00:00Z").toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric",timeZone:"UTC"})+
+          " — a fund Yahoo returns no P/E for shows none."
+        : " No P/E figures came back in the latest data run, so none are shown.";
+      $("srotFine").textContent =
+        "Daily data from Yahoo Finance, the same source this site’s charts use, refreshed each market night by the site’s own data run. " +
+        "Lines are dividend- and split-adjusted closes, each measured from its first day inside the window — Real Estate (XLRE) begins October 2015 and " +
+        "Communication Services (XLC) June 2018, so on longer windows their lines start when the fund starts; nothing is backfilled. " +
+        "Momentum is the trailing 3-month rate of change. RSI is the 14-day relative strength index, from the same daily closes. " +
+        "The triangle beside a name marks the sector above (▲) or below (▼) its own 200-day average; with one sector shown, the Performance chart also draws its 50-day and 200-day averages. " +
+        "Dollar volume is daily volume × close, weekly-aggregated on spans over two years." +
+        peBit +
+        " Latest close: " + LATEST_LABEL + ".";
+    }
+
+    /* ================= INIT ================= */
+    function tryRender(){
+      if (ready && !rendered && cardEl.clientWidth > 0) render();
+      else if (ready && rendered) draw();
+    }
+    function onData(daily){
+      var sectors = daily && daily.sectors;
+      if (!sectors || !sectors.funds || !Object.keys(sectors.funds).length){
+        $("srotLine").textContent = "Sector data arrives with the nightly market run — nothing here yet.";
+        return;
+      }
+      prepData(sectors);
+      cardEl.dataset.state = "ready";
+      setSpan("1Y");
+      writeFine();
+      tryRender();
+    }
+    function onDataError(){
+      $("srotLine").textContent = "Sector data could not be loaded — it returns with the nightly market run.";
+    }
+    var loadStarted = false;
+    function startLoad(){
+      if (loadStarted) return;
+      loadStarted = true;
+      var tries = 0;
+      (function awaitLoader(){
+        if (window.jboLoadDailyData){
+          window.jboLoadDailyData().then(onData, onDataError);
+        } else if (window.jboFetchJson){
+          window.jboFetchJson("finance-chart-daily.json").then(onData, onDataError);
+        } else if (++tries < 40){
+          setTimeout(awaitLoader, 250);
+        } else {
+          fetch("finance-chart-daily.json").then(function (r){ return r.json(); }).then(onData, onDataError);
+        }
+      })();
+    }
+    var section = $("stockreview");
+    if (section && "IntersectionObserver" in window){
+      var io = new IntersectionObserver(function (entries){
+        if (entries.some(function (e){ return e.isIntersecting; })){ startLoad(); io.disconnect(); }
+      }, {rootMargin: "600px"});
+      io.observe(section);
+    }
+    document.addEventListener("click", function (e){
+      if (section && section.contains(e.target)){ startLoad(); setTimeout(tryRender, 60); }
+    }, true);
+    window.addEventListener("load", function (){ setTimeout(startLoad, 1500); });
+    var rsz; window.addEventListener("resize", function (){ clearTimeout(rsz); rsz=setTimeout(tryRender, 120); });
+    document.addEventListener("fullscreenchange", function (){ setTimeout(tryRender, 150); });
+    if (window.MutationObserver && document.body){
+      new MutationObserver(function (){ if (rendered) draw(); })
+        .observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    }
+
+    /* Gate handle */
+    window.__srot = {
+      ready: function (){ return ready; },
+      rendered: function (){ return rendered; },
+      state: function (){ return {view: state.view, a: state.a, b: state.b, span: state.span,
+        selSet: Array.from(state.sel),
+        sel: state.sel.size===1 ? Array.from(state.sel)[0] : null,
+        focus: focusTicker(), drawn: lastDrawn, ma: lastMa.slice()}; },
+      values: function (t){ var st = fundStats(t); return st ? {metric: st.metric, perf: st.perf, mom: st.mom, rsi: st.rsi, avgDv: st.avgDv, i0: st.i0, i1: st.i1} : null; },
+      pe: function (t){ return (typeof PE[t] === "number") ? PE[t] : null; },
+      trendUp: function (t){ return F[t] ? F[t].trendUp : null; },
+      setSpan: setSpan, select: select, toggleSel: toggleSel,
+      all: function (){ $("srotAll").click(); }, none: function (){ $("srotNone").click(); },
+      setView: function (v){ setView(v); },
+      pointXY: function (t, frac){ var st = fundStats(t); if (!st) return null;
+        var i = Math.round(st.i0 + (st.i1-st.i0)*frac), f = F[t];
+        var v = state.view==="perf" ? (f.P[i]/f.P[st.i0]-1)*100
+              : state.view==="mom" ? f.MOM[i] : f.RSI[i];
+        var r = mainC.getBoundingClientRect();
+        return {x: r.left + X(f.T[i]), y: r.top + Y(v), i: i}; },
+      ranked: function (){ return ranked().map(function (r){ return r.s.t; }); }
+    };
+    })();
+    </script>
+
         </div>
     </div><!-- /stockreview -->
 
