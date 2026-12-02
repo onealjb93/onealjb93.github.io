@@ -9930,12 +9930,21 @@ window.BTC_FINE = (function () {
              where no share API exists).
              Android/desktop Chromium: real install button (beforeinstallprompt).
              iOS browsers (Safari, Chrome, Firefox, Edge): the install button opens
-             the share sheet; the step line says plainly to scroll down in the menu
-             and tap 'Add to Home Screen' — the item sits below the sheet's first
-             screen of actions, and Apple offers no shorter route. Browsers with
+             the share sheet; the step line is one short line — "Then tap 'Add to
+             Home Screen'." — and Apple offers no shorter route. Browsers with
              no programmatic route (macOS Safari, desktop Firefox, Firefox/Samsung
-             on Android, in-app webviews) get that browser's real steps as plain
-             text — a dead control is never rendered. -->
+             on Android) get that browser's real steps as plain text — a dead
+             control is never rendered.
+             IN-APP BROWSERS (webviews — a page opened inside another app) get
+             their own variant, detected FIRST so it wins over the share API:
+             a webview's share sheet contains no 'Add to Home Screen' anywhere
+             (proven on Johnny's own phone, 2026-12-02), so Download app does
+             not describe the hop, it PERFORMS it — one tap deep-links this
+             page into Chrome (googlechromes:// on iOS, a Chrome intent on
+             Android), where Download app can actually install. Only if the
+             hop does not take does the tap fall back to the share sheet,
+             whose 'Open in Chrome' action is proven present in that sheet.
+             The step line is one short line. No instructional sentences. -->
         <style>
           .pwa-guide{flex-basis:100%;position:relative;display:flex;flex-direction:column;gap:12px;
             background:var(--glass-bg-solid);border:1px solid var(--border-color);border-radius:24px;
@@ -9967,7 +9976,7 @@ window.BTC_FINE = (function () {
                 <button type="button" class="pwa-install-btn" id="pwaGuideInstallIOS">Download app</button>
                 <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
               </div>
-              <div class="pwa-guide-step" id="pwaGuideStep">Then scroll down in the menu and tap &lsquo;Add to Home Screen&rsquo;.</div>
+              <div class="pwa-guide-step" id="pwaGuideStep">Then tap &lsquo;Add to Home Screen&rsquo;.</div>
               <div class="pwa-guide-step" id="pwaGuideNoShare" hidden>Open this page in Safari, then tap Share &rarr; Add to Home Screen.</div>
             </div>
             <div id="pwaGuideAndroid" hidden>
@@ -9975,6 +9984,14 @@ window.BTC_FINE = (function () {
                 <button type="button" class="pwa-install-btn" id="pwaGuideInstall">Download app</button>
                 <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
               </div>
+            </div>
+            <div id="pwaGuideWebview" hidden>
+              <div class="pwa-guide-actions">
+                <button type="button" class="pwa-install-btn" id="pwaGuideInstallWV">Download app</button>
+                <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
+              </div>
+              <div class="pwa-guide-step" id="pwaGuideWVStep">Opens in Chrome &mdash; tap Download app there.</div>
+              <div class="pwa-guide-step" id="pwaGuideWVNoShare" hidden>In the app menu, tap &lsquo;Open in Chrome&rsquo;.</div>
             </div>
             <div id="pwaGuideText" hidden>
               <div class="pwa-guide-step" id="pwaGuideTextLine"></div>
@@ -9992,28 +10009,32 @@ window.BTC_FINE = (function () {
           var isFirefox=/Firefox\//.test(ua)||isFxiOS;
           var isSamsung=/SamsungBrowser\//.test(ua);
           var isMacSafari=!isIOS&&/Macintosh/.test(ua)&&/Version\/.*Safari\//.test(ua);
-          var inApp=/FBAN|FBAV|Instagram|MicroMessenger|Snapchat|TikTok/.test(ua)||(isIOS&&!/Safari\//.test(ua)&&!isCriOS&&!isFxiOS&&!isEdgiOS);
+          var isRealIOSBrowser=isCriOS||isFxiOS||isEdgiOS||/Version\/.*Safari\//.test(ua);
+          var inAppToken=/FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|Snapchat|TikTok|musical_ly|Line\/|Twitter|LinkedInApp|Pinterest/.test(ua);
+          var inAppIOS=isIOS&&!isRealIOSBrowser;
+          var inAppAndroid=isAndroid&&(/;\s*wv\)/.test(ua)||/\bWebView\b/.test(ua));
+          var inApp=inAppToken||inAppIOS||inAppAndroid;
           var bipEvent=null;
           function show(v){
             card.hidden=false;
             document.getElementById('pwaGuideIOS').hidden=(v!=='ios');
             document.getElementById('pwaGuideAndroid').hidden=(v!=='android');
+            document.getElementById('pwaGuideWebview').hidden=(v!=='webview');
             document.getElementById('pwaGuideText').hidden=(v!=='text');
           }
           function showText(line){
             document.getElementById('pwaGuideTextLine').textContent=line;
             show('text');
           }
-          window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); bipEvent=e; show('android'); });
+          window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); bipEvent=e; if(!inApp) show('android'); });
           window.addEventListener('appinstalled',function(){ card.hidden=true; });
-          if(isIOS){
-            if(inApp){
-              showText('This in-app browser can\u2019t install apps. Open this page in Safari or Chrome, then use Share \u2192 Add to Home Screen.');
-            }else{
-              if(isCriOS) document.getElementById('pwaGuideNoShare').textContent='Tap Share at the right of Chrome\u2019s address bar, then \u2018Add to Home Screen\u2019.';
-              else if(isFxiOS) document.getElementById('pwaGuideNoShare').textContent='Tap the share icon in Firefox\u2019s address bar, then \u2018Add to Home Screen\u2019.';
-              show('ios');
-            }
+          if(inApp){
+            show('webview');
+          }
+          else if(isIOS){
+            if(isCriOS) document.getElementById('pwaGuideNoShare').textContent='Tap Share at the right of Chrome\u2019s address bar, then \u2018Add to Home Screen\u2019.';
+            else if(isFxiOS) document.getElementById('pwaGuideNoShare').textContent='Tap the share icon in Firefox\u2019s address bar, then \u2018Add to Home Screen\u2019.';
+            show('ios');
           }
           else if(isAndroid&&isFirefox) showText('Tap the three-dot menu, then \u2018Add to Home Screen\u2019, to add it as an app.');
           else if(isAndroid&&isSamsung) showText('Tap the menu (\u2261), then \u2018Add page to\u2019 \u2192 \u2018Home screen\u2019, to add it as an app.');
@@ -10031,6 +10052,32 @@ window.BTC_FINE = (function () {
               document.getElementById('pwaGuideStep').hidden=true;
               document.getElementById('pwaGuideNoShare').hidden=false;
             }
+          });
+          document.getElementById('pwaGuideInstallWV').addEventListener('click',function(){
+            var url=window.location.href;
+            var hopTarget=null;
+            if(isIOS) hopTarget=(url.indexOf('https:')===0?'googlechromes://':'googlechrome://')+url.replace(/^https?:\/\//,'');
+            else if(isAndroid) hopTarget='intent://'+url.replace(/^https?:\/\//,'')+'#Intent;scheme='+(url.indexOf('https:')===0?'https':'http')+';package=com.android.chrome;end';
+            function fallback(){
+              if(navigator.share){
+                try{ var pr=navigator.share({title:document.title,url:window.location.href}); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){}
+              }else{
+                document.getElementById('pwaGuideWVStep').hidden=true;
+                document.getElementById('pwaGuideWVNoShare').hidden=false;
+              }
+            }
+            if(!hopTarget){ fallback(); return; }
+            var hopped=false;
+            function onHide(){ hopped=true; }
+            document.addEventListener('visibilitychange',onHide);
+            window.addEventListener('pagehide',onHide);
+            try{ window.location.href=hopTarget; }catch(e){}
+            setTimeout(function(){
+              document.removeEventListener('visibilitychange',onHide);
+              window.removeEventListener('pagehide',onHide);
+              if(hopped||document.hidden) return;
+              fallback();
+            },1400);
           });
           document.querySelectorAll('.pwa-share-btn').forEach(function(b){
             b.addEventListener('click',function(){
