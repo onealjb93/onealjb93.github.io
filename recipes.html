@@ -19128,6 +19128,95 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
             (wk.events && wk.events.length) || 0, nw].join('|');
     }
     
+
+    function buildCountText(wk, total) {
+        wk = wk || {};
+        var t = (total !== undefined && total !== null) ? total : (wk.total || 0);
+        if (wk.stage === 'matching') return 'Matching ingredients — ' + (wk.matched || 0) + ' of ' + t;
+        return 'Ingredients matched — ' + (wk.matched || 0) + ' of ' + t;
+    }
+    function buildLanded(rec) {
+        var wk = (rec && rec.workup) || {};
+        var evs = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : null;
+        var ing = 0, stF = 0, stS = 0, lastT = 0;
+        if (evs) evs.forEach(function (ev) {
+            if (!ev) return;
+            if (ev.kind === 'found-ing') ing++;
+            else if (ev.kind === 'found-step') stF++;
+            else if (ev.kind === 'struct-step') stS++;
+            if (ev.t && ev.t > lastT) lastT = ev.t;
+        });
+        var stage = wk.stage || '';
+        var past = stage === 'matching' || stage === 'scorecard' || stage === 'done' || stage === 'stuck';
+        if (!past && lastT && Date.now() - lastT > 10 * 60 * 1000) past = true;
+        if (!past && !evs && wk.at && Date.now() - wk.at > 10 * 60 * 1000) past = true;
+        return { has: !!evs, stage: stage, ing: ing, steps: Math.max(stF, stS), past: past };
+    }
+    function buildRevealPaced(id, rows, finish) {
+        var rec = records[id] || {};
+        var wk = rec.workup || {};
+        if (!wk.stage) return false;
+        var L = buildLanded(rec);
+        if (!L.has && !L.past) {
+            // A build is in progress but its event stream has not started:
+            // hold every row — the chain re-calls as events land.
+            // (buildLanded's stall valves set past=true for a dead build,
+            // so this branch is only ever the live waiting state.)
+            rows.forEach(function (el) { if (!el.hasAttribute('data-build-landed')) el.classList.add('build-row'); });
+            finish(); return true;
+        }
+        var cls = rows.map(function (el) {
+            if (el.closest('.recipe-steps')) return 'step';
+            if (el.closest('.recipe-list')) return 'ing';
+            if (el.classList.contains('recipe-notes')) return 'notes';
+            return 'title';
+        });
+        var ingTotal = 0, stepTotal = 0;
+        rows.forEach(function (el, i) { if (cls[i] === 'ing') ingTotal++; if (cls[i] === 'step') stepTotal++; });
+        var ingSeen = 0, stepSeen = 0;
+        var landed = rows.map(function (el, i) {
+            var c = cls[i];
+            if (c === 'ing') { var r = L.past || ingSeen < L.ing; ingSeen++; return r; }
+            if (c === 'step') { var r2 = L.past || stepSeen < L.steps; stepSeen++; return r2; }
+            if (c === 'notes') return L.past || (ingTotal > 0 && L.ing >= ingTotal && (stepTotal === 0 || L.steps >= stepTotal));
+            var sec = null;
+            for (var j = i + 1; j < rows.length; j++) { if (cls[j] === 'ing') { sec = 'ing'; break; } if (cls[j] === 'step') { sec = 'step'; break; } }
+            if (sec === 'ing') return L.past || L.ing > ingSeen;
+            if (sec === 'step') return L.past || L.steps > stepSeen;
+            return L.past;
+        });
+        var pending = 0, toReveal = [];
+        rows.forEach(function (el, i) {
+            if (el.hasAttribute('data-build-landed')) { el.classList.remove('build-row', 'in'); return; }
+            if (landed[i]) toReveal.push(el);
+            else { pending++; el.classList.add('build-row'); }
+        });
+        if (BUILD_REDUCED) {
+            toReveal.forEach(function (el) { el.setAttribute('data-build-landed', '1'); el.classList.remove('build-row', 'in'); });
+            if (!pending) { anatomyShown[id] = true; buildFollowFrame(id); }
+            finish(); return true;
+        }
+        if (!toReveal.length) {
+            if (!pending) anatomyShown[id] = true;
+            finish(); return true;
+        }
+        revealing[id] = true;
+        var step = L.past ? 16 : (toReveal.length > 24 ? 25 : 50);
+        toReveal.forEach(function (el, i) {
+            setTimeout(function () {
+                el.setAttribute('data-build-landed', '1');
+                el.classList.add('in');
+                buildFollow(id, el, true);
+            }, 40 + i * step);
+        });
+        setTimeout(function () {
+            toReveal.forEach(function (el) { el.classList.remove('build-row', 'in'); });
+            delete revealing[id];
+            if (!pending) { anatomyShown[id] = true; buildFollowFrame(id); }
+            finish();
+        }, 40 + toReveal.length * step + 520);
+        return true;
+    }
     function buildProgress(rec) {
         var wk = (rec && rec.workup) || null;
         if (!wk) return 0;
@@ -19354,7 +19443,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
         if (!w) return;
         var content = w.querySelector('.recipe-content');
         if (!content) return;
-        buildAnatomyRows(content).forEach(function (el) { el.classList.add('build-row'); });
+        buildAnatomyRows(content).forEach(function (el) { if (!el.hasAttribute('data-build-landed')) el.classList.add('build-row'); });
     }
     
     function buildBirthStage(id, fresh, tok) {
@@ -19425,7 +19514,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
         var name = buildStageName(rec, id);
         if (nameEl && nameEl.textContent !== name) nameEl.textContent = name;
         var countEl = stg.querySelector('.live-stage-count');
-        var countTxt = (wk.total > 0 && wk.stage !== 'done') ? ('Matching ingredients — ' + (wk.matched || 0) + ' of ' + wk.total) : '';
+        var countTxt = (wk.total > 0 && wk.stage !== 'done') ? (buildCountText(wk)) : '';
         if (countEl && countEl.textContent !== countTxt) countEl.textContent = countTxt;
         stg.classList.toggle('is-stuck', wk.stage === 'stuck');
         
@@ -19594,7 +19683,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
         var total = wk.total || 0;
         if (!total && card.groups) card.groups.forEach(function (g) { total += (g.items || []).length; });
         var countEl = stg.querySelector('.live-stage-count');
-        var countTxt = total > 0 ? ('Matching ingredients — ' + (wk.matched || 0) + ' of ' + total) : '';
+        var countTxt = total > 0 ? (buildCountText(wk, total)) : '';
         if (countEl && countEl.textContent !== countTxt) countEl.textContent = countTxt;
         stg.classList.toggle('is-stuck', wk.stage === 'stuck');
         var stream = stg.querySelector('.live-stream');
@@ -19720,7 +19809,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
                     count.className = 'live-score-count';
                     frame.appendChild(count);
                 }
-                var countText = 'Matching ingredients — ' + (wk.matched || 0) + ' of ' + wk.total;
+                var countText = buildCountText(wk);
                 count.textContent = countText;
                 
                 if (countShown[id] !== countText) {
@@ -19874,6 +19963,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
             if (panel) rows = Array.prototype.slice.call(panel.children);
         }
         if (!rows.length) { if (kind === 'anatomy') anatomyShown[id] = true; finish(); return; }
+        if (kind === 'anatomy' && buildRevealPaced(id, rows, finish)) return;
         if (BUILD_REDUCED) {
             
             if (kind === 'anatomy') {
