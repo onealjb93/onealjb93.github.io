@@ -3208,12 +3208,35 @@
     .ff-row:hover, .ff-row:focus-visible { background: var(--hover-bg); }
     .ff-box { flex: none; width: 20px; height: 20px; border-radius: 5px; border: 1.5px solid var(--subtext-color); display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; color: var(--accent-color); box-sizing: border-box; }
     .ff-box.on { border-color: var(--accent-color); background: color-mix(in srgb, var(--accent-color) 10%, transparent); }
-    .ff-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .ff-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
     .ff-name { font-weight: 600; display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
     .ff-nm { min-width: 0; }
     .ff-kind { flex: none; margin-top: 1px; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border-color); color: var(--subtext-color); }
     .ff-psub { color: var(--subtext-color); font-size: 0.8rem; }
     .ff-rank { flex: none; width: 1.3rem; text-align: right; font-family: Georgia, serif; font-size: 0.95rem; color: var(--subtext-color); }
+    /* Visual-first roster rows (2026-12-01, the approved
+       dropdown mock): the fact line becomes a money bar — one
+       shared linear scale per roster, buys and sells split by
+       dollars inside it, the in-stock dollars an accent cap at
+       its head, the trade count one quiet number. The full
+       figures live in the picked row's detail line and in the
+       row's aria-label. Colours are the chart's own dot
+       colours, per theme. */
+    .ff-panel { --buy: #22c55e; --sell: #ef4444; }
+    body.light-mode .ff-panel { --buy: #16a34a; --sell: #dc2626; }
+    .vf-title { font-size: 0.72rem; font-weight: 500; color: var(--subtext-color); margin-top: 3px; white-space: nowrap; }
+    .vf-barline { display: flex; align-items: center; gap: 9px; margin-top: 3px; }
+    .vf-track { position: relative; flex: 1 1 auto; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--text-color) 10%, transparent); }
+    .vf-fill { position: absolute; left: 0; top: 0; bottom: 0; display: flex; border-radius: 4px; overflow: hidden; }
+    .vf-buy { background: var(--buy); height: 100%; }
+    .vf-sell { background: var(--sell); height: 100%; flex: 1 1 auto; }
+    .vf-in { position: absolute; left: 0; top: 0; height: 2.5px; border-radius: 2px; background: var(--accent-color); }
+    .vf-count { flex: none; font-size: 0.78rem; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.1em; text-align: right; }
+    .vf-count.has-in { color: var(--accent-color); font-weight: 700; }
+    .vf-detail { margin-top: 4px; font-size: 0.78rem; line-height: 1.45; color: var(--subtext-color); font-variant-numeric: tabular-nums; }
+    .vf-detail[hidden] { display: none; }
+    .vf-detail b { color: var(--text-color); font-weight: 600; }
+    .ff-row[aria-checked="true"] { background: color-mix(in srgb, var(--accent-color) 5%, transparent); }
     .ff-search { display: flex; align-items: center; gap: 8px; padding: 0.45rem 0.8rem 0.55rem; }
     .ff-search input { flex: 1 1 auto; min-width: 0; min-height: 44px; box-sizing: border-box; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 999px; color: var(--text-color); font: inherit; font-size: 16px; padding: 6px 14px; }
     .ff-search input::placeholder { color: var(--subtext-color); opacity: 1; }
@@ -3929,6 +3952,8 @@
                     <button type="button" class="ff-sortbtn on" data-sort="stock">In this stock</button>
                     <button type="button" class="ff-sortbtn" data-sort="trades">Most trades</button>
                     <button type="button" class="ff-sortbtn" data-sort="money">Most money</button>
+                    <button type="button" class="ff-sortbtn" data-sort="buying">Most buying</button>
+                    <button type="button" class="ff-sortbtn" data-sort="selling">Most selling</button>
                     <button type="button" class="ff-sortbtn" data-sort="az">A&ndash;Z</button>
                 </div>
                 <div class="ff-viewrow" role="group" aria-label="Filter politicians">
@@ -3975,6 +4000,8 @@
                     <button type="button" class="ff-sortbtn on" data-sort="stock">In this stock</button>
                     <button type="button" class="ff-sortbtn" data-sort="trades">Most trades</button>
                     <button type="button" class="ff-sortbtn" data-sort="money">Most money</button>
+                    <button type="button" class="ff-sortbtn" data-sort="buying">Most buying</button>
+                    <button type="button" class="ff-sortbtn" data-sort="selling">Most selling</button>
                     <button type="button" class="ff-sortbtn" data-sort="az">A&ndash;Z</button>
                 </div>
                 <div class="ff-viewrow" role="group" aria-label="Filter insiders">
@@ -15787,9 +15814,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     var nm = r[4];
                     if (!nm) return;
                     var p = persons[nm];
-                    if (!p) p = persons[nm] = { name: nm, role: "", day: -1, val: 0, n: 0, per: {}, tickers: [] };
+                    if (!p) p = persons[nm] = { name: nm, role: "", day: -1, val: 0, n: 0, buy: 0, sell: 0, per: {}, tickers: [] };
                     var v = r[2] * r[3];
                     p.val += v; p.n++;
+                    if (r[1]) p.sell += v; else p.buy += v;
                     if (!p.per[tk]) { p.per[tk] = { val: 0, n: 0 }; p.tickers.push(tk); }
                     p.per[tk].val += v; p.per[tk].n++;
                     if (r[0] >= p.day) { p.day = r[0]; if (r[5]) p.role = r[5]; }
@@ -15806,7 +15834,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             insStatsCache = { src: insData, persons: persons, top: top, winLabel: ffWinLabel(insData.windowFrom, insData.asOf) };
             return insStatsCache;
         }
-        function ffRow(kind, key, name, kindLabel, sub, rank) {
+        function ffFmt0(v) { return "$" + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+        function ffAriaText(e) {
+            var t = e.name + ", " + e.meta + ". " + ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + ", " +
+                e.total + " trades: " + fmtMoney(e.buy) + " bought, " + fmtMoney(e.sell) + " sold.";
+            if (e.inN > 0) t += " " + e.inN + " trades in " + cur.key + ", " + ffFmt0(e.inMoney) + ".";
+            return t;
+        }
+        function ffDetailText(e) {
+            var t = "<b>" + ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + "</b> \u00B7 " +
+                e.total + (e.total === 1 ? " trade" : " trades") +
+                " \u00B7 buys " + ffFmt0(e.buy) + " \u00B7 sells " + ffFmt0(e.sell);
+            if (e.inN > 0) t += " \u00B7 in " + cur.key + ": " + e.inN + (e.inN === 1 ? " trade" : " trades") + " \u00B7 " + ffFmt0(e.inMoney);
+            return t;
+        }
+        function ffRow(kind, key, name, kindLabel, sub, rank, e) {
             var r = document.createElement("button");
             r.type = "button";
             r.className = "ff-row";
@@ -15814,6 +15856,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             r.setAttribute("aria-checked", "false");
             r.setAttribute("data-ff-kind", kind);
             r.setAttribute("data-ff-key", String(key));
+            if (e) r.setAttribute("aria-label", ffAriaText(e));
             if (rank) {
                 var rk = document.createElement("span");
                 rk.className = "ff-rank";
@@ -15838,10 +15881,53 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 kd.textContent = kindLabel;
                 nm.appendChild(kd);
             }
-            var sb = document.createElement("span");
-            sb.className = "ff-psub";
-            sb.textContent = sub;
-            main.appendChild(nm); main.appendChild(sb);
+            if (e && e.meta) {
+                var tt = document.createElement("span");
+                tt.className = "vf-title";
+                tt.textContent = e.meta;
+                nm.appendChild(tt);
+            }
+            main.appendChild(nm);
+            if (e) {
+                var bl = document.createElement("span");
+                bl.className = "vf-barline";
+                var track = document.createElement("span");
+                track.className = "vf-track";
+                if (e.money > 0) {
+                    var fill = document.createElement("span");
+                    fill.className = "vf-fill";
+                    fill.style.width = (100 * e.money / e.maxM).toFixed(2) + "%";
+                    var b = document.createElement("span");
+                    b.className = "vf-buy";
+                    b.style.width = (100 * e.buy / e.money).toFixed(2) + "%";
+                    var s = document.createElement("span");
+                    s.className = "vf-sell";
+                    fill.appendChild(b); fill.appendChild(s);
+                    track.appendChild(fill);
+                    if (e.inMoney > 0) {
+                        var cap = document.createElement("span");
+                        cap.className = "vf-in";
+                        cap.style.width = (100 * e.inMoney / e.maxM).toFixed(2) + "%";
+                        track.appendChild(cap);
+                    }
+                }
+                bl.appendChild(track);
+                var cnt = document.createElement("span");
+                cnt.className = "vf-count" + (e.inN > 0 ? " has-in" : "");
+                cnt.textContent = e.total;
+                bl.appendChild(cnt);
+                main.appendChild(bl);
+                var d = document.createElement("span");
+                d.className = "vf-detail";
+                d.hidden = true;
+                d.innerHTML = ffDetailText(e);
+                main.appendChild(d);
+            } else {
+                var sb = document.createElement("span");
+                sb.className = "ff-psub";
+                sb.textContent = sub;
+                main.appendChild(sb);
+            }
             r.appendChild(main);
             r.addEventListener("click", function () {
                 if (kind === "pol") ffPolToggle(key); else ffInsToggle(name);
@@ -15861,6 +15947,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 r.setAttribute("aria-checked", on ? "true" : "false");
                 var box = r.querySelector(".ff-box");
                 if (box) { box.classList.toggle("on", on); box.textContent = on ? "\u2713" : ""; }
+                var dt = r.querySelector(".vf-detail"); if (dt) dt.hidden = !on;
             }
         }
         function ffPolToggle(mi) {
@@ -15990,7 +16077,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         try {
             var ffSavedSorts = JSON.parse(window.localStorage.getItem("jbo-finder-sort-v2") || "null");
             if (ffSavedSorts) ["pol", "ins"].forEach(function (k) {
-                if (["stock", "trades", "money", "az"].indexOf(ffSavedSorts[k]) !== -1) ffSortState[k] = ffSavedSorts[k];
+                if (["stock", "trades", "money", "az", "buying", "selling"].indexOf(ffSavedSorts[k]) !== -1) ffSortState[k] = ffSavedSorts[k];
             });
         } catch (e) {}
         function ffSaveSorts() { try { window.localStorage.setItem("jbo-finder-sort-v2", JSON.stringify(ffSortState)); } catch (e) {} }
@@ -16035,6 +16122,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var sorted = rows.slice();
             if (mode === "trades") sorted.sort(function (a, b) { return (b.total - a.total) || (b.money - a.money) || nm(a, b); });
             else if (mode === "money") sorted.sort(function (a, b) { return (b.money - a.money) || (b.total - a.total) || nm(a, b); });
+            else if (mode === "buying") sorted.sort(function (a, b) { return (b.buy - a.buy) || (b.money - a.money) || nm(a, b); });
+            else if (mode === "selling") sorted.sort(function (a, b) { return (b.sell - a.sell) || (b.money - a.money) || nm(a, b); });
             else if (mode === "az") sorted.sort(nm);
             else sorted.sort(function (a, b) { return (b.inN - a.inN) || (b.money - a.money) || nm(a, b); });
             return sorted;
@@ -16069,7 +16158,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var end = Math.min(L.rows.length, L.shown + FF_CHUNK);
             for (var i = L.shown; i < end; i++) {
                 var e = L.rows[i];
-                box.appendChild(ffRow(kind, e.key, e.name, "", ffSub(e), 0));
+                box.appendChild(ffRow(kind, e.key, e.name, "", ffSub(e), 0, e));
             }
             L.shown = end;
             if (more) {
@@ -16087,18 +16176,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (pb) { pb.textContent = ""; pb.appendChild(ffPlain("Loading the filings\u2026")); }
             } else {
                 var counts = window.__polMemberCounts ? window.__polMemberCounts(cur.key) : {};
+                var moneyIn = window.__polMemberMoney ? window.__polMemberMoney(cur.key) : {};
                 var inPol = 0;
                 var prows = fd.members.map(function (m) {
                     var c = counts[m.i] || 0;
                     if (c > 0) inPol++;
                     var title = ffPolTitle(m);
                     var blob = (m.name + " " + title + " " + (m.chamber || "") + " " + (m.state || "") + " " + (FF_STATES[m.state] || "") + " " + m.tickers.join(" ") + " " + m.tickers.map(ffCompanyName).join(" ")).toLowerCase();
-                    return { kind: "pol", key: m.i, name: m.name, meta: title, cat: m.chamber === "Senate" ? "senate" : "house", blob: blob, inN: c, total: m.total, money: m.vol };
+                    return { kind: "pol", key: m.i, name: m.name, meta: title, cat: m.chamber === "Senate" ? "senate" : "house", blob: blob, inN: c, total: m.total, money: m.vol, buy: m.buy || 0, sell: m.sell || 0, inMoney: moneyIn[m.i] || 0 };
                 });
+                var polMax = prows.reduce(function (x, e) { return Math.max(x, e.money); }, 0);
+                prows.forEach(function (e) { e.maxM = polMax; });
                 ffLists.pol = { all: prows, rows: [], shown: 0,
                     note: inPol === 0 ? "No politicians traded " + cur.key + " in the data." : null };
                 var pw = document.getElementById("polWinNote");
-                if (pw) pw.textContent = "Disclosed totals, " + fd.winLabel + ", ranges at their midpoints.";
+                if (pw) pw.textContent = "Disclosed totals, " + fd.winLabel + ", ranges at their midpoints. Bars share one scale \u2014 the longest bar is " + fmtMoney(polMax) + ". Green is buys, red is sells, by dollars; the blue cap is the share traded in " + cur.key + ".";
                 ffApplyView("pol");
             }
             var st = insStats();
@@ -16116,12 +16208,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     var comp = ffCompanyName(p.mostly);
                     var meta = comp ? short + " \u00B7 " + comp : short;
                     var blob = (p.name + " " + short + " " + (p.role || "") + " " + comp + " " + p.tickers.join(" ") + " " + p.tickers.map(ffCompanyName).join(" ")).toLowerCase();
-                    return { kind: "ins", key: p.name, name: p.name, meta: meta, cat: insRel(p.role), blob: blob, inN: c, total: p.n, money: p.val };
+                    return { kind: "ins", key: p.name, name: p.name, meta: meta, cat: insRel(p.role), blob: blob, inN: c, total: p.n, money: p.val, buy: p.buy || 0, sell: p.sell || 0, inMoney: p.per[cur.key] ? p.per[cur.key].val : 0 };
                 });
+                var insMax = irows.reduce(function (x, e) { return Math.max(x, e.money); }, 0);
+                irows.forEach(function (e) { e.maxM = insMax; });
                 ffLists.ins = { all: irows, rows: [], shown: 0,
                     note: inIns === 0 ? "No insiders traded " + cur.key + " in the data." : null };
                 var iw = document.getElementById("insWinNote");
-                if (iw) iw.textContent = "Transaction totals, " + st.winLabel + ".";
+                if (iw) iw.textContent = "Transaction totals, " + st.winLabel + ". Bars share one scale \u2014 the longest bar is " + fmtMoney(insMax) + ". Green is buys, red is sells, by dollars; the blue cap is the share traded in " + cur.key + ".";
                 ffApplyView("ins");
             }
             syncFinderChecks();
@@ -24515,6 +24609,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             (byTicker[key] || []).forEach(function (r) { c[r[0]] = (c[r[0]] || 0) + 1; });
             return c;
         };
+        window.__polMemberMoney = function (key) {
+            var c = {};
+            (byTicker[key] || []).forEach(function (r) { c[r[0]] = (c[r[0]] || 0) + mid(r); });
+            return c;
+        };
         // The chart's people finder reads the same filings
         // (cluster rebuild, 2026-11-30): every member with their
         // chamber, state, total trades, disclosed midpoint
@@ -24528,13 +24627,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var acc = {};
             D.rows.forEach(function (r) {
                 var a = acc[r[0]];
-                if (!a) a = acc[r[0]] = { total: 0, vol: 0, tickers: {} };
+                if (!a) a = acc[r[0]] = { total: 0, vol: 0, buy: 0, sell: 0, tickers: {} };
                 a.total++; a.vol += mid(r);
+                if (r[2]) a.sell += mid(r); else a.buy += mid(r);
                 if (r[1]) a.tickers[r[1]] = 1;
             });
             var members = D.members.map(function (m, i) {
-                var a = acc[i] || { total: 0, vol: 0, tickers: {} };
-                return { i: i, name: m[0], chamber: m[3] || "", state: m[2] || "", total: a.total, vol: a.vol, tickers: Object.keys(a.tickers) };
+                var a = acc[i] || { total: 0, vol: 0, buy: 0, sell: 0, tickers: {} };
+                return { i: i, name: m[0], chamber: m[3] || "", state: m[2] || "", total: a.total, vol: a.vol, buy: a.buy, sell: a.sell, tickers: Object.keys(a.tickers) };
             });
             var top = members.slice().sort(function (a, b) { return b.vol - a.vol; }).slice(0, 5);
             var winFmt = function (iso) {
