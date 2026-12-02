@@ -17730,7 +17730,44 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
             }
             var thumbSrc = coverPhoto ? coverPhoto.file : null;
             if (!thumbSrc) { var firstImg = files.filter(function (e) { return e.kind === 'image'; })[0]; if (firstImg) thumbSrc = firstImg.file; }
-            var thumbJob = thumbSrc ? downscale(thumbSrc).then(blobToDataUrl).catch(function () { return null; }) : Promise.resolve(null);
+            var coverThumb = function (file) {
+                return new Promise(function (resolve) {
+                    try {
+                        var url = URL.createObjectURL(file);
+                        var img = new Image();
+                        img.onload = function () {
+                            try {
+                                var w = img.naturalWidth || img.width, hh = img.naturalHeight || img.height;
+                                var steps = [{ m: 960, q: 0.82 }, { m: 960, q: 0.7 }, { m: 768, q: 0.7 }, { m: 640, q: 0.62 }, { m: 512, q: 0.55 }];
+                                var i = 0;
+                                (function attempt() {
+                                    if (i >= steps.length || !w || !hh) { URL.revokeObjectURL(url); resolve(null); return; }
+                                    var st = steps[i++];
+                                    var sc = Math.min(1, st.m / Math.max(w, hh));
+                                    var c = document.createElement('canvas');
+                                    c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(hh * sc));
+                                    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                                    if (!c.toBlob) { URL.revokeObjectURL(url); resolve(null); return; }
+                                    c.toBlob(function (b) {
+                                        if (!b) { attempt(); return; }
+                                        var r = new FileReader();
+                                        r.onload = function () {
+                                            var u = r.result;
+                                            if (u && u.length <= 235000) { URL.revokeObjectURL(url); resolve(u); }
+                                            else attempt();
+                                        };
+                                        r.onerror = function () { attempt(); };
+                                        r.readAsDataURL(b);
+                                    }, 'image/jpeg', st.q);
+                                })();
+                            } catch (e) { URL.revokeObjectURL(url); resolve(null); }
+                        };
+                        img.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
+                        img.src = url;
+                    } catch (e) { resolve(null); }
+                });
+            };
+            var thumbJob = thumbSrc ? coverThumb(thumbSrc).catch(function () { return null; }) : Promise.resolve(null);
             thumbJob.then(function (thumb) {
                 if (thumb && (!editingId || pickedMedia)) {
                     if (thumb.length <= 240000) rec.cover = { kind: 'photo', thumb: thumb };
@@ -22917,5 +22954,479 @@ body.light-mode #targetsBar .targets-basis .tb-num { color: #2e7d4f; }
 body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="true"] { background: #0a2119; color: #ffffff; border-left-color: rgba(255, 255, 255, 0.80); }
 </style>
 <!-- NAV-LANDING-FIX:END -->
+<!-- ════════════════════════════════════════════════════════════════════
+     BUILD SHOW — the guided fullscreen stage for a recipe workup.
+     Appended block (live: submit-build-show, 2026-12-02). Everything is
+     namespaced bs-. The stage plays ONLY the workup's real staged
+     events (rec.workup.events) as they arrive via the same /mine poll.
+     On done the show simply steps aside onto the finished card — no
+     landing ribbon (Johnny's ruling, 2026-12-02 18:28): the card's own
+     NOT SUBMITTED YET status and its buttons carry the state.
+     the page already runs; it invents no motion and no progress.
+     ════════════════════════════════════════════════════════════════════ -->
+<style>
+.bs-stage{position:fixed;inset:0;z-index:4000;background:#0b100d;color:#f6f5f1;
+  font-family:inherit;display:flex;flex-direction:column;overflow:hidden}
+.bs-stage[hidden]{display:none}
+.bs-top{flex:0 0 auto;display:flex;align-items:baseline;gap:10px;
+  padding:14px 18px 8px;border-bottom:1px solid rgba(246,245,241,.08)}
+.bs-top-name{font-weight:700;font-size:1rem;letter-spacing:.01em}
+.bs-top-count{margin-left:auto;font-size:.85rem;color:#a9b8ab;white-space:nowrap}
+.bs-view{flex:1 1 auto;position:relative;overflow:hidden}
+.bs-world{position:absolute;top:0;left:0;height:100%;display:flex;
+  transition:transform .85s cubic-bezier(.22,.9,.26,1)}
+.bs-stage.bs-rm .bs-world{transition:none}
+.bs-scene{flex:0 0 auto;height:100%;overflow:hidden;padding:18px 20px 26px;
+  display:flex;flex-direction:column;opacity:.25;transform:scale(.97);
+  transition:opacity .6s ease,transform .85s cubic-bezier(.22,.9,.26,1)}
+.bs-stage.bs-rm .bs-scene{transition:none}
+.bs-scene.bs-on{opacity:1;transform:scale(1)}
+.bs-scene h3{margin:0 0 4px;font-size:.78rem;font-weight:700;letter-spacing:.14em;
+  text-transform:uppercase;color:#4ae88a}
+.bs-scene .bs-sub{font-size:.85rem;color:#a9b8ab;margin:0 0 12px}
+/* cover scene */
+.bs-cover-img{display:block;width:100%;max-height:46%;object-fit:cover;
+  border-radius:14px;margin-bottom:16px;background:#16211a}
+.bs-cover-frame{flex:0 0 auto;height:38%;border:1.5px dashed rgba(246,245,241,.25);
+  border-radius:14px;display:flex;align-items:center;justify-content:center;
+  color:#a9b8ab;font-size:.9rem;margin-bottom:16px;text-align:center;padding:0 20px}
+.bs-cover-title{font-size:1.9rem;line-height:1.12;font-weight:800;margin:0 0 8px}
+.bs-cover-desc{font-size:1rem;color:#cfd8cd;margin:0 0 6px}
+.bs-cover-meta{font-size:.9rem;color:#a9b8ab;margin:0}
+.bs-wait{margin-top:auto;padding-top:18px}
+.bs-wait-line{font-size:1rem;color:#f6f5f1}
+.bs-wait-clock{font-size:1.6rem;font-weight:700;color:#4ae88a;margin-top:2px}
+/* source scene */
+.bs-src{flex:1 1 auto;border:1px solid rgba(246,245,241,.14);border-radius:14px;
+  background:#10160f;padding:14px 16px;overflow:hidden;display:flex;flex-direction:column}
+.bs-src-title{font-weight:700;font-size:1rem;margin:0 0 2px;word-break:break-word}
+.bs-src-kind{font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:#4ae88a;margin:0 0 10px}
+.bs-src-lines{list-style:none;margin:0;padding:0;font-size:.92rem;line-height:1.45}
+.bs-src-lines li{padding:3px 8px;border-radius:6px;color:#cfd8cd;word-break:break-word}
+.bs-src-lines li.bs-pos{background:rgba(74,232,138,.16);color:#f6f5f1}
+/* list scenes — a feed: the newest rows stay in view, earlier rows
+   clip at the top; the count line above carries the true totals */
+.bs-rows{list-style:none;margin:0;padding:0;overflow:hidden;flex:1 1 auto;min-height:0;
+  display:flex;flex-direction:column;justify-content:flex-end}
+.bs-rows li{flex:0 0 auto;padding:7px 10px;border-bottom:1px solid rgba(246,245,241,.07);
+  font-size:.95rem;line-height:1.35;animation:bsIn .45s ease both}
+.bs-stage.bs-rm .bs-rows li{animation:none}
+@keyframes bsIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.bs-rows .bs-row-sub{display:block;font-size:.82rem;color:#a9b8ab;margin-top:1px}
+.bs-rows li.bs-matched .bs-row-sub{color:#4ae88a}
+.bs-rows .bs-pending{color:#a9b8ab;font-size:.82rem}
+/* scorecard scene */
+.bs-dial{display:flex;align-items:center;gap:16px;margin:6px 0 12px}
+.bs-ring{flex:0 0 auto}
+.bs-dial-big{font-size:2rem;font-weight:800;line-height:1}
+.bs-dial-small{font-size:.85rem;color:#a9b8ab;margin-top:3px}
+.bs-nuts{list-style:none;margin:0;padding:0;flex:1 1 auto;min-height:0;overflow:hidden;
+  display:flex;flex-direction:column;justify-content:flex-end}
+.bs-nuts li{flex:0 0 auto;display:flex;justify-content:space-between;gap:12px;
+  padding:5px 10px;border-bottom:1px solid rgba(246,245,241,.07);font-size:.92rem;
+  animation:bsIn .45s ease both}
+.bs-stage.bs-rm .bs-nuts li{animation:none}
+.bs-nuts .bs-nut-v{color:#cfd8cd;white-space:nowrap}
+.bs-prose{list-style:none;margin:12px 0 0;padding:0}
+.bs-prose li{font-size:.92rem;color:#cfd8cd;padding:3px 0;animation:bsIn .45s ease both}
+.bs-stage.bs-rm .bs-prose li{animation:none}
+.bs-done-line{margin-top:14px;font-size:1.05rem;font-weight:700;color:#4ae88a}
+.bs-stuck{margin-top:14px;padding:10px 12px;border-radius:10px;
+  background:rgba(217,119,6,.14);color:#f5c169;font-size:.95rem;line-height:1.4}
+/* caption + takeover */
+.bs-caption{flex:0 0 auto;padding:10px 20px 4px;font-size:.92rem;color:#cfd8cd;
+  min-height:1.4em;text-align:center}
+.bs-takeover{flex:0 0 auto;margin:8px auto 20px;padding:10px 26px;border-radius:999px;
+  border:1px solid rgba(246,245,241,.35);background:rgba(246,245,241,.06);
+  color:#f6f5f1;font-size:.95rem;cursor:pointer}
+.bs-takeover:active{transform:scale(.97)}
+</style>
+<script>
+(function () {
+    'use strict';
+    var API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var MINE_LS = 'jbo-my-recipes-v1';
+    var RM = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var SCENES = ['cover', 'source', 'ingredients', 'steps', 'scorecard'];
+
+    function el(id) { return document.getElementById(id); }
+    function esc(t) {
+        return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function mineList() { try { return JSON.parse(localStorage.getItem(MINE_LS) || '[]'); } catch (e) { return []; } }
+    function mineToken(id) {
+        var l = mineList();
+        for (var i = 0; i < l.length; i++) if (l[i].id === id && l[i].editToken) return l[i].editToken;
+        return '';
+    }
+    function apiMine(id, token) {
+        var body = { id: id, token: token };
+        try { var dk = window.__jboDeviceKey && window.__jboDeviceKey(); if (dk) body.deviceKey = dk; } catch (e) {}
+        return fetch(API + '/mine', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        }).then(function (r) { return r.json(); }).then(function (j) {
+            return (j && j.ok && j.recipe) ? j.recipe : null;
+        }).catch(function () { return null; });
+    }
+    function fmtClock(ms) {
+        var s = Math.max(0, Math.floor(ms / 1000));
+        return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+    }
+
+    /* ── stage DOM ─────────────────────────────────────────────── */
+    var stage = document.createElement('div');
+    stage.className = 'bs-stage' + (RM ? ' bs-rm' : '');
+    stage.id = 'bsStage';
+    stage.hidden = true;
+    stage.setAttribute('role', 'dialog');
+    stage.setAttribute('aria-label', 'Watching your recipe build');
+    stage.innerHTML =
+        '<div class="bs-top"><span class="bs-top-name">Building your recipe</span>' +
+        '<span class="bs-top-count" id="bsTopCount"></span></div>' +
+        '<div class="bs-view"><div class="bs-world" id="bsWorld">' +
+        SCENES.map(function (n) { return '<section class="bs-scene" data-scene="' + n + '" id="bsScene-' + n + '"></section>'; }).join('') +
+        '</div></div>' +
+        '<div class="bs-caption" id="bsCaption" aria-live="polite"></div>' +
+        '<button class="bs-takeover" id="bsTakeover" type="button">Take over</button>';
+    document.body.appendChild(stage);
+    var world = el('bsWorld'), caption = el('bsCaption'), topCount = el('bsTopCount');
+
+    function layout() {
+        var w = stage.clientWidth || window.innerWidth;
+        world.querySelectorAll('.bs-scene').forEach(function (sc) { sc.style.width = w + 'px'; });
+        go(S.scene, true);
+    }
+    function go(name, instant) {
+        var i = SCENES.indexOf(name);
+        if (i < 0) return;
+        S.scene = name;
+        world.style.transform = 'translateX(' + (-i * (stage.clientWidth || window.innerWidth)) + 'px)';
+        world.querySelectorAll('.bs-scene').forEach(function (sc) {
+            sc.classList.toggle('bs-on', sc.getAttribute('data-scene') === name);
+        });
+        S.dwellUntil = Date.now() + (instant ? 0 : 1100);
+    }
+    function wantScene(name) {
+        if (!name) return;
+        var target = S.pendingScene || S.scene;
+        if (name === target) return;
+        if (Date.now() >= S.dwellUntil && !S.pendingScene) go(name);
+        else S.pendingScene = name;
+    }
+
+    /* ── state ─────────────────────────────────────────────────── */
+    var S = {
+        open: false, id: null, token: '', rec: null, evSeen: 0, scene: 'cover',
+        dwellUntil: 0, pendingScene: null, pollTimer: null, tickTimer: null,
+        scrollY0: 0, landed: false, stuck: false, replay: false, bornAt: 0,
+        premiered: {}, premiereQ: []
+    };
+
+    function workup() { return (S.rec && S.rec.workup) || null; }
+    function events() { var w = workup(); return (w && w.events) || []; }
+
+    /* ── scene renders (idempotent, keyed on the real record) ──── */
+    function renderCover() {
+        var rec = S.rec || {}, card = rec.card || {};
+        var cover = rec.cover || {};
+        var title = card.title || rec.title || rec.description || 'Your recipe';
+        var img = cover.thumb || cover.src || '';
+        var h = '<h3>Your recipe</h3>';
+        if (img) h += '<img class="bs-cover-img" alt="" src="' + esc(img) + '">';
+        else h += '<div class="bs-cover-frame">The cover lands with the finished card</div>';
+        h += '<p class="bs-cover-title">' + esc(title) + '</p>';
+        if (rec.description && rec.description !== title) h += '<p class="bs-cover-desc">' + esc(rec.description) + '</p>';
+        if (card.meta) h += '<p class="bs-cover-meta">' + esc(card.meta) + '</p>';
+        var wk = workup();
+        var waiting = !wk || ((wk.stage === 'reading' || !wk.stage) && !(wk.events && wk.events.length > 1) && !wk.done);
+        if (waiting && !S.landed) {
+            h += '<div class="bs-wait"><div class="bs-wait-line">Waiting for the workup to start</div>' +
+                 '<div class="bs-wait-clock" id="bsWaitClock">' + fmtClock(Date.now() - (S.replay ? S.bornAt : (rec.ts || S.bornAt || Date.now()))) + '</div></div>';
+        }
+        el('bsScene-cover').innerHTML = h;
+    }
+    var SRC_KIND = { source: 'The source', usda: 'USDA FoodData Central', label: 'The label', card: 'The scorecard', photo: 'Your photo' };
+    function renderSource() {
+        var wk = workup(), now = (wk && wk.now) || null;
+        var h = '<h3>Reading</h3>';
+        if (!now) { h += '<p class="bs-sub">The workup’s screen appears here as it reads.</p>'; el('bsScene-source').innerHTML = h; return; }
+        h += '<div class="bs-src"><p class="bs-src-kind">' + esc(SRC_KIND[now.screen] || 'The source') + '</p>' +
+             '<p class="bs-src-title">' + esc(now.title || '') + '</p><ul class="bs-src-lines">';
+        (now.lines || []).forEach(function (ln, i) {
+            h += '<li' + (i === now.pos ? ' class="bs-pos"' : '') + '>' + esc(ln) + '</li>';
+        });
+        h += '</ul></div>';
+        el('bsScene-source').innerHTML = h;
+    }
+    function coreName(ref) {
+        var t = String(ref || '').toLowerCase().split(',')[0];
+        t = t.replace(/^[\d\s\/½¼¾⅓⅔⅛]+/, '').replace(/^(lb|oz|cups?|tbsp|tsp|cloves?|large|medium|small)\s+/, '');
+        return t.trim();
+    }
+    function ingRows() {
+        var rows = [], byRef = {}, byCore = {};
+        function addRow(ref) {
+            var r = { ref: ref, matched: null, trace: null };
+            rows.push(r); byRef[ref] = r;
+            var c = coreName(ref); if (!byCore[c]) byCore[c] = r;
+            return r;
+        }
+        events().forEach(function (e) {
+            if (e.kind === 'found-ing' && !byRef[e.ref]) addRow(e.ref);
+            if (e.kind === 'match') {
+                var r = byRef[e.ref] || byCore[coreName(e.ref)];
+                if (!r) r = addRow(e.ref);
+                if (/^✓/.test(e.text || '')) r.matched = e.text;
+                else if (!r.matched) r.matched = e.text;
+            }
+            if (e.kind === 'note' && /^Trace amount/.test(e.text || '')) {
+                var t = byCore[String(e.ref || '').toLowerCase()];
+                if (t && !t.matched) t.trace = e.text;
+            }
+        });
+        var wk = workup() || {};
+        if (wk.stage === 'done') rows.forEach(function (r) { if (!r.matched && !r.trace) r.counted = true; });
+        return rows;
+    }
+    function renderIngredients() {
+        var wk = workup() || {};
+        var rows = ingRows();
+        var h = '<h3>Ingredients</h3>';
+        if (wk.total) h += '<p class="bs-sub">Ingredients matched — ' + (wk.matched || 0) + ' of ' + wk.total + '</p>';
+        else if (rows.length) h += '<p class="bs-sub">' + rows.length + ' found so far</p>';
+        h += '<ul class="bs-rows">';
+        rows.forEach(function (r) {
+            if (r.matched) h += '<li class="bs-matched">' + esc(r.ref) + '<span class="bs-row-sub">' + esc(r.matched) + '</span></li>';
+            else if (r.trace) h += '<li>' + esc(r.ref) + '<span class="bs-row-sub">' + esc(r.trace) + '</span></li>';
+            else if (r.counted) h += '<li class="bs-matched">' + esc(r.ref) + '<span class="bs-row-sub">Counted in the scorecard</span></li>';
+            else h += '<li>' + esc(r.ref) + '<span class="bs-row-sub bs-pending">Matching…</span></li>';
+        });
+        h += '</ul>';
+        el('bsScene-ingredients').innerHTML = h;
+    }
+    function stepTexts() {
+        var out = [];
+        var card = (S.rec && S.rec.card) || {};
+        var flat = [];
+        (card.stepSections || []).forEach(function (sec) { (sec.steps || []).forEach(function (st) { flat.push(typeof st === 'string' ? st : (st.text || '')); }); });
+        events().forEach(function (e) {
+            if (e.kind !== 'found-step') return;
+            var full = null;
+            for (var i = 0; i < flat.length; i++) if (e.ref && flat[i].indexOf(e.ref) === 0) { full = flat[i]; break; }
+            out.push(full || String(e.text || e.ref || '').replace(/^✓ Step found — /, ''));
+        });
+        return out;
+    }
+    function renderSteps() {
+        var steps = stepTexts();
+        var h = '<h3>Steps</h3><p class="bs-sub">' + (steps.length ? steps.length + ' so far' : '') + '</p><ul class="bs-rows">';
+        steps.forEach(function (t, i) { h += '<li>' + (i + 1) + '. ' + esc(t) + '</li>'; });
+        h += '</ul>';
+        el('bsScene-steps').innerHTML = h;
+    }
+    function renderScorecard() {
+        var wk = workup() || {};
+        var done = wk.done || 0, units = wk.units || 0;
+        var pct = units ? Math.round(100 * done / units) : 0;
+        var C = 2 * Math.PI * 34;
+        var h = '<h3>Nutrition Scorecard</h3><div class="bs-dial">' +
+            '<svg class="bs-ring" width="84" height="84" viewBox="0 0 84 84">' +
+            '<circle cx="42" cy="42" r="34" fill="none" stroke="rgba(246,245,241,.12)" stroke-width="7"/>' +
+            '<circle id="bsRingArc" cx="42" cy="42" r="34" fill="none" stroke="#4ae88a" stroke-width="7" stroke-linecap="round" ' +
+            'stroke-dasharray="' + (C * pct / 100).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 42 42)"/></svg>' +
+            '<div><div class="bs-dial-big">' + pct + '%</div>' +
+            '<div class="bs-dial-small">' + done + ' of ' + units + ' pieces of work</div>' +
+            (wk.total ? '<div class="bs-dial-small">Ingredients matched — ' + (wk.matched || 0) + ' of ' + wk.total + '</div>' : '') +
+            '</div></div>';
+        var nuts = events().filter(function (e) { return e.kind === 'nutrient'; });
+        if (nuts.length) {
+            h += '<ul class="bs-nuts">';
+            nuts.forEach(function (e) {
+                var parts = String(e.text || '').split(' — ');
+                if (parts.length > 1) h += '<li><span>' + esc(parts[0]) + '</span><span class="bs-nut-v">' + esc(parts.slice(1).join(' — ')) + '</span></li>';
+                else h += '<li><span>' + esc(parts[0]) + '</span></li>';
+            });
+            h += '</ul>';
+        }
+        var prose = events().filter(function (e) { return e.kind === 'prose' || (e.kind === 'note' && /^✓/.test(e.text || '')); });
+        if (prose.length) {
+            h += '<ul class="bs-prose">';
+            prose.forEach(function (e) { h += '<li>' + esc(e.text) + '</li>'; });
+            h += '</ul>';
+        }
+        var doneEv = events().filter(function (e) { return e.kind === 'done'; })[0];
+        if (doneEv) h += '<div class="bs-done-line">' + esc(doneEv.text) + '</div>';
+        var prob = events().filter(function (e) { return e.kind === 'problem'; });
+        if (S.stuck && prob.length) h += '<div class="bs-stuck">' + esc(prob[prob.length - 1].text) + '</div>';
+        el('bsScene-scorecard').innerHTML = h;
+        topCount.textContent = units ? pct + '% · ' + done + '/' + units : '';
+    }
+    function renderAll() { renderCover(); renderSource(); renderIngredients(); renderSteps(); renderScorecard(); }
+
+    /* ── event → camera ────────────────────────────────────────── */
+    function sceneForEvent(e) {
+        if (!e) return null;
+        switch (e.kind) {
+            case 'found-ing': return 'ingredients';
+            case 'found-step': case 'struct-step': return 'steps';
+            case 'fetch': case 'read': case 'parse': case 'grams': case 'search': return 'source';
+            case 'match': case 'estimate': case 'unscored': case 'nutrient': case 'prose': return 'scorecard';
+            default: return null;
+        }
+    }
+    function applySnapshot(rec) {
+        if (!rec || S.closed) return;
+        S.rec = rec;
+        var wk = workup();
+        if (wk && wk.stage === 'stuck') S.stuck = true;
+        renderAll();
+        var evs = events();
+        var fresh = evs.slice(S.evSeen);
+        S.evSeen = evs.length;
+        var freshScenes = [];
+        fresh.forEach(function (e) {
+            caption.textContent = e.text || '';
+            var sc = sceneForEvent(e);
+            if (sc) { wantScene(sc); if (freshScenes.indexOf(sc) < 0) freshScenes.push(sc); }
+        });
+        // Premiere rule: when ONE burst of writes first brings up two or
+        // more scenes at once (a fast watcher can outrun the 2s poll), the
+        // camera tours those premieres in story order instead of jumping
+        // past scenes the visitor never saw. Every toured scene already
+        // has its real events — nothing plays before its event.
+        var premieres = freshScenes.filter(function (sc) { return !S.premiered[sc]; });
+        premieres.forEach(function (sc) { S.premiered[sc] = 1; });
+        if (premieres.length >= 2) {
+            S.premiereQ = premieres.slice().sort(function (a, b) { return SCENES.indexOf(a) - SCENES.indexOf(b); });
+        }
+        if (wk && wk.stage === 'done' && !S.landed) {
+            S.landed = true;
+            S.premiereQ = S.premiereQ.filter(function (sc) { return sc === 'scorecard'; });
+            wantScene('scorecard');
+            setTimeout(function () { land(); }, RM ? 200 : 1700);
+        }
+    }
+
+    /* ── open / close / land ───────────────────────────────────── */
+    function openShow(id, opts) {
+        opts = opts || {};
+        if (S.open && S.id === id) return;
+        closeShow(true);
+        S.open = true; S.closed = false; S.id = id; S.replay = !!opts.replay;
+        S.token = opts.token || mineToken(id);
+        S.rec = opts.rec || null; S.evSeen = 0; S.landed = false; S.stuck = false;
+        S.bornAt = Date.now(); S.scrollY0 = window.scrollY || 0;
+        S.premiered = {}; S.premiereQ = []; S.pendingScene = null;
+        stage.hidden = false;
+        document.body.style.overflow = 'hidden';
+        layout(); go('cover', true);
+        caption.textContent = '';
+        if (S.rec) applySnapshot(S.rec);
+        else pollNow();
+        if (!S.replay) S.pollTimer = setInterval(pollNow, 2000);
+        S.tickTimer = setInterval(tick, 500);
+        try { document.dispatchEvent(new CustomEvent('bs:opened', { detail: { id: id } })); } catch (e) {}
+    }
+    function pollNow() {
+        if (!S.open || !S.token) return;
+        apiMine(S.id, S.token).then(function (rec) { if (rec && S.open) applySnapshot(rec); });
+    }
+    function waitBase() { return S.replay ? S.bornAt : ((S.rec && S.rec.ts) || S.bornAt); }
+    function tick() {
+        if (!S.open) return;
+        var c = el('bsWaitClock');
+        if (c && S.rec) c.textContent = fmtClock(Date.now() - waitBase());
+        if (Date.now() >= S.dwellUntil) {
+            while (S.premiereQ.length && S.premiereQ[0] === S.scene) S.premiereQ.shift();
+            if (S.premiereQ.length) go(S.premiereQ.shift());
+            else if (S.pendingScene) { var p = S.pendingScene; S.pendingScene = null; if (p !== S.scene) go(p); }
+        }
+    }
+    function closeShow(silent) {
+        if (!S.open) return;
+        S.open = false; S.closed = true;
+        if (S.pollTimer) clearInterval(S.pollTimer);
+        if (S.tickTimer) clearInterval(S.tickTimer);
+        S.pollTimer = S.tickTimer = null;
+        stage.hidden = true;
+        document.body.style.overflow = '';
+        if (!silent) { try { window.scrollTo(0, S.scrollY0); } catch (e) {} }
+    }
+    function land() {
+        if (!S.open) return;
+        var id = S.id;
+        closeShow(true);
+        document.body.style.overflow = '';
+        try { document.dispatchEvent(new CustomEvent('bs:landed', { detail: { id: id } })); } catch (e) {}
+        if (window.__jboReviewDraft) {
+            try { window.__jboReviewDraft(id); } catch (e) {}
+        }
+    }
+    function takeOver() { if (S.open) closeShow(false); }
+
+    el('bsTakeover').addEventListener('click', takeOver);
+    document.addEventListener('keydown', function (e) { if (S.open && (e.key === 'Escape' || e.keyCode === 27)) takeOver(); });
+    stage.addEventListener('wheel', function () { takeOver(); }, { passive: true });
+    var touchY = null;
+    stage.addEventListener('touchstart', function (e) { touchY = e.touches[0].clientY; }, { passive: true });
+    stage.addEventListener('touchmove', function (e) {
+        if (touchY !== null && Math.abs(e.touches[0].clientY - touchY) > 48) { touchY = null; takeOver(); }
+    }, { passive: true });
+    window.addEventListener('resize', function () { if (S.open) layout(); });
+
+    /* ── entries ───────────────────────────────────────────────── */
+    var prevSaved = window.__jboLightningSaved;
+    window.__jboLightningSaved = function (saved, isEdit, isProvisional) {
+        if (prevSaved) prevSaved.apply(this, arguments);
+        try {
+            if (!isEdit && !isProvisional && saved && saved.id && String(saved.id).indexOf('local-') !== 0 &&
+                (saved.status === 'draft' || saved.status === 'pending') &&
+                ((saved.links && saved.links.length) || saved.sourceMode === 'photo')) {
+                var id = saved.id;
+                setTimeout(function () { openShow(id); }, 350);
+            }
+        } catch (e) {}
+    };
+    if (typeof window.toggleNestedRecipe === 'function') {
+        var origToggle = window.toggleNestedRecipe;
+        window.toggleNestedRecipe = function (slug, arrowId) {
+            var r = origToggle.apply(this, arguments);
+            try {
+                var recEl = document.getElementById(slug);
+                if (recEl && recEl.classList.contains('active')) {
+                    var mine = mineList();
+                    for (var i = 0; i < mine.length; i++) {
+                        var m = mine[i];
+                        if (m.slug === slug || (m.card && m.card.slug === slug)) {
+                            var id = m.id, tok = m.editToken || mineToken(id);
+                            if (tok) apiMine(id, tok).then(function (rec) {
+                                var wk = rec && rec.workup;
+                                if (rec && wk && wk.stage !== 'done' && wk.stage !== 'stuck' &&
+                                    ((rec.links && rec.links.length) || rec.sourceMode === 'photo')) openShow(id, { token: tok });
+                            });
+                            break;
+                        }
+                    }
+                }
+            } catch (e) {}
+            return r;
+        };
+    }
+
+    /* replay / gate surface */
+    window.__jboBuildShow = {
+        open: openShow,
+        apply: applySnapshot,
+        close: takeOver,
+        state: function () {
+            return { open: S.open, id: S.id, scene: S.scene, evSeen: S.evSeen, landed: S.landed, stuck: S.stuck };
+        }
+    };
+})();
+</script>
+<!-- ════ END BUILD SHOW ════ -->
+
 </body>
 </html>
