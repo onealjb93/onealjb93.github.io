@@ -23428,5 +23428,63 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 </script>
 <!-- ════ END BUILD SHOW ════ -->
 
+
+<!-- ════ RECIPE POPULARITY COUNTING (2026-12-02) ════
+     One count per recipe per page session, fired when a visitor OPENS a
+     deck card (never on close, never on impressions). The Worker stores
+     one aggregate integer per recipe and nothing else — no names, no
+     IPs, no per-person data. Fire-and-forget: any failure (Worker down,
+     network, blocked) is silent and can never affect this page. -->
+<script>
+(function () {
+    'use strict';
+    var ENDPOINT = 'https://recipe-popularity.johnbryantoneal.workers.dev/count';
+    var counted = {};
+    function alreadyCounted(id) {
+        if (counted[id]) return true;
+        try { return sessionStorage.getItem('jbo-pop-counted:' + id) === '1'; } catch (e) { return false; }
+    }
+    function markCounted(id) {
+        counted[id] = true;
+        try { sessionStorage.setItem('jbo-pop-counted:' + id, '1'); } catch (e) {}
+    }
+    function recipeIdFor(wrapper) {
+        var c = wrapper.querySelector('.recipe-content');
+        if (c && c.id) return c.id;
+        var b = wrapper.querySelector('[data-cook-for]');
+        return b ? b.getAttribute('data-cook-for') : '';
+    }
+    function fire(id) {
+        var body = JSON.stringify({ id: id });
+        try {
+            if (navigator.sendBeacon) {
+                var blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
+                if (navigator.sendBeacon(ENDPOINT, blob)) return;
+            }
+        } catch (e) {}
+        try {
+            fetch(ENDPOINT, { method: 'POST', body: body, headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, keepalive: true, mode: 'cors' }).catch(function () {});
+        } catch (e) {}
+    }
+    document.addEventListener('click', function (e) {
+        try {
+            var t = e.target;
+            if (!t || !t.closest) return;
+            var btn = t.closest('.recipe-toggle');
+            if (!btn) return;
+            var wrapper = btn.closest('.recipe-wrapper');
+            if (!wrapper || !wrapper.closest('.recipe-grid')) return;
+            if (btn.getAttribute('aria-expanded') !== 'true') return;
+            var id = recipeIdFor(wrapper);
+            if (!id || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+            if (alreadyCounted(id)) return;
+            markCounted(id);
+            fire(id);
+        } catch (err) {}
+    }, false);
+})();
+</script>
+<!-- ════ END RECIPE POPULARITY COUNTING ════ -->
+
 </body>
 </html>
