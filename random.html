@@ -3262,8 +3262,10 @@ html.jv-framed body { padding-top: 0 !important; }
             if (deep) { deep.addEventListener('toggle', function () { capStageImg(p); }); }
         });
 
-        // Hearts (phase 1): per-visitor only — loved ids live in this
-        // browser's localStorage, never on a server. Two effects: the
+        // Hearts: loved ids live in this browser's localStorage
+        // (the device copy) and — block (6), 2026-12-03 — in the
+        // visitor's shared profile, the two unioned into one set so
+        // a sign-in never narrows it. Two effects: the
         // Loved view shows just the loved entries, and the shuffle is
         // taste-weighted so entries sharing significant words with the
         // loved set surface sooner. With nothing loved, every weight is
@@ -3320,6 +3322,8 @@ html.jv-framed body { padding-top: 0 !important; }
 
         function saveLoved() {
             try { localStorage.setItem(LOVED_KEY, JSON.stringify(lovedList)); } catch (e) {}
+            // Block (6) keeps the shared profile in step.
+            if (window.__jboHeartsChanged) { window.__jboHeartsChanged(); }
         }
 
         function updateLovedCount() {
@@ -3490,6 +3494,14 @@ html.jv-framed body { padding-top: 0 !important; }
             var st = GEN[prefix];
             if (!st.shownId) { return; }
             var key = st.poolKey + ':' + st.shownId;
+            // Account gate (2026-12-03, block (6)): a signed-out tap
+            // does not save here — block (6) starts Google sign-in
+            // and completes this exact tap when the visitor returns
+            // signed in. The hook returns true only when the tap may
+            // land now; block (6) re-enters under the bypass when it
+            // completes a waiting tap itself.
+            if (!window.__jboHeartBypass && window.__jboHeartTap &&
+                !window.__jboHeartTap(prefix, key, !!lovedMap[key])) { return; }
             if (lovedMap[key]) {
                 delete lovedMap[key];
                 lovedList = lovedList.filter(function (k) { return k !== key; });
@@ -7874,6 +7886,369 @@ html.jv-framed body { padding-top: 0 !important; }
         // A love tapped on a flaky connection heals itself: whatever
         // an earlier visit left unsent goes out on this load.
         flushOutbox();
+    })();
+    </script>
+
+    <!-- (6) Hearts account sync (build, 2026-12-03): the loved set
+         follows the visitor's account. Storage: the shared profile
+         store (the recipe-inbox Worker, the same profile-get /
+         profile-put contract recipes.html uses for its Saved set),
+         namespace 'jv', payload {v:1, loved:[keys]}. Identity is
+         the device key today (window.__jboDeviceKey — the same
+         definition recipes.html carries, so both pages resolve to
+         the same identity) and follows the account once the device
+         is bound, exactly as the cooking payload does.
+         Rules (Johnny, 2026-12-03): one sign-in for the whole site,
+         and it is Google; saved things follow the account; a
+         signed-out save tap does not save silently to the device —
+         it starts the same Google sign-in the comments widget
+         uses, and the tap completes by itself when the visitor
+         returns signed in. Sets only ever UNION: hearts a device
+         held before any sign-in join the account set at the first
+         pull, and nothing loved on either side is dropped. -->
+    <script>
+    (function () {
+        'use strict';
+
+        // The device key — recipes.html's definition, verbatim, so
+        // this page mints and reads the very same key (localStorage
+        // is shared across the site's pages).
+        if (typeof window.__jboDeviceKey !== 'function') {
+            window.__jboDeviceKey = function () {
+                var LS = 'jbo-device-key-v1';
+                try {
+                    var k = localStorage.getItem(LS);
+                    if (k && k.length >= 16) return k;
+                    var bytes = new Uint8Array(32);
+                    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+                    else for (var i = 0; i < 32; i++) bytes[i] = Math.floor(Math.random() * 256);
+                    k = Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+                    localStorage.setItem(LS, k);
+                    return k;
+                } catch (e) { return ''; }
+            };
+        }
+
+        var PROFILE_API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+        var NS = 'jv';
+        var COMMENTS_API = (function () {
+            var s = document.querySelector('script[src*="comments-widget"]');
+            return (s && s.getAttribute('data-api')) ||
+                'https://comments.johnbryantoneal.workers.dev';
+        })();
+        var PENDING_KEY = 'jbo-jv-pending-v1';
+
+        var meState = 'unknown'; // 'unknown' | 'in' | 'out'
+        var version = 0;
+        var pulled = false;
+        var pulling = null;
+        var pushing = false;
+        var pushTimer = null;
+        var conflicts = 0;
+        var applying = false; // a pull-merge is writing locally
+
+        function coreReady() {
+            return typeof window.saveLoved === 'function' &&
+                typeof window.toggleLove === 'function' &&
+                Array.isArray(window.lovedList) && !!window.lovedMap &&
+                !!window.GEN;
+        }
+        function deviceKey() {
+            try { return window.__jboDeviceKey() || ''; } catch (e) { return ''; }
+        }
+        function profApi(path, body) {
+            return fetch(PROFILE_API + path, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body || {})
+            }).then(function (r) {
+                return r.json().then(function (d) { return { status: r.status, data: d }; },
+                    function () { return { status: r.status, data: {} }; });
+            });
+        }
+
+        /* ---------- the set: union, apply, repaint ---------- */
+        function unionWith(remote) {
+            var seen = {}, out = [];
+            window.lovedList.forEach(function (k) { if (!seen[k]) { seen[k] = 1; out.push(k); } });
+            (remote || []).forEach(function (k) {
+                if (typeof k === 'string' && !seen[k]) { seen[k] = 1; out.push(k); }
+            });
+            return out;
+        }
+        function sameSet(a, b) {
+            if (a.length !== b.length) { return false; }
+            var s = {};
+            a.forEach(function (k) { s[k] = 1; });
+            for (var i = 0; i < b.length; i++) { if (!s[b[i]]) { return false; } }
+            return true;
+        }
+        function repaintHearts() {
+            try { window.updateLovedCount(); } catch (e) {}
+            try {
+                Object.keys(window.GEN).forEach(function (p) { window.syncHeart(p); });
+            } catch (e) {}
+            if (window.__rgRefreshGallery) { window.__rgRefreshGallery(); }
+            if (window.__rgLovedCountsChanged) { window.__rgLovedCountsChanged(); }
+        }
+        function applyMerged(merged) {
+            var cur = window.lovedList;
+            if (cur.length === merged.length &&
+                cur.every(function (k, i) { return k === merged[i]; })) { return false; }
+            applying = true;
+            window.lovedList = merged;
+            var map = window.lovedMap;
+            Object.keys(map).forEach(function (k) { delete map[k]; });
+            merged.forEach(function (k) { map[k] = 1; });
+            window.saveLoved();
+            applying = false;
+            repaintHearts();
+            return true;
+        }
+
+        /* ---------- profile pull / push (recipes' contract) ---- */
+        function pull(retry) {
+            var dk = deviceKey();
+            if (!dk || !coreReady()) { return Promise.resolve(false); }
+            if (pulling) { return pulling; }
+            pulling = profApi('/profile-get', { deviceKey: dk, ns: NS }).then(function (res) {
+                pulling = null;
+                if (!res.data || !res.data.ok) { return false; }
+                version = res.data.version || 0;
+                pulled = true;
+                var remote = (res.data.data && Array.isArray(res.data.data.loved))
+                    ? res.data.data.loved : null;
+                if (remote) {
+                    var merged = unionWith(remote);
+                    var changed = applyMerged(merged);
+                    // The union becomes the stored set: hearts this
+                    // device held that the store had never seen are
+                    // written back at once.
+                    if (changed || !sameSet(merged, remote)) { pushNow(); }
+                } else {
+                    // First sight of this identity in the store:
+                    // the device set becomes the stored set.
+                    pushNow();
+                }
+                return true;
+            }).catch(function () {
+                pulling = null;
+                // One quiet retry: a dropped fetch on a flaky
+                // connection must not cost the visitor the union.
+                if (!retry) { setTimeout(function () { pull(true); }, 1500); }
+                return false;
+            });
+            return pulling;
+        }
+        function pushNow() {
+            var dk = deviceKey();
+            if (!dk || !pulled || pushing || !coreReady()) { return; }
+            pushing = true;
+            profApi('/profile-put', {
+                deviceKey: dk, ns: NS, baseVersion: version,
+                data: { v: 1, loved: window.lovedList.slice() }
+            }).then(function (res) {
+                pushing = false;
+                if (res.status === 200 && res.data && res.data.ok) {
+                    version = res.data.version;
+                    conflicts = 0;
+                } else if (res.status === 409) {
+                    // Another tab or device wrote first: pull,
+                    // union, and let the pull write the union back.
+                    // Bounded — never a loop.
+                    if (++conflicts <= 2) { pull(); }
+                }
+            }).catch(function () { pushing = false; });
+        }
+        function schedulePush() {
+            if (!pulled || applying) { return; }
+            if (pushTimer) { clearTimeout(pushTimer); }
+            pushTimer = setTimeout(function () { pushTimer = null; pushNow(); }, 600);
+        }
+        // saveLoved()'s hook: every change to the set — a heart
+        // tap, the code-link merge in block (5) — schedules a push.
+        window.__jboHeartsChanged = schedulePush;
+
+        /* ---------- sign-in state (the comments session) ------- */
+        function checkMe() {
+            return fetch(COMMENTS_API + '/me', { credentials: 'include' })
+                .then(function (r) { return r.json().catch(function () { return {}; }); })
+                .then(function (body) {
+                    var user = (body && body.user) || null;
+                    var was = meState;
+                    meState = user ? 'in' : 'out';
+                    if (user && was !== 'in') { onSignedIn(); }
+                    return user;
+                })
+                .catch(function () { return null; });
+        }
+        function onSignedIn() {
+            // A sign-in is a union point — device hearts and
+            // account hearts become one set — and then any tap
+            // that was waiting on this sign-in completes.
+            pull().then(function () { completePending(); });
+        }
+
+        /* ---------- the waiting tap ---------------------------- */
+        function readPending() {
+            try {
+                var p = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null');
+                if (p && typeof p.key === 'string' &&
+                    (Date.now() - (p.ts || 0)) < 30 * 60 * 1000) { return p; }
+            } catch (e) {}
+            return null;
+        }
+        function writePending(p) {
+            try {
+                if (p) { sessionStorage.setItem(PENDING_KEY, JSON.stringify(p)); }
+                else { sessionStorage.removeItem(PENDING_KEY); }
+            } catch (e) {}
+        }
+        var watchTimer = null;
+        function stopPendingWatch() {
+            if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+        }
+        function startPendingWatch(maxTries) {
+            stopPendingWatch();
+            var tries = 0;
+            var limit = maxTries || 150; // ~3 minutes at 1.2s
+            watchTimer = setInterval(function () {
+                if (!readPending() || meState === 'in') { stopPendingWatch(); return; }
+                if (++tries > limit) { stopPendingWatch(); writePending(null); return; }
+                checkMe();
+            }, 1200);
+        }
+        function completePending() {
+            var p = readPending();
+            if (!p) { return; }
+            writePending(null);
+            stopPendingWatch();
+            if (!coreReady()) { return; }
+            var want = !!p.want;
+            if (want === !!window.lovedMap[p.key]) { repaintHearts(); return; }
+            applyToggle(p.key, want);
+        }
+        function applyToggle(key, want) {
+            // A generator showing this exact card: run the core's
+            // own toggle under the bypass, so the loved deck and
+            // any Loved walk close over the change exactly as a
+            // live tap would. Otherwise set the set directly.
+            var prefixes = Object.keys(window.GEN);
+            for (var i = 0; i < prefixes.length; i++) {
+                var st = window.GEN[prefixes[i]];
+                if (st && st.shownId && (st.poolKey + ':' + st.shownId) === key) {
+                    window.__jboHeartBypass = true;
+                    try { window.toggleLove(prefixes[i]); }
+                    finally { window.__jboHeartBypass = false; }
+                    return;
+                }
+            }
+            if (want) {
+                window.lovedMap[key] = 1;
+                window.lovedList.push(key);
+            } else {
+                delete window.lovedMap[key];
+                window.lovedList = window.lovedList.filter(function (k) { return k !== key; });
+            }
+            window.saveLoved();
+            if (window.__rgLovedEvent) { window.__rgLovedEvent(key, want); }
+            repaintHearts();
+        }
+
+        /* ---------- starting sign-in: the widget's own flow ---- */
+        function startSignIn() {
+            var ret = encodeURIComponent(window.location.href);
+            var start = COMMENTS_API + '/auth/google';
+            // The comments widget's own test, unchanged: touch
+            // browsers and small screens take the whole tab through
+            // the redirect flow; the rest get the popup.
+            var coarse = !!(window.matchMedia &&
+                window.matchMedia('(pointer: coarse)').matches);
+            var small = Math.min(window.screen.width || 9999,
+                window.screen.height || 9999) < 820;
+            if (coarse || small) {
+                window.location.assign(start + '?flow=redirect&return=' + ret);
+                return;
+            }
+            var pop = window.open(start + '?flow=popup&return=' + ret,
+                'jbo-comments-signin', 'width=480,height=640');
+            if (!pop) {
+                window.location.assign(start + '?flow=redirect&return=' + ret);
+                return;
+            }
+            startPendingWatch();
+            var timer = setInterval(function () {
+                if (!pop.closed) { return; }
+                clearInterval(timer);
+                // The widget trades the popup's token on its own
+                // message listener; give /me a few chances to see
+                // the session. Signed in completes the tap; still
+                // signed out after the popup closed means the
+                // sign-in was given up — the tap is dropped, and
+                // nothing was saved anywhere.
+                var tries = 0;
+                (function settle() {
+                    checkMe().then(function (user) {
+                        if (user) { return; }
+                        if (++tries < 6) { setTimeout(settle, 700); }
+                        else { writePending(null); stopPendingWatch(); }
+                    });
+                })();
+            }, 600);
+        }
+
+        // toggleLove()'s gate: true lets the tap land now. A
+        // signed-out tap is recorded as the waiting tap and starts
+        // sign-in instead — no device save, no filled heart, until
+        // the visitor is back with a session.
+        window.__jboHeartTap = function (prefix, key, isLoved) {
+            if (meState === 'in') { return true; }
+            writePending({ key: key, want: !isLoved, ts: Date.now() });
+            if (meState === 'unknown') {
+                // The first /me may still be in flight: settle the
+                // state before sending anyone to Google. A visitor
+                // who is in fact signed in simply gets the tap
+                // completed by the sign-in transition.
+                checkMe().then(function (user) {
+                    if (!user) { startSignIn(); }
+                });
+            } else {
+                startSignIn();
+            }
+            return false;
+        };
+
+        /* ---------- boot --------------------------------------- */
+        function boot() {
+            if (!coreReady()) { return; }
+            checkMe();
+            pull();
+            if (readPending()) {
+                // Back from the redirect sign-in (or a popup flow
+                // that outlived its page): watch for the session
+                // to land, complete the tap, or let it lapse.
+                startPendingWatch(30);
+            }
+            // A sign-in finished anywhere — the comments bar, the
+            // popup whose message was lost — is picked up when the
+            // tab comes back to the front, as the widget does.
+            document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible' && meState !== 'in') { checkMe(); }
+            });
+            window.addEventListener('focus', function () {
+                if (meState !== 'in') { checkMe(); }
+            });
+            window.addEventListener('message', function (ev) {
+                if (!ev.data || ev.data.type !== 'jbo-comments-auth') { return; }
+                try {
+                    if (ev.origin !== new URL(COMMENTS_API).origin) { return; }
+                } catch (e) { return; }
+                if (meState !== 'in') { setTimeout(checkMe, 350); }
+            });
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', boot);
+        } else { boot(); }
     })();
     </script>
 
