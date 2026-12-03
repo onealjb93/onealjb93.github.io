@@ -13282,20 +13282,19 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             var el = surf.rootEl();
             if (!el) return;
             var pre = surf.id === 'combiner' ? 'translateX(-50%) ' : '';
+            /* Arrive and latch (Johnny, 2026-12-03): the morph eases straight
+               to rest — no overshoot keyframes, no bounce past 1. */
             el.animate([
                 { transform: pre + 'scale(0.96)' },
-                { transform: pre + 'scale(1.012)', offset: 0.55 },
-                { transform: pre + 'scale(0.998)', offset: 0.78 },
                 { transform: pre + 'scale(1)' }
-            ], { duration: 580, easing: EASE_STR });
+            ], { duration: 520, easing: EASE_STR });
             var pool = surf.poolEl();
             if (pool) {
                 var pb = surf.id === 'combiner' ? 'translateX(-50%) translateY(55%) ' : 'translateY(55%) ';
                 pool.animate([
                     { transform: pb + 'scale(0.92)', opacity: 0.7 },
-                    { transform: pb + 'scale(1.03)', opacity: 1, offset: 0.55 },
                     { transform: pb + 'scale(1)', opacity: 1 }
-                ], { duration: 580, easing: EASE_STR });
+                ], { duration: 520, easing: EASE_STR });
             }
             var pass = el.querySelector('.scb-pass i');
             if (pass) {
@@ -13448,26 +13447,33 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             kickTilt();
         }
         function tiltLoop(now) {
+            /* The glass sits still (Johnny, 2026-12-03): scroll velocity and
+               pointer position no longer lean the sheet — the frame's target
+               is latched at rest, any residual lean eases home and the tilt
+               vars are stripped, so during any scroll or interaction the
+               sheet's frame does not move. Motion lives in the open/close
+               morph only. */
             tilt.raf = 0;
-            if (now - tilt.lastEvt > 90) { tilt.vx *= 0.86; tilt.vy *= 0.86; }
-            var vx = tilt.vx, vy = tilt.vy;
-            var active = activeSurfaceName();
-            var anyLive = Math.abs(vx) > 0.5 || Math.abs(vy) > 0.5;
+            var anyLive = false;
             ['combiner', 'cook'].forEach(function (name) {
                 var st = tiltState[name], el = surfaces[name].rootEl();
                 if (!el) return;
-                var trx = 0, tryy = 0;
-                if (name === active) {
-                    trx = Math.max(-2.8, Math.min(2.8, vy * 0.045 + st.prx));
-                    tryy = Math.max(-2.8, Math.min(2.8, vx * 0.045 + st.pry));
+                st.crx += (0 - st.crx) * 0.22;
+                st.cry += (0 - st.cry) * 0.22;
+                if (Math.abs(st.crx) <= 0.004 && Math.abs(st.cry) <= 0.004) {
+                    st.crx = 0; st.cry = 0;
+                    el.style.removeProperty('--rx');
+                    el.style.removeProperty('--ry');
+                    el.style.removeProperty('--dx');
+                    el.style.removeProperty('--dy');
+                    if (!el.style.cssText) el.removeAttribute('style');
+                } else {
+                    el.style.setProperty('--rx', st.crx.toFixed(3));
+                    el.style.setProperty('--ry', st.cry.toFixed(3));
+                    el.style.setProperty('--dx', (50 + st.cry * 4.5).toFixed(2) + '%');
+                    el.style.setProperty('--dy', (13 - st.crx * 3.0).toFixed(2) + '%');
+                    anyLive = true;
                 }
-                st.crx += (trx - st.crx) * 0.10;
-                st.cry += (tryy - st.cry) * 0.10;
-                el.style.setProperty('--rx', st.crx.toFixed(3));
-                el.style.setProperty('--ry', st.cry.toFixed(3));
-                el.style.setProperty('--dx', (50 + st.cry * 4.5).toFixed(2) + '%');
-                el.style.setProperty('--dy', (13 - st.crx * 3.0).toFixed(2) + '%');
-                if (Math.abs(trx - st.crx) > 0.004 || Math.abs(tryy - st.cry) > 0.004) anyLive = true;
             });
             if (anyLive) tilt.raf = requestAnimationFrame(tiltLoop);
         }
@@ -13509,13 +13515,9 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             var panel = document.getElementById('cookScorePanel');
             if (bar) injectChrome(bar);
             if (panel) injectChrome(panel);
-            if (!reduced()) {
-                window.addEventListener('scroll', onScroll, { capture: true, passive: true });
-                if (window.matchMedia('(pointer: fine)').matches) {
-                    if (bar) attachPointer(bar, 'combiner');
-                    if (panel) attachPointer(panel, 'cook');
-                }
-            }
+            /* No scroll or pointer feeds: the sheet's frame is latched at
+               rest (see tiltLoop). onScroll/attachPointer stay defined but
+               unregistered, so nothing can lean the glass while it is read. */
         }
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
         else init();
