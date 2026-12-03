@@ -24555,6 +24555,13 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 /* cover scene */
 .bs-cover-img{display:block;width:100%;max-height:46%;object-fit:cover;
   border-radius:14px;margin-bottom:16px;background:#16211a}
+/* Starting window (2026-12-02): while the workup spins up, the
+   visitor's own photo drifts slow and calm — the cover is alive and
+   held, never a progress claim. The drift ends the moment the first
+   real work event lands (the bs-kb class leaves with the wait). */
+.bs-cover-img.bs-kb{animation:bsKB 26s ease-in-out infinite alternate}
+.bs-stage.bs-rm .bs-cover-img.bs-kb{animation:none}
+@keyframes bsKB{from{transform:scale(1.02) translate(0,0)}to{transform:scale(1.09) translate(-1.2%,1.5%)}}
 .bs-cover-frame{flex:0 0 auto;height:38%;border:1.5px dashed rgba(246,245,241,.25);
   border-radius:14px;display:flex;align-items:center;justify-content:center;
   color:#a9b8ab;font-size:.9rem;margin-bottom:16px;text-align:center;padding:0 20px}
@@ -24696,13 +24703,17 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
     function events() { var w = workup(); return (w && w.events) || []; }
 
     /* ── scene renders (idempotent, keyed on the real record) ──── */
+    function waitingImgKb(rec) {
+        var wk = (rec && rec.workup) || null;
+        return !S.landed && (!wk || ((wk.stage === 'reading' || !wk.stage) && !(wk.events && wk.events.length > 1) && !wk.done));
+    }
     function renderCover() {
         var rec = S.rec || {}, card = rec.card || {};
         var cover = rec.cover || {};
         var title = card.title || rec.title || rec.description || 'Your recipe';
         var img = cover.thumb || cover.src || '';
         var h = '<h3>Your recipe</h3>';
-        if (img) h += '<img class="bs-cover-img" alt="" src="' + esc(img) + '">';
+        if (img) h += '<img class="bs-cover-img' + (waitingImgKb(rec) ? ' bs-kb' : '') + '" alt="" src="' + esc(img) + '">';
         else h += '<div class="bs-cover-frame">The cover lands with the finished card</div>';
         h += '<p class="bs-cover-title">' + esc(title) + '</p>';
         if (rec.description && rec.description !== title) h += '<p class="bs-cover-desc">' + esc(rec.description) + '</p>';
@@ -24711,9 +24722,9 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
         var waiting = !wk || ((wk.stage === 'reading' || !wk.stage) && !(wk.events && wk.events.length > 1) && !wk.done);
         if (waiting && !S.landed) {
             h += '<div class="bs-wait"><div class="bs-wait-line">Waiting for the workup to start</div>' +
-                 '<div class="bs-wait-clock" id="bsWaitClock">' + fmtClock(Date.now() - (S.replay ? S.bornAt : (rec.ts || S.bornAt || Date.now()))) + '</div></div>';
+                 '<div class="bs-wait-clock" id="bsWaitClock">0:00</div></div>';
         }
-        el('bsScene-cover').innerHTML = h;
+        if (S._coverH !== h) { S._coverH = h; el('bsScene-cover').innerHTML = h; }
     }
     var SRC_KIND = { source: 'The source', usda: 'USDA FoodData Central', label: 'The label', card: 'The scorecard', photo: 'Your photo' };
     function renderSource() {
@@ -24860,7 +24871,7 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
             if (sc) { wantScene(sc); if (freshScenes.indexOf(sc) < 0) freshScenes.push(sc); }
         });
         // Premiere rule: when ONE burst of writes first brings up two or
-        // more scenes at once (a fast watcher can outrun the 2s poll), the
+        // more scenes at once (a fast watcher can outrun the 1s poll), the
         // camera tours those premieres in story order instead of jumping
         // past scenes the visitor never saw. Every toured scene already
         // has its real events — nothing plays before its event.
@@ -24893,7 +24904,7 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
         caption.textContent = '';
         if (S.rec) applySnapshot(S.rec);
         else pollNow();
-        if (!S.replay) S.pollTimer = setInterval(pollNow, 2000);
+        if (!S.replay) S.pollTimer = setInterval(pollNow, 1000);
         S.tickTimer = setInterval(tick, 500);
         try { document.dispatchEvent(new CustomEvent('bs:opened', { detail: { id: id } })); } catch (e) {}
     }
@@ -26399,5 +26410,41 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 })();
 </script>
 
+<script>
+/* ════════════════════════════════════════════════════════════════
+   PRE-WARM (2026-12-02) — the moment a visitor genuinely begins
+   composing in the submit panel — a photo attached or the camera
+   used, words typed, a link pasted or dropped in — ping the inbox
+   once, so one workup run wakes during the composing and Send
+   meets it already awake. One ping per panel session (the inbox
+   and the trigger single-flight the rest); re-armed when the
+   panel closes, because the next open is a new composition.
+   ════════════════════════════════════════════════════════════════ */
+(function () {
+    'use strict';
+    var API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var panel = document.getElementById('submitRecipePanel');
+    if (!panel) return;
+    var armed = true;
+    function ping() {
+        if (!armed) return;
+        armed = false;
+        try {
+            fetch(API + '/warm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(function () {});
+        } catch (e) {}
+    }
+    ['srDishInput', 'srPhotoInput', 'srCoverInput'].forEach(function (id) {
+        var f = document.getElementById(id);
+        if (f) f.addEventListener('change', function () { if (f.files && f.files.length) ping(); });
+    });
+    ['srDishDesc', 'srText', 'srLink'].forEach(function (id) {
+        var t = document.getElementById(id);
+        if (t) t.addEventListener('input', function () { if (t.value && t.value.length) ping(); });
+    });
+    panel.addEventListener('paste', ping);
+    panel.addEventListener('drop', ping);
+    new MutationObserver(function () { if (panel.hidden) armed = true; }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+})();
+</script>
 </body>
 </html>
