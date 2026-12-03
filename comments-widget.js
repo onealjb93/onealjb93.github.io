@@ -174,7 +174,14 @@
     }
     new MutationObserver(function () {
       var t = root.getAttribute('data-thread') || '';
-      if (t !== self.thread) { self.thread = t; self.loadComments(); }
+      if (t !== self.thread) {
+        self.thread = t;
+        self.loadComments();
+        // Drafts are per thread: the box starts on the new
+        // thread's own saved words, if any.
+        var ta = self.compose.querySelector('textarea');
+        if (ta) { ta.value = ''; self.restoreDraft(ta); }
+      }
     }).observe(root, { attributes: true, attributeFilter: ['data-thread'] });
     window.addEventListener('message', function (ev) {
       if (ev.origin !== new URL(self.api).origin) return;
@@ -261,6 +268,68 @@
     // whether it shows the sign-in buttons or the signed-in bar.
   };
 
+  // --- drafts ------------------------------------------------------
+  // A visitor may write before signing in (Johnny's ruling,
+  // 2026-12-03: a save action asks for sign-in, and the action
+  // resumes when the visitor returns). The in-progress text is
+  // kept in sessionStorage, per thread, on every keystroke and
+  // again at the moment a sign-in starts; when the round trip
+  // lands back here — redirect return, popup, a re-render — the
+  // box is rebuilt with the text already in it, ready to post.
+  // A successful post clears the stored draft.
+  Widget.prototype.draftKey = function () {
+    return 'jbo-draft:' + this.thread;
+  };
+
+  Widget.prototype.saveDraft = function (ta) {
+    try {
+      if (ta && ta.value) {
+        window.sessionStorage.setItem(this.draftKey(), ta.value);
+      } else if (ta) {
+        window.sessionStorage.removeItem(this.draftKey());
+      }
+    } catch (e) { /* storage unavailable: the words just don't ride along */ }
+  };
+
+  Widget.prototype.restoreDraft = function (ta) {
+    try {
+      var d = window.sessionStorage.getItem(this.draftKey());
+      if (d && !ta.value) ta.value = d;
+    } catch (e) { /* nothing to restore */ }
+  };
+
+  Widget.prototype.clearDraft = function () {
+    try {
+      window.sessionStorage.removeItem(this.draftKey());
+    } catch (e) { /* already gone */ }
+  };
+
+  // The compose box, built the same whether the visitor is signed
+  // in or not. Signed out, Post keeps the words and starts the
+  // sign-in instead — the draft above is what carries them over.
+  Widget.prototype.composeBox = function (signInProvider) {
+    var self = this;
+    var box = el('div');
+    var ta = document.createElement('textarea');
+    ta.maxLength = 2000;
+    ta.placeholder = 'Join the conversation…';
+    ta.setAttribute('aria-label', 'Write a comment');
+    ta.addEventListener('input', function () { self.saveDraft(ta); });
+    this.restoreDraft(ta);
+    var row = el('div', 'jc-postrow');
+    var post = el('button', null, 'Post');
+    post.type = 'button';
+    post.addEventListener('click', function () {
+      if (self.user) { self.post(ta); return; }
+      self.saveDraft(ta);
+      if (signInProvider) self.signIn(signInProvider);
+    });
+    row.appendChild(post);
+    box.appendChild(ta);
+    box.appendChild(row);
+    return box;
+  };
+
   Widget.prototype.renderBar = function () {
     var self = this;
     this.bar.textContent = '';
@@ -283,19 +352,7 @@
       });
       this.bar.appendChild(who);
       this.bar.appendChild(out);
-      var ta = document.createElement('textarea');
-      ta.maxLength = 2000;
-      ta.placeholder = 'Join the conversation…';
-      ta.setAttribute('aria-label', 'Write a comment');
-      var row = el('div', 'jc-postrow');
-      var post = el('button', null, 'Post');
-      post.type = 'button';
-      post.addEventListener('click', function () {
-        self.post(ta);
-      });
-      row.appendChild(post);
-      this.compose.appendChild(ta);
-      this.compose.appendChild(row);
+      this.compose.appendChild(this.composeBox(null));
     } else {
       var sign = el('div', 'jc-signin');
       var providers = PROVIDERS
@@ -318,10 +375,15 @@
         sign.appendChild(x);
       }
       this.bar.appendChild(sign);
+      this.compose.appendChild(
+        this.composeBox(providers[0] || 'google'));
     }
   };
 
   Widget.prototype.signIn = function (provider) {
+    // Whatever is in the box rides through the round trip.
+    var ta = this.compose.querySelector('textarea');
+    if (ta) this.saveDraft(ta);
     var ret = encodeURIComponent(window.location.href);
     var start = this.api + '/auth/' + provider;
     // Touch browsers take the whole tab through the redirect flow:
@@ -367,6 +429,7 @@
     }).then(function (res) {
       if (res.status === 201) {
         ta.value = '';
+        self.clearDraft();
         self.loadComments();
       } else {
         self.note.textContent = res.body.error ||
