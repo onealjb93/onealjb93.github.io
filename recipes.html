@@ -1673,6 +1673,8 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 <style>
 
 .live-build-line { color: var(--subtext-color); font-size: .92rem; margin: 0 0 .55rem; }
+.live-build-face { position: absolute; left: 10px; bottom: 10px; z-index: 6; display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; font-size: .8rem; font-weight: 700; letter-spacing: .01em; color: #fff; background: rgba(18, 22, 18, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); cursor: pointer; }
+.recipe-wrapper.expanded .live-build-face { display: none; }
 .live-score-frame { margin-top: 1rem; }
 .live-score-frame .live-shimmer { height: .8rem; border-radius: 6px; margin: .5rem 0;
     background-color: color-mix(in srgb, var(--text-color) 13%, transparent);
@@ -20656,20 +20658,30 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (!wk) return 0;
         var st = wk.stage || '';
         if (st === 'done') return 100;
+        /* Stage credit (item 3, one law with the Build Show's copy):
+           reading 5, extracted-or-anatomy 20, matching floored at
+           20, scorecard 90 — the dial can never sit at 0 while the
+           build has visibly begun. Counters read the live pair
+           (units/done); matched/total is legacy, read only when no
+           units exist. */
+        var p = 0;
         if ((wk.units || 0) > 0) {
-            
             var lu = wk.units || 0, ld = Math.max(0, Math.min(wk.done || 0, lu));
-            var lp = Math.floor(100 * ld / lu);
-            return lp >= 100 ? 99 : lp;
-        }
-        if (st === 'extracted') return 0;
-        if (st === 'matching' || st === 'stuck') {
+            p = Math.floor(100 * ld / lu);
+            if (p >= 100) p = 99;
+        } else if (st === 'matching' || st === 'stuck') {
             var t = wk.total || 0;
-            if (t <= 0) return 10;
-            var m = Math.max(0, Math.min(wk.matched || 0, t));
-            return 10 + Math.round(80 * m / t);
+            if (t > 0) {
+                var m = Math.max(0, Math.min(wk.matched || 0, t));
+                p = 10 + Math.round(80 * m / t);
+            }
         }
-        return 0;
+        var floor = 0;
+        if (st === 'reading' || st === 'identified') floor = 5;
+        else if (st === 'extracted' || st === 'matching' || st === 'stuck') floor = 20;
+        else if (st === 'scorecard') floor = 90;
+        if (floor < 20 && buildHasAnatomy(rec)) floor = 20;
+        return Math.max(p, floor);
     }
     var dialShown = {};
     var DIAL_C = 2 * Math.PI * 9.5;
@@ -20968,6 +20980,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         var stepEl = stg.querySelector('.live-stage-step');
         var last = events.length ? events[events.length - 1] : null;
         var stepTxt = last ? (last.text || '') : name;
+        if (last && last.t && (Date.now() - last.t) > 30000 && wk.stage && wk.stage !== 'done') stepTxt = name;
         if (stepEl && stepEl.getAttribute('data-base') !== stepTxt) {
             stepEl.setAttribute('data-base', stepTxt);
             stepEl.textContent = stepTxt;
@@ -21363,6 +21376,22 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             line.textContent = buildStageText(rec, id);
             line.style.display = (stageGrain(rec) || buildAwaiting(rec)) ? 'none' : '';
         } else if (line) line.remove();
+        /* The face sign (item 5c): the dial and the build line live
+           inside the collapsible content, so a fresh page would show
+           no sign of a build at all. While a build runs, the card
+           face carries a small pill with the same percent — visible
+           on a calm page, tappable into the show, gone when the
+           build lands. */
+        var faceSign = w.querySelector('.live-build-face');
+        if (!complete) {
+            var toggleEl = w.querySelector('.recipe-toggle');
+            if (toggleEl && !faceSign) {
+                faceSign = document.createElement('span');
+                faceSign.className = 'live-build-face';
+                toggleEl.appendChild(faceSign);
+            }
+            if (faceSign) faceSign.textContent = 'Building · ' + buildProgress(rec) + '%';
+        } else if (faceSign) faceSign.remove();
         var panel = content.querySelector('.nutrition-panel');
         var frame = content.querySelector('.live-score-frame');
         if (!buildHasNutrition(rec) && !panel) {
@@ -21388,7 +21417,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 
                 if (countShown[id] !== countText) {
                     countShown[id] = countText;
-                    if (anatomyShown[id]) buildFollowFrame(id);
+                    if (anatomyShown[id] && !buildWatch[id]) buildFollowFrame(id);
                 }
             } else if (count) count.remove();
         } else if (frame) frame.remove();
@@ -21409,9 +21438,12 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         
         if (complete && stageGrain(rec) && stageState[id] && !stageState[id].finalShown) stageEnsure(id, content);
         buildDial(id, rec, complete);
-        if (!complete && stageGrain(rec)) { stageEnsure(id, content); stageRender(id, rec); }
-        else if (!complete && buildAwaiting(rec)) { stageEnsure(id, content); stageRenderPre(id, rec); }
-        else if (complete) {
+        /* Calm rule (item 5): the deck's in-card build console never
+           runs while a build is in flight — no event stream, no
+           screens, no scrollIntoView. The Build Show is the build
+           surface; on the deck, the dial and the build line carry
+           the progress, and nothing repaints. */
+        if (complete) {
             var stgC = content.querySelector('.live-stage');
             var stC = stageState[id];
             if (stgC && stageGrain(rec) && !(stC && stC.finalShown)) {
@@ -21426,7 +21458,6 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             }
         }
         
-        if (buildWatch[id] && !complete && buildHasAnatomy(rec) && !anatomyShown[id] && !revealing[id]) buildHold(id);
         buildEstimates(id);
     }
     
@@ -21642,35 +21673,20 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             if (changed) {
                 records[id] = fresh;
                 rememberMine(fresh);
-                render(fresh);
+                if (a1) anatomyShown[id] = true;
+                /* Calm rule (item 5): while the build runs, the deck
+                   card is never re-rendered — buildPresent updates
+                   the dial and the build line only. The finished
+                   card paints once, here, at completion. */
+                if (a1 && n1) render(fresh);
+            }
+            if (a1 && n1) {
+                buildStop(id);
+                qStart(id);
+                buildPresent(id);
+                return;
             }
             buildPresent(id);
-            
-            var chain = [];
-            if (a1 && fresh.workup && fresh.workup.stage && !anatomyShown[id] && !revealing[id]) chain.push('anatomy');
-            if (n1 && !n0) chain.push('nutrition');
-            if (!chain.length) return;
-            (function next() {
-                var k = chain.shift();
-                if (!k) {
-                    if (buildHasAnatomy(records[id] || {}) && buildHasNutrition(records[id] || {})) {
-                        buildStop(id);
-                        qStart(id);
-                    }
-                    buildPresent(id);
-                    return;
-                }
-                if (k === 'anatomy' && window.__jboOnLanded) {
-                    
-                    window.__jboOnLanded(function () {
-                        if (!buildWatch[id]) return;
-                        if (anatomyShown[id] || revealing[id]) { next(); return; }
-                        buildReveal(id, k, next);
-                    });
-                    return;
-                }
-                buildReveal(id, k, next);
-            })();
             });
         }).catch(function () {});
     }
@@ -21680,9 +21696,10 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (buildHasAnatomy(rec) && buildHasNutrition(rec)) { buildPresent(rec.id); if (fresh) qStart(rec.id); return; }
         if (buildWatch[rec.id]) return;
         var w = rendered[rec.id];
-        if (w && !w.classList.contains('expanded') && typeof toggleNestedRecipe === 'function') {
-            try { toggleNestedRecipe(slugFor(rec), slugFor(rec).replace(/Recipe$/, 'Arrow')); } catch (e) {}
-        }
+        /* Calm rule (item 5): a build never expands its own card.
+           A fresh page load lands calm — the card, its build line
+           and its dial are the only signs of the build, and the
+           visitor opens what he chooses. */
         buildWatch[rec.id] = { timer: null };
         buildPresent(rec.id);
         
@@ -24773,7 +24790,6 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
      the page already runs; it invents no motion and no progress.
      ════════════════════════════════════════════════════════════════════ -->
 <style>
-<style>
 /* The Build Show — the recipe card itself, assembling. The overlay wears
    the page's own theme variables in both themes; the card inside is the
    page's real card (same classes, same stylesheet). Chrome is one slim
@@ -24782,10 +24798,22 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 .bs-stage[hidden] { display: none; }
 .bs-chrome { flex: none; display: flex; align-items: center; gap: 0.7rem; padding: calc(0.55rem + env(safe-area-inset-top, 0px)) 0.9rem 0.55rem; border-bottom: 1px solid var(--border-color); background: var(--bg-color); }
 .bs-pct { flex: none; font-size: 0.82rem; font-weight: 700; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.6em; }
+.bs-elapsed { flex: none; font-size: 0.82rem; font-weight: 600; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.9em; }
+/* Playback slots (item 4): a slot's box is laid out from the start;
+   only its visibility flips when its turn comes, so nothing already
+   on screen ever moves, resizes, or is drawn twice. */
+.bs-wait { visibility: hidden; }
+/* The stage never captures the page (item 5): only the chrome and
+   the card column take touches; every other touch falls through to
+   the page beneath, which stays scrollable while the show plays. */
+.bs-stage { pointer-events: none; }
+.bs-chrome, .bs-col { pointer-events: auto; }
+/* The deck's building affordances are the re-entry door (item 5). */
+.live-dial, .live-build-line { cursor: pointer; }
 .bs-status { flex: 1 1 auto; min-width: 0; font-size: 0.9rem; color: var(--text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bs-takeover { flex: none; font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--subtext-color); background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 0.34rem 0.8rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .bs-takeover:active { transform: scale(0.96); }
-.bs-scroll { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.bs-scroll { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: auto; }
 .bs-col { max-width: 1140px; margin: 0 auto; padding: 0.9rem 0.8rem 3rem; }
 .bs-col .recipe-wrapper { margin: 0; }
 /* The card host wears the page's own .recipe-grid class (set in the
@@ -24935,19 +24963,33 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (!wk) return 0;
         var st = wk.stage || '';
         if (st === 'done') return 100;
+        /* Stage credit (item 3, one law with the deck dial's copy):
+           reading 5, extracted-or-anatomy 20, matching floored at
+           20, scorecard 90 — the bar can never sit at 0 while the
+           card beside it is already filling. Counters read the live
+           pair (units/done); matched/total is legacy, read only
+           when no units exist. */
+        var p = 0;
         if ((wk.units || 0) > 0) {
             var lu = wk.units || 0, ld = Math.max(0, Math.min(wk.done || 0, lu));
-            var lp = Math.floor(100 * ld / lu);
-            return lp >= 100 ? 99 : lp;
-        }
-        if (st === 'extracted') return 0;
-        if (st === 'matching' || st === 'stuck') {
+            p = Math.floor(100 * ld / lu);
+            if (p >= 100) p = 99;
+        } else if (st === 'matching' || st === 'stuck') {
             var t = wk.total || 0;
-            if (t <= 0) return 10;
-            var m = Math.max(0, Math.min(wk.matched || 0, t));
-            return 10 + Math.round(80 * m / t);
+            if (t > 0) {
+                var m = Math.max(0, Math.min(wk.matched || 0, t));
+                p = 10 + Math.round(80 * m / t);
+            }
         }
-        return 0;
+        var floor = 0;
+        if (st === 'reading' || st === 'identified') floor = 5;
+        else if (st === 'extracted' || st === 'matching' || st === 'stuck') floor = 20;
+        else if (st === 'scorecard') floor = 90;
+        if (floor < 20) {
+            var c = cardOf(rec);
+            if ((c.groups && c.groups.length) || (c.stepSections && c.stepSections.length)) floor = 20;
+        }
+        return Math.max(p, floor);
     }
     function buildLanded(rec) {
         var wk = (rec && rec.workup) || {};
@@ -25285,6 +25327,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (stage === 'matching') return 'Matching the ingredients…';
         if (stage === 'scorecard') return 'Adding up the scorecard…';
         if (stage === 'done') return 'Your recipe is ready';
+        if (stage === 'stuck') return 'The build hit a problem — your draft is saved on the page';
         return 'Starting your recipe…';
     }
     function statusFor(rec) {
@@ -25292,6 +25335,24 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         var stage = wk.stage || '';
         if (stage === 'done') return 'Your recipe is ready';
         var evs = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : [];
+        /* Staleness (item 3): a line derived from an event the stage
+           has already moved past, or from an event more than ~30 s
+           old, yields to the stage's own line — the line can never
+           sit frozen on a phrase the build left behind. */
+        var KIND_RANK = { read: 0, fetch: 0, 'found-ing': 1, 'found-step': 1, 'struct-step': 1, parse: 2, grams: 2, search: 2, match: 2, estimate: 2, note: 2, question: 2, nutrient: 3, prose: 3, done: 4 };
+        var STAGE_RANK = { reading: 0, identified: 0, extracted: 1, matching: 2, scorecard: 3 };
+        var newestT = 0, newestRank = -1;
+        for (var j = evs.length - 1; j >= 0; j--) {
+            var ej = evs[j];
+            if (!ej) continue;
+            if (!newestT && ej.t) newestT = ej.t;
+            if (newestRank < 0 && ej.kind) { var kr = KIND_RANK[ej.kind]; newestRank = (kr === undefined ? -1 : kr); }
+            if (newestT && newestRank >= 0) break;
+        }
+        if (STAGE_RANK[stage] !== undefined) {
+            if (newestT && Date.now() - newestT > 30000) return stageFallback(stage);
+            if (newestRank >= 0 && newestRank < STAGE_RANK[stage]) return stageFallback(stage);
+        }
         var dbFallback = '';
         for (var i = evs.length - 1; i >= 0; i--) {
             var ev = evs[i];
@@ -25345,8 +25406,8 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     }
 
     /* ---------- the stage ---------- */
-    var stageEl = null, pctEl = null, statusEl = null, scrollEl = null, colEl = null, cardHost = null, scEl = null;
-    var S = { open: false, id: '', token: '', deviceKey: '', timer: 0, settleTimer: 0, rec: null, landed: false, stuck: false, following: true, lastSig: '', statusText: '', panelFromDeck: false, scSettled: false, landAt: 0, scrollY0: 0, prevOverflow: '' };
+    var stageEl = null, pctEl = null, statusEl = null, elapsedEl = null, scrollEl = null, colEl = null, cardHost = null, scEl = null;
+    var S = { open: false, id: '', token: '', deviceKey: '', timer: 0, settleTimer: 0, rec: null, landed: false, stuck: false, following: true, lastSig: '', statusText: '', panelFromDeck: false, scSettled: false, landAt: 0, dismissed: {}, t0: 0, openAt: 0, pageY: 0, clockTimer: 0, playTimer: 0, slots: [], skelSlug: '', scBuilt: false, landWhenDone: false, latestRec: null };
     function buildDom() {
         if (stageEl) return;
         stageEl = document.createElement('div');
@@ -25358,6 +25419,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         stageEl.innerHTML =
             '<div class="bs-chrome">' +
                 '<span class="bs-pct" id="bsPct"></span>' +
+                '<span class="bs-elapsed" id="bsElapsed" aria-hidden="true"></span>' +
                 '<span class="bs-status" id="bsStatus" aria-live="polite"></span>' +
                 '<button type="button" class="bs-takeover" id="bsTakeover">Take over</button>' +
             '</div>' +
@@ -25366,7 +25428,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                 '<section class="bs-sc" id="bsScorecard" hidden aria-label="Nutrition Scorecard"></section>' +
             '</div></div>';
         document.body.appendChild(stageEl);
-        pctEl = $('#bsPct', stageEl); statusEl = $('#bsStatus', stageEl);
+        pctEl = $('#bsPct', stageEl); statusEl = $('#bsStatus', stageEl); elapsedEl = $('#bsElapsed', stageEl);
         scrollEl = $('#bsScroll', stageEl); colEl = $('.bs-col', stageEl);
         cardHost = $('#bsCardHost', stageEl); scEl = $('#bsScorecard', stageEl);
         $('#bsTakeover', stageEl).addEventListener('click', function () { takeOver(); });
@@ -25385,10 +25447,29 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         document.addEventListener('keydown', function (e) {
             if (S.open && (e.key === 'Escape' || e.key === 'Esc')) takeOver();
         });
+        /* Scrolling the page while the show plays is an exit
+           (item 5): the page is never locked, and a real page scroll
+           steps the show aside for good — no chase, no snap-back.
+           The first moments after opening only re-anchor, so a
+           submit flow still settling cannot dismiss its own show. */
+        window.addEventListener('scroll', function () {
+            if (!S.open || S.landed) return;
+            if (Date.now() - S.openAt < 1200) { S.pageY = window.scrollY || 0; return; }
+            if (Math.abs((window.scrollY || 0) - S.pageY) > 6) takeOver();
+        }, { passive: true });
     }
     function followTo(el) {
         if (!S.open || !S.following || !el) return;
-        try { el.scrollIntoView({ block: 'end', behavior: RM ? 'auto' : 'smooth' }); } catch (e) { }
+        try {
+            /* Scroll the show's own scroller only — never the page.
+               scrollIntoView drags every ancestor, the window
+               included; the page beneath stays exactly where the
+               visitor left it (item 5). */
+            var sr = scrollEl.getBoundingClientRect();
+            var r = el.getBoundingClientRect();
+            var target = scrollEl.scrollTop + (r.bottom - sr.bottom) + 14;
+            scrollEl.scrollTo({ top: Math.max(0, target), behavior: RM ? 'auto' : 'smooth' });
+        } catch (e) { }
     }
     function setStatus(t) {
         if (t === S.statusText) return;
@@ -25399,6 +25480,16 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         var p = buildProgress(rec);
         if (pctEl) pctEl.textContent = p + '%';
         return p;
+    }
+    /* The elapsed timer (item 2): a truthful count-up from the
+       build's own start — the first workup event's timestamp once
+       one exists, the show's open moment until then. Elapsed only;
+       never an estimate, never a promise. */
+    function tickElapsed() {
+        if (!elapsedEl || !S.t0) return;
+        var sec = Math.max(0, Math.floor((Date.now() - S.t0) / 1000));
+        var t = Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+        if (elapsedEl.textContent !== t) elapsedEl.textContent = t;
     }
 
     /* ---------- record access (the old show's contract) ---------- */
@@ -25493,28 +25584,322 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         S.renders++;
         return contentEl;
     }
-    function renderShow(rec) {
+    /* ---------- playback (item 4) ----------
+       The show is a rendering, not a feed. A snapshot reconciles
+       into slots whose boxes were laid out when the skeleton was
+       built; a cadence ticker reveals the slots in reading order —
+       cover, ingredients one by one, steps, then the scorecard's
+       rows. A revealed node is never replaced; an unrevealed slot
+       may still be corrected by a later snapshot. The prose cluster
+       and the notes join only at landing, in the classic paint, so
+       nothing ever inserts above revealed content. */
+    function slotEl(key) {
+        for (var i = 0; i < S.slots.length; i++) if (S.slots[i].getAttribute('data-bs-slot') === key) return S.slots[i];
+        return null;
+    }
+    function collectSlots() {
+        S.slots = Array.prototype.slice.call(stageEl.querySelectorAll('[data-bs-slot]'));
+    }
+    function skeletonContent(rec, card, slug) {
+        var h = '';
+        h += similarFlagHtml(rec);
+        if (card.meta) h += '<span class="recipe-meta">' + esc(card.meta) + '</span>';
+        if (rec.status === 'approved' && rec.name) h += '<p class="recipe-submitted">Submitted by ' + esc(rec.name) + '</p>';
+        (card.groups || []).forEach(function (g, gi) {
+            h += '<div class="recipe-section-title bs-wait" data-bs-slot="gt:' + gi + '">' + esc(g.title) + '</div><ul class="recipe-list">';
+            (g.items || []).forEach(function (it, ii) {
+                h += '<li data-cm-frac="1" class="bs-wait" data-bs-slot="gi:' + gi + ':' + ii + '">' + esc(it) + '</li>';
+            });
+            h += '</ul>';
+        });
+        (card.stepSections || []).forEach(function (s, si) {
+            h += '<div class="recipe-section-title bs-wait" data-bs-slot="st:' + si + '">' + esc(s.title) + '</div><ol class="recipe-steps">';
+            (s.items || []).forEach(function (it, ii) {
+                h += '<li class="bs-wait" data-bs-slot="si:' + si + ':' + ii + '"' + (it.qorig ? ' data-qorig="' + esc(it.qorig) + '"' : '') + '>' + (it.html || '') + '</li>';
+            });
+            h += '</ol>';
+        });
+        return h;
+    }
+    function buildSkeleton(rec) {
         var card = cardOf(rec), slug = slugFor(rec);
+        cardHost.innerHTML = '';
+        scEl.innerHTML = ''; scEl.hidden = true;
+        S.slots = []; S.skelSlug = slug; S.scBuilt = false;
+        var w = document.createElement('div');
+        w.className = 'recipe-wrapper live-recipe expanded';
+        w.setAttribute('data-live-id', rec.id);
+        w.setAttribute('data-vstatus', rec.status || '');
+        w.setAttribute('data-tags', card.tags || '');
+        w.innerHTML = faceHtmlShow(rec, card, slug, skeletonContent(rec, card, slug));
+        cardHost.appendChild(w);
+        var ph = w.querySelector('.live-cover');
+        if (ph && !ph.hasAttribute('data-initial')) {
+            var m = /[A-Za-z]/.exec(rec.title || '');
+            if (m) ph.setAttribute('data-initial', m[0].toUpperCase());
+        }
+        bindCardButtons(w, slug);
+        safe(window.__jboInitScalerCard, w);
+        collectSlots();
+        reconcile(rec);
+    }
+    function fragEl(html) {
+        var d = document.createElement('div');
+        d.innerHTML = html;
+        return d.firstElementChild;
+    }
+    function appendGroupSlots(contentEl, rec, card, gi) {
+        var g = (card.groups || [])[gi];
+        if (!g) return;
+        var html = '<div class="recipe-section-title bs-wait" data-bs-slot="gt:' + gi + '">' + esc(g.title) + '</div><ul class="recipe-list">' +
+            (g.items || []).map(function (it, ii) {
+                return '<li data-cm-frac="1" class="bs-wait" data-bs-slot="gi:' + gi + ':' + ii + '">' + esc(it) + '</li>';
+            }).join('') + '</ul>';
+        var holder = document.createElement('div');
+        holder.innerHTML = html;
+        var firstStep = contentEl.querySelector('[data-bs-slot^="st:"]');
+        Array.prototype.slice.call(holder.children).forEach(function (n) {
+            if (firstStep) contentEl.insertBefore(n, firstStep);
+            else contentEl.appendChild(n);
+        });
+    }
+    function appendStepSectionSlots(contentEl, rec, card, si) {
+        var sec = (card.stepSections || [])[si];
+        if (!sec) return;
+        var html = '<div class="recipe-section-title bs-wait" data-bs-slot="st:' + si + '">' + esc(sec.title) + '</div><ol class="recipe-steps">' +
+            (sec.items || []).map(function (it, ii) {
+                return '<li class="bs-wait" data-bs-slot="si:' + si + ':' + ii + '"' + (it.qorig ? ' data-qorig="' + esc(it.qorig) + '"' : '') + '>' + (it.html || '') + '</li>';
+            }).join('') + '</ol>';
+        var holder = document.createElement('div');
+        holder.innerHTML = html;
+        Array.prototype.slice.call(holder.children).forEach(function (n) { contentEl.appendChild(n); });
+    }
+    function markCounting(el, text, ms, stage) {
+        var on = !itemSettled(text, ms, stage) && itemActive(text, ms);
+        el.classList.toggle('bs-counting', !!on);
+    }
+    function reconcileCover(rec, card) {
+        var w = cardHost.firstElementChild;
+        if (!w) return;
+        var toggle = w.querySelector('.recipe-toggle');
+        if (!toggle) return;
+        var src = '';
+        if (rec.cover && rec.cover.thumb) src = rec.cover.thumb;
+        else if (rec.cover && rec.cover.src) src = rec.cover.src;
+        var img = toggle.querySelector('img.recipe-card-photo');
+        var plate = toggle.querySelector('.live-cover');
+        if (src && !img && plate) {
+            /* The photo goes into its reserved place, once (item 4). */
+            var node = fragEl(coverHtml(rec, card));
+            if (node) { node.classList.add('bs-in'); plate.replaceWith(node); }
+        }
+        var titleEl = toggle.querySelector('.recipe-card-title');
+        if (titleEl && rec.title) {
+            var first = titleEl.childNodes[0];
+            if (first && first.nodeType === 3 && first.textContent.trim() !== String(rec.title).trim()) {
+                first.textContent = rec.title + (titleEl.querySelector('.standout-badge') ? ' ' : '');
+            }
+        }
+    }
+    function buildScoreSkeleton() {
+        var h = '<div class="bs-sc-title">Nutrition Scorecard</div><div class="bs-sc-sub"></div><div class="bs-sc-count" hidden></div><div class="bs-sc-rows">';
+        DV_ORDER.forEach(function (c) {
+            h += '<div class="bs-sc-row bs-wait" data-bs-slot="sc:' + c + '"><span class="bs-sc-name">' + esc(DV_LABEL[c]) + '</span><span class="bs-sc-val"></span></div>';
+        });
+        h += '</div><div class="bs-sc-grades bs-wait" data-bs-slot="sc:grades"></div>';
+        scEl.innerHTML = h;
+        S.scBuilt = true;
+        collectSlots();
+    }
+    function reconcileScore(rec) {
+        var wk = (rec && rec.workup) || {};
+        var nut = (rec.nutrition && rec.nutrition.data) || null;
+        var nr = nutrientRows(rec);
+        var sums = tallySums(rec);
+        if (!sums && !nr && !nut) { scEl.hidden = true; return; }
+        if (!S.scBuilt) buildScoreSkeleton();
+        scEl.hidden = false;
+        var subEl = scEl.querySelector('.bs-sc-sub');
+        var countEl = scEl.querySelector('.bs-sc-count');
+        if (nr && Object.keys(nr.byLabel).length) {
+            if (subEl.textContent !== 'Per serving') subEl.textContent = 'Per serving';
+            /* The count line's box stays reserved in the per-serving
+               state — hiding it outright would pull every revealed
+               scorecard row up by its height (item 4). */
+            countEl.hidden = false;
+            countEl.style.visibility = 'hidden';
+            countEl.setAttribute('aria-hidden', 'true');
+            DV_ORDER.forEach(function (c) {
+                var el = slotEl('sc:' + c);
+                if (!el) return;
+                var v = nr.byLabel[DV_LABEL[c]];
+                el.__bsTarget = v != null;
+                if (v != null) {
+                    var valEl = el.querySelector('.bs-sc-val');
+                    if (valEl.textContent !== String(v)) valEl.textContent = v;
+                }
+            });
+        } else if (sums) {
+            var subTxt = 'Counting so far — the whole dish, as each ingredient lands';
+            if (subEl.textContent !== subTxt) subEl.textContent = subTxt;
+            if ((wk.total || 0) > 0) {
+                countEl.hidden = false;
+                countEl.style.visibility = '';
+                countEl.removeAttribute('aria-hidden');
+                var ct = 'Ingredients counted — ' + (wk.matched || 0) + ' of ' + wk.total;
+                if (countEl.textContent !== ct) countEl.textContent = ct;
+            } else countEl.hidden = true;
+            DV_ORDER.forEach(function (c) {
+                var el = slotEl('sc:' + c);
+                if (!el) return;
+                el.__bsTarget = sums[c] != null;
+                if (sums[c] != null) {
+                    var valEl = el.querySelector('.bs-sc-val');
+                    var txt = fmt1(sums[c]) + ' ' + DV_UNIT[c];
+                    if (valEl.textContent !== txt) valEl.textContent = txt;
+                }
+            });
+        }
+        var gradesEl = slotEl('sc:grades');
+        if (gradesEl) {
+            var g = (nut && nut.grades) || (nr && nr.grades) || {};
+            var score = nut && nut.grades ? nut.grades.b : (nr ? nr.score : null);
+            var gw = g['Wholesomeness'] != null ? g['Wholesomeness'] : g.w;
+            var gd = g['Nutrient density'] != null ? g['Nutrient density'] : g.d;
+            if (gw != null || gd != null || score != null) {
+                var gh = '';
+                if (score != null) gh += '<span class="bs-sc-score">Nutrition Score — ' + fmtScore(score) + '</span>';
+                var parts = [];
+                if (gw != null) parts.push('Wholesomeness ' + fmtScore(gw));
+                if (gd != null) parts.push('Nutrient density ' + fmtScore(gd));
+                if (parts.length) gh += (score != null ? ' · ' : '') + esc(parts.join(' · '));
+                if (gradesEl.innerHTML !== gh) gradesEl.innerHTML = gh;
+                gradesEl.__bsTarget = true;
+            } else gradesEl.__bsTarget = false;
+        }
+    }
+    function reconcile(rec) {
+        var card = cardOf(rec);
         var L = buildLanded(rec), ms = matchState(rec);
-        var content = contentHtmlShow(rec, card, slug, L, ms);
-        var sig = slug + '' + content;
-        if (sig !== S.cardSig) {
-            S.cardSig = sig;
-            paintCard(rec, content);
+        var stage = (rec.workup || {}).stage || '';
+        var w = cardHost.firstElementChild;
+        var contentEl = w ? w.querySelector('.recipe-content') : null;
+        if (!contentEl) return;
+        var grew = false;
+        (card.groups || []).forEach(function (g, gi) {
+            if (!slotEl('gt:' + gi)) { appendGroupSlots(contentEl, rec, card, gi); grew = true; }
+            (g.items || []).forEach(function (it, ii) {
+                var el = slotEl('gi:' + gi + ':' + ii);
+                if (!el) {
+                    var ul = contentEl.querySelectorAll('ul.recipe-list')[gi];
+                    if (ul) {
+                        el = fragEl('<li data-cm-frac="1" class="bs-wait" data-bs-slot="gi:' + gi + ':' + ii + '">' + esc(it) + '</li>');
+                        ul.appendChild(el); grew = true;
+                    }
+                    if (!el) return;
+                }
+                if (el.__bsText === undefined) el.__bsText = it;
+                else if (!el.__bsRevealed && el.__bsText !== it) { el.innerHTML = esc(it); el.__bsText = it; }
+                markCounting(el, it, ms, stage);
+            });
+        });
+        (card.stepSections || []).forEach(function (sec, si) {
+            if (!slotEl('st:' + si)) { appendStepSectionSlots(contentEl, rec, card, si); grew = true; }
+            (sec.items || []).forEach(function (it, ii) {
+                var el = slotEl('si:' + si + ':' + ii);
+                if (!el) {
+                    var ol = contentEl.querySelectorAll('ol.recipe-steps')[si];
+                    if (ol) {
+                        el = fragEl('<li class="bs-wait" data-bs-slot="si:' + si + ':' + ii + '"' + (it.qorig ? ' data-qorig="' + esc(it.qorig) + '"' : '') + '>' + (it.html || '') + '</li>');
+                        ol.appendChild(el); grew = true;
+                    }
+                    if (!el) return;
+                }
+                if (el.__bsHtml === undefined) el.__bsHtml = it.html || '';
+                else if (!el.__bsRevealed && el.__bsHtml !== (it.html || '')) { el.innerHTML = it.html || ''; el.__bsHtml = it.html || ''; }
+            });
+        });
+        if (grew) collectSlots();
+        var ingTotal = 0, stepTotal = 0;
+        (card.groups || []).forEach(function (g) { ingTotal += (g.items || []).length; });
+        (card.stepSections || []).forEach(function (sec) { stepTotal += (sec.items || []).length; });
+        var ingT = L.past ? ingTotal : Math.min(L.ing, ingTotal);
+        var stepT = L.past ? stepTotal : Math.min(L.steps, stepTotal);
+        var seenI = 0, seenS = 0;
+        S.slots.forEach(function (el) {
+            var k = el.getAttribute('data-bs-slot') || '';
+            if (k.indexOf('gi:') === 0) { el.__bsTarget = seenI < ingT; seenI++; }
+            else if (k.indexOf('si:') === 0) { el.__bsTarget = seenS < stepT; seenS++; }
+            else if (k.indexOf('gt:') === 0) {
+                var gi = +k.slice(3), before = 0;
+                (card.groups || []).forEach(function (g, gj) { if (gj < gi) before += (g.items || []).length; });
+                el.__bsTarget = ingT > before;
+            } else if (k.indexOf('st:') === 0) {
+                var si = +k.slice(3), sbefore = 0;
+                (card.stepSections || []).forEach(function (sec, sj) { if (sj < si) sbefore += (sec.items || []).length; });
+                el.__bsTarget = stepT > sbefore;
+            }
+        });
+        reconcileCover(rec, card);
+        reconcileScore(rec);
+        kickPlayback();
+    }
+    function nextSlot() {
+        for (var i = 0; i < S.slots.length; i++) {
+            var el = S.slots[i];
+            if (el.__bsRevealed) continue;
+            return el.__bsTarget ? el : null;
         }
-        var sc = scoreBlockHtml(rec);
-        if (sc !== S.scSig) {
-            S.scSig = sc;
-            scEl.innerHTML = sc;
-            scEl.hidden = !sc;
+        return null;
+    }
+    function backlogCount() {
+        var n = 0;
+        for (var i = 0; i < S.slots.length; i++) {
+            var el = S.slots[i];
+            if (el.__bsRevealed) continue;
+            if (!el.__bsTarget) break;
+            n++;
         }
+        return n;
+    }
+    function revealSlot(el) {
+        el.__bsRevealed = true;
+        el.classList.remove('bs-wait');
+        if (!RM) el.classList.add('bs-in');
+        followTo(el);
+    }
+    function playTick() {
+        S.playTimer = 0;
+        if (!S.open || S.landed) return;
+        var el = nextSlot();
+        if (!el) { maybeLand(); return; }
+        revealSlot(el);
+        if (nextSlot()) {
+            var b = backlogCount();
+            S.playTimer = setTimeout(playTick, b > 12 ? 160 : b > 5 ? 280 : 480);
+        } else maybeLand();
+    }
+    function kickPlayback() {
+        if (!S.open || S.landed) return;
+        if (RM) {
+            var el;
+            while ((el = nextSlot())) revealSlot(el);
+            maybeLand();
+            return;
+        }
+        if (!S.playTimer && nextSlot()) S.playTimer = setTimeout(playTick, 90);
+    }
+    function maybeLand() {
+        if (S.landWhenDone && S.open && !S.landed && !nextSlot()) landInPlace();
+    }
+    function renderShow(rec) {
+        S.latestRec = rec;
+        var slug = slugFor(rec);
+        if (S.skelSlug !== slug || !cardHost.firstElementChild) buildSkeleton(rec);
+        else reconcile(rec);
         setPct(rec);
         setStatus(statusFor(rec));
-        var rows = cardHost.querySelectorAll('.recipe-list li, .recipe-steps li, .recipe-section-title');
-        if (rows.length) followTo(rows[rows.length - 1]);
-        else if (sc) followTo(scEl);
-    }
-    /* The review strip / controls bar, mirrored from script39's
+    }    /* The review strip / controls bar, mirrored from script39's
        myControlsBar + buildStrip. The buttons cannot reuse script39's
        closures, so they ride its exported paths: Final submit calls
        __jboFinalizeDraft; Edit/Delete hand off to the deck card's own
@@ -25661,6 +26046,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (!S.open || S.landed) return;
         S.landed = true;
         if (S.timer) { clearInterval(S.timer); S.timer = 0; }
+        if (S.playTimer) { clearTimeout(S.playTimer); S.playTimer = 0; }
         renderSettled(S.rec);
         try { scrollEl.scrollTo({ top: 0, behavior: RM ? 'auto' : 'smooth' }); } catch (e) { scrollEl.scrollTop = 0; }
         S.settleTicks = 0;
@@ -25672,11 +26058,22 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         S.rec = rec;
         var wk = rec.workup || {};
         if (wk.stage === 'stuck') S.stuck = true;
+        /* The elapsed timer anchors to the build's own start: the
+           first workup event's own timestamp (item 2). */
+        var evsA = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : [];
+        for (var i = 0; i < evsA.length; i++) { if (evsA[i] && evsA[i].t) { S.t0 = evsA[i].t; break; } }
+        tickElapsed();
         if (S.landed) { renderSettled(rec); return; }
         if (wk.stage === 'done' && rec.nutrition) {
+            S.landWhenDone = true;
             renderShow(rec);
             if (!S.landTimer) {
-                S.landTimer = setTimeout(function () { S.landTimer = 0; landInPlace(); }, RM ? 150 : 900);
+                /* Caught up: land after the settled pause. Behind:
+                   the playback lands the moment it catches up
+                   (maybeLand), with this timer as the outer bound —
+                   a finished card is never held hostage. */
+                var caught = !nextSlot();
+                S.landTimer = setTimeout(function () { S.landTimer = 0; landInPlace(); }, caught ? (RM ? 150 : 900) : 6000);
             }
             return;
         }
@@ -25721,16 +26118,24 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         S.landed = false; S.stuck = false; S.following = true;
         S.cardSig = ''; S.scSig = ''; S.statusText = ''; S.renders = 0;
         S.panelFromDeck = false; S.scSettled = false; S.settleTicks = 0;
-        S.scrollY0 = window.scrollY || 0;
-        S.prevOverflow = document.body.style.overflow || '';
+        /* Item 5: the page is never locked and never restored. The
+           open moment anchors the elapsed timer (until the first
+           workup event's timestamp replaces it) and the scroll
+           position a scroll-away is measured against. */
+        S.t0 = Date.now();
+        S.openAt = Date.now();
+        S.pageY = window.scrollY || 0;
+        S.landWhenDone = false; S.skelSlug = ''; S.slots = []; S.scBuilt = false;
+        if (S.playTimer) { clearTimeout(S.playTimer); S.playTimer = 0; }
         cardHost.innerHTML = '';
         scEl.innerHTML = ''; scEl.hidden = true;
         scrollEl.scrollTop = 0;
         stageEl.hidden = false;
-        document.body.style.overflow = 'hidden';
         if (S.rec) applySnapshot(S.rec);
         else pollNow();
         if (S.token) S.timer = setInterval(pollNow, 1000);
+        S.clockTimer = setInterval(tickElapsed, 1000);
+        tickElapsed();
         try { document.dispatchEvent(new CustomEvent('bs:opened', { detail: { id: id } })); } catch (e) {}
     }
     function closeShow(silent) {
@@ -25739,14 +26144,22 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (S.timer) { clearInterval(S.timer); S.timer = 0; }
         if (S.landTimer) { clearTimeout(S.landTimer); S.landTimer = 0; }
         if (S.settleTimer) { clearTimeout(S.settleTimer); S.settleTimer = 0; }
+        if (S.playTimer) { clearTimeout(S.playTimer); S.playTimer = 0; }
+        if (S.clockTimer) { clearInterval(S.clockTimer); S.clockTimer = 0; }
         if (stageEl) stageEl.hidden = true;
-        document.body.style.overflow = S.prevOverflow || '';
-        if (!silent) { try { window.scrollTo(0, S.scrollY0); } catch (e) {} }
+        /* The page's scroll is the visitor's: closing the show never
+           moves it, on any route (item 5, Δ=0). */
     }
     function takeOver() {
         if (!S.open) return;
         var wasLanded = S.landed, id = S.id;
-        closeShow(!wasLanded ? false : true);
+        /* Leaving mid-build — Take over, Esc, or scrolling the page
+           away — is final for this page view (item 5): no code path
+           reopens this build on its own. Re-entry is the visitor's
+           own tap on the deck's building affordance. The build
+           itself continues server-side regardless. */
+        if (!wasLanded) S.dismissed[id] = true;
+        closeShow(true);
         if (wasLanded) safe(window.__jboReviewDraft, id);
     }
 
@@ -25759,35 +26172,29 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                 (saved.status === 'draft' || saved.status === 'pending') &&
                 ((saved.links && saved.links.length) || saved.sourceMode === 'photo')) {
                 var id = saved.id;
+                if (S.dismissed[id]) return;
                 setTimeout(function () { openShow(id); }, 350);
             }
         } catch (e) {}
     };
-    if (typeof window.toggleNestedRecipe === 'function') {
-        var origToggle = window.toggleNestedRecipe;
-        window.toggleNestedRecipe = function (slug, arrowId) {
-            var r = origToggle.apply(this, arguments);
-            try {
-                var recEl = document.getElementById(slug);
-                if (recEl && recEl.classList.contains('active')) {
-                    var mine = mineList();
-                    for (var i = 0; i < mine.length; i++) {
-                        var m = mine[i];
-                        if (m.slug === slug || (m.card && m.card.slug === slug)) {
-                            var id = m.id, tok = m.editToken || mineToken(id);
-                            if (tok) apiMine(id, tok).then(function (rec) {
-                                var wk = rec && rec.workup;
-                                if (rec && wk && wk.stage !== 'done' && wk.stage !== 'stuck' &&
-                                    ((rec.links && rec.links.length) || rec.sourceMode === 'photo')) openShow(id, { token: tok, rec: rec });
-                            });
-                            break;
-                        }
-                    }
-                }
-            } catch (e) {}
-            return r;
-        };
-    }
+    /* Item 5 (Johnny, 2026-12-03 18:01–18:08): expanding a deck
+       card no longer opens the show, and a fresh page load never
+       does either. The show opens from the submit hook above, or
+       from the visitor's own tap on the deck's building affordance
+       — the progress dial, or the build line — and from nowhere
+       else. Leaving it, by any route, is final for the page view;
+       the affordance stays where he left it for re-entry. */
+    document.addEventListener('click', function (e) {
+        if (S.open) return;
+        var t = e.target && e.target.closest ? e.target.closest('.live-dial, .live-build-line, .live-build-face') : null;
+        if (!t) return;
+        if (stageEl && stageEl.contains(t)) return;
+        var w = t.closest ? t.closest('.recipe-wrapper[data-live-id]') : null;
+        if (!w) return;
+        var id = w.getAttribute('data-live-id');
+        var tok = id ? mineToken(id) : '';
+        if (id && tok) openShow(id, { token: tok });
+    }, true);
     window.__jboBuildShow = {
         open: openShow,
         apply: applySnapshot,
