@@ -2174,6 +2174,28 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
 #nutritionTab .tip-group.nt-filtering .nt-more { display: none; }
 </style>
 
+<style id="jboProfileStyle">
+/* Shared profile layer (2026-12-02): the Save control in the approved
+   mock's register (36px glass circle beside Share, saved = filled deep
+   green), the bind sheet's 6-character code line, the targets editor's
+   "Already have a profile?" hint (the Remove row's own register), and
+   the Saved empty note's link door. Chrome only — no data colors. */
+.pl-save { position: absolute; top: 10px; left: 54px; z-index: 5; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(8, 12, 10, 0.40); border: 1px solid rgba(255, 255, 255, 0.24); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); color: #ffffff; cursor: pointer; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15); }
+.pl-save svg { display: block; }
+.pl-save svg path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.pl-save.on { background: #1d5c3a; border-color: #4ae88a; color: #ffffff; }
+.pl-save.on svg path { fill: currentColor; stroke: #4ae88a; }
+body.light-mode .pl-save.on { background: #2e7d4f; border-color: #2e7d4f; }
+body.light-mode .pl-save.on svg path { stroke: #ffffff; }
+.bind-code-big { text-align: center; font-size: 1.5rem; font-weight: 700; letter-spacing: 0.32em; margin: 10px 0 2px; min-height: 1.4em; }
+.tp-hint-row { display: flex; justify-content: flex-end; margin-top: 0.3rem; }
+.tp-hint-row[hidden] { display: none; }
+.tp-hint { background: none; border: 0; padding: 0.15rem 0.1rem; font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--subtext-color); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.tp-hint:hover { color: var(--link-color, #4ae88a); }
+#deckSavedNote { cursor: default; }
+#deckSavedNote:hover { color: inherit; }
+#deckSavedNote .pl-door-link { margin-left: 12px; }
+</style>
 </head>
 <body>
     <script>
@@ -9034,7 +9056,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
             <div class="explainer-card" id="nutritionToolCard">
             <div class="nutrition-profile" id="nutrition-profile">
                 <h5>Your daily targets</h5>
-                <p class="nutrition-profile-intro">By default, scores use FDA Daily Values (2,000 kcal). Enter your details for targets matched to you — saved only in your browser, never sent anywhere.</p>
+                <p class="nutrition-profile-intro">By default, scores use FDA Daily Values (2,000 kcal). Enter your details for targets matched to you — saved on this device, and in your shared profile when you link one, so they follow you to your other devices.</p>
                 <div class="nutrition-profile-fields">
                     <label>Age
                         <input type="number" id="profile-age" min="14" max="99" inputmode="numeric" placeholder="e.g. 33">
@@ -21922,11 +21944,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     function classify(w) {
         
-        if (w.classList && w.classList.contains('expanded')) return { johnnys: true, all: true, mine: true };
-        if (!w.classList || !w.classList.contains('live-recipe')) return { johnnys: true, all: true, mine: false };
+        if (w.classList && w.classList.contains('expanded')) return { johnnys: true, all: true, mine: true, saved: true };
+        if (!w.classList || !w.classList.contains('live-recipe')) return { johnnys: true, all: true, mine: false, saved: !!(w.classList && w.classList.contains('jbo-saved')) };
         var id = w.getAttribute('data-live-id');
         var st = w.getAttribute('data-vstatus') || '';
-        return { johnnys: false, all: st === 'approved', mine: !!(id && state.mineIds[id]) };
+        return { johnnys: false, all: st === 'approved', mine: !!(id && state.mineIds[id]), saved: w.classList.contains('jbo-saved') };
     }
     window.__jboView = function () { return view; };
     window.__jboInView = function (w) { return !!classify(w)[view]; };
@@ -21965,7 +21987,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         viewBar.innerHTML = '<div class="view-toggle" id="viewToggle" role="group" aria-label="Choose whose recipes to show">'
             + '<button type="button" data-view="johnnys" class="active" aria-pressed="true">Johnny\u2019s</button>'
             + '<button type="button" data-view="all" aria-pressed="false">All</button>'
-            + '<button type="button" data-view="mine" aria-pressed="false" hidden>Mine</button></div>';
+            + '<button type="button" data-view="mine" aria-pressed="false" hidden>Mine</button>'
+            + '<button type="button" data-view="saved" aria-pressed="false" hidden>Saved</button></div>';
         controls.parentNode.insertBefore(viewBar, controls);
         mineBtn = viewBar.querySelector('[data-view="mine"]');
         viewBar.addEventListener('click', function (e) {
@@ -21976,6 +21999,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     function setView(v) {
         refreshMineIds();
         if (v === 'mine' && !Object.keys(state.mineIds).length) v = 'johnnys';
+        if (v === 'saved' && !(window.__jboSavedCount && window.__jboSavedCount())) v = 'johnnys';
         view = v;
         if (viewBar) viewBar.querySelectorAll('button[data-view]').forEach(function (b) {
             var on = b.getAttribute('data-view') === v;
@@ -21991,6 +22015,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var hasMine = Object.keys(state.mineIds).length > 0;
         if (mineBtn) mineBtn.hidden = !hasMine;
         if (!hasMine && view === 'mine') setView('johnnys');
+        var savedBtn = viewBar ? viewBar.querySelector('[data-view="saved"]') : null;
+        if (savedBtn) {
+            var hasSaved = !!(window.__jboSavedCount && window.__jboSavedCount());
+            savedBtn.hidden = !hasSaved;
+            if (!hasSaved && view === 'saved') setView('johnnys');
+        }
     }
 
     
@@ -22048,13 +22078,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         sheet.className = 'glass-scrim bind-scrim';
         sheet.innerHTML = '<div class="bind-sheet glass-bubble" role="dialog" aria-modal="true" aria-label="Your recipes, on all your devices">'
             + '<div class="bind-sheet-head"><span>Your recipes, on all your devices</span><button type="button" class="bind-sheet-x" aria-label="Close">&times;</button></div>'
-            + '<p class="bind-sheet-line">Recipes you submit are kept on this device. Link another device and they will be there too \u2014 same recipes, yours to open and edit from either place. No account, no password.</p>'
+            + '<p class="bind-sheet-line">Your profile \u2014 your nutrition targets, your saved recipes, and the recipes you submit \u2014 is kept on this device. Link another device and it is all there too, yours to open and edit from either place. No account, no password.</p>'
             + '<div class="bind-block"><label class="bind-label" for="bindEmail">Email me a link</label>'
             + '<div class="bind-email-row"><input type="email" id="bindEmail" placeholder="you@example.com" autocomplete="email"><button type="button" class="bind-main" id="bindSend">Send the link</button></div>'
             + '<p class="bind-note" id="bindEmailNote" role="status"></p></div>'
             + '<div class="bind-block"><span class="bind-label">Or scan with the other device</span>'
             + '<div class="bind-qr" id="bindQr"></div>'
-            + '<p class="bind-note">Point the other device\u2019s camera at the code, then tap Link this device there. The code works once, for about 15 minutes.</p></div>'
+            + '<p class="bind-code-big" id="bindShortCode" aria-label="Your 6-character code"></p>'
+            + '<p class="bind-note">Point the other device\u2019s camera at the code, then tap Link this device there \u2014 or type the 6 characters into Have a code? on that device. The codes work once, for about 15 minutes.</p></div>'
+            + '<div class="bind-block"><label class="bind-label" for="bindCodeInput">Have a code?</label>'
+            + '<div class="bind-email-row"><input type="text" id="bindCodeInput" placeholder="6-character code" autocomplete="off" autocapitalize="characters" maxlength="8"><button type="button" class="bind-main" id="bindRedeem">Link this device</button></div>'
+            + '<p class="bind-note" id="bindCodeNote" role="status"></p></div>'
             + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" id="bindDone">Not now</button></div>'
             + '</div>';
         document.body.appendChild(sheet);
@@ -22084,13 +22118,38 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
                 else note.textContent = (res.data && res.data.error) || 'The email could not be sent \u2014 the code below works instead.';
             }).catch(function () { note.textContent = 'The email could not be sent \u2014 the code below works instead.'; });
         });
+        var redeemBtn = sheet.querySelector('#bindRedeem');
+        if (redeemBtn) redeemBtn.addEventListener('click', function () {
+            var input = sheet.querySelector('#bindCodeInput');
+            var note = sheet.querySelector('#bindCodeNote');
+            var code = input ? input.value : '';
+            if (!code.replace(/[^A-Za-z0-9]/g, '')) { note.textContent = 'Type the 6-character code from your other device first.'; return; }
+            note.textContent = 'Linking\u2026';
+            var proceed = function () {
+                api('/bind-redeem', { deviceKey: deviceKey(), code: code }).then(function (res) {
+                    if (res.data && res.data.ok) {
+                        note.textContent = 'Linked \u2014 your profile is here.';
+                        if (window.__jboIdentitySync) window.__jboIdentitySync();
+                        if (window.__jboProfileOnLinked) window.__jboProfileOnLinked();
+                        refreshIdentity();
+                        setTimeout(close, 1000);
+                    } else {
+                        note.textContent = (res.data && res.data.error) || 'That code did not work \u2014 ask the other device for a fresh one.';
+                    }
+                }).catch(function () { note.textContent = 'That code did not work \u2014 ask the other device for a fresh one.'; });
+            };
+            if (window.__jboProfileGuardLink) window.__jboProfileGuardLink(proceed); else proceed();
+        });
         mintQr();
     }
+    window.__jboOpenBindSheet = openSheet;
     function mintQr() {
         if (!sheet) return;
         api('/bind-code', { deviceKey: deviceKey() }).then(function (res) {
             if (!(res.data && res.data.ok && res.data.code) || !sheet) return;
             var link = 'https://johnny-oneal.com/recipes.html#bind=' + res.data.code;
+            var scEl = sheet.querySelector('#bindShortCode');
+            if (scEl) scEl.textContent = res.data.shortCode || '';
             var box = sheet.querySelector('#bindQr');
             if (!box) return;
             try {
@@ -22139,6 +22198,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
                 if (res.data && res.data.ok) {
                     note.textContent = 'Linked \u2014 your recipes are here.';
                     if (window.__jboIdentitySync) window.__jboIdentitySync();
+                    if (window.__jboProfileOnLinked) window.__jboProfileOnLinked();
                     refreshIdentity();
                     setTimeout(close, 1000);
                 } else {
@@ -23258,10 +23318,16 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         var standoutOn = false;
         var visibleCount = 0;
         var mineOverride = false;
-        function effView() { return mineOverride ? 'mine' : (window.__jboView ? window.__jboView() : 'all'); }
+        var savedOverride = false;
+        function effView() { return savedOverride ? 'saved' : (mineOverride ? 'mine' : (window.__jboView ? window.__jboView() : 'all')); }
         function hasMineRecipes() {
             if (window.__jboView && window.__jboView() === 'mine') return true;
             var real = document.querySelector('#viewToggle button[data-view="mine"]');
+            return real ? !real.hidden : false;
+        }
+        function hasSavedRecipes() {
+            if (window.__jboView && window.__jboView() === 'saved') return true;
+            var real = document.querySelector('#viewToggle button[data-view="saved"]');
             return real ? !real.hidden : false;
         }
 
@@ -23280,7 +23346,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         function selCount() { var n = 0; for (var k in sel) if (sel[k]) n++; return n; }
         function facetsOn() { return selCount() > 0 || standoutOn || !!window.__loActive; }
         function viewCount() { return window.__jboViewCount ? window.__jboViewCount() : grid.querySelectorAll('.recipe-wrapper').length; }
-        function collName(v) { return v === 'johnnys' ? 'Johnny\u2019s' : (v === 'mine' ? 'My recipes' : 'All'); }
+        function collName(v) { return v === 'johnnys' ? 'Johnny\u2019s' : (v === 'mine' ? 'My recipes' : (v === 'saved' ? 'Saved' : 'All')); }
         function catMatch(w) {
             if (!selCount()) return true;
             var t = tagsOf(w);
@@ -23294,6 +23360,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             wrappers.forEach(function (w) {
                 var show = (q || !window.__jboInView || window.__jboInView(w)) && !w.__loHidden;
                 if (mineOverride) show = false;
+                if (savedOverride) show = false;
                 if (show && !catMatch(w)) show = false;
                 if (show && standoutOn && tagsOf(w).indexOf('standout') === -1) show = false;
                 if (show && q && !window.__jboSearchMatch(hay(w), q)) show = false;
@@ -23310,9 +23377,9 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
                 if (vit) vit.hidden = true;
                 if (pan) pan.hidden = true;
             } else {
-                vitShown = !!sel['vitamin'] && view !== 'mine';
+                vitShown = !!sel['vitamin'] && view !== 'mine' && view !== 'saved';
                 if (vit) vit.hidden = !vitShown;
-                panShown = !!sel['pantry'] && view !== 'mine';
+                panShown = !!sel['pantry'] && view !== 'mine' && view !== 'saved';
                 if (pan) pan.hidden = !panShown;
                 if (day) day.hidden = selCount() !== 0;
             }
@@ -23323,6 +23390,8 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             var tipsShown = !!(tipsBlock && !tipsBlock.hidden);
             var showMineNote = !q && view === 'mine' && !hasMineRecipes();
             if (mineNote) mineNote.hidden = !showMineNote;
+            var showSavedNote = !q && view === 'saved' && !hasSavedRecipes();
+            if (savedNote) savedNote.hidden = !showSavedNote;
             if (q) {
                 if (sEmpty && !tipsShown) {
                     sEmpty.hidden = n !== 0;
@@ -23394,7 +23463,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             });
             return names;
         }
-        function collFaceName(v) { return v === 'johnnys' ? 'Johnny\u2019s recipes' : 'My recipes'; }
+        function collFaceName(v) { return v === 'johnnys' ? 'Johnny\u2019s recipes' : (v === 'saved' ? 'Saved recipes' : 'My recipes'); }
         function filterAvail() {
             var row = filtersEl.clientWidth || 0;
             var sortW = sortBtn.offsetWidth || 0;
@@ -23638,7 +23707,8 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
                 '<div class="view-toggle" role="group" aria-label="Choose whose recipes to show">'
                 + '<button type="button" data-view="all">All recipes</button>'
                 + '<button type="button" data-view="johnnys">Johnny\u2019s recipes</button>'
-                + '<button type="button" data-view="mine">My recipes</button></div>'
+                + '<button type="button" data-view="mine">My recipes</button>'
+                + '<button type="button" data-view="saved">Saved</button></div>'
                 + '<div class="deck-bubble-chips"></div>'
                 + '<div><div class="deck-bubble-lo-label" id="deckLeaveOutLabel">Leave out</div>'
                 + '<div class="deck-bubble-lo-chips" role="group" aria-labelledby="deckLeaveOutLabel"></div></div>'
@@ -23703,8 +23773,10 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
                 var b = e.target && e.target.closest ? e.target.closest('button[data-view]') : null;
                 if (!b) return;
                 var v = b.getAttribute('data-view');
-                if (v === 'mine' && !hasMineRecipes()) { mineOverride = true; queueApply(); return; }
+                if (v === 'mine' && !hasMineRecipes()) { mineOverride = true; savedOverride = false; queueApply(); return; }
+                if (v === 'saved' && !hasSavedRecipes()) { savedOverride = true; mineOverride = false; queueApply(); return; }
                 mineOverride = false;
+                savedOverride = false;
                 var real = document.querySelector('#viewToggle button[data-view="' + v + '"]');
                 if (real) real.click();
                 queueApply();
@@ -23713,6 +23785,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
                 sel = {};
                 standoutOn = false;
                 mineOverride = false;
+                savedOverride = false;
                 bubbleBody.querySelectorAll('.leave-out-chip[aria-pressed="true"]').forEach(function (c) { c.click(); });
                 if (window.__jboView && window.__jboView() !== 'all') {
                     var allBtn = document.querySelector('#viewToggle button[data-view="all"]');
@@ -23746,7 +23819,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             standoutChip.setAttribute('aria-pressed', standoutOn ? 'true' : 'false');
             var countEl = document.querySelector('#filterPop .deck-bubble-count');
             if (countEl) {
-                var c = mineOverride ? visibleCount : (facetsOn() ? visibleCount : viewCount());
+                var c = (mineOverride || savedOverride) ? visibleCount : (facetsOn() ? visibleCount : viewCount());
                 countEl.textContent = c + (c === 1 ? ' recipe' : ' recipes');
             }
         }
@@ -23780,6 +23853,23 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         mineNote.addEventListener('keydown', function (e) {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSubmitPanel(); }
         });
+
+        /* ---- Empty Saved note: the mock's empty state — the line and
+           the link door into the same binding flow ---- */
+        var savedNote = document.createElement('div');
+        savedNote.id = 'deckSavedNote';
+        savedNote.className = 'recipe-empty deck-mine-note';
+        savedNote.hidden = true;
+        var snText = document.createElement('span');
+        snText.textContent = 'Your saved recipes \u2014 the recipes you bookmark \u2014 show up here';
+        var snDoor = document.createElement('button');
+        snDoor.type = 'button';
+        snDoor.className = 'bind-door-btn pl-door-link';
+        snDoor.textContent = 'Already have a profile? Link this device';
+        snDoor.addEventListener('click', function () { if (window.__jboOpenBindSheet) window.__jboOpenBindSheet(); });
+        savedNote.appendChild(snText);
+        savedNote.appendChild(snDoor);
+        if (mineNote.parentNode) mineNote.parentNode.insertBefore(savedNote, mineNote.nextSibling);
 
         buildBubble();
         syncSort();
@@ -25061,6 +25151,23 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
     removeRow.appendChild(removeBtn);
     actionsBox.parentNode.insertBefore(removeRow, actionsBox.nextSibling);
 
+    /* "Already have a profile?" — the quiet door into linking, in
+       the Remove row's own register. It shows whenever this browser
+       holds a profile (the personal layer keeps its row's hidden
+       state honest); the layer also wires nothing here — the tap
+       opens the same binding sheet every other door opens. */
+    var hintRow = document.createElement('div');
+    hintRow.className = 'tp-hint-row';
+    hintRow.hidden = true;
+    var hintBtn = document.createElement('button');
+    hintBtn.type = 'button';
+    hintBtn.className = 'tp-hint';
+    hintBtn.id = 'tpAlreadyHint';
+    hintBtn.textContent = 'Already have a profile?';
+    hintBtn.addEventListener('click', function () { if (window.__jboOpenBindSheet) window.__jboOpenBindSheet(); });
+    hintRow.appendChild(hintBtn);
+    removeRow.parentNode.insertBefore(hintRow, removeRow.nextSibling);
+
     /* the readout's name lead, seated in the bar before the
        page's own readout; the readout element itself and its
        text are never touched */
@@ -25867,5 +25974,345 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 .recipe-grid .recipe-wrapper:not(.expanded) .sc-grade { width: min(64px, 37%); }
 .recipe-grid .recipe-wrapper:not(.expanded) .sc-grade-track { max-width: calc(100% - 6px); }
 </style>
+<script id="jboProfileLayer">
+/* =====================================================================
+   THE SHARED PROFILE — personal layer (2026-12-02).
+   One profile per person, held by the site's identity (the recipe
+   inbox Worker's identity: this browser's device key, unioned
+   across devices by the binding flow) and cached in this browser's
+   local storage. The payload lives under the identity in the
+   'cooking' namespace — the first tenant of a site-wide identity:
+   the identity record and its linking are page-agnostic (the device
+   key sits in the origin's local storage, so any page on
+   johnny-oneal.com resolves the same identity), and a future page
+   attaches its own namespace to the same identity with no second
+   system and no second link.
+
+   The payload: { v: 1, tint, roster, saved }
+   - roster: the targets roster (jbo-nutrition-profiles-v1), whole.
+   - saved:  the Saved recipe keys (card keys: a live card's
+     'live:' + its id, a static card's content id).
+   - tint:   the recognition tint choice — DATA ONLY in this layer.
+     The badge / tint presentation is mock-gated (Johnny, 2026-12-02
+     21:42) and ships only as approved; the seams it will hang on
+     are window.__jboProfileState and the 'jbo-profile' event this
+     layer dispatches on every state change.
+
+   Sync rules: Saved sets UNION, always — a save on any device is a
+   save everywhere. The roster merges by name; an unnamed local
+   profile yields to the linked one (an unnamed local whose numbers
+   differ is kept in the list, never dropped silently); two
+   DIFFERENT named profiles are both kept and the visitor chooses
+   the active one in the open. Writes are version-checked — a 409
+   pulls and reconciles rather than overwriting.
+   ===================================================================== */
+(function () {
+    'use strict';
+    var API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var NS = 'cooking';
+    var ROSTER_KEY = 'jbo-nutrition-profiles-v1';
+    var MIRROR_KEY = 'jbo-nutrition-profile-v1';
+    var SAVED_LS = 'jbo-saved-recipes-v1';
+    var UI_LS = 'jbo-profile-ui-v1';
+    var RELOAD_GUARD = 'jbo-profile-reload-guard';
+
+    function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+    function deviceKey() { try { return typeof window.__jboDeviceKey === 'function' ? window.__jboDeviceKey() : (window.__jboDeviceKey || null); } catch (e) { return null; } }
+    function api(path, body) {
+        return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+            .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); });
+    }
+    function hashOf(s) { var h = 0; for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; } return h; }
+    function rosterSig(r) { return r ? hashOf(JSON.stringify(r)) : 0; }
+    function entryName(e) { return ((e && e.name) || '').trim(); }
+    /* The targets engine reads the active profile's numbers from the
+       mirror key; the roster block keeps the two in step for its own
+       edits, so this layer does the same whenever IT applies a
+       roster — otherwise a freshly linked device would show the
+       linked name over the old local numbers. */
+    function writeMirrorFor(roster) {
+        try {
+            var e = roster && roster.list && roster.list[Math.min(roster.active || 0, roster.list.length - 1)];
+            if (!e) { localStorage.removeItem(MIRROR_KEY); return; }
+            localStorage.setItem(MIRROR_KEY, JSON.stringify({
+                age: e.age, sex: e.sex, weightLb: e.weightLb,
+                heightFt: e.heightFt, heightIn: e.heightIn, activity: e.activity
+            }));
+        } catch (err) {}
+    }
+    function entrySig(e) { return [e && e.age, e && e.sex, e && e.weightLb, e && e.heightFt, e && e.heightIn, e && e.activity].join('|'); }
+
+    /* ---------------- the Saved set ---------------- */
+    var saved = {};
+    (lsGet(SAVED_LS) || []).forEach(function (k) { saved[k] = true; });
+    function savedList() { return Object.keys(saved); }
+    function persistSaved() { lsSet(SAVED_LS, savedList()); }
+    window.__jboSavedCount = function () { return savedList().length; };
+    window.__jboIsSavedKey = function (k) { return !!saved[k]; };
+    function cardKey(w) {
+        var lid = w.getAttribute('data-live-id');
+        if (lid) return 'live:' + lid;
+        var c = w.querySelector('.recipe-content');
+        return c && c.id ? c.id : null;
+    }
+    var BM = '<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10V20l-5-3.6L7 20z"/></svg>';
+    function paintCard(w) {
+        var k = cardKey(w); if (!k) return;
+        var on = !!saved[k];
+        w.classList.toggle('jbo-saved', on);
+        var b = w.querySelector(':scope > .pl-save');
+        if (b) {
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            b.setAttribute('aria-label', on ? 'Saved — tap to remove from Saved' : 'Save this recipe');
+        }
+    }
+    function addBookmark(w) {
+        if (!cardKey(w)) return;
+        if (!w.querySelector(':scope > .pl-save')) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'pl-save';
+            b.innerHTML = BM;
+            (function (btn, wrap) {
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    var k = cardKey(wrap); if (!k) return;
+                    if (saved[k]) delete saved[k]; else saved[k] = true;
+                    persistSaved();
+                    paintCard(wrap);
+                    reapply();
+                    schedulePush();
+                });
+            })(b, w);
+            w.appendChild(b);
+        }
+        paintCard(w);
+    }
+    function paintAll() { document.querySelectorAll('.recipe-wrapper').forEach(addBookmark); }
+    function reapply() {
+        var active = document.querySelector('.recipe-filters .filter-pill.active');
+        if (active) { active.click(); return; }
+        document.dispatchEvent(new CustomEvent('jbo-leaveout'));
+    }
+    var grid = document.getElementById('recipe-grid');
+    if (grid && window.MutationObserver) {
+        var pt = null;
+        new MutationObserver(function () {
+            if (pt) return;
+            pt = setTimeout(function () { pt = null; paintAll(); }, 150);
+        }).observe(grid, { childList: true, subtree: true });
+    }
+
+    /* ---------------- profile sync ---------------- */
+    var version = 0;
+    var pulled = false;
+    var pushing = false;
+    var conflict = null;
+    /* The recognition layer's seam (mock-gated UI hangs here later):
+       live state + a 'jbo-profile' event on every change. */
+    window.__jboProfileState = {
+        get version() { return version; },
+        get savedCount() { return savedList().length; },
+        get conflict() { return !!conflict; }
+    };
+    function emit() {
+        document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { version: version, saved: savedList().length } }));
+    }
+    function localPayload() {
+        var ui = lsGet(UI_LS) || {};
+        return { v: 1, tint: ui.tint || 'forest', roster: lsGet(ROSTER_KEY), saved: savedList() };
+    }
+    function mergeLists(local, remote) {
+        var list = (remote.list || []).slice();
+        var names = {}, sigs = {};
+        list.forEach(function (e) { var n = entryName(e); if (n) names[n] = true; sigs[entrySig(e)] = true; });
+        var activeIdx = Math.min(remote.active || 0, Math.max(0, list.length - 1));
+        var ra = list[activeIdx];
+        (local.list || []).forEach(function (e) {
+            var n = entryName(e);
+            if (n) { if (!names[n]) { list.push(e); names[n] = true; sigs[entrySig(e)] = true; } }
+            else if (!sigs[entrySig(e)]) { list.push(e); sigs[entrySig(e)] = true; }
+        });
+        var la = (local.list || [])[Math.min(local.active || 0, Math.max(0, (local.list || []).length - 1))];
+        var laN = entryName(la);
+        if (laN && laN !== entryName(ra)) {
+            for (var i = 0; i < list.length; i++) if (entryName(list[i]) === laN) { activeIdx = i; break; }
+        }
+        return { list: list, active: activeIdx };
+    }
+    function reconcile(local, remote) {
+        if (!remote) return { roster: local, changed: false };
+        if (!local || !local.list || !local.list.length) return { roster: remote, changed: true };
+        var la = local.list[Math.min(local.active || 0, local.list.length - 1)];
+        var ra = remote.list[Math.min(remote.active || 0, (remote.list || []).length - 1)];
+        var laN = entryName(la), raN = entryName(ra);
+        var merged = mergeLists(local, remote);
+        if (laN && raN && laN !== raN) {
+            conflict = { localActive: laN, remoteActive: raN };
+            return { roster: merged, changed: true, holdPush: true };
+        }
+        return { roster: merged, changed: true };
+    }
+    function guardedReload() {
+        var sig = rosterSig(lsGet(ROSTER_KEY));
+        var last = 0;
+        try { last = parseInt(sessionStorage.getItem(RELOAD_GUARD) || '0', 10); } catch (e) {}
+        if (last === sig) return;
+        try { sessionStorage.setItem(RELOAD_GUARD, String(sig)); } catch (e) {}
+        setTimeout(function () { location.reload(); }, 1400);
+    }
+    function pull() {
+        var dk = deviceKey();
+        if (!dk) return;
+        api('/profile-get', { deviceKey: dk, ns: NS }).then(function (res) {
+            if (!res.data || !res.data.ok) return;
+            version = res.data.version || 0;
+            pulled = true;
+            var remoteData = res.data.data;
+            if (remoteData) {
+                (remoteData.saved || []).forEach(function (k) { saved[k] = true; });
+                persistSaved();
+                paintAll();
+                reapply();
+                if (remoteData.tint) {
+                    var ui = lsGet(UI_LS) || {};
+                    if (ui.tint !== remoteData.tint) { ui.tint = remoteData.tint; lsSet(UI_LS, ui); }
+                }
+                var localBefore = lsGet(ROSTER_KEY);
+                var rec = reconcile(localBefore, remoteData.roster || null);
+                if (rec.roster) {
+                    lsSet(ROSTER_KEY, rec.roster);
+                    writeMirrorFor(rec.roster);
+                    if (rec.holdPush) showConflict(rec.roster);
+                    else {
+                        if (JSON.stringify(rec.roster) !== JSON.stringify(remoteData.roster || null)) pushNow();
+                        if (rosterSig(rec.roster) !== rosterSig(localBefore)) guardedReload();
+                    }
+                }
+            } else {
+                pushNow();
+            }
+            emit();
+        }).catch(function () {});
+    }
+    var pushTimer = null;
+    function schedulePush() {
+        if (!pulled || conflict) return;
+        if (pushTimer) clearTimeout(pushTimer);
+        pushTimer = setTimeout(pushNow, 600);
+    }
+    function pushNow() {
+        var dk = deviceKey();
+        if (!dk || pushing) return;
+        pushing = true;
+        api('/profile-put', { deviceKey: dk, ns: NS, baseVersion: version, data: localPayload() }).then(function (res) {
+            pushing = false;
+            if (res.status === 200 && res.data && res.data.ok) { version = res.data.version; emit(); }
+            else if (res.status === 409) { pull(); }
+        }).catch(function () { pushing = false; });
+    }
+
+    /* ---------------- the open conflict choice ---------------- */
+    function showConflict(roster) {
+        if (document.getElementById('jboConflict')) return;
+        var scrim = document.createElement('div');
+        scrim.className = 'glass-scrim bind-scrim';
+        scrim.id = 'jboConflict';
+        scrim.innerHTML = '<div class="bind-sheet glass-bubble" role="dialog" aria-modal="true" aria-label="Two profiles">'
+            + '<div class="bind-sheet-head"><span>Two profiles</span></div>'
+            + '<p class="bind-sheet-line">This device has a profile named <strong id="jboConflictLocalName"></strong>. The profile you just linked is named <strong id="jboConflictRemoteName"></strong>. Both are kept — which one should be active on this device?</p>'
+            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" id="jboConflictRemote"></button>'
+            + '<button type="button" class="bind-main" id="jboConflictLocal"></button></div></div>';
+        document.body.appendChild(scrim);
+        scrim.querySelector('#jboConflictLocalName').textContent = conflict.localActive;
+        scrim.querySelector('#jboConflictRemoteName').textContent = conflict.remoteActive;
+        var bLocal = scrim.querySelector('#jboConflictLocal');
+        var bRemote = scrim.querySelector('#jboConflictRemote');
+        bLocal.textContent = 'Use ' + conflict.localActive;
+        bRemote.textContent = 'Use ' + conflict.remoteActive;
+        function choose(name) {
+            var r = lsGet(ROSTER_KEY);
+            if (r && r.list) {
+                for (var i = 0; i < r.list.length; i++) {
+                    if (entryName(r.list[i]) === name) { r.active = i; break; }
+                }
+                lsSet(ROSTER_KEY, r);
+                writeMirrorFor(r);
+            }
+            conflict = null;
+            scrim.remove();
+            pushNow();
+            guardedReload();
+        }
+        bLocal.addEventListener('click', function () { choose(conflict.localActive); });
+        bRemote.addEventListener('click', function () { choose(conflict.remoteActive); });
+    }
+
+    /* The bind sheet asks here before a code redemption when this
+       device already carries a NAMED profile — the visitor hears
+       what linking does before it happens, never after. */
+    window.__jboProfileGuardLink = function (proceed) {
+        var roster = lsGet(ROSTER_KEY);
+        var la = roster && roster.list && roster.list[Math.min(roster.active || 0, roster.list.length - 1)];
+        if (!entryName(la)) { proceed(); return; }
+        var scrim = document.createElement('div');
+        scrim.className = 'glass-scrim bind-scrim';
+        scrim.innerHTML = '<div class="bind-sheet glass-bubble" role="dialog" aria-modal="true" aria-label="Link this device">'
+            + '<div class="bind-sheet-head"><span>Link this device?</span></div>'
+            + '<p class="bind-sheet-line">This device has a profile named <strong id="jboGuardName"></strong>. Linking brings in the profile from your other device. If the two names differ, both profiles are kept and you choose which one is active — nothing is overwritten silently.</p>'
+            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" id="jboGuardNo">Not now</button>'
+            + '<button type="button" class="bind-main" id="jboGuardYes">Link this device</button></div></div>';
+        document.body.appendChild(scrim);
+        scrim.querySelector('#jboGuardName').textContent = entryName(la);
+        function close() { scrim.remove(); }
+        scrim.querySelector('#jboGuardNo').addEventListener('click', close);
+        scrim.addEventListener('click', function (e) { if (e.target === scrim) close(); });
+        scrim.querySelector('#jboGuardYes').addEventListener('click', function () { close(); proceed(); });
+    };
+    window.__jboProfileOnLinked = function () { pulled = false; pull(); };
+    document.addEventListener('jbo-identity', function () { pull(); });
+
+    /* ---------------- the editor hint ---------------- */
+    function paintHint() {
+        var hint = document.getElementById('tpAlreadyHint');
+        if (!hint || !hint.parentNode) return;
+        var roster = lsGet(ROSTER_KEY);
+        hint.parentNode.hidden = !(roster && roster.list && roster.list.length);
+    }
+
+    /* ---------------- watch + boot ---------------- */
+    var lastRoster = '', lastSaved = '', lastUi = '';
+    function snapshot() {
+        try {
+            lastRoster = localStorage.getItem(ROSTER_KEY) || '';
+            lastSaved = localStorage.getItem(SAVED_LS) || '';
+            lastUi = localStorage.getItem(UI_LS) || '';
+        } catch (e) {}
+    }
+    setInterval(function () {
+        var r = '', s = '', u = '';
+        try {
+            r = localStorage.getItem(ROSTER_KEY) || '';
+            s = localStorage.getItem(SAVED_LS) || '';
+            u = localStorage.getItem(UI_LS) || '';
+        } catch (e) {}
+        if (r !== lastRoster || s !== lastSaved || u !== lastUi) {
+            lastRoster = r; lastSaved = s; lastUi = u;
+            schedulePush();
+        }
+        paintHint();
+    }, 1500);
+    (function boot(tries) {
+        paintAll();
+        snapshot();
+        paintHint();
+        if (deviceKey()) { pull(); return; }
+        if (tries < 25) setTimeout(function () { boot(tries + 1); }, 200);
+    })(0);
+})();
+</script>
+
 </body>
 </html>
