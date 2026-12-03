@@ -112,13 +112,13 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_STATE = os.path.join(SCRIPT_DIR, "finance_alert_state.json")
 CHART_URL = "https://johnny-oneal.com/finance.html#chart"
 
-# The watched series: Johnny's 19 stocks, then the four benchmarks.
-HIS_19 = ("GOOGL", "JPM", "WMT", "WM", "COST", "LLY", "TSLA",
+# Johnny's 23 stocks
+HIS_23 = ("GOOGL", "JPM", "WMT", "WM", "COST", "LLY", "TSLA",
           "NVDA", "AMD", "MU", "TSM", "MSTR", "PLTR", "AAOI",
           "IREN", "CIFR", "ASST", "SPCX", "NBIS", "CNSWF", "CRWV",
           "BRK.B", "ANT")
 BENCHMARKS = ("SPX", "IXIC", "GOLD", "BTC")
-WATCHED = HIS_19 + BENCHMARKS
+WATCHED = HIS_23 + BENCHMARKS
 # The pipeline never calculates a PEG for these four (no earnings
 # exist); their emails never show one.
 NO_PEG_KEYS = frozenset(BENCHMARKS)
