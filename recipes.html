@@ -1830,7 +1830,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 /* the compact Cook pill is deleted — selection lives on the ring */
 .recipe-grid .recipe-wrapper:not(.expanded) .cook-toggle { display: none; }
 /* the empty-set nudge (header Cook button) pulses the ring instead */
-.recipe-grid .recipe-wrapper:not(.expanded) .cook-toggle.nudge-pulse ~ .sc-ring {
+.recipe-grid .recipe-wrapper .cook-toggle.nudge-pulse ~ .sc-ring {
     animation: cookTogglePulse 0.9s ease-in-out 2;
 }
 
@@ -2023,6 +2023,36 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
 }
 body.light-mode .recipe-grid .recipe-wrapper.expanded .sc-ring.on { background: #2e7d4f; border-color: #2e7d4f; color: #ffffff; }
 .recipe-grid .recipe-wrapper.expanded .sc-ring.on:hover { border-color: var(--link-color); }
+
+/* ---------- face parity (Johnny, 2026-12-03): the opened card keeps
+   the closed card's face. No Cook or Nutrition Scorecard pill rides
+   on the photo — Cook lives in the strip's ring (a full proxy for the
+   card's cook-toggle) and the scorecard opens from the face's own
+   score row — and the Share · Save · Cook strip stays under the
+   score row instead of dropping to the bottom of the opened card:
+   the strip anchors to --sc-face-top, measured off the face by the
+   doors script. Published cards only; live cards keep their own
+   strip system. Each pill is hidden only where its face replacement
+   demonstrably exists, so no function is dropped. ---------- */
+.recipe-grid .recipe-wrapper:has(.cm-score-row) .sc-door { display: none !important; }
+.recipe-grid .recipe-wrapper:has(> .sc-ring):not([data-vstatus="draft"]):not([data-vstatus="pending"]) > .cook-toggle { display: none !important; }
+/* the strip anchoring applies to the single-column composition only
+   (below the page's own 700px split-card switch); the wide
+   composition keeps its settled title-first layout and bottom strip */
+@media (max-width: 699px) {
+    .recipe-grid .recipe-wrapper.expanded:not(.live-recipe) { padding-bottom: 0; }
+    .recipe-grid .recipe-wrapper.expanded:not(.live-recipe) .recipe-share,
+    .recipe-grid .recipe-wrapper.expanded:not(.live-recipe) .sc-ring {
+        top: var(--sc-face-top, auto);
+        bottom: auto;
+    }
+    .recipe-grid .recipe-wrapper.expanded:not(.live-recipe) > .pl-save {
+        top: var(--sc-face-top, auto);
+        bottom: auto;
+        translate: 0 0;
+    }
+    .recipe-grid .recipe-wrapper.expanded:not(.live-recipe) .recipe-content { margin-top: 56px; }
+}
 .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
     box-shadow: 0 0 0 2px #4ae88a, var(--feel-shadow, 0 1px 2px rgba(27, 36, 32, 0.05), 0 8px 20px rgba(27, 36, 32, 0.07));
 }
@@ -2067,7 +2097,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
     .sc-bubble { animation: none; }
     .sc-grade, .sc-ring,
     .recipe-grid .recipe-wrapper:not(.expanded) .recipe-share { transition: none; }
-    .recipe-grid .recipe-wrapper:not(.expanded) .cook-toggle.nudge-pulse ~ .sc-ring { animation: none; }
+    .recipe-grid .recipe-wrapper .cook-toggle.nudge-pulse ~ .sc-ring { animation: none; }
 }
 </style>
     <style id="nutritionMergeStyle">
@@ -20412,6 +20442,9 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             if (!entry.name) entry.name = rec.title;
             window.__jboRegisterNutrition(entry, rec.nutrition.data);
         });
+        if (rec.nutrition && rec.nutrition.data && rec.nutrition.data.grades) safe(function () {
+            (window.__jboPendingGrades = window.__jboPendingGrades || {})[slug] = rec.nutrition.data.grades;
+        });
     }
     function unregisterCard(w, rec) {
         function safe(fn) { try { fn(); } catch (e) {} }
@@ -20419,6 +20452,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (window.__jboUnregisterTopSearchCard) safe(function () { window.__jboUnregisterTopSearchCard(w); });
         if (window.__loUnregisterCard) safe(function () { window.__loUnregisterCard(w); });
         if (rec.nutrition && window.__jboUnregisterNutrition) safe(function () { window.__jboUnregisterNutrition(slugFor(rec)); });
+        if (window.__jboPendingGrades) delete window.__jboPendingGrades[slugFor(rec)];
         delete window.__jboLiveSlugs[slugFor(rec)];
     }
     function sortLive() {
@@ -22862,6 +22896,35 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     Array.prototype.forEach.call(document.querySelectorAll('.recipe-grid'), function (g) {
         mo.observe(g, { childList: true, subtree: true });
     });
+    /* ---------- face parity: measure the face for the strip -------
+       The strip circles anchor to the wrapper's bottom edge; on an
+       opened card that edge sits below all the recipe content, so
+       the strip would leave the face. While a published card is
+       expanded, hand the strip the face's own height (photo + body
+       + the closed state's ~10px gap) through --sc-face-top; the
+       CSS above moves the strip there and the content starts below
+       it. Collapsing clears the measurement. */
+    function syncFaceTop(w) {
+        if (!w || !w.classList) return;
+        if (!w.classList.contains('expanded') || w.classList.contains('live-recipe')) {
+            w.style.removeProperty('--sc-face-top');
+            return;
+        }
+        var fbody = w.querySelector('.recipe-card-body');
+        if (!fbody) return;
+        w.style.setProperty('--sc-face-top', (fbody.offsetTop + fbody.offsetHeight + 10) + 'px');
+    }
+    new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+            var el = muts[i].target;
+            if (el.classList && el.classList.contains('recipe-wrapper')) syncFaceTop(el);
+        }
+    }).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+    window.addEventListener('resize', function () {
+        Array.prototype.forEach.call(document.querySelectorAll('.recipe-wrapper.expanded'), syncFaceTop);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.recipe-wrapper.expanded'), syncFaceTop);
+
     /* selection changed anywhere else (opened-card pill, tray clear,
        restored pins) — mirror it onto rings, rims and tray words */
     new MutationObserver(function (muts) {
@@ -26646,6 +26709,31 @@ body.light-mode .recipe-grid .recipe-wrapper .live-cover::after { color: rgba(20
     text-transform: uppercase; opacity: 0.72; margin: 0 0 0.35rem;
 }
 .cm-rule { margin: 0.5rem 0 0; font-size: 0.8rem; line-height: 1.4; color: var(--subtext-color); }
+
+/* ---------- 7b. the headline leads: the top zone ----------
+   (Johnny, 2026-12-03: "Top says nutrition score card. Maybe thats
+   where it should show the nutrition score and my grade and
+   definition of my nutrition score. Then below it get to the title,
+   servings, toggles as is.") The eyebrow, the verdict banner and the
+   rule line move — as they are, in their own materials — into a zone
+   that leads the bubble's column; the dish line, the band and the
+   card follow in their settled order, and the flags, the expander
+   and the body sections keep their order inside the card. The zone
+   carries the card's own palette variables so the banner's tier
+   colors resolve exactly as they did inside the card, and its
+   spacing repeats the column's own rhythm: the body's original top
+   breath above, the lens-value-to-card gap below. */
+#scBubble .cm-topzone {
+    order: 0; flex: none;
+    --sc-good: #22c55e; --sc-mid: #f59e0b; --sc-bad: #ef4444;
+    --sc-good-bg: rgba(34, 197, 94, 0.13); --sc-mid-bg: rgba(245, 158, 11, 0.13); --sc-bad-bg: rgba(239, 68, 68, 0.13);
+    padding-top: 0.35rem;
+    margin-bottom: 0.55rem;
+}
+body.light-mode #scBubble .cm-topzone {
+    --sc-good: #16a34a; --sc-mid: #d97706; --sc-bad: #dc2626;
+    --sc-good-bg: rgba(22, 163, 74, 0.10); --sc-mid-bg: rgba(217, 119, 6, 0.10); --sc-bad-bg: rgba(220, 38, 38, 0.08);
+}
 .cm-lens-row, .cm-lens-val, .cm-lens-mini { --sc-good: #22c55e; --sc-mid: #f59e0b; --sc-bad: #ef4444; }
 body.light-mode .cm-lens-row, body.light-mode .cm-lens-val, body.light-mode .cm-lens-mini { --sc-good: #16a34a; --sc-mid: #d97706; --sc-bad: #dc2626; }
 .cm-lens-val { display: flex; align-items: baseline; gap: 8px; margin: 0.45rem 0 0.55rem; }
@@ -26722,13 +26810,16 @@ body.light-mode .cm-lens-row, body.light-mode .cm-lens-val, body.light-mode .cm-
 #scBubble .cm-lens-row { position: sticky; top: var(--cm-pin-top, 0px); z-index: 6; }
 #scBubble.cm-pin-on .sc-controls,
 #scBubble.cm-pin-on .cm-lens-row {
-    background: rgba(22, 30, 41, 0.97);
-    -webkit-backdrop-filter: blur(30px) saturate(1.6) brightness(1.05);
-    backdrop-filter: blur(30px) saturate(1.6) brightness(1.05);
+    /* pinned strips are solid-backed: a backdrop blur over scrolling
+       content repaints every frame on WebKit and ghosts the text;
+       at 0.97 alpha the blur showed ~nothing of what sat behind */
+    background: rgb(22, 30, 41);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
 }
 #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px rgba(0, 0, 0, 0.6); }
 body.light-mode #scBubble.cm-pin-on .sc-controls,
-body.light-mode #scBubble.cm-pin-on .cm-lens-row { background: rgba(247, 242, 229, 0.97); }
+body.light-mode #scBubble.cm-pin-on .cm-lens-row { background: rgb(247, 242, 229); }
 body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px rgba(101, 78, 25, 0.45); }
 
 /* the compact form: two slim rows. The targets line leaves the
@@ -26756,11 +26847,11 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
     #scBubble.cm-compact .cm-lens-mini-label { display: none; }
 }
 
-/* the compression breathes instead of snapping */
-#scBubble .sc-controls, #scBubble .cm-lens-row { transition: padding 0.18s ease; }
-#scBubble .frame-toggle button { transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), padding 0.18s ease; }
+/* the compression is one synchronous swap (see pinSetCompact): no
+   padding transition, so the band is never painted mid-morph */
+#scBubble .frame-toggle button { transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) {
-    #scBubble .sc-controls, #scBubble .cm-lens-row, #scBubble .frame-toggle button { transition: none; }
+    #scBubble .frame-toggle button { transition: none; }
 }
 
 </style>
@@ -26785,6 +26876,71 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
     function tierOf(p) { return p >= 65 ? 'good' : p >= 48 ? 'mid' : 'bad'; }
     function labelOf(p) { return p >= 80 ? 'Hard to beat' : p >= 65 ? 'Genuinely healthy' : p >= 48 ? 'Middle of the road' : p >= 40 ? 'Low' : 'Very low'; }
     function fmt(v) { return (Math.round(v * 10) / 10).toFixed(1); }
+
+    /* ---------- live-record grades (2026-12-03) ----------
+       The workup writes real grades onto every finalized submission
+       record (nutrition.data.grades, in this table's exact shape).
+       The data is already in hand where the page registers a record's
+       nutrition; key it into CM under the record's entry id, so the
+       card row, the scorecard lens and the popup render it exactly
+       like a published card. A record without grades changes nothing
+       (the layer steps aside, as it always has); an unscored record
+       keys the honest unscored entry, never a number; a baked entry
+       is never overwritten. */
+    var cmLiveKeyed = {};
+    function keyLiveGrade(id, grades) {
+        if (!id || !grades) return;
+        if (CM[id] && !cmLiveKeyed[id]) return; /* a baked grade wins */
+        var entry = null;
+        if (grades.unscored) {
+            entry = { unscored: true, standout: grades.standout === true };
+        } else {
+            var gw = +grades.w, gd = +grades.d, gb = +grades.b;
+            if (!isFinite(gw) || !isFinite(gd) || !isFinite(gb)) return;
+            entry = { w: gw, d: gd, b: gb, standout: grades.standout === true };
+        }
+        var prev = CM[id];
+        CM[id] = entry;
+        cmLiveKeyed[id] = true;
+        if (prev && JSON.stringify(prev) !== JSON.stringify(entry)) {
+            /* grades changed under a built row: drop the row and let
+               the next transform rebuild it from the new entry */
+            document.querySelectorAll('.recipe-wrapper').forEach(function (wr) {
+                var c = wr.querySelector('.recipe-content');
+                if (c && c.id === id) {
+                    var row = wr.querySelector('.cm-score-row');
+                    if (row && !row.classList.contains('cm-building')) row.remove();
+                }
+            });
+        }
+    }
+    if (typeof window.__jboRegisterNutrition === 'function') {
+        var cmRegisterNutrition = window.__jboRegisterNutrition;
+        window.__jboRegisterNutrition = function (entry, data) {
+            cmRegisterNutrition(entry, data);
+            if (entry && entry.id && data && data.grades) keyLiveGrade(entry.id, data.grades);
+        };
+    }
+    if (typeof window.__jboUnregisterNutrition === 'function') {
+        var cmUnregisterNutrition = window.__jboUnregisterNutrition;
+        window.__jboUnregisterNutrition = function (id) {
+            cmUnregisterNutrition(id);
+            if (id && cmLiveKeyed[id]) {
+                delete CM[id];
+                delete cmLiveKeyed[id];
+            }
+        };
+    }
+    /* the deck's first render registers its records before this
+       layer loads, so registration also leaves the grades in a
+       window store (see registerCard); drain it on every transform
+       pass — timing then cannot matter */
+    function drainPendingGrades() {
+        var pg = window.__jboPendingGrades;
+        if (!pg) return;
+        window.__jboPendingGrades = {};
+        for (var pid in pg) keyLiveGrade(pid, pg[pid]);
+    }
     function nameOf(w) {
         var t = w.querySelector('.recipe-card-title');
         return t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : 'this recipe';
@@ -26932,6 +27088,7 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
         if (w.classList.contains('live-recipe')) transformLive(w);
     }
     function transformAll() {
+        drainPendingGrades();
         document.querySelectorAll('.recipe-wrapper').forEach(transformCard);
     }
     var pending = false;
@@ -27040,7 +27197,7 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
         if (!card.querySelector('.cm-head-eyebrow')) {
             var eb = document.createElement('div');
             eb.className = 'cm-head-eyebrow';
-            eb.textContent = 'Nutrition Score';
+            eb.textContent = 'Nutrition Score Card';
             v.parentNode.insertBefore(eb, v);
         }
         if (!card.querySelector('.cm-rule')) {
@@ -27074,6 +27231,30 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
             });
         }
         syncMean();
+    }
+    /* ----- the headline leads (Johnny, 2026-12-03) -----
+       The bubble names itself first: the eyebrow (the card's name),
+       the verdict banner carrying the Nutrition Score and its grade,
+       and the rating's definition line form a top zone above the
+       dish line; everything else keeps its order. The elements move
+       as they are — same materials, each said exactly once. Runs at
+       the end of applyLens, after the headline rewrite, and is a
+       no-op once the cluster sits in the zone. */
+    function moveTopZone(card, render) {
+        if (!card || !render) return;
+        var v = card.querySelector('.sc-verdict');
+        if (!v) return;
+        var zone = render.querySelector(':scope > .cm-topzone');
+        if (!zone) {
+            zone = document.createElement('div');
+            zone.className = 'cm-topzone';
+            render.insertBefore(zone, render.firstChild);
+        }
+        var eb = card.querySelector('.cm-head-eyebrow');
+        var rule = card.querySelector('.cm-rule');
+        if (eb) zone.appendChild(eb);
+        zone.appendChild(v);
+        if (rule) zone.appendChild(rule);
     }
     document.addEventListener('click', function (e) {
         if (!cmMeanOpen) return;
@@ -27207,18 +27388,18 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
             if (scoreEl.textContent !== bs) scoreEl.textContent = bs;
             if (labelEl.textContent !== bl) labelEl.textContent = bl;
         }
+        moveTopZone(card, render);
     }
     /* ----- the pinned control band -----
        The band (the scorecard's controls + the lens row) sticks at
        the top of the sheet while the body scrolls. Past a threshold
-       it compresses to its two slim rows; the compression animates
-       the boxes' padding, and this driver walks the body's scroll
-       position by exactly the height the band gives back (or takes)
-       each frame, so the line being read never moves. A wheel or
-       touch gesture hands the scroll back to the reader at once.
-       Thresholds carry hysteresis, and the compensation's own
-       scroll events never re-trigger the toggle. */
-    var pinBody = null, pinAnim = null;
+       it compresses to its two slim rows; the compression is one
+       synchronous swap — class flipped, final height read, scroll
+       position corrected once, all before the next paint — so the
+       band is never painted in an in-between state, the line being
+       read never moves, and no per-frame scroll writes fight the
+       reader's own scrolling. Thresholds carry hysteresis. */
+    var pinBody = null;
     function pinSyncTop() {
         var b = document.getElementById('scBubble');
         if (!b) return;
@@ -27236,18 +27417,10 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
         var h0 = (ctl ? ctl.offsetHeight : 0) + (row ? row.offsetHeight : 0);
         var s0 = pinBody.scrollTop;
         b.classList.toggle('cm-compact', on);
-        if (pinAnim) cancelAnimationFrame(pinAnim);
-        var t0 = null;
-        var step = function (ts) {
-            if (t0 === null) t0 = ts;
-            var h1 = (ctl ? ctl.offsetHeight : 0) + (row ? row.offsetHeight : 0);
-            var want = Math.max(0, s0 - (h0 - h1));
-            if (pinBody.scrollTop !== want) pinBody.scrollTop = want;
-            pinSyncTop();
-            if (ts - t0 < 260) { pinAnim = requestAnimationFrame(step); }
-            else { pinAnim = null; pinSyncTop(); }
-        };
-        pinAnim = requestAnimationFrame(step);
+        var h1 = (ctl ? ctl.offsetHeight : 0) + (row ? row.offsetHeight : 0);
+        var want = Math.max(0, s0 - (h0 - h1));
+        if (pinBody.scrollTop !== want) pinBody.scrollTop = want;
+        pinSyncTop();
     }
     function pinOnScroll() {
         if (!pinBody) return;
@@ -27256,13 +27429,8 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
         var st = pinBody.scrollTop;
         var on = st > 2;
         if (b.classList.contains('cm-pin-on') !== on) b.classList.toggle('cm-pin-on', on);
-        if (pinAnim) return;
         if (st > 110) pinSetCompact(true);
         else if (st < 50) pinSetCompact(false);
-    }
-    function pinCancel() {
-        if (pinAnim) { cancelAnimationFrame(pinAnim); pinAnim = null; }
-        pinSyncTop();
     }
     function pinAttach() {
         var b = document.getElementById('scBubble');
@@ -27272,13 +27440,11 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
         if (pinBody !== body) {
             pinBody = body;
             body.addEventListener('scroll', pinOnScroll, { passive: true });
-            body.addEventListener('wheel', pinCancel, { passive: true });
-            body.addEventListener('touchmove', pinCancel, { passive: true });
             if (window.ResizeObserver) {
                 new ResizeObserver(function () { pinSyncTop(); }).observe(b);
             }
         }
-        if (body.scrollTop === 0 && !pinAnim) {
+        if (body.scrollTop === 0) {
             b.classList.remove('cm-compact');
             b.classList.remove('cm-pin-on');
         }
