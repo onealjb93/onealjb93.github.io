@@ -25657,5 +25657,155 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 })();
 </script>
 
+<!-- TARGETS-TWO-ROWS (2026-12-02): readout as two left-aligned rows sharing one
+     left edge — row 1 = name (when present) + body facts; row 2 = the activity
+     phrase, unbreakable, with Edit at its right end (Edit moves to row 1's end
+     only when the phrase cannot share row 2 with it). Container radius to the
+     signature card radius (26px, the control deck's own). Presentation only:
+     every readout word byte-identical, roster/editor/mode logic untouched. -->
+<style id="targets-two-rows-css">
+#targetsBar .targets-inner { border-radius: 26px; }
+#targetsBar .tr-readout { position: relative; min-width: 0; }
+@media (max-width: 640px) { #targetsBar .tr-readout { flex: 1 0 100%; } }
+@media (min-width: 641px) { #targetsBar .tr-readout { flex: 0 1 auto; margin-left: auto; } }
+#targetsBar .tr-readout #tpNameLead { position: absolute; left: 0; top: 0; margin: 0; }
+#targetsBar .tr-readout.tr-lead-own #tpNameLead { position: static; display: block; }
+#targetsBar .tr-readout > .targets-basis { display: block; width: 100%; }
+#targetsBar .targets-basis.tr-split { margin: 0; flex: none; text-align: left; }
+#targetsBar .tr-a { display: block; padding-left: var(--tr-shift, 0px); }
+#targetsBar .tr-lead-own .tr-a { padding-left: 0; }
+#targetsBar .tr-edit-row1 .tr-a { padding-right: 4rem; }
+#targetsBar .tr-b { display: block; white-space: nowrap; padding-right: 4rem; }
+#targetsBar .tr-edit-row1 .tr-b { padding-right: 0; }
+#targetsBar .tr-b-full .tr-b { margin-right: -14px; }
+#targetsBar .tr-readout #targetsEdit { position: absolute; right: 0; bottom: 0; margin: 0; }
+#targetsBar .tr-readout.tr-edit-row1 #targetsEdit { bottom: auto; top: 0; }
+</style>
+<script id="targets-two-rows-js">
+(function () {
+  var bar = document.getElementById('targetsBar');
+  var basis = document.getElementById('targetsBasis');
+  if (!bar || !basis) return;
+  var wrap = null, aSpan = null, bSpan = null, sepSpan = null, split = false;
+
+  function lead() { return document.getElementById('tpNameLead'); }
+  function editBtn() { return document.getElementById('targetsEdit'); }
+
+  function ensureWrap() {
+    var ld = lead(), ed = editBtn();
+    if (!wrap) {
+      wrap = document.createElement('span');
+      wrap.className = 'tr-readout';
+      basis.parentNode.insertBefore(wrap, basis);
+      wrap.appendChild(basis);
+    }
+    if (ld && ld.parentNode !== wrap) wrap.insertBefore(ld, basis);
+    if (ed && ed.parentNode !== wrap) wrap.appendChild(ed);
+  }
+
+  function wrapDigits(span) {
+    var nodes = Array.prototype.slice.call(span.childNodes);
+    nodes.forEach(function (n) {
+      if (n.nodeType !== 3) return;
+      var t = n.nodeValue;
+      if (!/\d/.test(t)) return;
+      var frag = document.createDocumentFragment();
+      t.split(/(\d[\d,\.]*)/).forEach(function (part) {
+        if (!part) return;
+        if (/^\d/.test(part)) {
+          var s = document.createElement('span');
+          s.className = 'tb-num';
+          s.textContent = part;
+          frag.appendChild(s);
+        } else {
+          frag.appendChild(document.createTextNode(part));
+        }
+      });
+      span.replaceChild(frag, n);
+    });
+  }
+
+  function unsplit() {
+    if (!split) return;
+    var full = basis.textContent;
+    basis.textContent = full;
+    aSpan = bSpan = sepSpan = null;
+    basis.classList.remove('tr-split');
+    split = false;
+  }
+
+  var mctx = document.createElement('canvas').getContext('2d');
+  function fontOf(el) { var cs = getComputedStyle(el); return cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; }
+  function textW(text, font) { if (!text) return 0; mctx.font = font; return mctx.measureText(text).width; }
+
+  function layout() {
+    if (!wrap) return;
+    if (!split) {
+      wrap.classList.remove('tr-lead-own', 'tr-edit-row1', 'tr-b-full');
+      wrap.style.removeProperty('--tr-shift');
+      return;
+    }
+    var ld = lead(), ed = editBtn();
+    var inner = bar.querySelector('.targets-inner');
+    if (!inner) return;
+    var ics = getComputedStyle(inner);
+    var innerAvail = inner.clientWidth - (parseFloat(ics.paddingLeft) || 0) - (parseFloat(ics.paddingRight) || 0);
+    if (!innerAvail) return;
+    var bFont = fontOf(basis);
+    var tA = textW(aSpan.textContent, bFont), tB = textW(bSpan.textContent, bFont);
+    var tLead = (ld && !ld.hidden) ? textW(ld.textContent, fontOf(ld)) : 0;
+    var shift = tLead ? tLead + 5 : 0;
+    wrap.style.setProperty('--tr-shift', shift + 'px');
+    var reserve = (ed && ed.offsetWidth) ? ed.offsetWidth + 12 : 62;
+    var wrapW;
+    if (window.matchMedia('(max-width: 640px)').matches) {
+      wrapW = innerAvail;
+    } else {
+      wrapW = Math.min(Math.max(shift + tA, tB + 64) + 4, innerAvail);
+    }
+    wrap.classList.toggle('tr-lead-own', tLead > 0 && (shift + tA > wrapW));
+    wrap.classList.toggle('tr-edit-row1', tB > wrapW - reserve);
+    wrap.classList.toggle('tr-b-full', tB > wrapW);
+  }
+
+  function apply() {
+    ensureWrap();
+    var text = basis.textContent;
+    var m = text.match(/^(.*? · )((?:Sedentary|Lightly active|Moderately active|Very active|Extra active) — .*)$/);
+    if (!m) { unsplit(); layout(); return; }
+    var wantA = m[1].replace(/ · $/, ''), wantB = m[2];
+    if (split && aSpan && bSpan && aSpan.textContent === wantA && bSpan.textContent === wantB) { layout(); return; }
+    unsplit();
+    aSpan = document.createElement('span');
+    aSpan.className = 'tr-a';
+    aSpan.textContent = wantA;
+    sepSpan = document.createElement('span');
+    sepSpan.className = 'tr-sep';
+    sepSpan.textContent = ' · ';
+    sepSpan.style.fontSize = '0';
+    bSpan = document.createElement('span');
+    bSpan.className = 'tr-b';
+    bSpan.textContent = wantB;
+    basis.textContent = '';
+    basis.appendChild(aSpan);
+    basis.appendChild(sepSpan);
+    basis.appendChild(bSpan);
+    wrapDigits(aSpan);
+    wrapDigits(bSpan);
+    basis.classList.add('tr-split');
+    split = true;
+    layout();
+  }
+
+  function applySettled() { apply(); requestAnimationFrame(layout); }
+  new MutationObserver(applySettled).observe(basis, { childList: true, characterData: true, subtree: true });
+  new MutationObserver(applySettled).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  window.addEventListener('resize', layout);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+  applySettled();
+})();
+</script>
+<!-- /TARGETS-TWO-ROWS -->
+
 </body>
 </html>
