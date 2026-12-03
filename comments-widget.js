@@ -42,9 +42,6 @@
   var PROVIDERS = (script && script.getAttribute('data-providers')) || '';
   var styleDone = false;
 
-  var HELD_NOTICE = 'Your first post is held for a quick review — ' +
-    'it appears once approved.';
-
   // Google's official "G", copied byte-for-byte from Google's own
   // current button asset (developers.google.com's Sign in with
   // Google sample SVG): the same four paths, with the viewBox
@@ -85,9 +82,6 @@
       'font-size:.78rem;margin-left:.45rem;font-weight:400}' +
       '.jbo-comments .jc-body{white-space:pre-wrap;word-break:break-word;' +
       'font-size:.95rem;margin-top:.15rem}' +
-      '.jbo-comments .jc-held{opacity:.75}' +
-      '.jbo-comments .jc-heldtag{color:var(--link-color,#7db4e8);' +
-      'font-size:.78rem;margin-left:.45rem}' +
       '.jbo-comments .jc-note{color:var(--subtext-color,#9a958a);' +
       'font-size:.85rem;margin:.5rem 0}' +
       '.jbo-comments .jc-compose{margin-top:.8rem}' +
@@ -373,10 +367,6 @@
     }).then(function (res) {
       if (res.status === 201) {
         ta.value = '';
-        if (res.body.held) {
-          self.note.textContent = HELD_NOTICE;
-          self.note.hidden = false;
-        }
         self.loadComments();
       } else {
         self.note.textContent = res.body.error ||
@@ -394,7 +384,7 @@
     this.list.textContent = '';
     var self = this;
     comments.forEach(function (c) {
-      var li = el('li', 'jc-item' + (c.held ? ' jc-held' : ''));
+      var li = el('li', 'jc-item');
       if (c.avatar) {
         var img = document.createElement('img');
         img.src = c.avatar;
@@ -405,7 +395,6 @@
       var head = el('div');
       head.appendChild(el('span', 'jc-name', c.name));
       head.appendChild(el('span', 'jc-when', when(c.created_at)));
-      if (c.held) head.appendChild(el('span', 'jc-heldtag', 'Held for review'));
       main.appendChild(head);
       main.appendChild(el('div', 'jc-body', c.body));
       li.appendChild(main);
