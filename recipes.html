@@ -8249,9 +8249,9 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 <div class="recipe-content" id="cacioGritsRecipe">
                     <span class="recipe-meta">Servings: 4</span>
                     <div class="recipe-topcluster"><button type="button" class="topcluster-toggle" aria-expanded="true" aria-controls="cacioGritsRecipe-benefits"><span>Health Benefits</span><span class="topcluster-chevron" aria-hidden="true">▶</span></button><div class="topcluster-body" id="cacioGritsRecipe-benefits"><p class="honest-cost-head"><strong>Why it’s healthy</strong></p>
-                    <p>What's genuinely here: a lot of protein and calcium — 43 g of protein and nearly a day's calcium in a serving — from the milk and Parmigiano-Reggiano, over coarse heirloom grits cooked from scratch. It's real food, made from ingredients you can name, with nothing hidden in it. The black pepper isn't decoration either; at a full tablespoon, it's a working ingredient, not a garnish.</p>
+                    <p>What's genuinely here: a lot of protein and calcium — 28.8 g of protein and over half a day's calcium in a serving — from the milk and Parmigiano-Reggiano, over coarse heirloom grits cooked from scratch. It's real food, made from ingredients you can name, with nothing hidden in it. The black pepper isn't decoration either; at a full tablespoon, it's a working ingredient, not a garnish.</p>
                     <div class="honest-cost"><p class="honest-cost-head"><strong>The honest cost</strong></p>
-                    <p>The dairy, at full strength: 38 g of saturated fat in a serving — nearly two days' limit — in 963 calories, which is 48% of a 2,000-calorie day spent before you account for the day's fiber and produce. Grass-fed dairy shrinks the cost a little: milk, butter and cheese from grass-fed cows carry more omega-3s and conjugated linoleic acid (CLA) and more of the fat-soluble vitamins A, E and K2 than conventional dairy. Better built — still an occasion bowl, in an occasion portion.</p></div>
+                    <p>The dairy, at full strength: 21 g of saturated fat in a serving — just over a day's limit — in 714 calories, which is 36% of a 2,000-calorie day spent before you account for the day's fiber and produce. Grass-fed dairy shrinks the cost a little: milk, butter and cheese from grass-fed cows carry more omega-3s and conjugated linoleic acid (CLA) and more of the fat-soluble vitamins A, E and K2 than conventional dairy. Better built — still an occasion bowl, in an occasion portion.</p></div>
                     <p class="honest-cost-head"><strong>Keep it healthy — and make it healthier</strong></p>
                     <ul class="recipe-list">
                         <li><strong>Serve it as the side it is.</strong> Four servings of something this rich work best shared at the table next to a lean main — a scoop, not a bowlful, delivers everything the dish promises.</li>
@@ -11488,7 +11488,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
     function resolveFrame(frame) {
         if (frame === 'meal' || frame === 'day') return frame;
         if (frame === 'cook') return frameStored || 'meal';
-        if (frame === 'combiner') return frameStored || 'day';
+        if (frame === 'combiner') return frameStored || 'meal';
         return 'day';
     }
     function frameTargets(frame) {
@@ -12909,6 +12909,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         var mm = {};
         dishes.forEach(function (d) { mm[d.id] = d.mult; });
         var desc = selectionDescriptionHTML(allIds, dishes, totals);
+        if (!box && !prev) return;
         var h = window.__jboCookScorecard ? window.__jboCookScorecard(vIds, 'combiner', totals, mm, desc, true) : desc;
         if (box) { if (window.__jboScbSetCombiner) window.__jboScbSetCombiner(box, h); else box.innerHTML = h; }
         if (prev) {
@@ -12976,7 +12977,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         function srvHTML(id, name, m) {
             var txt = m === 1 ? '1 serving' : esc(fmtServQty(m)) + ' servings';
             if (!live) return '<span class="bd-leg-srv">' + txt + '</span>';
-            return '<span class="serv-stepper" data-recipe="' + id + '" role="group" aria-label="Servings of ' + esc(name) + '">' +
+            return '<span class="serv-stepper" data-recipe="' + id + '" role="group" aria-label="Servings of ' + esc(name) + '"><span class="sc-ctl-label" aria-hidden="true">Servings</span>' +
                 '<button type="button" class="serv-step" data-d="-1" aria-label="One fewer serving">\u2212</button>' +
                 '<button type="button" class="serv-mult" title="Tap to reset to 1 serving" aria-label="Servings: ' + fmtServQty(m) + '. Tap to reset to 1 serving">' + txt + '</button>' +
                 '<button type="button" class="serv-step" data-d="1" aria-label="One more serving">+</button></span>';
@@ -13001,8 +13002,21 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         }
         h += '</div></div>';
         h += '<div class="sc-card">';
-        var tier = vv.score >= 4 ? 'good' : vv.score === 3 ? 'mid' : 'bad';
-        h += '<div class="sc-verdict ' + tier + '"><div class="sc-score">' + (vv.points / 100).toFixed(2) + '</div><div class="sc-vlabel">' + esc(vv.label) + '</div></div>';
+        /* The headline is the stored grade, never this surface's own
+           recomputation: one computation, stored once on the record,
+           rendered identically by every surface (Johnny, 2026-12-03).
+           The points verdict below survives only as body content
+           (gauges, flags, tiles) and as a fallback if the headline
+           layer is somehow absent. */
+        var sh = window.__jboStoredHeadline ? window.__jboStoredHeadline(ids, multMap) : null;
+        if (sh && !sh.scored) {
+            h += '<div class="sc-verdict cm-unscored"><div class="sc-score">Not scored</div><div class="sc-vlabel">' + (ids.length === 1 ? 'Not enough verified data to grade this dish' : 'Not enough verified data to grade every dish') + '</div></div>';
+        } else if (sh) {
+            h += '<div class="sc-verdict ' + sh.tier + '"><div class="sc-score">' + sh.text + '</div><div class="sc-vlabel">' + esc(sh.label) + '</div></div>';
+        } else {
+            var tier = vv.score >= 4 ? 'good' : vv.score === 3 ? 'mid' : 'bad';
+            h += '<div class="sc-verdict ' + tier + '"><div class="sc-score">' + (vv.points / 100).toFixed(2) + '</div><div class="sc-vlabel">' + esc(vv.label) + '</div></div>';
+        }
         if (vv.causes && vv.causes.length) {
             h += '<div class="sc-flags">';
             vv.causes.forEach(function (c) {
@@ -14190,39 +14204,14 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
     <div id="combinerScrim" class="glass-scrim" hidden></div>
     
     <div id="combinerBar" role="group" aria-label="Combined nutrition totals">
-        <div id="combinerBarPanel">
-            <div class="combiner-panel-head"><span>Combined nutrition</span><button type="button" id="combinerBarClose" aria-label="Close the scorecard">&times; Close</button></div>
-            <div class="combiner-profile-row"><span class="profile-day" data-profile-day></span><button type="button" class="profile-chip" data-profile-edit>Edit</button></div>
-            <div class="frame-toggle-row"><div class="frame-toggle" role="tablist" aria-label="Judge the verdict as a meal or as a full day" data-frame-toggle="combiner"><button type="button" role="tab" data-frame-value="meal" aria-selected="false">Meal</button><button type="button" role="tab" data-frame-value="day" aria-selected="false">Full day</button></div></div>
-            <div id="combinerScorecard"></div>
-            <div class="combiner-dishes" id="combinerBarDishes"></div>
-            <p class="combiner-bar-empty" id="combinerBarEmpty" hidden>No dishes yet — add one below and the comparison builds itself here.</p>
-            <div class="combiner-picker" id="combinerBarPicker">
-                <button type="button" class="combiner-picker-toggle" id="combinerPickerToggle" aria-expanded="false" aria-controls="combinerPickerBody">+ Add a dish</button>
-                <div id="combinerPickerBody" hidden>
-                    <input type="search" class="combiner-picker-search" id="combinerPickerSearch" placeholder="Search dishes…" aria-label="Search dishes to add">
-                    <div class="combiner-picker-list" id="combinerPickerList" aria-label="Add recipes to the comparison"></div>
-                </div>
-            </div>
-        </div>
         <div id="combinerBarRow">
-            <button type="button" id="combinerBarJump" aria-expanded="false" aria-controls="combinerBarPanel"><span id="combinerBarText"></span> <span class="combiner-bar-chevron" aria-hidden="true">&#8964;</span></button>
+            <span id="combinerBarText"></span>
             <button type="button" id="combinerBarClear" aria-label="Clear the selected recipes">&times;</button>
-        </div>
-        <div id="combinerBarMeta">
-            <button type="button" id="combinerBarDetails" aria-expanded="false" aria-controls="combinerBarPanel">Details <span class="sc-prev" id="verdictPreview"></span> <span class="combiner-details-chevron" aria-hidden="true">&#8964;</span></button>
         </div>
     </div>
     
     <span id="nutriPillAnchor" hidden></span>
-    <button type="button" id="nutriPill" class="glass-bubble" hidden aria-haspopup="dialog" aria-controls="nutriPop"><span id="nutriPillText"></span></button>
-    <div id="nutriPop" class="glass-scrim" hidden>
-        <div class="nutri-bubble glass-bubble" role="dialog" aria-modal="true" aria-label="Combined nutrition">
-            <div class="nutri-bubble-head"><span>🥗 Combined Nutrition</span><button type="button" id="nutriPopClose" aria-label="Close the nutrition calculator">&times;</button></div>
-            <div class="nutri-bubble-body" id="nutriPopBody"></div>
-            <div class="nutri-bubble-foot"><button type="button" id="nutriPopBack">Back to recipes</button></div>
-        </div>
-    </div>
+    <button type="button" id="nutriPill" class="glass-bubble" hidden aria-haspopup="dialog" aria-controls="scComboBubble"><span id="nutriPillText"></span></button>
     <div id="cookView" class="glass-scrim" role="dialog" aria-modal="true" aria-label="Cook mode">
         <div class="cook-view-head">
             <div class="cook-head-main">
@@ -14244,7 +14233,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         </div>
         <div id="cookRecipes" data-grab-scroll></div>
         <div id="cookScorePanel" class="glass-bubble" hidden>
-            <div class="cook-score-panel-head"><span>Combined nutrition</span><button type="button" id="cookScoreClose" aria-label="Close scorecard">&times;</button></div>
+            <div class="cook-score-panel-head"><span id="cookScoreTitle">Combined nutrition</span><button type="button" id="cookScoreClose" aria-label="Close scorecard">&times;</button></div>
             <div class="combiner-profile-row"><span class="profile-day" data-profile-day></span><button type="button" class="profile-chip" data-profile-edit>Edit</button></div>
             <div class="frame-toggle-row"><div class="frame-toggle" role="tablist" aria-label="Judge the verdict as a meal or as a full day" data-frame-toggle="cook"><button type="button" role="tab" data-frame-value="meal" aria-selected="false">Meal</button><button type="button" role="tab" data-frame-value="day" aria-selected="false">Full day</button></div></div>
             <div class="cook-score-panel-body" id="cookScoreBody"></div>
@@ -14989,6 +14978,10 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         
         function renderCookScore() {
             if (!cookScoreBody) return;
+            /* one dish is a scorecard, several are combined nutrition
+               — the title says which, like every other surface */
+            var titleEl = document.getElementById('cookScoreTitle');
+            if (titleEl) titleEl.textContent = selected.length === 1 ? 'Nutrition Scorecard' : 'Combined nutrition';
             var scbDesc = window.__jboDescriptionFor ? window.__jboDescriptionFor(selected) : '';
             var scbCookHtml = window.__jboCookScorecard ? window.__jboCookScorecard(selected, 'cook', null, null, scbDesc, true) : '';
             if (window.__jboScbSetCook) window.__jboScbSetCook(cookScoreBody, scbCookHtml); else cookScoreBody.innerHTML = scbCookHtml;
@@ -16419,24 +16412,32 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             if (!el) return;
             
             var pv = document.getElementById('cookScorePreview');
-            var setPreview = function (v) {
+            var setPreview = function (v, sh) {
                 if (!pv) return;
-                var pvTxt = v ? (v.points / 100).toFixed(2) : '';
+                /* the chip carries the stored headline, like every
+                   other surface; an unscored set carries no number */
+                var pvTxt, pvCls;
+                if (sh) { pvTxt = sh.scored ? sh.text : ''; pvCls = sh.scored ? ' ' + sh.tier : ''; }
+                else { pvTxt = v ? (v.points / 100).toFixed(2) : ''; pvCls = v ? ' ' + (v.score >= 4 ? 'good' : v.score === 3 ? 'mid' : 'bad') : ''; }
                 if (window.__jboScbPill) window.__jboScbPill(pv, pvTxt); else pv.textContent = pvTxt;
-                pv.className = 'sc-prev' + (v ? ' ' + (v.score >= 4 ? 'good' : v.score === 3 ? 'mid' : 'bad') : '');
+                pv.className = 'sc-prev' + pvCls;
             };
-            if (!ids || !ids.length || !window.__jboCombo) { el.innerHTML = ''; setPreview(null); return; }
+            if (!ids || !ids.length || !window.__jboCombo) { el.innerHTML = ''; setPreview(null, null); return; }
             var r = window.__jboCombo(ids);
             
             var scToggle = document.getElementById('cookScoreToggle');
-            if (!r || !r.count) { el.innerHTML = ''; setPreview(null); if (scToggle) scToggle.hidden = true; return; }
+            if (!r || !r.count) { el.innerHTML = ''; setPreview(null, null); if (scToggle) scToggle.hidden = true; return; }
             if (scToggle) scToggle.hidden = false;
             var v = window.__jboVerdictFor ? window.__jboVerdictFor(ids, null, 'cook') : null;
+            var sh = window.__jboStoredHeadline ? window.__jboStoredHeadline(ids, null) : null;
             var basis = r.allOne
                 ? '1 serving each'
                 : fmtCookServ(r.servings) + ' serving' + (r.servings === 1 ? '' : 's') + ' total';
-            el.innerHTML = '<span class="cook-score-basis">' + basis + '</span> <span aria-hidden="true">\u00b7</span> ' + (v ? '<span class="cook-score-label">' + v.label + (v.frameName === 'meal' ? ' \u00b7 as a meal' : '') + '</span> ' : '') + '<span class="cook-score-nums">\u00b7 ' + r.kcal.toLocaleString('en-US') + ' kcal \u00b7 '  + r.protein + ' g protein</span>';
-            setPreview(v);
+            var labelHTML;
+            if (sh) labelHTML = '<span class="cook-score-label">' + (sh.scored ? sh.label : 'Not scored') + (v && v.frameName === 'meal' ? ' \u00b7 as a meal' : '') + '</span> ';
+            else labelHTML = v ? '<span class="cook-score-label">' + v.label + (v.frameName === 'meal' ? ' \u00b7 as a meal' : '') + '</span> ' : '';
+            el.innerHTML = '<span class="cook-score-basis">' + basis + '</span> <span aria-hidden="true">\u00b7</span> ' + labelHTML + '<span class="cook-score-nums">\u00b7 ' + r.kcal.toLocaleString('en-US') + ' kcal \u00b7 '  + r.protein + ' g protein</span>';
+            setPreview(v, sh);
         };
         window.__jboCookRefresh = function () {
             var view = document.getElementById('cookView');
@@ -17181,32 +17182,19 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
     // appears while at least one recipe is selected for cook mode and
     // carries the selection's combined calories from the page's own
     // totals hook (__jboCombo -- the same numbers the cook scorecard
-    // and the combiner render), so the label can never disagree with
-    // the calculator it opens. Tapping it MOVES the calculator card
-    // (#nutritionToolCard) into a glass bubble and closing returns the
-    // card to its anchor in the page: exactly one copy of the
-    // calculator exists, so its state can never diverge. While the
-    // cook view is open the pill rides inside the view (the bubble
-    // still opens above it); closing the bubble then returns to the
-    // cook view untouched.
+    // and the combiner render), so the pill can never disagree with
+    // the scorecard it opens. Tapping it opens the one combined
+    // scorecard bubble (the scCombo layer owns the click); the pill's
+    // label is written by the headline layer alone — this script only
+    // decides whether the pill shows and where it rides. The pill
+    // never rides inside the cook view: the view's own head toggle is
+    // its one scorecard door.
     (function () {
         'use strict';
         var pill = document.getElementById('nutriPill');
-        var pillText = document.getElementById('nutriPillText');
         var pillAnchor = document.getElementById('nutriPillAnchor');
-        var pop = document.getElementById('nutriPop');
-        var popBody = document.getElementById('nutriPopBody');
-        var popClose = document.getElementById('nutriPopClose');
-        var popBack = document.getElementById('nutriPopBack');
-        var card = document.getElementById('nutritionToolCard');
-        var cardAnchor = document.getElementById('nutritionCalcAnchor');
         var cookView = document.getElementById('cookView');
-        if (!pill || !pop || !popBody || !card || !cardAnchor) return;
-
-        var popOpen = false;
-        var scrollLocked = false;
-        var savedScrollY = 0;
-        var savedOverflow = '';
+        if (!pill) return;
 
         function cookIds() { return window.__jboCookIds ? window.__jboCookIds() : []; }
 
@@ -17215,9 +17203,6 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             if (!ids.length || !window.__jboCombo) { pill.hidden = true; return; }
             var r = window.__jboCombo(ids);
             if (!r) { pill.hidden = true; return; }
-            
-            var pillLabel = 'Nutrition \u00b7 ' + ids.length + ' recipe' + (ids.length === 1 ? '' : 's');
-            if (pillText.textContent !== pillLabel) pillText.textContent = pillLabel;
             pill.hidden = false;
             syncPillLift();
         }
@@ -17264,13 +17249,9 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             return document.getElementById(trayMq.matches ? 'cookPinBar' : 'cookBar');
         }
         function placePill() {
-            if (!cookView || !pillAnchor) return;
-            if (cookView.classList.contains('open')) {
-                if (pill.parentNode !== cookView) cookView.appendChild(pill);
-            } else {
-                var home = pillHome();
-                if (home && pill.parentNode !== home) home.appendChild(pill);
-            }
+            if (!pillAnchor) return;
+            var home = pillHome();
+            if (home && pill.parentNode !== home) home.appendChild(pill);
             syncPillLift();
         }
         if (trayMq.addEventListener) trayMq.addEventListener('change', placePill);
@@ -17278,49 +17259,6 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (cookView && window.MutationObserver) {
             new MutationObserver(placePill).observe(cookView, { attributes: true, attributeFilter: ['class'] });
         }
-
-        function openPop() {
-            if (popOpen) return;
-            popOpen = true;
-            
-            if (!card.classList.contains('active')) {
-                card.classList.add('active');
-                var arrow = document.getElementById('nutritionToolArrow');
-                if (arrow) arrow.textContent = '\u25bc';
-            }
-            popBody.appendChild(card);
-            popBody.scrollTop = 0;
-            pop.hidden = false;
-            var fromCook = !!(cookView && cookView.classList.contains('open'));
-            if (!fromCook) {
-                savedScrollY = window.scrollY || 0;
-                savedOverflow = document.body.style.overflow;
-                document.body.style.overflow = 'hidden';
-                scrollLocked = true;
-            }
-            if (popClose) popClose.focus();
-        }
-
-        function closePop() {
-            if (!popOpen) return;
-            popOpen = false;
-            cardAnchor.parentNode.insertBefore(card, cardAnchor.nextSibling);
-            pop.hidden = true;
-            if (scrollLocked) {
-                scrollLocked = false;
-                document.body.style.overflow = savedOverflow;
-                window.scrollTo(0, savedScrollY);
-            }
-            if (!pill.hidden) pill.focus();
-        }
-
-        pill.addEventListener('click', openPop);
-        if (popClose) popClose.addEventListener('click', closePop);
-        if (popBack) popBack.addEventListener('click', closePop);
-        pop.addEventListener('click', function (e) { if (e.target === pop) closePop(); });
-        document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && popOpen) { e.stopPropagation(); closePop(); }
-        });
 
         refreshPill();
         placePill();
@@ -22471,9 +22409,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (badge) name = name.replace(badge.textContent, '');
         return name.replace(/\s+/g, ' ').trim() || 'this recipe';
     }
-    /* The grade exactly as the scorecard prints it: points/100 with
-       two decimals, its verdict tier, and the fill proportion. */
+    /* The grade exactly as the scorecard prints it: the stored
+       headline's one-decimal score, its verdict tier, and the fill
+       proportion. An unscored scorecard still earns its door — the
+       stored state is "Not scored", never an invented number. */
     function gradeOf(html) {
+        if (/sc-verdict cm-unscored/.test(html || '')) return { tier: 'unscored', text: '', pct: 0, unscored: true };
         var m = /sc-verdict (good|mid|bad)"><div class="sc-score">([^<]+)</.exec(html || '');
         if (!m) return null;
         var pct = Math.round(parseFloat(m[2]) * 100);
@@ -22506,7 +22447,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         b.setAttribute('aria-haspopup', 'dialog');
         b.setAttribute('aria-expanded', 'false');
         b.setAttribute('aria-controls', 'scBubble');
-        b.setAttribute('aria-label', 'Nutrition Scorecard for ' + name + ' — grade ' + grade.text);
+        b.setAttribute('aria-label', 'Nutrition Scorecard for ' + name + (grade.unscored ? ' — not scored' : ' — grade ' + grade.text));
         b.innerHTML = '<span class="sc-grade-num">' + grade.text + '</span>' +
             '<span class="sc-grade-track"><span class="sc-grade-fill" style="width:' + grade.pct + '%"></span></span>';
         return b;
@@ -22990,13 +22931,36 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
        lands after the pointerdown that closes the bubble, so the
        return is re-asserted on a short timer — only when nothing
        else has taken focus in the meantime. */
-    function focusBack(el) {
-        if (!el || !document.contains(el)) return;
-        try { el.focus({ preventScroll: true }); } catch (e) {}
+    /* The invoking element is not always itself focusable: the
+       hidden .sc-grade span carries the tap, so resolve to the
+       nearest visible focusable ancestor — the score row the visitor
+       actually pressed — and if the anchor has left the document,
+       find that dish's live score row instead. */
+    function focusTarget(el, id) {
+        var n = el;
+        while (n && n !== document.body) {
+            var focusable = n.tagName === 'BUTTON' || n.tagName === 'A' || n.tagName === 'INPUT' ||
+                (n.hasAttribute && n.hasAttribute('tabindex'));
+            if (focusable && n.getClientRects && n.getClientRects().length) return n;
+            n = n.parentElement;
+        }
+        if (id) {
+            var c = document.getElementById(id);
+            var w = c && c.closest ? c.closest('.recipe-wrapper') : null;
+            var row = w && w.querySelector('.cm-score-row');
+            if (row && document.contains(row)) return row;
+        }
+        return el;
+    }
+    function focusBack(el, id) {
+        if (!el) return;
+        var target = focusTarget(el, id);
+        if (!target || !document.contains(target)) return;
+        try { target.focus({ preventScroll: true }); } catch (e) {}
         setTimeout(function () {
             var a = document.activeElement;
             if (a && a !== document.body && a !== document.documentElement) return;
-            try { el.focus({ preventScroll: true }); } catch (e) {}
+            try { target.focus({ preventScroll: true }); } catch (e) {}
         }, 60);
     }
     function close() {
@@ -23005,9 +22969,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (scrim) scrim.hidden = true;
         unlockPage('sc');
         if (anchorId) setExpanded(anchorId, false);
-        var back = anchor;
+        var back = anchor, backId = anchorId;
         anchor = null; anchorId = null;
-        focusBack(back);
+        focusBack(back, backId);
     }
 
     /* ---------- events ---------- */
@@ -23325,7 +23289,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         bubble.hidden = true;
         bubble.innerHTML = '<div class="sc-bubble-head"><span>Nutrition Scorecard</span><button type="button" class="cm-targets-chip" data-profile-edit><span class="cm-chip-name">Standard</span><span class="cm-chip-kcal"></span></button><button type="button" class="sc-exit" aria-label="Close scorecard">✕</button></div><div class="sc-bubble-body">' +
             '<div class="sc-controls"><div class="sc-dish-row" role="group" aria-label="Dishes in this scorecard"></div>' +
-            FRAME_TOGGLE_HTML + TARGETS_TOGGLE_HTML +
+            FRAME_TOGGLE_HTML +
             '</div>' +
             '<div class="sc-render"></div></div>';
         document.body.appendChild(bubble);
@@ -23379,10 +23343,10 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         });
         /* the frame toggle shows the shared frame from the first
            open (the page re-syncs every group on each flip; until
-           the first flip, mirror its stored value — the combined
-           surface's own default is the full day) */
-        var fv = 'day';
-        try { fv = localStorage.getItem('jbo-verdict-frame-v1') || 'day'; } catch (e) {}
+           the first flip, mirror its stored value — every surface
+           defaults to the meal frame, like the cook view) */
+        var fv = 'meal';
+        try { fv = localStorage.getItem('jbo-verdict-frame-v1') || 'meal'; } catch (e) {}
         Array.prototype.forEach.call(bubble.querySelectorAll('[data-frame-toggle] button'), function (b) {
             var on = b.getAttribute('data-frame-value') === fv;
             b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -27229,11 +27193,55 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
    ================================================================ */
 (function () {
     'use strict';
-    var CM = {"misoRecipe":{"w":0.6,"d":0.684,"b":0.628,"standout":true},"yamitsukiRecipe":{"w":0.23,"d":0.795,"b":0.418,"standout":false},"poivreRecipe":{"w":0.564,"d":0.296,"b":0.475,"standout":false},"peruvianRecipe":{"w":0.585,"d":0.485,"b":0.552,"standout":true},"leeksRecipe":{"w":0.392,"d":0.421,"b":0.402,"standout":false},"arugulaRecipe":{"w":0.246,"d":0.564,"b":0.352,"standout":false},"soupRecipe":{"w":0.659,"d":0.552,"b":0.623,"standout":true},"carbonaraRecipe":{"w":0.572,"d":0.411,"b":0.518,"standout":false},"porkRecipe":{"w":0.553,"d":0.321,"b":0.476,"standout":false},"beanSoupRecipe":{"w":0.553,"d":0.779,"b":0.628,"standout":true},"iceCreamRecipe":{"w":0.167,"d":0.282,"b":0.205,"standout":false},"summerRollsRecipe":{"w":0.388,"d":0.807,"b":0.528,"standout":true},"bakedPotatoRecipe":{"w":0.394,"d":0.434,"b":0.407,"standout":false},"salmonRecipe":{"w":0.726,"d":0.492,"b":0.648,"standout":true},"gratinRecipe":{"w":0.352,"d":0.457,"b":0.387,"standout":false},"pineappleRibsRecipe":{"w":0.417,"d":0.283,"b":0.372,"standout":false},"cookiesRecipe":{"w":0.03,"d":0.307,"b":0.122,"standout":false},"pimentoCheeseRecipe":{"w":0.39,"d":0.285,"b":0.355,"standout":false},"deviledEggsRecipe":{"w":0.293,"d":0.46,"b":0.349,"standout":false},"shortRibsBraisedRecipe":{"w":0.629,"d":0.301,"b":0.52,"standout":false},"crabCakeRecipe":{"w":0.596,"d":0.434,"b":0.542,"standout":false},"roastedRootVegRecipe":{"w":0.429,"d":0.779,"b":0.546,"standout":false},"beetMousseRecipe":{"w":0.055,"d":0.473,"b":0.194,"standout":false},"pickledBeetsRecipe":{"w":0.048,"d":0.646,"b":0.247,"standout":false},"porkBellyRecipe":{"w":0.53,"d":0.193,"b":0.418,"standout":false},"pineappleJamRecipe":{"w":0.073,"d":0.567,"b":0.238,"standout":false},"porkShankRecipe":{"w":0.771,"d":0.477,"b":0.673,"standout":false},"panReductionSauceRecipe":{"unscored":true,"standout":false},"porkCutletsRecipe":{"w":0.664,"d":0.455,"b":0.594,"standout":true},"mushroomRisottoRecipe":{"w":0.355,"d":0.477,"b":0.396,"standout":false},"mushroomCabernetSauceRecipe":{"w":0.018,"d":0.351,"b":0.129,"standout":false},"flatbreadDoughRecipe":{"w":0.12,"d":0.443,"b":0.228,"standout":false},"ribEyeSteaksRecipe":{"w":0.662,"d":0.287,"b":0.537,"standout":false},"tboneSteakDustRecipe":{"w":0.058,"d":0.747,"b":0.288,"standout":false},"killaPanSauceRecipe":{"w":0.0,"d":0.111,"b":0.037,"standout":false},"blueCheeseWalnutButterRecipe":{"unscored":true,"standout":false},"skirtSteakRecipe":{"w":0.527,"d":0.308,"b":0.454,"standout":false},"countrySlawRecipe":{"w":0.198,"d":0.399,"b":0.265,"standout":false},"bloodyMaryRecipe":{"w":0.0,"d":0.446,"b":0.149,"standout":false},"ginFizzRecipe":{"w":0.0,"d":0.382,"b":0.127,"standout":false},"martiniRecipe":{"w":0.0,"d":0.268,"b":0.089,"standout":false},"tomatoPieRecipe":{"w":0.29,"d":0.473,"b":0.351,"standout":false},"pieCrustRecipe":{"w":0.057,"d":0.204,"b":0.106,"standout":false},"collardGreensRecipe":{"w":0.485,"d":0.81,"b":0.593,"standout":true},"jalapenoPeachChickenRecipe":{"w":0.416,"d":0.317,"b":0.383,"standout":false},"jalapenoPeachGlazeRecipe":{"w":0.02,"d":0.46,"b":0.167,"standout":false},"sataySauceRecipe":{"w":0.14,"d":0.452,"b":0.244,"standout":false},"chimichurriRecipe":{"w":0.118,"d":0.347,"b":0.194,"standout":false},"rosemaryBasteRecipe":{"w":0.112,"d":0.212,"b":0.145,"standout":false},"bearnaiseButterRecipe":{"w":0.037,"d":0.133,"b":0.069,"standout":false},"edamameRecipe":{"w":0.284,"d":0.875,"b":0.481,"standout":false},"bokChoyRecipe":{"w":0.171,"d":0.326,"b":0.223,"standout":false},"gingerSoySauceRecipe":{"w":0.051,"d":0.141,"b":0.081,"standout":false},"grilledCornHuskRecipe":{"w":0.123,"d":0.487,"b":0.244,"standout":false},"anchoLimeButterRecipe":{"w":0.029,"d":0.115,"b":0.058,"standout":false},"peanutChileShrimpRecipe":{"w":0.49,"d":0.355,"b":0.445,"standout":false},"peanutChileCrispRecipe":{"w":0.143,"d":0.603,"b":0.296,"standout":false},"steakAuPoivreRecipe":{"w":0.61,"d":0.498,"b":0.573,"standout":false},"primeRibRecipe":{"w":0.618,"d":0.283,"b":0.506,"standout":false},"rackOfLambRecipe":{"w":0.582,"d":0.419,"b":0.528,"standout":false},"parmesanPopcornRecipe":{"w":0.145,"d":0.53,"b":0.273,"standout":false},"oystersRockabillyRecipe":{"w":0.588,"d":0.533,"b":0.57,"standout":false},"mushroomsAsparagusCreamRecipe":{"w":0.304,"d":0.628,"b":0.412,"standout":false},"mashedPotatoesHerbRecipe":{"w":0.398,"d":0.325,"b":0.374,"standout":false},"onionRingsRecipe":{"w":0.159,"d":0.391,"b":0.236,"standout":false},"macaroniGratinRecipe":{"w":0.531,"d":0.295,"b":0.452,"standout":false},"roastChickenGarlicRecipe":{"w":0.553,"d":0.321,"b":0.476,"standout":false},"shortRibsSimpleRecipe":{"w":0.597,"d":0.281,"b":0.492,"standout":false},"chocChipCookiesMilkRecipe":{"w":0.0,"d":0.196,"b":0.065,"standout":false},"painKillerRecipe":{"w":0.0,"d":0.213,"b":0.071,"standout":false},"lemonGingerMojitoRecipe":{"w":0.0,"d":0.297,"b":0.099,"standout":false},"m80SauceRecipe":{"w":0.002,"d":0.377,"b":0.127,"standout":false},"lemonAioliRecipe":{"w":0.123,"d":0.202,"b":0.149,"standout":false},"sherryMushroomSoupRecipe":{"w":0.14,"d":0.368,"b":0.216,"standout":false},"porkTenderloinBrothRecipe":{"w":0.579,"d":0.315,"b":0.491,"standout":false},"shiitakeBrothRecipe":{"w":0.106,"d":0.748,"b":0.32,"standout":false},"roastedGarlicBlueCheeseRecipe":{"unscored":true,"standout":false},"bistroSaladRecipe":{"w":0.37,"d":0.47,"b":0.403,"standout":false},"asparagusFredoRecipe":{"w":0.252,"d":0.398,"b":0.301,"standout":false},"meltingPotatoesRecipe":{"w":0.32,"d":0.517,"b":0.386,"standout":false},"chocolateMousseRecipe":{"w":0.184,"d":0.301,"b":0.223,"standout":false},"oliveOilCakeRecipe":{"w":0.102,"d":0.381,"b":0.195,"standout":false},"scallopsSweetSavoryRecipe":{"w":0.222,"d":0.475,"b":0.306,"standout":false},"tortillasRecipe":{"w":0.096,"d":0.772,"b":0.321,"standout":false},"cevicheRecipe":{"w":0.624,"d":0.717,"b":0.655,"standout":true},"chiliHotSauceRecipe":{"w":0.0,"d":0.759,"b":0.253,"standout":false},"sardinesAnchoviesRecipe":{"w":0.428,"d":0.532,"b":0.463,"standout":false},"lemonThymeOilRecipe":{"w":0.103,"d":0.185,"b":0.13,"standout":false},"blueberryBbqChickenRecipe":{"w":0.39,"d":0.293,"b":0.358,"standout":false},"blueQSauceRecipe":{"w":0.0,"d":0.329,"b":0.11,"standout":false},"cornChickenDrippingsRecipe":{"w":0.587,"d":0.375,"b":0.516,"standout":false},"cucumberCrabDipRecipe":{"w":0.489,"d":0.296,"b":0.425,"standout":false},"gingerRiceRecipe":{"w":0.38,"d":0.287,"b":0.349,"standout":false},"okraHashRecipe":{"w":0.312,"d":0.662,"b":0.429,"standout":false},"cornBreadRecipe":{"w":0.12,"d":0.23,"b":0.157,"standout":false},"cacioGritsRecipe":{"w":0.618,"d":0.307,"b":0.514,"standout":false},"potatoCreamRecipe":{"w":0.326,"d":0.5,"b":0.384,"standout":false},"hawaiianGrilledCheeseRecipe":{"w":0.566,"d":0.346,"b":0.493,"standout":false},"cornChowderRecipe":{"w":0.198,"d":0.366,"b":0.254,"standout":false},"jalapenoCaramelChickenRecipe":{"w":0.418,"d":0.376,"b":0.404,"standout":false},"oatmealRecipe":{"w":0.312,"d":0.655,"b":0.426,"standout":false},"gnocchiRecipe":{"w":0.282,"d":0.525,"b":0.363,"standout":false},"cajunBeanSoupRecipe":{"w":0.346,"d":0.794,"b":0.495,"standout":false},"stuffingRecipe":{"w":0.214,"d":0.25,"b":0.226,"standout":false}};
+    var CM = {"misoRecipe":{"w":0.6,"d":0.691,"b":0.63,"standout":true},"yamitsukiRecipe":{"w":0.23,"d":0.804,"b":0.421,"standout":false},"poivreRecipe":{"w":0.564,"d":0.315,"b":0.481,"standout":false},"peruvianRecipe":{"w":0.585,"d":0.494,"b":0.555,"standout":true},"leeksRecipe":{"w":0.392,"d":0.387,"b":0.39,"standout":false},"arugulaRecipe":{"w":0.246,"d":0.593,"b":0.362,"standout":false},"soupRecipe":{"w":0.659,"d":0.545,"b":0.621,"standout":true},"carbonaraRecipe":{"w":0.572,"d":0.366,"b":0.503,"standout":false},"porkRecipe":{"w":0.553,"d":0.345,"b":0.484,"standout":false},"beanSoupRecipe":{"w":0.553,"d":0.761,"b":0.622,"standout":true},"iceCreamRecipe":{"w":0.167,"d":0.342,"b":0.225,"standout":false},"summerRollsRecipe":{"w":0.388,"d":0.793,"b":0.523,"standout":true},"bakedPotatoRecipe":{"w":0.394,"d":0.438,"b":0.409,"standout":false},"salmonRecipe":{"w":0.726,"d":0.493,"b":0.648,"standout":true},"gratinRecipe":{"w":0.352,"d":0.454,"b":0.386,"standout":false},"pineappleRibsRecipe":{"w":0.417,"d":0.281,"b":0.372,"standout":false},"cookiesRecipe":{"w":0.03,"d":0.308,"b":0.123,"standout":false},"pimentoCheeseRecipe":{"w":0.39,"d":0.336,"b":0.372,"standout":false},"deviledEggsRecipe":{"w":0.293,"d":0.446,"b":0.344,"standout":false},"shortRibsBraisedRecipe":{"w":0.629,"d":0.301,"b":0.52,"standout":false},"crabCakeRecipe":{"w":0.596,"d":0.384,"b":0.525,"standout":false},"roastedRootVegRecipe":{"w":0.429,"d":0.805,"b":0.554,"standout":false},"beetMousseRecipe":{"w":0.055,"d":0.511,"b":0.207,"standout":false},"pickledBeetsRecipe":{"w":0.048,"d":0.732,"b":0.276,"standout":false},"porkBellyRecipe":{"w":0.53,"d":0.193,"b":0.418,"standout":false},"pineappleJamRecipe":{"w":0.073,"d":0.738,"b":0.295,"standout":false},"porkShankRecipe":{"w":0.771,"d":0.478,"b":0.673,"standout":false},"panReductionSauceRecipe":{"unscored":true,"standout":false},"porkCutletsRecipe":{"w":0.664,"d":0.455,"b":0.594,"standout":true},"mushroomRisottoRecipe":{"w":0.355,"d":0.477,"b":0.396,"standout":false},"mushroomCabernetSauceRecipe":{"w":0.018,"d":0.363,"b":0.133,"standout":false},"flatbreadDoughRecipe":{"w":0.12,"d":0.487,"b":0.242,"standout":false},"ribEyeSteaksRecipe":{"w":0.662,"d":0.287,"b":0.537,"standout":false},"tboneSteakDustRecipe":{"w":0.058,"d":0.741,"b":0.286,"standout":false},"killaPanSauceRecipe":{"w":0.0,"d":0.11,"b":0.037,"standout":false},"blueCheeseWalnutButterRecipe":{"unscored":true,"standout":false},"skirtSteakRecipe":{"w":0.527,"d":0.288,"b":0.447,"standout":false},"countrySlawRecipe":{"w":0.198,"d":0.434,"b":0.277,"standout":false},"bloodyMaryRecipe":{"w":0.0,"d":0.365,"b":0.122,"standout":false},"ginFizzRecipe":{"w":0.0,"d":0.432,"b":0.144,"standout":false},"martiniRecipe":{"w":0.0,"d":0.268,"b":0.089,"standout":false},"tomatoPieRecipe":{"w":0.29,"d":0.389,"b":0.323,"standout":false},"pieCrustRecipe":{"w":0.057,"d":0.215,"b":0.11,"standout":false},"collardGreensRecipe":{"w":0.485,"d":0.739,"b":0.57,"standout":true},"jalapenoPeachChickenRecipe":{"w":0.416,"d":0.324,"b":0.385,"standout":false},"jalapenoPeachGlazeRecipe":{"w":0.02,"d":0.528,"b":0.189,"standout":false},"sataySauceRecipe":{"w":0.14,"d":0.54,"b":0.273,"standout":false},"chimichurriRecipe":{"w":0.118,"d":0.34,"b":0.192,"standout":false},"rosemaryBasteRecipe":{"w":0.112,"d":0.22,"b":0.148,"standout":false},"bearnaiseButterRecipe":{"w":0.037,"d":0.121,"b":0.065,"standout":false},"edamameRecipe":{"w":0.284,"d":0.875,"b":0.481,"standout":false},"bokChoyRecipe":{"w":0.171,"d":0.334,"b":0.225,"standout":false},"gingerSoySauceRecipe":{"w":0.051,"d":0.141,"b":0.081,"standout":false},"grilledCornHuskRecipe":{"w":0.123,"d":0.499,"b":0.248,"standout":false},"anchoLimeButterRecipe":{"w":0.029,"d":0.127,"b":0.062,"standout":false},"peanutChileShrimpRecipe":{"w":0.49,"d":0.355,"b":0.445,"standout":false},"peanutChileCrispRecipe":{"w":0.143,"d":0.603,"b":0.296,"standout":false},"steakAuPoivreRecipe":{"w":0.61,"d":0.498,"b":0.573,"standout":false},"primeRibRecipe":{"w":0.618,"d":0.283,"b":0.506,"standout":false},"rackOfLambRecipe":{"w":0.582,"d":0.365,"b":0.51,"standout":false},"parmesanPopcornRecipe":{"w":0.145,"d":0.53,"b":0.273,"standout":false},"oystersRockabillyRecipe":{"w":0.588,"d":0.533,"b":0.57,"standout":false},"mushroomsAsparagusCreamRecipe":{"w":0.304,"d":0.628,"b":0.412,"standout":false},"mashedPotatoesHerbRecipe":{"w":0.398,"d":0.3,"b":0.365,"standout":false},"onionRingsRecipe":{"w":0.159,"d":0.391,"b":0.236,"standout":false},"macaroniGratinRecipe":{"w":0.531,"d":0.295,"b":0.452,"standout":false},"roastChickenGarlicRecipe":{"w":0.553,"d":0.321,"b":0.476,"standout":false},"shortRibsSimpleRecipe":{"w":0.597,"d":0.281,"b":0.492,"standout":false},"chocChipCookiesMilkRecipe":{"w":0.0,"d":0.244,"b":0.081,"standout":false},"painKillerRecipe":{"w":0.0,"d":0.162,"b":0.054,"standout":false},"lemonGingerMojitoRecipe":{"w":0.0,"d":0.338,"b":0.113,"standout":false},"m80SauceRecipe":{"w":0.002,"d":0.484,"b":0.163,"standout":false},"lemonAioliRecipe":{"w":0.123,"d":0.202,"b":0.149,"standout":false},"sherryMushroomSoupRecipe":{"w":0.14,"d":0.367,"b":0.216,"standout":false},"porkTenderloinBrothRecipe":{"w":0.579,"d":0.316,"b":0.491,"standout":false},"shiitakeBrothRecipe":{"w":0.106,"d":0.762,"b":0.325,"standout":false},"roastedGarlicBlueCheeseRecipe":{"unscored":true,"standout":false},"bistroSaladRecipe":{"w":0.37,"d":0.469,"b":0.403,"standout":false},"asparagusFredoRecipe":{"w":0.252,"d":0.398,"b":0.301,"standout":false},"meltingPotatoesRecipe":{"w":0.32,"d":0.531,"b":0.39,"standout":false},"chocolateMousseRecipe":{"w":0.184,"d":0.329,"b":0.232,"standout":false},"oliveOilCakeRecipe":{"w":0.102,"d":0.412,"b":0.205,"standout":false},"scallopsSweetSavoryRecipe":{"w":0.222,"d":0.504,"b":0.316,"standout":false},"tortillasRecipe":{"w":0.096,"d":0.772,"b":0.321,"standout":false},"cevicheRecipe":{"w":0.624,"d":0.742,"b":0.663,"standout":true},"chiliHotSauceRecipe":{"w":0.0,"d":0.838,"b":0.279,"standout":false},"sardinesAnchoviesRecipe":{"w":0.428,"d":0.533,"b":0.463,"standout":false},"lemonThymeOilRecipe":{"w":0.103,"d":0.19,"b":0.132,"standout":false},"blueberryBbqChickenRecipe":{"w":0.39,"d":0.32,"b":0.367,"standout":false},"blueQSauceRecipe":{"w":0.0,"d":0.39,"b":0.13,"standout":false},"cornChickenDrippingsRecipe":{"w":0.587,"d":0.375,"b":0.516,"standout":false},"cucumberCrabDipRecipe":{"w":0.489,"d":0.296,"b":0.425,"standout":false},"gingerRiceRecipe":{"w":0.38,"d":0.287,"b":0.349,"standout":false},"okraHashRecipe":{"w":0.312,"d":0.696,"b":0.44,"standout":false},"cornBreadRecipe":{"w":0.12,"d":0.256,"b":0.165,"standout":false},"cacioGritsRecipe":{"w":0.618,"d":0.352,"b":0.529,"standout":false},"potatoCreamRecipe":{"w":0.326,"d":0.476,"b":0.376,"standout":false},"hawaiianGrilledCheeseRecipe":{"w":0.566,"d":0.346,"b":0.493,"standout":false},"cornChowderRecipe":{"w":0.198,"d":0.497,"b":0.298,"standout":false},"jalapenoCaramelChickenRecipe":{"w":0.418,"d":0.389,"b":0.408,"standout":false},"oatmealRecipe":{"w":0.312,"d":0.657,"b":0.427,"standout":false},"gnocchiRecipe":{"w":0.282,"d":0.457,"b":0.34,"standout":false},"cajunBeanSoupRecipe":{"w":0.346,"d":0.836,"b":0.509,"standout":false},"stuffingRecipe":{"w":0.214,"d":0.246,"b":0.225,"standout":false}};
 
     function tierOf(p) { return p >= 65 ? 'good' : p >= 48 ? 'mid' : 'bad'; }
     function labelOf(p) { return p >= 80 ? 'Hard to beat' : p >= 65 ? 'Genuinely healthy' : p >= 48 ? 'Middle of the road' : p >= 40 ? 'Low' : 'Very low'; }
     function fmt(v) { return (Math.round(v * 10) / 10).toFixed(1); }
+
+    /* ---------- THE headline derivation (2026-12-03) ----------
+       One computation, from the stored grades alone, used by every
+       surface — the card rows, the deck bubble, the cook panel, the
+       combined bubble, the cook head line and its preview chip.
+       A single dish shows its stored grade exactly. A set combines
+       the stored grades: Wholesomeness weighted by servings,
+       Nutrient density weighted by calories, blended two-thirds /
+       one-third — the rating's own rule. Any dish in the set
+       unscored (or missing a grade) makes the headline unscored:
+       "Not scored" is a stored state, never a computed fallback,
+       and no surface may invent a number for it. */
+    function round2(v) { return Math.round(v * 100) / 100; }
+    function storedHeadline(ids, multMap) {
+        if (!ids || !ids.length) return null;
+        var items = [];
+        for (var i = 0; i < ids.length; i++) {
+            var g = CM[ids[i]];
+            if (!g || g.unscored) return { scored: false, count: ids.length };
+            var m = (multMap && multMap[ids[i]] != null) ? +multMap[ids[i]] : (window.__jboServGet ? window.__jboServGet(ids[i]) : 1);
+            if (!(m > 0)) m = 1;
+            var kcal = 0;
+            if (window.__jboCombo) {
+                var rc = window.__jboCombo([ids[i]]);
+                var cur = window.__jboServGet ? window.__jboServGet(ids[i]) : 1;
+                if (rc && rc.totals && rc.totals['208'] != null && cur > 0) kcal = (rc.totals['208'] / cur) * m;
+            }
+            items.push({ w: g.w, d: g.d, b: g.b, serv: m, kcal: kcal });
+        }
+        if (items.length === 1) {
+            var s = items[0];
+            return { scored: true, w: s.w, d: s.d, b: s.b, text: fmt(s.b), label: labelOf(s.b * 100), tier: tierOf(s.b * 100), count: 1 };
+        }
+        var sw = 0, sk = 0, W = 0, D = 0;
+        items.forEach(function (it) { sw += it.serv; sk += it.kcal; });
+        items.forEach(function (it) {
+            W += it.w * it.serv;
+            D += it.d * (sk > 0 ? it.kcal : it.serv);
+        });
+        W /= sw; D /= (sk > 0 ? sk : sw);
+        var B = round2((2 * W + D) / 3);
+        return { scored: true, w: round2(W), d: round2(D), b: B, text: fmt(B), label: labelOf(B * 100), tier: tierOf(B * 100), count: items.length };
+    }
+    window.__jboStoredHeadline = storedHeadline;
 
     /* ---------- live-record grades (2026-12-03) ----------
        The workup writes real grades onto every finalized submission
@@ -27568,12 +27576,13 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
     }
 
     function syncMean() {
-        var b = document.getElementById('scBubble');
-        if (!b) return;
-        var t = b.querySelector('[data-cm-mean]');
-        var panel = b.querySelector('.cm-mean');
-        if (t) { var s = cmMeanOpen ? 'true' : 'false'; if (t.getAttribute('aria-expanded') !== s) t.setAttribute('aria-expanded', s); }
-        if (panel && panel.hidden === cmMeanOpen) panel.hidden = !cmMeanOpen;
+        /* every surface's expander follows the one shared state */
+        document.querySelectorAll('.cm-mean-block').forEach(function (block) {
+            var t = block.querySelector('[data-cm-mean]');
+            var panel = block.querySelector('.cm-mean');
+            if (t) { var s = cmMeanOpen ? 'true' : 'false'; if (t.getAttribute('aria-expanded') !== s) t.setAttribute('aria-expanded', s); }
+            if (panel && panel.hidden === cmMeanOpen) panel.hidden = !cmMeanOpen;
+        });
     }
     function ensureMean(card) {
         if (!card.querySelector('.cm-mean-block')) {
@@ -27634,6 +27643,15 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         var id = stepper && stepper.getAttribute('data-recipe');
         var g = id ? CM[id] : null;
         if (!g) return;
+        applyLensPass(render, card, g, true);
+    }
+    /* One lens pass for every scorecard surface: the deck bubble
+       (withPin — its pinned band carries the compact readout), the
+       cook panel and the combined bubble. Same eyebrow, rule, lens
+       switch, lens value and headline on all of them, all derived
+       from the one stored grade. Every write is conditional, so a
+       settled pass mutates nothing and the observers settle. */
+    function applyLensPass(render, card, g, withPin) {
         var row = render.querySelector('.cm-lens-row');
         if (!row) {
             row = document.createElement('div');
@@ -27641,12 +27659,12 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
             row.innerHTML = '<div class="frame-toggle" role="tablist" aria-label="Grade lens">' +
                 '<button type="button" data-lens="w">Wholesomeness</button>' +
                 '<button type="button" data-lens="d">Nutrient density</button></div>' +
-                '<span class="cm-lens-mini" aria-hidden="true"><span class="cm-lens-mini-num"></span><span class="cm-lens-mini-label"></span></span>';
+                (withPin ? '<span class="cm-lens-mini" aria-hidden="true"><span class="cm-lens-mini-num"></span><span class="cm-lens-mini-label"></span></span>' : '');
             render.insertBefore(row, card);
             row.querySelectorAll('[data-lens]').forEach(function (btn) {
                 btn.addEventListener('click', function () {
                     cmLens = btn.getAttribute('data-lens');
-                    applyLens();
+                    if (withPin) applyLens(); else applyLensSurfaces();
                 });
             });
         }
@@ -27721,19 +27739,26 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
             var mLabCls = mNone ? 'cm-lens-mini-label cm-lens-mini-none' : 'cm-lens-mini-label';
             if (mLabEl._cmC !== mLabCls) { mLabEl.className = mLabCls; mLabEl._cmC = mLabCls; }
         }
-        pinAttach();
-        ensureHeadline(card);
-        ensureMean(card);
-        var v = card.querySelector('.sc-verdict');
+        if (withPin) pinAttach();
+        if (!render.querySelector('.cm-head-eyebrow')) ensureHeadline(card);
+        if (!render.querySelector('.cm-mean-block')) ensureMean(card);
+        var v = render.querySelector('.sc-verdict');
         if (!v || !g) return;
         var scoreEl = v.querySelector('.sc-score');
         var labelEl = v.querySelector('.sc-vlabel');
         if (!scoreEl || !labelEl) return;
+        /* while a surface's own render animation is still settling
+           (its number tweens run under a second), leave the banner's
+           text to the animation; the interval pass writes any true
+           correction once the surface has gone quiet */
+        if (!withPin && surfMutAt && performance.now() - surfMutAt < 900) { moveTopZone(card, render); return; }
         if (g.unscored) {
             v.classList.remove('good', 'mid', 'bad');
             v.classList.add('cm-unscored');
             if (scoreEl.textContent !== 'Not scored') scoreEl.textContent = 'Not scored';
-            var ul = 'Not enough verified data to grade this dish';
+            var ul = (g.count && g.count > 1)
+                ? 'Not enough verified data to grade every dish'
+                : 'Not enough verified data to grade this dish';
             if (labelEl.textContent !== ul) labelEl.textContent = ul;
         } else {
             /* the headline is the Nutrition Score blend — the same
@@ -27748,6 +27773,51 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         }
         moveTopZone(card, render);
     }
+    /* ----- the same pass for the cook panel + combined bubble -----
+       Their renders carry live steppers, so the dish set and its
+       servings read straight off the surface; the grade comes from
+       the one stored derivation, never from the surface itself. */
+    function surfaceGrade(render) {
+        var ids = [], mm = {};
+        Array.prototype.forEach.call(render.querySelectorAll('.serv-stepper[data-recipe]'), function (s) {
+            var rid = s.getAttribute('data-recipe');
+            if (rid && ids.indexOf(rid) < 0) { ids.push(rid); mm[rid] = window.__jboServGet ? window.__jboServGet(rid) : 1; }
+        });
+        if (!ids.length) return null;
+        var sh = storedHeadline(ids, mm);
+        if (!sh) return null;
+        return sh.scored ? { w: sh.w, d: sh.d, b: sh.b } : { unscored: true, count: sh.count };
+    }
+    function applyLensSurfaces() {
+        var panel = document.getElementById('cookScorePanel');
+        var body = document.getElementById('cookScoreBody');
+        if (panel && body && !panel.hidden) {
+            var c3 = body.querySelector('.sc-card');
+            if (c3) { var g3 = surfaceGrade(body); if (g3) applyLensPass(body, c3, g3, false); }
+        }
+        var cb = document.getElementById('scComboBubble');
+        if (cb && !comboObserved && window.MutationObserver) {
+            comboObserved = true;
+            new MutationObserver(queueSurfaces).observe(cb, { childList: true, subtree: true });
+        }
+        if (cb && !cb.hidden) {
+            var r4 = cb.querySelector('.sc-render');
+            var c4 = r4 && r4.querySelector('.sc-card');
+            if (c4) { var g4 = surfaceGrade(r4); if (g4) applyLensPass(r4, c4, g4, false); }
+        }
+    }
+    var surfQueued = false, surfMutAt = 0, comboObserved = false;
+    function queueSurfaces() {
+        surfMutAt = performance.now();
+        if (surfQueued) return;
+        surfQueued = true;
+        window.requestAnimationFrame(function () { surfQueued = false; applyLensSurfaces(); });
+    }
+    if (window.MutationObserver) {
+        var bodyEl = document.getElementById('cookScoreBody');
+        if (bodyEl) new MutationObserver(queueSurfaces).observe(bodyEl, { childList: true, subtree: true });
+    }
+    setInterval(applyLensSurfaces, 1200);
     /* ----- the pinned control band -----
        The band (the scorecard's controls + the lens row) sticks at
        the top of the sheet while the body scrolls. Scrolled into
