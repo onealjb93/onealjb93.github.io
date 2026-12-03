@@ -23951,6 +23951,316 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 })();
 </script>
 <!-- TARGETS-PROFILES:END -->
+<style id="fb-bands-style">
+/* ===== FILTER BANDS MOCK (appended layer; mock-only) =====
+   The numbered facets form one block inside the Filter bubble, seated
+   between the category chips and Leave out. The block's groups reuse the
+   bubble's own chip language (.deck-bubble-chips .filter-pill) and the
+   Leave out section's title language (.deck-bubble-lo-label). */
+.fb-block { border-top: 1px solid var(--border-color); padding-top: 14px; display: flex; flex-direction: column; gap: 14px; }
+.fb-facet-title { margin-bottom: 8px; }
+</style>
+<script id="fb-bands-script">
+/* ===== Filter bands (mock, 2026-12-02) =====
+   Three numeric facets — Protein · Calories · Carbs — as range bands in
+   the Filter bubble. Chips multi-select within a facet (union); facets
+   combine across (AND), exactly like the deck's category facets.
+   Values come only from the page's own #nutrition-data (the same
+   per-serving figures the scorecard bubble shows): 208 Calories,
+   203 Protein, 205 Carbohydrate. A recipe with no value for a facet
+   never satisfies a selected band in that facet.
+   Integration follows the Leave out system's pattern: this layer keeps
+   its own hidden-flag on wrappers, the deck's deferred pass stays the
+   writer for its own facets, and this layer's pass settles after it —
+   then the Filter face and the bubble's live count are re-stated in the
+   deck's own grammar with the band selections included. State is
+   in-memory, exactly like the deck's category selections. */
+(function () {
+    var grid = document.getElementById('recipe-grid');
+    var bubbleBody = document.querySelector('#filterPop .deck-bubble-body');
+    if (!grid || !bubbleBody) return;
+    var filtersEl = document.querySelector('.recipe-filters');
+    var sortBtn = document.getElementById('deckSortBtn');
+    var filterBtn = document.getElementById('deckFilterBtn');
+    var filterLabel = filterBtn ? filterBtn.querySelector('.deck-filter-label') : null;
+    if (!filtersEl || !sortBtn || !filterBtn || !filterLabel) return;
+
+    var CATS = ['chicken', 'vegetarian', 'main', 'salad', 'side', 'soup', 'pasta', 'pork', 'dessert', 'seafood', 'cocktail', 'sauce', 'vitamin', 'pantry'];
+    var FACETS = [
+        { key: 'protein', title: 'Protein', code: '203', bands: [
+            { k: 'lt', label: 'Under 15 g', test: function (v) { return v < 15; } },
+            { k: 'mid', label: '15\u201329 g', test: function (v) { return v >= 15 && v < 30; } },
+            { k: 'ge', label: '30 g or more', test: function (v) { return v >= 30; } }
+        ] },
+        { key: 'calories', title: 'Calories', code: '208', bands: [
+            { k: 'lt', label: 'Under 300', test: function (v) { return v < 300; } },
+            { k: 'mid', label: '300\u2013499', test: function (v) { return v >= 300 && v < 500; } },
+            { k: 'ge', label: '500 or more', test: function (v) { return v >= 500; } }
+        ] },
+        { key: 'carbs', title: 'Carbs', code: '205', bands: [
+            { k: 'lt', label: 'Under 20 g', test: function (v) { return v < 20; } },
+            { k: 'mid', label: '20\u201344 g', test: function (v) { return v >= 20 && v < 45; } },
+            { k: 'ge', label: '45 g or more', test: function (v) { return v >= 45; } }
+        ] }
+    ];
+    var bsel = { protein: {}, calories: {}, carbs: {} };
+
+    var ND = null;
+    try {
+        var ndEl = document.getElementById('nutrition-data');
+        if (ndEl) ND = JSON.parse(ndEl.textContent);
+    } catch (e) { ND = null; }
+
+    function recipeId(w) {
+        var c = w.querySelector('.recipe-content');
+        if (c && c.id) return c.id;
+        var b = w.querySelector('[data-cook-for]');
+        return b ? b.getAttribute('data-cook-for') : '';
+    }
+    function valsOf(w) {
+        if (w.__fbVals) return w.__fbVals;
+        var vals = { protein: null, calories: null, carbs: null };
+        var rec = ND && ND.recipes ? ND.recipes[recipeId(w)] : null;
+        if (rec && rec.perServing) {
+            FACETS.forEach(function (f) {
+                var e = rec.perServing[f.code];
+                if (e && typeof e.value === 'number') vals[f.key] = e.value;
+            });
+        }
+        w.__fbVals = vals;
+        return vals;
+    }
+    function bandMatch(w) {
+        var vals = null;
+        for (var i = 0; i < FACETS.length; i++) {
+            var f = FACETS[i];
+            var any = false, hit = false;
+            for (var j = 0; j < f.bands.length; j++) {
+                if (bsel[f.key][f.bands[j].k]) {
+                    any = true;
+                    if (!vals) vals = valsOf(w);
+                    var v = vals[f.key];
+                    if (v !== null && f.bands[j].test(v)) hit = true;
+                }
+            }
+            if (any && !hit) return false;
+        }
+        return true;
+    }
+    function bandsActive() {
+        for (var k in bsel) for (var b in bsel[k]) if (bsel[k][b]) return true;
+        return false;
+    }
+    function wrappers() { return Array.prototype.slice.call(grid.querySelectorAll('.recipe-wrapper')); }
+    function visibleGridCount() {
+        var n = 0;
+        wrappers().forEach(function (w) { if (w.style.display !== 'none') n++; });
+        return n;
+    }
+
+    /* ---- The block: one middle section in the bubble, between the
+       category chips and the Leave out group ---- */
+    var block = document.createElement('div');
+    block.className = 'fb-block';
+    block.id = 'fbBlock';
+    FACETS.forEach(function (f) {
+        var wrap = document.createElement('div');
+        wrap.className = 'fb-facet';
+        var t = document.createElement('div');
+        t.className = 'deck-bubble-lo-label fb-facet-title';
+        t.id = 'fbTitle-' + f.key;
+        t.textContent = f.title;
+        var row = document.createElement('div');
+        row.className = 'deck-bubble-chips fb-chips';
+        row.setAttribute('role', 'group');
+        row.setAttribute('aria-labelledby', t.id);
+        f.bands.forEach(function (b) {
+            var c = document.createElement('button');
+            c.type = 'button';
+            c.className = 'filter-pill fb-chip';
+            c.setAttribute('data-facet', f.key);
+            c.setAttribute('data-band', b.k);
+            c.setAttribute('aria-pressed', 'false');
+            c.textContent = b.label;
+            row.appendChild(c);
+        });
+        wrap.appendChild(t);
+        wrap.appendChild(row);
+        block.appendChild(wrap);
+    });
+    var loGroup = null;
+    Array.prototype.forEach.call(bubbleBody.children, function (ch) {
+        if (!loGroup && ch.querySelector && ch.querySelector('#deckLeaveOutLabel')) loGroup = ch;
+    });
+    if (loGroup) bubbleBody.insertBefore(block, loGroup);
+    else bubbleBody.appendChild(block);
+
+    function syncChips() {
+        block.querySelectorAll('.fb-chip').forEach(function (c) {
+            var on = !!bsel[c.getAttribute('data-facet')][c.getAttribute('data-band')];
+            c.classList.toggle('on', on);
+            c.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+    }
+
+    /* ---- The Filter face, in the deck's own grammar: the label leads,
+       then Standout, categories, the band selections, Leave out choices,
+       and the collection — with the deck's own +N tail compression. ---- */
+    function faceName(f, b) { return f.title + ' ' + b.label.charAt(0).toLowerCase() + b.label.slice(1); }
+    function faceParts() {
+        var parts = [];
+        var sc = bubbleBody.querySelector('.deck-standout-chip');
+        if (sc && sc.getAttribute('aria-pressed') === 'true') parts.push('Standout');
+        CATS.forEach(function (c) {
+            var chip = bubbleBody.querySelector('.deck-chip[data-filter="' + c + '"]');
+            if (chip && chip.classList.contains('on')) {
+                var p = filtersEl.querySelector('.filter-pill[data-filter="' + c + '"]');
+                parts.push(p ? p.textContent.replace(/\s*\(\d+\)\s*$/, '') : c);
+            }
+        });
+        FACETS.forEach(function (f) {
+            f.bands.forEach(function (b) { if (bsel[f.key][b.k]) parts.push(faceName(f, b)); });
+        });
+        bubbleBody.querySelectorAll('.leave-out-chip[aria-pressed="true"]').forEach(function (c) {
+            parts.push(c.textContent.trim());
+        });
+        var segBtn = bubbleBody.querySelector('.view-toggle button.active');
+        var v = segBtn ? segBtn.getAttribute('data-view') : 'all';
+        if (v === 'johnnys') parts.push('Johnny\u2019s recipes');
+        else if (v === 'mine') parts.push('My recipes');
+        return parts;
+    }
+    function patchOutputs() {
+        if (!bandsActive()) return;
+        var countEl = document.querySelector('#filterPop .deck-bubble-count');
+        if (countEl) {
+            var n = visibleGridCount();
+            var txt = n + (n === 1 ? ' recipe' : ' recipes');
+            if (countEl.textContent !== txt) countEl.textContent = txt;
+        }
+        var parts = faceParts();
+        filterBtn.classList.add('on');
+        var aria = 'Filter recipes \u2014 currently showing: ' + parts.join(', ');
+        if (filterBtn.getAttribute('aria-label') !== aria) filterBtn.setAttribute('aria-label', aria);
+        var avail = Math.max(140, (filtersEl.clientWidth || 0) - (sortBtn.offsetWidth || 0) - 12);
+        var label = 'Filter \u2014 ' + parts.join(', ');
+        if (filterLabel.textContent !== label) filterLabel.textContent = label;
+        var shown = parts.length;
+        while (shown > 1 && filterBtn.offsetWidth > avail) {
+            shown--;
+            filterLabel.textContent = 'Filter \u2014 ' + parts.slice(0, shown).join(', ') + ' +' + (parts.length - shown);
+        }
+    }
+
+    /* ---- The pass itself (the Leave out pattern): unflag what this
+       layer hid, hide what is displayed and fails the bands, then let
+       the deck recount and re-state the outputs with the bands in. ---- */
+    var publishing = false;
+    function fixEmpty() {
+        if (!bandsActive()) return;
+        var topInput = document.getElementById('top-search');
+        if (topInput && topInput.value) return;
+        var mineNote = document.getElementById('deckMineNote');
+        if (mineNote && !mineNote.hidden) return;
+        if (visibleGridCount() !== 0) return;
+        var rEmpty = document.getElementById('recipe-empty');
+        if (rEmpty) rEmpty.hidden = false;
+    }
+    function refresh(fromBase, tellDeck) {
+        wrappers().forEach(function (w) {
+            if (w.__fbHidden) { if (!fromBase) w.style.display = ''; w.__fbHidden = false; }
+        });
+        wrappers().forEach(function (w) {
+            if (w.style.display !== 'none' && !bandMatch(w)) { w.style.display = 'none'; w.__fbHidden = true; }
+        });
+        window.__fbActive = bandsActive();
+        fixEmpty();
+        if (tellDeck && !publishing) {
+            publishing = true;
+            document.dispatchEvent(new CustomEvent('lo-refresh'));
+            publishing = false;
+        }
+        patchOutputs();
+    }
+
+    block.addEventListener('click', function (e) {
+        var c = e.target && e.target.closest ? e.target.closest('.fb-chip') : null;
+        if (!c || !block.contains(c)) return;
+        var f = c.getAttribute('data-facet'), b = c.getAttribute('data-band');
+        if (bsel[f][b]) delete bsel[f][b]; else bsel[f][b] = true;
+        syncChips();
+        refresh(false, true);
+    });
+
+    /* Clear all clears the bands too (this listener runs after the
+       deck's own, which has already queued its deferred pass; the band
+       state is cleared synchronously, before that pass lands). */
+    var clearBtn = bubbleBody.querySelector('.deck-clear-all');
+    if (clearBtn) clearBtn.addEventListener('click', function () {
+        bsel = { protein: {}, calories: {}, carbs: {} };
+        syncChips();
+        refresh(true, false);
+    });
+
+    /* Pair links keep their promise, as with the other facets: if a
+       band would hide the paired recipe, the bands clear. */
+    document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('.pair-link') : null;
+        if (!a || !bandsActive()) return;
+        var target = document.getElementById(a.getAttribute('data-pair'));
+        var wrap = target && target.closest ? target.closest('.recipe-wrapper') : null;
+        if (wrap && wrap.__fbHidden) {
+            bsel = { protein: {}, calories: {}, carbs: {} };
+            syncChips();
+            refresh(false, true);
+        }
+    }, true);
+
+    /* Last-writer net: any later pass that re-shows a band-excluded
+       wrapper (the deck's deferred pass, search, view changes) is
+       settled by a quiet band pass; output observers re-state the
+       face and count in the same grammar whenever the deck rewrites
+       them while bands are active. */
+    var netQueued = false;
+    function queueNet() {
+        if (netQueued) return;
+        netQueued = true;
+        setTimeout(function () { netQueued = false; refresh(true, false); }, 0);
+    }
+    var seen = [];
+    function watchWrapper(w) {
+        if (seen.indexOf(w) !== -1) return;
+        seen.push(w);
+        new MutationObserver(queueNet).observe(w, { attributes: true, attributeFilter: ['style'] });
+    }
+    wrappers().forEach(watchWrapper);
+    new MutationObserver(function (muts) {
+        muts.forEach(function (m) {
+            Array.prototype.forEach.call(m.addedNodes, function (n) {
+                if (n.nodeType !== 1) return;
+                if (n.classList && n.classList.contains('recipe-wrapper')) watchWrapper(n);
+                if (n.querySelectorAll) n.querySelectorAll('.recipe-wrapper').forEach(watchWrapper);
+            });
+        });
+        queueNet();
+    }).observe(grid, { childList: true });
+    var patchQueued = false;
+    function queuePatch() {
+        if (patchQueued) return;
+        patchQueued = true;
+        setTimeout(function () { patchQueued = false; patchOutputs(); }, 0);
+    }
+    new MutationObserver(queuePatch).observe(filterBtn, { attributes: true, attributeFilter: ['class', 'aria-label'], childList: true, characterData: true, subtree: true });
+    var pop = document.getElementById('filterPop');
+    if (pop) new MutationObserver(queuePatch).observe(pop, { attributes: true, attributeFilter: ['hidden'] });
+    var countEl0 = document.querySelector('#filterPop .deck-bubble-count');
+    if (countEl0) new MutationObserver(queuePatch).observe(countEl0, { childList: true, characterData: true, subtree: true });
+
+    syncChips();
+    window.__fbActive = false;
+    refresh(true, false);
+})();
+</script>
 
 </body>
 </html>
