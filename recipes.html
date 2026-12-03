@@ -24644,138 +24644,636 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
      the page already runs; it invents no motion and no progress.
      ════════════════════════════════════════════════════════════════════ -->
 <style>
-.bs-stage{position:fixed;inset:0;z-index:4000;background:#0b100d;color:#f6f5f1;
-  font-family:inherit;display:flex;flex-direction:column;overflow:hidden}
-.bs-stage[hidden]{display:none}
-.bs-top{flex:0 0 auto;display:flex;align-items:baseline;gap:10px;
-  padding:14px 18px 8px;border-bottom:1px solid rgba(246,245,241,.08)}
-.bs-top-name{font-weight:700;font-size:1rem;letter-spacing:.01em}
-.bs-top-count{margin-left:auto;font-size:.85rem;color:#a9b8ab;white-space:nowrap}
-/* Progress clock (2026-12-03): the elapsed timer lives in the top bar,
-   beside the honest expectation, on every scene — it never relocates.
-   The clock cluster is the rightmost item, so the count's changing
-   width can never shove it. */
-.bs-top-clockwrap{display:flex;align-items:baseline;gap:8px;flex:0 0 auto}
-.bs-top-expect{font-size:.8rem;color:#a9b8ab;white-space:nowrap}
-.bs-top-clock{font-size:1rem;font-weight:700;color:#4ae88a;white-space:nowrap;
-  font-variant-numeric:tabular-nums}
-@media (max-width:600px){
-  .bs-top{flex-wrap:wrap;row-gap:2px}
-  .bs-top-name{flex:1 1 auto;min-width:0;overflow:hidden;
-    text-overflow:ellipsis;white-space:nowrap}
-  .bs-top-clockwrap{order:3;flex-basis:100%;justify-content:flex-end}
+/* The Build Show — the recipe card itself, assembling. The overlay wears
+   the page's own theme variables in both themes; the card inside is the
+   page's real card (same classes, same stylesheet). Chrome is one slim
+   bar: a small percent, one plain-words status line, a quiet Take over. */
+.bs-stage { position: fixed; inset: 0; z-index: 4000; background: var(--bg-color); color: var(--text-color); display: flex; flex-direction: column; }
+.bs-stage[hidden] { display: none; }
+.bs-chrome { flex: none; display: flex; align-items: center; gap: 0.7rem; padding: calc(0.55rem + env(safe-area-inset-top, 0px)) 0.9rem 0.55rem; border-bottom: 1px solid var(--border-color); background: var(--bg-color); }
+.bs-pct { flex: none; font-size: 0.82rem; font-weight: 700; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.6em; }
+.bs-status { flex: 1 1 auto; min-width: 0; font-size: 0.9rem; color: var(--text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-takeover { flex: none; font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--subtext-color); background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 0.34rem 0.8rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.bs-takeover:active { transform: scale(0.96); }
+.bs-scroll { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.bs-col { max-width: 1140px; margin: 0 auto; padding: 0.9rem 0.8rem 3rem; }
+.bs-col .recipe-wrapper { margin: 0; }
+/* The card host wears the page's own .recipe-grid class (set in the
+   markup), so every grid-scoped face rule — the block toggle, the
+   expanded cover plate, the monogram — reaches the show's card
+   exactly as it reaches the deck's. The review strip keeps the
+   deck's sticky behavior but sticks to the show's own top, not to
+   the deck-measured face offset the page's script sets. */
+.bs-stage .recipe-wrapper .live-review-strip { top: 0; }
+/* Rows land with the page's own settle: a small fade and rise. Bulk
+   arrivals and reduced-motion render plainly (no class is added). */
+@keyframes bsIn { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+.bs-in { animation: bsIn 0.45s ease both; }
+/* The ingredient being matched right now breathes softly. */
+@keyframes bsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+.bs-counting { animation: bsPulse 1.6s ease-in-out infinite; }
+/* The monogram plate for a missing cover — the deck's plate styles are
+   grid-scoped, so the show mirrors them for its own column. */
+.bs-stage .live-cover { position: relative; overflow: hidden; }
+.bs-stage .live-cover::before { content: ""; position: absolute; left: 50%; top: 50%; width: 92px; height: 92px; transform: translate(-50%, -50%); border: 1px solid rgba(240, 233, 218, 0.35); border-radius: 50%; }
+.bs-stage .live-cover::after { content: attr(data-initial); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -54%); font-family: Georgia, 'Times New Roman', serif; font-size: 3rem; font-weight: 600; line-height: 1; color: rgba(240, 233, 218, 0.9); }
+body.light-mode .bs-stage .live-cover::before { border-color: rgba(20, 40, 30, 0.35); }
+body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
+/* The scorecard block: the show's own section beneath the card, in the
+   panel's language. */
+.bs-sc { margin-top: 1rem; border: 1px solid var(--border-color); border-radius: var(--glass-radius, 14px); background: var(--card-bg); padding: 0.9rem 1rem 1rem; }
+.bs-sc[hidden] { display: none; }
+.bs-sc-title { font-weight: 700; font-size: 1rem; margin-bottom: 0.15rem; }
+.bs-sc-sub { color: var(--subtext-color); font-size: 0.85rem; margin-bottom: 0.6rem; }
+.bs-sc-count { color: var(--subtext-color); font-size: 0.85rem; margin-bottom: 0.6rem; font-variant-numeric: tabular-nums; }
+.bs-sc-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem 1.4rem; }
+@media (max-width: 560px) { .bs-sc-rows { grid-template-columns: 1fr; } }
+.bs-sc-row { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.92rem; padding: 0.18rem 0; border-bottom: 1px solid var(--border-color); font-variant-numeric: tabular-nums; }
+.bs-sc-row .bs-sc-name { color: var(--text-color); }
+.bs-sc-row .bs-sc-val { color: var(--subtext-color); white-space: nowrap; }
+.bs-sc-grades { margin-top: 0.7rem; font-size: 0.95rem; }
+.bs-sc-grades .bs-sc-score { font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+    .bs-in, .bs-counting { animation: none; }
 }
-.bs-view{flex:1 1 auto;position:relative;overflow:hidden}
-.bs-world{position:absolute;top:0;left:0;height:100%;display:flex;
-  transition:transform .85s cubic-bezier(.22,.9,.26,1)}
-.bs-stage.bs-rm .bs-world{transition:none}
-.bs-scene{flex:0 0 auto;height:100%;overflow:hidden;padding:18px 20px 26px;
-  display:flex;flex-direction:column;opacity:.25;transform:scale(.97);
-  transition:opacity .6s ease,transform .85s cubic-bezier(.22,.9,.26,1)}
-.bs-stage.bs-rm .bs-scene{transition:none}
-.bs-scene.bs-on{opacity:1;transform:scale(1)}
-.bs-scene h3{margin:0 0 4px;font-size:.78rem;font-weight:700;letter-spacing:.14em;
-  text-transform:uppercase;color:#4ae88a}
-.bs-scene .bs-sub{font-size:.85rem;color:#a9b8ab;margin:0 0 12px}
-/* cover scene */
-.bs-cover-img{display:block;width:100%;max-height:46%;object-fit:cover;
-  border-radius:14px;margin-bottom:16px;background:#16211a}
-/* Starting window (2026-12-02): while the workup spins up, the
-   visitor's own photo drifts slow and calm — the cover is alive and
-   held, never a progress claim. The drift ends the moment the first
-   real work event lands (the bs-kb class leaves with the wait). */
-.bs-cover-img.bs-kb{animation:bsKB 26s ease-in-out infinite alternate}
-.bs-stage.bs-rm .bs-cover-img.bs-kb{animation:none}
-@keyframes bsKB{from{transform:scale(1.02) translate(0,0)}to{transform:scale(1.09) translate(-1.2%,1.5%)}}
-.bs-cover-frame{flex:0 0 auto;height:38%;border:1.5px dashed rgba(246,245,241,.25);
-  border-radius:14px;display:flex;align-items:center;justify-content:center;
-  color:#a9b8ab;font-size:.9rem;margin-bottom:16px;text-align:center;padding:0 20px}
-.bs-cover-title{font-size:1.9rem;line-height:1.12;font-weight:800;margin:0 0 8px}
-.bs-cover-desc{font-size:1rem;color:#cfd8cd;margin:0 0 6px}
-.bs-cover-meta{font-size:.9rem;color:#a9b8ab;margin:0}
-.bs-wait{margin-top:auto;padding-top:18px}
-.bs-wait-line{font-size:1rem;color:#f6f5f1}
-/* source scene */
-.bs-src{flex:1 1 auto;border:1px solid rgba(246,245,241,.14);border-radius:14px;
-  background:#10160f;padding:14px 16px;overflow:hidden;display:flex;flex-direction:column}
-.bs-src-title{font-weight:700;font-size:1rem;margin:0 0 2px;word-break:break-word}
-.bs-src-kind{font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:#4ae88a;margin:0 0 10px}
-.bs-src-lines{list-style:none;margin:0;padding:0;font-size:.92rem;line-height:1.45}
-.bs-src-lines li{padding:3px 8px;border-radius:6px;color:#cfd8cd;word-break:break-word}
-.bs-src-lines li.bs-pos{background:rgba(74,232,138,.16);color:#f6f5f1}
-/* list scenes — a feed: the newest rows stay in view, earlier rows
-   clip at the top; the count line above carries the true totals */
-.bs-rows{list-style:none;margin:0;padding:0;overflow:hidden;flex:1 1 auto;min-height:0;
-  display:flex;flex-direction:column;justify-content:flex-end}
-.bs-rows li{flex:0 0 auto;padding:7px 10px;border-bottom:1px solid rgba(246,245,241,.07);
-  font-size:.95rem;line-height:1.35;animation:bsIn .45s ease both}
-.bs-stage.bs-rm .bs-rows li{animation:none}
-@keyframes bsIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.bs-rows .bs-row-sub{display:block;font-size:.82rem;color:#a9b8ab;margin-top:1px}
-.bs-rows li.bs-matched .bs-row-sub{color:#4ae88a}
-.bs-rows .bs-pending{color:#a9b8ab;font-size:.82rem}
-/* scorecard scene */
-.bs-dial{display:flex;align-items:center;gap:16px;margin:6px 0 12px}
-.bs-ring{flex:0 0 auto}
-.bs-dial-big{font-size:2rem;font-weight:800;line-height:1}
-.bs-dial-small{font-size:.85rem;color:#a9b8ab;margin-top:3px}
-.bs-nuts{list-style:none;margin:0;padding:0;flex:1 1 auto;min-height:0;overflow:hidden;
-  display:flex;flex-direction:column;justify-content:flex-end}
-.bs-nuts li{flex:0 0 auto;display:flex;justify-content:space-between;gap:12px;
-  padding:5px 10px;border-bottom:1px solid rgba(246,245,241,.07);font-size:.92rem;
-  animation:bsIn .45s ease both}
-.bs-stage.bs-rm .bs-nuts li{animation:none}
-.bs-nuts .bs-nut-v{color:#cfd8cd;white-space:nowrap}
-.bs-prose{list-style:none;margin:12px 0 0;padding:0}
-.bs-prose li{font-size:.92rem;color:#cfd8cd;padding:3px 0;animation:bsIn .45s ease both}
-.bs-stage.bs-rm .bs-prose li{animation:none}
-.bs-done-line{margin-top:14px;font-size:1.05rem;font-weight:700;color:#4ae88a}
-.bs-stuck{margin-top:14px;padding:10px 12px;border-radius:10px;
-  background:rgba(217,119,6,.14);color:#f5c169;font-size:.95rem;line-height:1.4}
-/* step-by-step feed + takeover (2026-12-03): the dialogue box — the
-   workup's own event lines, newest last, in a fixed-height window.
-   The frame never grows as lines arrive; older lines scroll inside
-   the window only. The old one-line caption is retired: the feed's
-   current line is the narration, and a visually-hidden live region
-   keeps the announcements for screen readers. */
-.bs-feed{flex:0 0 auto;height:clamp(104px,17vh,148px);display:flex;
-  flex-direction:column;padding:8px 18px 6px;
-  border-top:1px solid rgba(246,245,241,.08);background:rgba(246,245,241,.02)}
-.bs-feed-head{flex:0 0 auto;font-size:.72rem;font-weight:700;
-  letter-spacing:.14em;text-transform:uppercase;color:#4ae88a;margin-bottom:4px}
-.bs-feed-list{list-style:none;margin:0;padding:0;flex:1 1 auto;min-height:0;
-  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.bs-feed-list li{font-size:.88rem;line-height:1.4;color:#cfd8cd;
-  padding:2px 0;animation:bsIn .45s ease both}
-.bs-feed-list li.bs-feed-pre{animation:none}
-.bs-stage.bs-rm .bs-feed-list li{animation:none}
-.bs-feed-list li.bs-feed-cur{color:#f6f5f1}
-.bs-feed-list li.kind-problem{color:#f5c169}
-.bs-feed-list li.kind-done{color:#4ae88a;font-weight:600}
-.bs-feed-list li.kind-question{color:#f6f5f1;border-left:2px solid #4ae88a;
-  padding-left:8px}
-.bs-sr{position:absolute;width:1px;height:1px;overflow:hidden;
-  clip:rect(0 0 0 0);white-space:nowrap}
-.bs-takeover{flex:0 0 auto;margin:8px auto 20px;padding:10px 26px;border-radius:999px;
-  border:1px solid rgba(246,245,241,.35);background:rgba(246,245,241,.06);
-  color:#f6f5f1;font-size:.95rem;cursor:pointer}
-.bs-takeover:active{transform:scale(.97)}
 </style>
 <script>
+/* ============================================================
+   THE BUILD SHOW — the card itself, assembling.
+   Johnny's ruling, 2026-12-03: the old surface REPORTED the build
+   (machinery console: READING / INGREDIENTS / STEP BY STEP panels
+   streaming internal event lines beside a percent counter). The
+   settled design (2026-12-01) is the opposite: the visitor watches
+   THE ACTUAL RECIPE CARD come together in the page's own design —
+   cover and title first, ingredients landing as each is matched,
+   steps appearing as they are set, then the Nutrition Scorecard
+   building beneath, its numbers counting as USDA entries land —
+   and the show ends by simply BEING the finished expanded card.
+
+   The workup's staged writes and event stream DRIVE the assembly;
+   they are never the display. Chrome is small and quiet: a percent
+   (the ledger's own done/units, the deck dial's math) and ONE
+   plain-words status line about the visitor's recipe. Machinery
+   vocabulary never appears on this surface.
+
+   Contract (unchanged from the console build): the show opens from
+   script39's save hook for link/photo/combine drafts and pendings,
+   polls the inbox Worker's /mine for the record's workup, and the
+   build continues server-side whether or not anyone is watching.
+   Leaving mid-build (Take over, or Esc) just closes the surface.
+   On landing, Final submit rides script39's own finalize path;
+   Edit/Delete hand off to the deck card's own buttons.
+   ============================================================ */
 (function () {
     'use strict';
     var API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
-    var MINE_LS = 'jbo-my-recipes-v1';
     var RM = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    var SCENES = ['cover', 'source', 'ingredients', 'steps', 'scorecard'];
 
-    function el(id) { return document.getElementById(id); }
-    function esc(t) {
-        return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+    function $(s, r) { return (r || document).querySelector(s); }
+    function safe(fn) { try { return fn && fn.apply(null, Array.prototype.slice.call(arguments, 1)); } catch (e) { } }
+    /* esc / slugFor / cardOf / coverHtml / sourceHtml / similarFlagHtml
+       mirror script39's own functions verbatim, so the card the show
+       assembles is byte-for-byte the card the deck renders. */
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
-    function mineList() { try { return JSON.parse(localStorage.getItem(MINE_LS) || '[]'); } catch (e) { return []; } }
+    function slugFor(rec) {
+        if (rec.slug) return rec.slug;
+        if (window.__jboSlug) return window.__jboSlug(rec.title || 'Recipe');
+        return 'liveRecipe';
+    }
+    function subSlug(name) {
+        return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    }
+    function cardOf(rec) {
+        if (rec.card) return rec.card;
+        if (window.__jboParseCard) return window.__jboParseCard(rec.text || '', rec.title || '');
+        return { title: rec.title || '', tag: '', tags: '', meta: '', groups: [], stepSections: [], tips: [] };
+    }
+    function coverHtml(rec, card) {
+        var src = '';
+        if (rec.cover && rec.cover.thumb) src = rec.cover.thumb;
+        else if (rec.cover && rec.cover.src) src = rec.cover.src;
+        if (src) {
+            var style = '';
+            if (card.photoCap || card.photoPos) {
+                style = ' style="' + (card.photoCap ? '--cap:' + esc(card.photoCap) + ';' : '') + (card.photoPos ? ' object-position:' + esc(card.photoPos) + ';' : '') + '"';
+            }
+            return '<img class="recipe-card-photo" src="' + esc(src) + '" alt="' + esc(rec.title) + '" loading="lazy" decoding="async"' + style + '>';
+        }
+        return '<span class="live-cover" aria-hidden="true"></span>';
+    }
+    function sourceHtml(rec, card) {
+        if (card.source) return card.source;
+        var hasBody = (card.groups && card.groups.length) || (card.stepSections && card.stepSections.length);
+        var hollow = !hasBody && !card.notes && !card.why && !card.cost && !card.lede && !(card.tips && card.tips.length);
+        if ((hasBody || hollow) && rec.links && rec.links.length) {
+            var u = rec.links[0].url || '';
+            var host = u;
+            try { host = new URL(u).hostname.replace(/^www\./, ''); } catch (e) {}
+            if (host) return 'From <a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(host) + '</a>';
+        }
+        return '';
+    }
+    function isOwner() { try { return !!localStorage.getItem('jbo-recipe-owner'); } catch (e) { return false; } }
+    function similarFlagHtml(rec) {
+        var f = rec.similarTo;
+        if (!f || (f.kind !== 'similar' && f.kind !== 'duplicate')) return '';
+        if (rec.status !== 'pending' && rec.status !== 'draft') return '';
+        var named = (f.title && !(f.matchStatus === 'draft' && !isOwner()))
+            ? '<strong>' + esc(f.title) + '</strong>'
+            : 'a recipe already in the queue';
+        var line = f.kind === 'duplicate' ? 'Possible duplicate of ' + named : 'Similar to ' + named;
+        if (f.kind === 'duplicate' && rec.dupConfirmed) line += ' — the submitter confirmed theirs is different';
+        return '<p class="live-similar-flag">' + line + '</p>';
+    }
+    function videoLink(rec) {
+        var links = rec.links || [];
+        for (var i = 0; i < links.length; i++) {
+            if (/youtube\.com|youtu\.be|vimeo\.com|instagram\.com/i.test(links[i].url || '')) return links[i].url;
+        }
+        return '';
+    }
+    /* buildProgress / buildLanded mirror script39's own math, so the
+       percent and the reveal pacing here can never disagree with the
+       deck card building behind this surface. */
+    function buildProgress(rec) {
+        var wk = (rec && rec.workup) || null;
+        if (!wk) return 0;
+        var st = wk.stage || '';
+        if (st === 'done') return 100;
+        if ((wk.units || 0) > 0) {
+            var lu = wk.units || 0, ld = Math.max(0, Math.min(wk.done || 0, lu));
+            var lp = Math.floor(100 * ld / lu);
+            return lp >= 100 ? 99 : lp;
+        }
+        if (st === 'extracted') return 0;
+        if (st === 'matching' || st === 'stuck') {
+            var t = wk.total || 0;
+            if (t <= 0) return 10;
+            var m = Math.max(0, Math.min(wk.matched || 0, t));
+            return 10 + Math.round(80 * m / t);
+        }
+        return 0;
+    }
+    function buildLanded(rec) {
+        var wk = (rec && rec.workup) || {};
+        var evs = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : null;
+        var ing = 0, stF = 0, stS = 0, lastT = 0;
+        if (evs) evs.forEach(function (ev) {
+            if (!ev) return;
+            if (ev.kind === 'found-ing') ing++;
+            else if (ev.kind === 'found-step') stF++;
+            else if (ev.kind === 'struct-step') stS++;
+            if (ev.t && ev.t > lastT) lastT = ev.t;
+        });
+        var stage = wk.stage || '';
+        var past = stage === 'matching' || stage === 'scorecard' || stage === 'done' || stage === 'stuck';
+        if (!past && lastT && Date.now() - lastT > 10 * 60 * 1000) past = true;
+        if (!past && !evs && wk.at && Date.now() - wk.at > 10 * 60 * 1000) past = true;
+        return { has: !!evs, stage: stage, ing: ing, steps: Math.max(stF, stS), past: past };
+    }
+    function buildExpected(rec) {
+        return !!rec && !rec.unsent && (rec.status === 'draft' || rec.status === 'pending')
+            && ((rec.links && rec.links.length) || rec.sourceMode === 'photo');
+    }
+    function coreName(s) {
+        return String(s || '').toLowerCase()
+            .replace(/^\s*(about\s+)?[\d\s\/\.\-]+/, '')
+            .replace(/\b(cups?|tablespoons?|tbsp|teaspoons?|tsp|ounces?|oz|pounds?|lbs?|grams?|g|kg|ml|cloves?|cans?|heads?|bunch(?:es)?|stalks?|slices?|pieces?|medium|large|small|fresh|finely|chopped|minced|diced|sliced|peeled|grated|crushed|divided|plus more|to taste|optional|of|the|a|an)\b/g, ' ')
+            .replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    /* ---------- matched state, from the real event stream ---------- */
+    /* matched: refs (exact + core) with a match or estimate event.
+       active: the ingredient the machinery is on right now (latest
+       parse/grams/search or "Checking the nutrition database" note
+       not yet matched). omitted: refs the build recorded as omitted. */
+    function matchState(rec) {
+        var wk = (rec && rec.workup) || {};
+        var evs = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : [];
+        var matched = {}, omitted = {}, active = '';
+        evs.forEach(function (ev) {
+            if (!ev) return;
+            var ref = ev.ref || '';
+            if (ev.kind === 'match' || ev.kind === 'estimate') {
+                if (ref) { matched[ref] = 1; matched[coreName(ref)] = 1; }
+                if (ref && coreName(ref) === coreName(active)) active = '';
+            } else if (ev.kind === 'parse' || ev.kind === 'grams' || ev.kind === 'search') {
+                if (ref) active = ref;
+            } else if (ev.kind === 'note') {
+                var t = ev.text || '';
+                var m = /^Checking the nutrition database for (.+)$/.exec(t);
+                if (m) active = m[1];
+                if (/^Recorded as omitted/.test(t) && ref) { omitted[ref] = 1; omitted[coreName(ref)] = 1; }
+                if (/won't be counted|not counted/.test(t) && ref) { omitted[ref] = 1; omitted[coreName(ref)] = 1; }
+            }
+        });
+        return { matched: matched, omitted: omitted, active: active };
+    }
+    function itemSettled(text, ms, stage) {
+        if (stage === 'done' || stage === 'scorecard') return true;
+        return !!(ms.matched[text] || ms.matched[coreName(text)] || ms.omitted[text] || ms.omitted[coreName(text)]);
+    }
+    function itemActive(text, ms) {
+        if (!ms.active) return false;
+        return text === ms.active || coreName(text) === coreName(ms.active);
+    }
+
+    /* ---------- the card, assembling ----------
+       contentHtmlShow mirrors script39's contentHtml field for field,
+       in its order, with its escaping. The one adaptation: ingredient
+       and step rows exist only once the build has truly reached them
+       (buildLanded's counters and stall valves, the deck's own pacing
+       truth), a section title lands with its section's first row, and
+       the notes land when every row has. Revealed list rows carry
+       data-cm-frac="1" — the mark the deck's own consistency layer
+       leaves on a finished card's list items — so the landed card
+       compares byte-for-byte with the deck's.
+       Two deliberate, invisible deviations: the content element
+       carries no id (the deck card owns the slug id), and the
+       topcluster body id / aria-controls pair is suffixed -bs so the
+       pair stays self-consistent instead of duplicating the deck's. */
+    function contentHtmlShow(rec, card, slug, L, ms) {
+        var h = '';
+        h += similarFlagHtml(rec);
+        if (card.meta) h += '<span class="recipe-meta">' + esc(card.meta) + '</span>';
+        if (rec.status === 'approved' && rec.name) h += '<p class="recipe-submitted">Submitted by ' + esc(rec.name) + '</p>';
+        var src = sourceHtml(rec, card);
+        var hasCluster = !!(card.lede || src || card.why || card.cost || (card.tips && card.tips.length) || card.standoutTip);
+        if (hasCluster) {
+            var bid = slug + '-benefits-bs';
+            h += '<div class="recipe-topcluster"><button type="button" class="topcluster-toggle" aria-expanded="true" aria-controls="' + bid + '"><span>Health Benefits</span><span class="topcluster-chevron" aria-hidden="true">▶</span></button><div class="topcluster-body" id="' + bid + '">';
+            if (card.lede) h += '<p style="color: var(--text-color); margin-bottom: 0.6rem;"><em>' + card.lede + '</em></p>';
+            if (src) h += '<p class="recipe-source">' + src + '</p>';
+            if (card.why) h += '<p class="honest-cost-head"><strong>Why it’s healthy</strong></p>' + card.why;
+            if (card.cost) h += '<div class="honest-cost"><p class="honest-cost-head"><strong>The honest cost</strong></p>' + card.cost + '</div>';
+            if (card.tips && card.tips.length) {
+                h += '<p class="honest-cost-head"><strong>Keep it healthy — and make it healthier</strong></p><ul class="recipe-list">';
+                card.tips.forEach(function (t) {
+                    h += '<li data-cm-frac="1">' + (t.lead ? '<strong>' + esc(t.lead) + '</strong> ' : '') + (t.body || '')
+                        + (t.deep ? ' <button type="button" class="deep-toggle" aria-expanded="false">Details</button><span class="deep-text" hidden>' + t.deep + '</span>' : '') + '</li>';
+                });
+                h += '</ul>';
+            }
+            if (card.standoutTip) h += '<p class="recipe-tip">' + card.standoutTip + '</p>';
+            h += '</div></div>';
+        }
+        var ingSeen = 0, stepSeen = 0, ingTotal = 0, stepTotal = 0;
+        (card.groups || []).forEach(function (g) { ingTotal += (g.items || []).length; });
+        (card.stepSections || []).forEach(function (s) { stepTotal += (s.items || []).length; });
+        var stage = (rec.workup || {}).stage || '';
+        (card.groups || []).forEach(function (g) {
+            var gStart = ingSeen, rows = '';
+            (g.items || []).forEach(function (it) {
+                var land = L.past || ingSeen < L.ing;
+                ingSeen++;
+                if (!land) return;
+                var cls = '';
+                if (!itemSettled(it, ms, stage) && itemActive(it, ms)) cls = ' class="bs-counting"';
+                rows += '<li data-cm-frac="1"' + cls + '>' + esc(it) + '</li>';
+            });
+            if (L.past || L.ing > gStart) {
+                h += '<div class="recipe-section-title">' + esc(g.title) + '</div><ul class="recipe-list">' + rows + '</ul>';
+            }
+        });
+        (card.stepSections || []).forEach(function (s) {
+            var sStart = stepSeen, rows = '';
+            (s.items || []).forEach(function (it) {
+                var land = L.past || stepSeen < L.steps;
+                stepSeen++;
+                if (!land) return;
+                rows += '<li' + (it.qorig ? ' data-qorig="' + esc(it.qorig) + '"' : '') + '>' + (it.html || '') + '</li>';
+            });
+            if (L.past || L.steps > sStart) {
+                h += '<div class="recipe-section-title">' + esc(s.title) + '</div><ol class="recipe-steps">' + rows + '</ol>';
+            }
+        });
+        var notesLand = L.past || (ingTotal > 0 && L.ing >= ingTotal && (stepTotal === 0 || L.steps >= stepTotal));
+        if (card.notes && notesLand) h += '<div class="recipe-notes">' + card.notes + '</div>';
+        h += '<div class="recipe-notes-qa" data-notes-term="recipe/' + slug + '"><button type="button" class="notes-toggle" aria-expanded="false"><span>Notes &amp; questions</span><span class="notes-chevron" aria-hidden="true">▶</span></button><div class="notes-body" hidden><div class="notes-embed"></div></div></div>';
+        return h;
+    }
+    /* The face mirrors fillCard's wrapper markup (badge, Cook, Share,
+       the toggle header with cover, title, tag, arrow). The header's
+       inline onclick is kept for markup fidelity and neutralized by
+       the stage's capture-phase interceptor — the show's card never
+       toggles, and the deck card behind never hears the tap. */
+    function faceHtmlShow(rec, card, slug, contentHtml) {
+        var arrow = slug.replace(/Recipe$/, 'Arrow');
+        var badge = '';
+        if (rec.status === 'pending' || rec.status === 'draft') {
+            var badgeText = rec.unsent ? 'Not sent yet' : (rec.status === 'draft' ? 'Draft' : 'Pending');
+            badge = '<span class="live-pending-badge' + (rec.unsent ? ' live-unsent-badge' : '') + (rec.status === 'draft' && !rec.unsent ? ' live-draft-badge' : '') + '">' + badgeText + '</span>';
+        }
+        var contentAttrs = ' class="recipe-content active"';
+        if (rec.status === 'approved' && rec.name) contentAttrs += ' data-sub-name="' + esc(rec.name) + '" data-sub-slug="' + esc(subSlug(rec.name)) + '"';
+        var rv = videoLink(rec);
+        if (rv) contentAttrs += ' data-rv-link="' + esc(rv) + '"';
+        return badge +
+            '<button type="button" class="cook-toggle" data-cook-for="' + slug + '" aria-pressed="false" title="Add to cook mode">🍳 Cook</button>' +
+            '<button type="button" class="recipe-share" data-share-recipe="' + slug + '" aria-label="Share this recipe" title="Share this recipe"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#jboShareIcon"></use></svg></button>' +
+            '<button type="button" class="recipe-toggle" onclick="toggleNestedRecipe(\'' + slug + '\', \'' + arrow + '\')" aria-expanded="true">' +
+            coverHtml(rec, card) +
+            '<span class="recipe-card-body"><span class="recipe-card-title">' + esc(rec.title) + (card.standout ? ' <span class="standout-badge">★ Standout</span>' : '') + '</span>' +
+            '<span class="recipe-card-foot"><span class="recipe-card-tag">' + esc(card.tag || '') + '</span><span class="recipe-card-arrow" id="' + arrow + '">▶</span></span></span></button>' +
+            '<div' + contentAttrs + '>' + (contentHtml || '') + '</div>';
+    }
+
+
+    /* ---------- the Nutrition Scorecard block ----------
+       Show furniture beneath the card, in the panel's language. Three
+       honest states, all from the record itself:
+       counting — while matching runs, whole-dish totals summed live
+         from workup.tally (each entry's per-100g values x its grams,
+         plus salt-style direct adds), labelled as counting so far;
+       per serving — once scorecard.py's nutrient events stream, the
+         official per-serving values exactly as emitted;
+       settled — the page's own finished scorecard (the cook-mode
+         renderer script43 uses for its door), or a mirror of the
+         stored grades + per-serving rows when that renderer has
+         nothing for this record yet. */
+    var DV_ORDER = ['208', '203', '204', '606', '601', '205', '291', '269', '307', '301', '303', '306', '324', '401', '320'];
+    var DV_LABEL = { '208': 'Calories', '203': 'Protein', '204': 'Total Fat', '606': 'Saturated Fat', '601': 'Cholesterol', '205': 'Carbohydrate', '291': 'Fiber', '269': 'Total Sugars', '307': 'Sodium', '301': 'Calcium', '303': 'Iron', '306': 'Potassium', '324': 'Vitamin D', '401': 'Vitamin C', '320': 'Vitamin A' };
+    var DV_UNIT = { '208': 'kcal', '203': 'g', '204': 'g', '606': 'g', '601': 'mg', '205': 'g', '291': 'g', '269': 'g', '307': 'mg', '301': 'mg', '303': 'mg', '306': 'mg', '324': 'mcg', '401': 'mg', '320': 'mcg RAE' };
+    function fmt1(v) { return (Math.round(v * 10) / 10).toFixed(1); }
+    function fmtScore(v) { return (Math.round(v * 10) / 10).toFixed(1); }
+    function tallySums(rec) {
+        var tally = (rec.workup && rec.workup.tally) || [];
+        var sums = {}, seen = false;
+        tally.forEach(function (t) {
+            if (!t) return;
+            seen = true;
+            if (t.per100) DV_ORDER.forEach(function (c) {
+                var p = t.per100[c];
+                if (p != null) sums[c] = (sums[c] || 0) + p * (t.grams || 0) / 100;
+            });
+            if (t.add) Object.keys(t.add).forEach(function (c) { sums[c] = (sums[c] || 0) + t.add[c]; });
+        });
+        return seen ? sums : null;
+    }
+    function nutrientRows(rec) {
+        var wk = (rec && rec.workup) || {};
+        var evs = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : [];
+        var byLabel = {}, grades = {}, any = false;
+        evs.forEach(function (ev) {
+            if (!ev || ev.kind !== 'nutrient') return;
+            var ref = ev.ref || '';
+            if (ref === 'Wholesomeness' || ref === 'Nutrient density') {
+                var m = /—\s*([0-9.]+)/.exec(ev.text || '');
+                if (m) grades[ref] = parseFloat(m[1]);
+                return;
+            }
+            if (ref === 'per serving' || !ref) return;
+            var mm = /—\s*(.+)$/.exec(ev.text || '');
+            if (mm) { byLabel[ref] = mm[1].trim(); any = true; }
+        });
+        var score = null;
+        evs.forEach(function (ev) {
+            if (ev && ev.kind === 'note' && ev.ref === 'Nutrition Score') {
+                var m = /score\s+([0-9.]+)/i.exec(ev.text || '');
+                if (m) score = parseFloat(m[1]);
+            }
+        });
+        return any || score != null || grades['Wholesomeness'] != null ? { byLabel: byLabel, grades: grades, score: score } : null;
+    }
+    function scoreBlockHtml(rec) {
+        var wk = (rec && rec.workup) || {};
+        var stage = wk.stage || '';
+        var nut = (rec.nutrition && rec.nutrition.data) || null;
+        var nr = nutrientRows(rec);
+        var sums = tallySums(rec);
+        if (!sums && !nr && !nut) return '';
+        var h = '<div class="bs-sc-title">Nutrition Scorecard</div>';
+        var rows = '';
+        if (nr && Object.keys(nr.byLabel).length) {
+            h += '<div class="bs-sc-sub">Per serving</div><div class="bs-sc-rows">';
+            DV_ORDER.forEach(function (c) {
+                var lab = DV_LABEL[c];
+                if (nr.byLabel[lab] != null) rows += '<div class="bs-sc-row"><span class="bs-sc-name">' + esc(lab) + '</span><span class="bs-sc-val">' + esc(nr.byLabel[lab]) + '</span></div>';
+            });
+            h += rows + '</div>';
+        } else if (sums) {
+            h += '<div class="bs-sc-sub">Counting so far — the whole dish, as each ingredient lands</div>';
+            if ((wk.total || 0) > 0) h += '<div class="bs-sc-count">Ingredients counted — ' + (wk.matched || 0) + ' of ' + wk.total + '</div>';
+            h += '<div class="bs-sc-rows">';
+            DV_ORDER.forEach(function (c) {
+                if (sums[c] != null) rows += '<div class="bs-sc-row"><span class="bs-sc-name">' + esc(DV_LABEL[c]) + '</span><span class="bs-sc-val">' + fmt1(sums[c]) + ' ' + DV_UNIT[c] + '</span></div>';
+            });
+            h += rows + '</div>';
+        }
+        var g = (nut && nut.grades) || (nr && nr.grades) || {};
+        var score = nut && nut.grades ? nut.grades.b : (nr ? nr.score : null);
+        if (g['Wholesomeness'] != null || g.w != null || score != null) {
+            var w = g['Wholesomeness'] != null ? g['Wholesomeness'] : g.w;
+            var d = g['Nutrient density'] != null ? g['Nutrient density'] : g.d;
+            h += '<div class="bs-sc-grades">';
+            if (score != null) h += '<span class="bs-sc-score">Nutrition Score — ' + fmtScore(score) + '</span>';
+            var parts = [];
+            if (w != null) parts.push('Wholesomeness ' + fmtScore(w));
+            if (d != null) parts.push('Nutrient density ' + fmtScore(d));
+            if (parts.length) h += (score != null ? ' · ' : '') + esc(parts.join(' · '));
+            h += '</div>';
+        }
+        return h;
+    }
+    /* The settled scorecard: ask the page's own cook-mode renderer
+       (the same call the scorecard door makes) before mirroring. */
+    function settledScoreHtml(rec) {
+        var slug = slugFor(rec);
+        var desc = (cardOf(rec).title || rec.title || '');
+        var html = safe(window.__jboCookScorecard, [slug], 'cook', null, null, desc, false);
+        return typeof html === 'string' && html ? html : '';
+    }
+
+    /* ---------- nutrition panel mirror (fallback) ----------
+       panelHTML in the nutrition script is the settled form; the show
+       copies the deck card's mounted panel when it exists and mirrors
+       it from the stored data only when the deck has not mounted one
+       yet. Mirrors use the stored strong/low lists (visitor targets
+       default to the FDA Daily Value, the panel's own default). */
+    function panelMirrorHtml(rec) {
+        var nut = rec.nutrition;
+        if (!nut || !nut.data) return '';
+        var data = nut.data;
+        var h = '<div><div class="nutrition-panel">';
+        h += '<div class="recipe-section-title">Nutrition — per serving, estimated</div>';
+        h += '<p class="nutrition-serving">' + esc(data.servingNote || '') + '</p>';
+        var strong = data.strong || [], low = data.low || [];
+        var sum = '';
+        if (strong.length) sum += '<p><strong>High in (20%+ of the FDA Daily Value):</strong> ' + esc(strong.join(', ')) + '.</p>';
+        else sum += '<p>No nutrient reaches 20% of the FDA Daily Value in one serving.</p>';
+        if (low.length) sum += '<p><strong>Low in (under 10%):</strong> ' + esc(low.join(', ')) + '.</p>';
+        h += '<div class="nutrition-summary">' + sum + '</div>';
+        var parts = ['The tool estimates these from USDA FoodData Central data. Values are estimates, not laboratory analysis.'];
+        if (data.omitted && data.omitted.length) parts.push('Not counted: ' + data.omitted.join('; ') + '.');
+        if (data.notes && data.notes.length) parts.push(data.notes.join(' '));
+        h += '<p class="nutrition-note">' + esc(parts.join(' ')) + '</p>';
+        (data.estimates || []).forEach(function (e) {
+            if (!e || typeof e !== 'object') return;
+            var what = (e.nutrients && e.nutrients.length) ? e.nutrients.join(', ') : '';
+            var basis = e.basis || '';
+            if (!basis && e.ingredient) basis = e.ingredient + ' — the tool scores it from the maker’s label, not a USDA entry.';
+            if (!basis) return;
+            if (e.ingredient && basis.indexOf(e.ingredient) === -1) basis = e.ingredient + ' — ' + basis;
+            h += '<p class="nutrition-estimate"><strong>Estimated' + (what ? ' — ' + esc(what) : '') + ':</strong> ' + esc(basis) + '</p>';
+        });
+        h += '</div></div>';
+        return h;
+    }
+    function deckPanelHtml(rec) {
+        var w = document.querySelector('.recipe-wrapper[data-live-id="' + rec.id + '"]');
+        if (!w) return '';
+        var panel = w.querySelector('.recipe-content .nutrition-panel');
+        if (!panel || !panel.parentNode) return '';
+        return panel.parentNode.outerHTML || '';
+    }
+
+    /* ---------- the status line: visitor language only ----------
+       Derived from the same real events that drive the card; nothing
+       is invented. Machinery vocabulary (payload, recompute, meta
+       line, workup, ledger, units, beat, tier, FDC, §, per-100) can
+       never reach this line: event text passes only through the
+       mappings below or the blocklist filter. */
+    var JARGON = /payload|recompute|meta line|workup|ledger|\bunits?\b|\bbeat\b|\btier\b|\bFDC\b|§|per-100|per 100/i;
+    function cleanText(t) {
+        t = String(t || '').replace(/^✓\s*/, '').replace(/FoodData Central/g, 'the nutrition database');
+        return JARGON.test(t) ? '' : t;
+    }
+    function shortRef(ref) {
+        var t = String(ref || '').replace(/\s+/g, ' ').trim();
+        if (t.length > 42) t = t.slice(0, 41).trim() + '…';
+        return t;
+    }
+    function stageFallback(stage) {
+        if (stage === 'reading') return 'Reading your recipe…';
+        if (stage === 'identified') return 'Reading your photo…';
+        if (stage === 'extracted') return 'Reading the ingredients…';
+        if (stage === 'matching') return 'Matching the ingredients…';
+        if (stage === 'scorecard') return 'Adding up the scorecard…';
+        if (stage === 'done') return 'Your recipe is ready';
+        return 'Starting your recipe…';
+    }
+    function statusFor(rec) {
+        var wk = (rec && rec.workup) || {};
+        var stage = wk.stage || '';
+        if (stage === 'done') return 'Your recipe is ready';
+        var evs = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : [];
+        var dbFallback = '';
+        for (var i = evs.length - 1; i >= 0; i--) {
+            var ev = evs[i];
+            if (!ev) continue;
+            var kind = ev.kind || '', ref = ev.ref || '', text = ev.text || '';
+            if (kind === 'done') return 'Your recipe is ready';
+            if (kind === 'question') return 'One question came up — the build used its best call';
+            if (kind === 'match') return ref ? 'Counted ' + shortRef(ref) : 'Matching the ingredients…';
+            if (kind === 'estimate') return ref ? 'Counted ' + shortRef(ref) + ' — from the maker’s label' : 'Matching the ingredients…';
+            if (kind === 'nutrient') {
+                if (ref === 'Wholesomeness' || ref === 'Nutrient density') return 'Scoring your recipe…';
+                return 'Adding up the scorecard…';
+            }
+            if (kind === 'prose') {
+                if (ref === 'lede') return 'Writing the opening line…';
+                if (ref === 'source') return 'Adding the source line…';
+                if (ref === 'tips') return 'Writing the tips…';
+                if (ref === 'why') return 'Writing why it’s healthy…';
+                if (ref === 'cost') return 'Writing the honest cost…';
+                return 'Writing the recipe card…';
+            }
+            if (kind === 'found-ing') return 'Reading the ingredients…';
+            if (kind === 'found-step' || kind === 'struct-step') return 'Reading the steps…';
+            if (kind === 'fetch' || kind === 'read') return 'Reading your recipe…';
+            if (kind === 'parse' || kind === 'grams' || kind === 'search') {
+                if (ref && !dbFallback) dbFallback = 'Checking the nutrition database for ' + shortRef(ref) + '…';
+                continue;
+            }
+            if (kind === 'note') {
+                var counted = /^(.+?) — ([\d.]+) g counted/.exec(text);
+                if (counted) return 'Counted ' + shortRef(counted[1]) + ' — ' + counted[2] + ' g';
+                var checking = /^Checking the nutrition database for (.+)$/.exec(text);
+                if (checking) { var ct = cleanText(text); if (ct) return ct.length > 78 ? 'Checking the nutrition database for ' + shortRef(checking[1]) + '…' : ct; continue; }
+                if (/payload|anatomy|recompute|standard|meta line/i.test(text) || ref === 'standards') return 'Reading the nutrition standards…';
+                if (ref === 'usda') return 'Checking the nutrition database…';
+                if (ref === 'scorecard' || /classification/i.test(text)) return 'Adding up the scorecard…';
+                if (ref === 'Nutrition Score') return 'Scoring your recipe…';
+                if (/comparing|consulting/i.test(text)) return 'Comparing the sources…';
+                if (/won't be counted|not counted|couldn't find|could not find|no nutrition/i.test(text)) {
+                    return ref ? 'Couldn’t find nutrition for ' + shortRef(ref) + ' — it won’t be counted' : 'One ingredient couldn’t be counted';
+                }
+                if (/^Recorded as omitted/.test(text)) continue;
+                if (ref === 'tag' || ref === 'allergens' || ref === 'explanation' || ref === 'omitted') continue;
+                var cn = cleanText(text);
+                if (cn && cn.length <= 78) return cn;
+                continue;
+            }
+        }
+        if (stage === 'stuck') return 'The build hit a problem — your draft is saved on the page';
+        return dbFallback || stageFallback(stage);
+    }
+
+    /* ---------- the stage ---------- */
+    var stageEl = null, pctEl = null, statusEl = null, scrollEl = null, colEl = null, cardHost = null, scEl = null;
+    var S = { open: false, id: '', token: '', deviceKey: '', timer: 0, settleTimer: 0, rec: null, landed: false, stuck: false, following: true, lastSig: '', statusText: '', panelFromDeck: false, scSettled: false, landAt: 0, scrollY0: 0, prevOverflow: '' };
+    function buildDom() {
+        if (stageEl) return;
+        stageEl = document.createElement('div');
+        stageEl.className = 'bs-stage';
+        stageEl.id = 'bsStage';
+        stageEl.hidden = true;
+        stageEl.setAttribute('role', 'dialog');
+        stageEl.setAttribute('aria-label', 'Watching your recipe build');
+        stageEl.innerHTML =
+            '<div class="bs-chrome">' +
+                '<span class="bs-pct" id="bsPct"></span>' +
+                '<span class="bs-status" id="bsStatus" aria-live="polite"></span>' +
+                '<button type="button" class="bs-takeover" id="bsTakeover">Take over</button>' +
+            '</div>' +
+            '<div class="bs-scroll" id="bsScroll"><div class="bs-col">' +
+                '<div id="bsCardHost" class="recipe-grid"></div>' +
+                '<section class="bs-sc" id="bsScorecard" hidden aria-label="Nutrition Scorecard"></section>' +
+            '</div></div>';
+        document.body.appendChild(stageEl);
+        pctEl = $('#bsPct', stageEl); statusEl = $('#bsStatus', stageEl);
+        scrollEl = $('#bsScroll', stageEl); colEl = $('.bs-col', stageEl);
+        cardHost = $('#bsCardHost', stageEl); scEl = $('#bsScorecard', stageEl);
+        $('#bsTakeover', stageEl).addEventListener('click', function () { takeOver(); });
+        /* The card's own header button must never toggle anything from
+           inside the show (its inline handler names the deck card's
+           slug); swallow its clicks at capture phase. Cook and Share
+           keep their real page bindings. */
+        stageEl.addEventListener('click', function (e) {
+            var t = e.target && e.target.closest ? e.target.closest('.recipe-toggle') : null;
+            if (t && stageEl.contains(t)) { e.preventDefault(); e.stopPropagation(); }
+        }, true);
+        scrollEl.addEventListener('scroll', function () {
+            var nearBottom = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 160;
+            S.following = nearBottom;
+        }, { passive: true });
+        document.addEventListener('keydown', function (e) {
+            if (S.open && (e.key === 'Escape' || e.key === 'Esc')) takeOver();
+        });
+    }
+    function followTo(el) {
+        if (!S.open || !S.following || !el) return;
+        try { el.scrollIntoView({ block: 'end', behavior: RM ? 'auto' : 'smooth' }); } catch (e) { }
+    }
+    function setStatus(t) {
+        if (t === S.statusText) return;
+        S.statusText = t;
+        if (statusEl) statusEl.textContent = t;
+    }
+    function setPct(rec) {
+        var p = buildProgress(rec);
+        if (pctEl) pctEl.textContent = p + '%';
+        return p;
+    }
+
+    /* ---------- record access (the old show's contract) ---------- */
+    function mineList() {
+        try { return JSON.parse(localStorage.getItem('jbo-my-recipes-v1') || '[]'); } catch (e) { return []; }
+    }
     function mineToken(id) {
         var l = mineList();
         for (var i = 0; i < l.length; i++) if (l[i].id === id && l[i].editToken) return l[i].editToken;
@@ -24790,355 +25288,331 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
             return (j && j.ok && j.recipe) ? j.recipe : null;
         }).catch(function () { return null; });
     }
-    function fmtClock(ms) {
-        var s = Math.max(0, Math.floor(ms / 1000));
-        return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
-    }
 
-    /* ── stage DOM ─────────────────────────────────────────────── */
-    var stage = document.createElement('div');
-    stage.className = 'bs-stage' + (RM ? ' bs-rm' : '');
-    stage.id = 'bsStage';
-    stage.hidden = true;
-    stage.setAttribute('role', 'dialog');
-    stage.setAttribute('aria-label', 'Watching your recipe build');
-    stage.innerHTML =
-        '<div class="bs-top"><span class="bs-top-name">Building your recipe</span>' +
-        '<span class="bs-top-count" id="bsTopCount"></span>' +
-        '<span class="bs-top-clockwrap"><span class="bs-top-expect">Usually about a minute</span>' +
-        '<span class="bs-top-clock" id="bsTopClock">0:00</span></span></div>' +
-        '<div class="bs-view"><div class="bs-world" id="bsWorld">' +
-        SCENES.map(function (n) { return '<section class="bs-scene" data-scene="' + n + '" id="bsScene-' + n + '"></section>'; }).join('') +
-        '</div></div>' +
-        '<div class="bs-feed"><div class="bs-feed-head">Step by step</div>' +
-        '<ul class="bs-feed-list" id="bsFeedList" aria-label="The build, step by step"></ul></div>' +
-        '<div class="bs-sr" id="bsCaption" aria-live="polite"></div>' +
-        '<button class="bs-takeover" id="bsTakeover" type="button">Take over</button>';
-    document.body.appendChild(stage);
-    var world = el('bsWorld'), caption = el('bsCaption'), topCount = el('bsTopCount');
-    var feedList = el('bsFeedList'), topClock = el('bsTopClock');
-
-    function layout() {
-        var w = stage.clientWidth || window.innerWidth;
-        world.querySelectorAll('.bs-scene').forEach(function (sc) { sc.style.width = w + 'px'; });
-        go(S.scene, true);
+    /* ---------- rendering ---------- */
+    function captureToggles(contentEl) {
+        if (!contentEl) return null;
+        var st = { tc: null, deep: [], notes: null };
+        var tc = contentEl.querySelector('.topcluster-toggle');
+        if (tc) st.tc = tc.getAttribute('aria-expanded');
+        contentEl.querySelectorAll('.deep-toggle').forEach(function (b) { st.deep.push(b.getAttribute('aria-expanded')); });
+        var nt = contentEl.querySelector('.notes-toggle');
+        if (nt) st.notes = nt.getAttribute('aria-expanded');
+        return st;
     }
-    function go(name, instant) {
-        var i = SCENES.indexOf(name);
-        if (i < 0) return;
-        S.scene = name;
-        world.style.transform = 'translateX(' + (-i * (stage.clientWidth || window.innerWidth)) + 'px)';
-        world.querySelectorAll('.bs-scene').forEach(function (sc) {
-            sc.classList.toggle('bs-on', sc.getAttribute('data-scene') === name);
-        });
-        S.dwellUntil = Date.now() + (instant ? 0 : 1100);
-    }
-    function wantScene(name) {
-        if (!name) return;
-        var target = S.pendingScene || S.scene;
-        if (name === target) return;
-        if (Date.now() >= S.dwellUntil && !S.pendingScene) go(name);
-        else S.pendingScene = name;
-    }
-
-    /* ── state ─────────────────────────────────────────────────── */
-    var S = {
-        open: false, id: null, token: '', rec: null, evSeen: 0, feedN: 0, scene: 'cover',
-        dwellUntil: 0, pendingScene: null, pollTimer: null, tickTimer: null,
-        scrollY0: 0, landed: false, stuck: false, replay: false, bornAt: 0,
-        premiered: {}, premiereQ: []
-    };
-
-    function workup() { return (S.rec && S.rec.workup) || null; }
-    function events() { var w = workup(); return (w && w.events) || []; }
-
-    /* ── scene renders (idempotent, keyed on the real record) ──── */
-    function waitingImgKb(rec) {
-        var wk = (rec && rec.workup) || null;
-        return !S.landed && (!wk || ((wk.stage === 'reading' || !wk.stage) && !(wk.events && wk.events.length > 1) && !wk.done));
-    }
-    function renderCover() {
-        var rec = S.rec || {}, card = rec.card || {};
-        var cover = rec.cover || {};
-        var title = card.title || rec.title || rec.description || 'Your recipe';
-        var img = cover.thumb || cover.src || '';
-        var h = '<h3>Your recipe</h3>';
-        if (img) h += '<img class="bs-cover-img' + (waitingImgKb(rec) ? ' bs-kb' : '') + '" alt="" src="' + esc(img) + '">';
-        else h += '<div class="bs-cover-frame">The cover lands with the finished card</div>';
-        h += '<p class="bs-cover-title">' + esc(title) + '</p>';
-        if (rec.description && rec.description !== title) h += '<p class="bs-cover-desc">' + esc(rec.description) + '</p>';
-        if (card.meta) h += '<p class="bs-cover-meta">' + esc(card.meta) + '</p>';
-        var wk = workup();
-        var waiting = !wk || ((wk.stage === 'reading' || !wk.stage) && !(wk.events && wk.events.length > 1) && !wk.done);
-        if (waiting && !S.landed) {
-            h += '<div class="bs-wait"><div class="bs-wait-line">Waiting for the workup to start</div></div>';
+    function restoreToggles(contentEl, st) {
+        if (!contentEl || !st) return;
+        function apply(btnSel, bodySel, val) {
+            if (val == null) return;
+            var btn = contentEl.querySelector(btnSel);
+            if (!btn) return;
+            var body = contentEl.querySelector(bodySel);
+            btn.setAttribute('aria-expanded', val);
+            if (body) body.hidden = val !== 'true';
         }
-        if (S._coverH !== h) { S._coverH = h; el('bsScene-cover').innerHTML = h; }
-    }
-    var SRC_KIND = { source: 'The source', usda: 'USDA FoodData Central', label: 'The label', card: 'The scorecard', photo: 'Your photo' };
-    function renderSource() {
-        var wk = workup(), now = (wk && wk.now) || null;
-        var h = '<h3>Reading</h3>';
-        if (!now) { h += '<p class="bs-sub">The workup’s screen appears here as it reads.</p>'; el('bsScene-source').innerHTML = h; return; }
-        h += '<div class="bs-src"><p class="bs-src-kind">' + esc(SRC_KIND[now.screen] || 'The source') + '</p>' +
-             '<p class="bs-src-title">' + esc(now.title || '') + '</p><ul class="bs-src-lines">';
-        (now.lines || []).forEach(function (ln, i) {
-            h += '<li' + (i === now.pos ? ' class="bs-pos"' : '') + '>' + esc(ln) + '</li>';
+        apply('.topcluster-toggle', '.topcluster-body', st.tc);
+        var deeps = contentEl.querySelectorAll('.deep-toggle');
+        deeps.forEach(function (b, i) {
+            if (st.deep[i] == null) return;
+            b.setAttribute('aria-expanded', st.deep[i]);
+            var t = b.parentNode && b.parentNode.querySelector('.deep-text');
+            if (t) t.hidden = st.deep[i] !== 'true';
         });
-        h += '</ul></div>';
-        el('bsScene-source').innerHTML = h;
+        apply('.notes-toggle', '.notes-body', st.notes);
     }
-    function coreName(ref) {
-        var t = String(ref || '').toLowerCase().split(',')[0];
-        t = t.replace(/^[\d\s\/½¼¾⅓⅔⅛]+/, '').replace(/^(lb|oz|cups?|tbsp|tsp|cloves?|large|medium|small)\s+/, '');
-        return t.trim();
+    function bindCardButtons(w, slug) {
+        var cook = w.querySelector('.cook-toggle');
+        if (cook) safe(window.__jboBindCookToggle, cook);
+        var share = w.querySelector('.recipe-share');
+        if (share) safe(window.__jboShareRecipe, share, slug);
     }
-    function ingRows() {
-        var rows = [], byRef = {}, byCore = {};
-        function addRow(ref) {
-            var r = { ref: ref, matched: null, trace: null };
-            rows.push(r); byRef[ref] = r;
-            var c = coreName(ref); if (!byCore[c]) byCore[c] = r;
-            return r;
+    function paintCard(rec, contentStr) {
+        var card = cardOf(rec), slug = slugFor(rec);
+        var w = cardHost.firstElementChild;
+        if (!w) {
+            w = document.createElement('div');
+            cardHost.appendChild(w);
         }
-        events().forEach(function (e) {
-            if (e.kind === 'found-ing' && !byRef[e.ref]) addRow(e.ref);
-            if (e.kind === 'match') {
-                var r = byRef[e.ref] || byCore[coreName(e.ref)];
-                if (!r) r = addRow(e.ref);
-                if (/^✓/.test(e.text || '')) r.matched = e.text;
-                else if (!r.matched) r.matched = e.text;
+        var prevToggles = captureToggles(w.querySelector('.recipe-content'));
+        var prevRows = w.querySelectorAll('[data-build-landed]').length;
+        w.className = 'recipe-wrapper live-recipe expanded';
+        w.setAttribute('data-live-id', rec.id);
+        w.setAttribute('data-vstatus', rec.status || '');
+        w.setAttribute('data-tags', card.tags || '');
+        w.innerHTML = faceHtmlShow(rec, card, slug, contentStr);
+        var ph = w.querySelector('.live-cover');
+        if (ph && !ph.hasAttribute('data-initial')) {
+            var m = /[A-Za-z]/.exec(rec.title || '');
+            if (m) ph.setAttribute('data-initial', m[0].toUpperCase());
+        }
+        var contentEl = w.querySelector('.recipe-content');
+        restoreToggles(contentEl, prevToggles);
+        bindCardButtons(w, slug);
+        /* The Dish size scaler is the page's own furniture: its init is
+           exported and its clicks are document-delegated, so the bar it
+           inserts in the show's card is the real control, not a copy. */
+        safe(window.__jboInitScalerCard, w);
+        var rows = contentEl ? contentEl.querySelectorAll('.recipe-list li, .recipe-steps li') : [];
+        if (!RM && !S.landed && S.renders > 0 && prevRows >= 0) {
+            var fresh = rows.length - prevRows;
+            if (fresh > 0 && fresh <= 4) {
+                for (var i = prevRows; i < rows.length; i++) rows[i].classList.add('bs-in');
             }
-            if (e.kind === 'note' && /^Trace amount/.test(e.text || '')) {
-                var t = byCore[String(e.ref || '').toLowerCase()];
-                if (t && !t.matched) t.trace = e.text;
+        }
+        S.renders++;
+        return contentEl;
+    }
+    function renderShow(rec) {
+        var card = cardOf(rec), slug = slugFor(rec);
+        var L = buildLanded(rec), ms = matchState(rec);
+        var content = contentHtmlShow(rec, card, slug, L, ms);
+        var sig = slug + '' + content;
+        if (sig !== S.cardSig) {
+            S.cardSig = sig;
+            paintCard(rec, content);
+        }
+        var sc = scoreBlockHtml(rec);
+        if (sc !== S.scSig) {
+            S.scSig = sc;
+            scEl.innerHTML = sc;
+            scEl.hidden = !sc;
+        }
+        setPct(rec);
+        setStatus(statusFor(rec));
+        var rows = cardHost.querySelectorAll('.recipe-list li, .recipe-steps li, .recipe-section-title');
+        if (rows.length) followTo(rows[rows.length - 1]);
+        else if (sc) followTo(scEl);
+    }
+    /* The review strip / controls bar, mirrored from script39's
+       myControlsBar + buildStrip. The buttons cannot reuse script39's
+       closures, so they ride its exported paths: Final submit calls
+       __jboFinalizeDraft; Edit/Delete hand off to the deck card's own
+       buttons, which carry the real editors and confirms. */
+    function controlsInnerHtml(rec) {
+        var photoWorked = rec.sourceMode === 'photo' && !!rec.photoWorkup;
+        var noteHtml = '';
+        if (photoWorked && rec.photoWorkup.confidence !== 'unknown' && rec.status === 'draft') {
+            noteHtml = '<span class="live-review-note">Your recipe is ready — open it, change anything, then Final submit.</span>';
+        } else if (photoWorked && rec.photoWorkup.confidence === 'unknown') {
+            noteHtml = '<span class="live-review-note">Muse couldn’t name this dish yet — tap Edit and add a few words about it, and it will try again.</span>';
+        }
+        return noteHtml +
+            '<button type="button" class="live-btn live-edit">' + (photoWorked && rec.photoWorkup.confidence !== 'unknown' ? 'Review the recipe' : 'Edit') + '</button>' +
+            '<button type="button" class="live-btn live-delete">Delete</button>' +
+            (rec.status === 'draft' ? '<button type="button" class="live-btn live-finalize">Final submit</button>' : '');
+    }
+    function wireBar(bar) {
+        if (!bar) return;
+        var fin = bar.querySelector('.live-finalize');
+        if (fin) fin.addEventListener('click', finalizeFromShow);
+        var ed = bar.querySelector('.live-edit');
+        if (ed) ed.addEventListener('click', function () { handoff('edit'); });
+        var del = bar.querySelector('.live-delete');
+        if (del) del.addEventListener('click', function () { handoff('delete'); });
+    }
+    /* The settled face: the deck's own consistency layer transforms a
+       finished card's face — the status badge becomes a body kicker,
+       and the tag gives way to the Nutrition Score row (the real
+       stored score, tier-colored, its track filled to the score).
+       That layer only reaches cards inside the deck grid, so the
+       show mirrors its transform exactly (same markup, same tier
+       thresholds, same one-decimal format). The row is the face's
+       scorecard door: in the show it brings the scorecard block —
+       the show's own finished scorecard, directly beneath — into
+       view. A missing cover wears the monogram plate (data-initial),
+       with the plate's styles mirrored in the show's CSS. */
+    function tierOf(p) { return p >= 65 ? 'good' : p >= 48 ? 'mid' : 'bad'; }
+    function settleFace(rec) {
+        var w = cardHost.firstElementChild;
+        if (!w) return;
+        var body = w.querySelector('.recipe-card-body');
+        var badge = w.querySelector(':scope > .live-pending-badge');
+        if (badge && body) {
+            badge.classList.add('cm-badge-inbody');
+            body.insertBefore(badge, body.firstChild);
+        }
+        var g = rec.nutrition && rec.nutrition.data && rec.nutrition.data.grades;
+        if (!g || g.b == null) return;
+        var foot = w.querySelector('.recipe-card-foot');
+        var tag = foot && foot.querySelector('.recipe-card-tag');
+        if (!foot || !tag) return;
+        var row = document.createElement('span');
+        row.className = 'cm-score-row ' + tierOf(g.b * 100) + (g.standout ? ' cm-standout' : '');
+        row.setAttribute('role', 'button');
+        row.setAttribute('tabindex', '0');
+        row.setAttribute('data-cm-for', slugFor(rec));
+        row.setAttribute('aria-label', 'Nutrition Score for ' + (rec.title || 'this recipe') + ' — ' + fmtScore(g.b) + '. Opens the scorecard.');
+        row.innerHTML = (g.standout ? '<span class="cm-score-star" aria-hidden="true">★</span>' : '') +
+            '<span class="cm-score-label">Nutrition Score</span>' +
+            '<span class="cm-score-num">' + fmtScore(g.b) + '</span>' +
+            '<span class="cm-score-track"><span class="cm-score-fill" style="width:' + Math.round(g.b * 100) + '%"></span></span>';
+        foot.replaceChild(row, tag);
+        var go = function (e) {
+            if (e) { e.preventDefault(); e.stopPropagation(); }
+            try { scEl.scrollIntoView({ block: 'center', behavior: RM ? 'auto' : 'smooth' }); } catch (err) {}
+        };
+        row.addEventListener('click', go);
+        row.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') go(e); });
+    }
+    function renderSettled(rec) {
+        var card = cardOf(rec), slug = slugFor(rec);
+        var L = buildLanded(rec), ms = matchState(rec);
+        var content = contentHtmlShow(rec, card, slug, L, ms);
+        var strip = rec.status === 'draft' && buildExpected(rec);
+        var barHtml = '';
+        if (strip) barHtml = '<div class="live-controls live-mine-controls live-review-strip"><span class="live-strip-state">Not submitted yet</span>' + controlsInnerHtml(rec) + '</div>';
+        var panel = deckPanelHtml(rec);
+        S.panelFromDeck = !!panel;
+        if (!panel) panel = panelMirrorHtml(rec);
+        content = barHtml + content + panel;
+        S.cardSig = slug + 'settled' + content;
+        var contentEl = paintCard(rec, content);
+        var w = cardHost.firstElementChild;
+        if (w) {
+            w.classList.add('live-strip-host');
+            if (!strip && (rec.status === 'draft' || rec.status === 'pending')) {
+                var bar = document.createElement('div');
+                bar.className = 'live-controls live-mine-controls';
+                bar.innerHTML = controlsInnerHtml(rec);
+                w.appendChild(bar);
+                wireBar(bar);
+            } else if (strip) {
+                wireBar(contentEl ? contentEl.querySelector('.live-review-strip') : null);
             }
-        });
-        var wk = workup() || {};
-        if (wk.stage === 'done') rows.forEach(function (r) { if (!r.matched && !r.trace) r.counted = true; });
-        return rows;
-    }
-    function renderIngredients() {
-        var wk = workup() || {};
-        var rows = ingRows();
-        var h = '<h3>Ingredients</h3>';
-        if (wk.total) h += '<p class="bs-sub">Ingredients matched — ' + (wk.matched || 0) + ' of ' + wk.total + '</p>';
-        else if (rows.length) h += '<p class="bs-sub">' + rows.length + ' found so far</p>';
-        h += '<ul class="bs-rows">';
-        rows.forEach(function (r) {
-            if (r.matched) h += '<li class="bs-matched">' + esc(r.ref) + '<span class="bs-row-sub">' + esc(r.matched) + '</span></li>';
-            else if (r.trace) h += '<li>' + esc(r.ref) + '<span class="bs-row-sub">' + esc(r.trace) + '</span></li>';
-            else if (r.counted) h += '<li class="bs-matched">' + esc(r.ref) + '<span class="bs-row-sub">Counted in the scorecard</span></li>';
-            else h += '<li>' + esc(r.ref) + '<span class="bs-row-sub bs-pending">Matching…</span></li>';
-        });
-        h += '</ul>';
-        el('bsScene-ingredients').innerHTML = h;
-    }
-    function stepTexts() {
-        var out = [];
-        var card = (S.rec && S.rec.card) || {};
-        var flat = [];
-        (card.stepSections || []).forEach(function (sec) { (sec.steps || []).forEach(function (st) { flat.push(typeof st === 'string' ? st : (st.text || '')); }); });
-        events().forEach(function (e) {
-            if (e.kind !== 'found-step') return;
-            var full = null;
-            for (var i = 0; i < flat.length; i++) if (e.ref && flat[i].indexOf(e.ref) === 0) { full = flat[i]; break; }
-            out.push(full || String(e.text || e.ref || '').replace(/^✓ Step found — /, ''));
-        });
-        return out;
-    }
-    function renderSteps() {
-        var steps = stepTexts();
-        var h = '<h3>Steps</h3><p class="bs-sub">' + (steps.length ? steps.length + ' so far' : '') + '</p><ul class="bs-rows">';
-        steps.forEach(function (t, i) { h += '<li>' + (i + 1) + '. ' + esc(t) + '</li>'; });
-        h += '</ul>';
-        el('bsScene-steps').innerHTML = h;
-    }
-    function renderScorecard() {
-        var wk = workup() || {};
-        var done = wk.done || 0, units = wk.units || 0;
-        var pct = units ? Math.round(100 * done / units) : 0;
-        var C = 2 * Math.PI * 34;
-        var h = '<h3>Nutrition Scorecard</h3><div class="bs-dial">' +
-            '<svg class="bs-ring" width="84" height="84" viewBox="0 0 84 84">' +
-            '<circle cx="42" cy="42" r="34" fill="none" stroke="rgba(246,245,241,.12)" stroke-width="7"/>' +
-            '<circle id="bsRingArc" cx="42" cy="42" r="34" fill="none" stroke="#4ae88a" stroke-width="7" stroke-linecap="round" ' +
-            'stroke-dasharray="' + (C * pct / 100).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 42 42)"/></svg>' +
-            '<div><div class="bs-dial-big">' + pct + '%</div>' +
-            '<div class="bs-dial-small">' + done + ' of ' + units + ' pieces of work</div>' +
-            (wk.total ? '<div class="bs-dial-small">Ingredients matched — ' + (wk.matched || 0) + ' of ' + wk.total + '</div>' : '') +
-            '</div></div>';
-        var nuts = events().filter(function (e) { return e.kind === 'nutrient'; });
-        if (nuts.length) {
-            h += '<ul class="bs-nuts">';
-            nuts.forEach(function (e) {
-                var parts = String(e.text || '').split(' — ');
-                if (parts.length > 1) h += '<li><span>' + esc(parts[0]) + '</span><span class="bs-nut-v">' + esc(parts.slice(1).join(' — ')) + '</span></li>';
-                else h += '<li><span>' + esc(parts[0]) + '</span></li>';
-            });
-            h += '</ul>';
         }
-        var prose = events().filter(function (e) { return e.kind === 'prose' || (e.kind === 'note' && /^✓/.test(e.text || '')); });
-        if (prose.length) {
-            h += '<ul class="bs-prose">';
-            prose.forEach(function (e) { h += '<li>' + esc(e.text) + '</li>'; });
-            h += '</ul>';
+        settleFace(rec);
+        var settled = settledScoreHtml(rec);
+        if (settled) {
+            scEl.innerHTML = settled;
+            scEl.hidden = false;
+            S.scSettled = true;
+            S.scSig = 'settled';
+        } else {
+            var sc = scoreBlockHtml(rec);
+            scEl.innerHTML = sc;
+            scEl.hidden = !sc;
+            S.scSig = sc;
         }
-        var doneEv = events().filter(function (e) { return e.kind === 'done'; })[0];
-        if (doneEv) h += '<div class="bs-done-line">' + esc(doneEv.text) + '</div>';
-        var prob = events().filter(function (e) { return e.kind === 'problem'; });
-        if (S.stuck && prob.length) h += '<div class="bs-stuck">' + esc(prob[prob.length - 1].text) + '</div>';
-        el('bsScene-scorecard').innerHTML = h;
-        topCount.textContent = units ? pct + '% · ' + done + '/' + units : '';
+        setPct(rec);
+        setStatus('Your recipe is ready');
     }
-    function renderAll() { renderCover(); renderSource(); renderIngredients(); renderSteps(); renderScorecard(); }
-
-    /* ── event → camera ────────────────────────────────────────── */
-    function sceneForEvent(e) {
-        if (!e) return null;
-        switch (e.kind) {
-            case 'found-ing': return 'ingredients';
-            case 'found-step': case 'struct-step': return 'steps';
-            case 'fetch': case 'read': case 'parse': case 'grams': case 'search': return 'source';
-            case 'match': case 'estimate': case 'unscored': case 'nutrient': case 'prose': return 'scorecard';
-            default: return null;
+    function settleTick() {
+        if (!S.open || !S.landed) return;
+        var rec = S.rec;
+        if (!rec) return;
+        var changed = false;
+        if (!S.panelFromDeck) {
+            var panel = deckPanelHtml(rec);
+            if (panel) {
+                var w = cardHost.firstElementChild;
+                var contentEl = w && w.querySelector('.recipe-content');
+                var mine = contentEl && contentEl.querySelector('.nutrition-panel');
+                if (mine && mine.parentNode) { mine.parentNode.outerHTML = panel; S.panelFromDeck = true; changed = true; }
+            }
+        }
+        if (!S.scSettled) {
+            var settled = settledScoreHtml(rec);
+            if (settled) { scEl.innerHTML = settled; scEl.hidden = false; S.scSettled = true; S.scSig = 'settled'; changed = true; }
+        }
+        S.settleTicks++;
+        if ((!S.panelFromDeck || !S.scSettled) && S.settleTicks < 12) {
+            S.settleTimer = setTimeout(settleTick, 800);
         }
     }
-    /* ── step-by-step feed ─────────────────────────────────────────
-       The workup's own event lines, appended as they truly arrive —
-       nothing is written here that the record does not carry. A bulk
-       arrival (a reopened show meeting its history) renders plainly;
-       a live line fades in. The window is fixed-height: the list
-       scrolls inside itself, and only when the visitor is already
-       following the bottom. */
-    function feedAppend(fresh) {
-        if (!feedList || !fresh.length) return;
-        var bulk = fresh.length > 4;
-        var nearBottom = feedList.scrollHeight - feedList.scrollTop - feedList.clientHeight < 48;
-        var prev = feedList.lastElementChild;
-        if (prev) prev.classList.remove('bs-feed-cur');
-        fresh.forEach(function (e) {
-            var li = document.createElement('li');
-            li.className = 'kind-' + (e.kind || 'note') + (bulk ? ' bs-feed-pre' : '');
-            li.textContent = e.text || '';
-            feedList.appendChild(li);
-        });
-        var last = feedList.lastElementChild;
-        if (last) last.classList.add('bs-feed-cur');
-        S.feedN += fresh.length;
-        if (bulk || nearBottom || S.feedN === fresh.length) feedList.scrollTop = feedList.scrollHeight;
+    function landInPlace() {
+        if (!S.open || S.landed) return;
+        S.landed = true;
+        if (S.timer) { clearInterval(S.timer); S.timer = 0; }
+        renderSettled(S.rec);
+        try { scrollEl.scrollTo({ top: 0, behavior: RM ? 'auto' : 'smooth' }); } catch (e) { scrollEl.scrollTop = 0; }
+        S.settleTicks = 0;
+        S.settleTimer = setTimeout(settleTick, 800);
+        try { document.dispatchEvent(new CustomEvent('bs:landed', { detail: { id: S.id } })); } catch (e) {}
     }
-    function feedReset() {
-        if (feedList) feedList.innerHTML = '';
-        S.feedN = 0;
-    }
-
     function applySnapshot(rec) {
-        if (!rec || S.closed) return;
+        if (!S.open || !rec) return;
         S.rec = rec;
-        var wk = workup();
-        if (wk && wk.stage === 'stuck') S.stuck = true;
-        renderAll();
-        var evs = events();
-        if (evs.length < S.evSeen) { S.evSeen = 0; feedReset(); }
-        var fresh = evs.slice(S.evSeen);
-        S.evSeen = evs.length;
-        feedAppend(fresh);
-        var freshScenes = [];
-        fresh.forEach(function (e) {
-            caption.textContent = e.text || '';
-            var sc = sceneForEvent(e);
-            if (sc) { wantScene(sc); if (freshScenes.indexOf(sc) < 0) freshScenes.push(sc); }
-        });
-        // Premiere rule: when ONE burst of writes first brings up two or
-        // more scenes at once (a fast watcher can outrun the 1s poll), the
-        // camera tours those premieres in story order instead of jumping
-        // past scenes the visitor never saw. Every toured scene already
-        // has its real events — nothing plays before its event.
-        var premieres = freshScenes.filter(function (sc) { return !S.premiered[sc]; });
-        premieres.forEach(function (sc) { S.premiered[sc] = 1; });
-        if (premieres.length >= 2) {
-            S.premiereQ = premieres.slice().sort(function (a, b) { return SCENES.indexOf(a) - SCENES.indexOf(b); });
+        var wk = rec.workup || {};
+        if (wk.stage === 'stuck') S.stuck = true;
+        if (S.landed) { renderSettled(rec); return; }
+        if (wk.stage === 'done' && rec.nutrition) {
+            renderShow(rec);
+            if (!S.landTimer) {
+                S.landTimer = setTimeout(function () { S.landTimer = 0; landInPlace(); }, RM ? 150 : 900);
+            }
+            return;
         }
-        if (wk && wk.stage === 'done' && !S.landed) {
-            S.landed = true;
-            S.premiereQ = S.premiereQ.filter(function (sc) { return sc === 'scorecard'; });
-            wantScene('scorecard');
-            setTimeout(function () { land(); }, RM ? 200 : 1700);
+        renderShow(rec);
+    }
+    function finalizeFromShow() {
+        var id = S.id;
+        if (window.__jboFinalizeDraft) {
+            window.__jboFinalizeDraft(id, function () {
+                closeShow(true);
+                safe(window.__jboReviewDraft, id);
+            });
+        } else {
+            closeShow(true);
+            safe(window.__jboReviewDraft, id);
         }
+    }
+    function handoff(action) {
+        var id = S.id;
+        closeShow(true);
+        safe(window.__jboReviewDraft, id);
+        setTimeout(function () {
+            var w = document.querySelector('.recipe-wrapper[data-live-id="' + id + '"]');
+            var btn = w && w.querySelector(action === 'edit' ? '.live-edit' : '.live-delete');
+            if (btn) btn.click();
+        }, 400);
     }
 
-    /* ── open / close / land ───────────────────────────────────── */
-    function openShow(id, opts) {
-        opts = opts || {};
-        if (S.open && S.id === id) return;
-        closeShow(true);
-        S.open = true; S.closed = false; S.id = id; S.replay = !!opts.replay;
-        S.token = opts.token || mineToken(id);
-        S.rec = opts.rec || null; S.evSeen = 0; S.landed = false; S.stuck = false;
-        feedReset();
-        if (topClock) topClock.textContent = '0:00';
-        S.bornAt = Date.now(); S.scrollY0 = window.scrollY || 0;
-        S.premiered = {}; S.premiereQ = []; S.pendingScene = null;
-        stage.hidden = false;
-        document.body.style.overflow = 'hidden';
-        layout(); go('cover', true);
-        caption.textContent = '';
-        if (S.rec) applySnapshot(S.rec);
-        else pollNow();
-        if (!S.replay) S.pollTimer = setInterval(pollNow, 1000);
-        S.tickTimer = setInterval(tick, 500);
-        try { document.dispatchEvent(new CustomEvent('bs:opened', { detail: { id: id } })); } catch (e) {}
-    }
+    /* ---------- open / close ---------- */
     function pollNow() {
         if (!S.open || !S.token) return;
         apiMine(S.id, S.token).then(function (rec) { if (rec && S.open) applySnapshot(rec); });
     }
-    function waitBase() { return S.replay ? S.bornAt : ((S.rec && S.rec.ts) || S.bornAt); }
-    function tick() {
-        if (!S.open) return;
-        if (topClock) topClock.textContent = fmtClock(Date.now() - waitBase());
-        if (Date.now() >= S.dwellUntil) {
-            while (S.premiereQ.length && S.premiereQ[0] === S.scene) S.premiereQ.shift();
-            if (S.premiereQ.length) go(S.premiereQ.shift());
-            else if (S.pendingScene) { var p = S.pendingScene; S.pendingScene = null; if (p !== S.scene) go(p); }
-        }
+    function openShow(id, opts) {
+        opts = opts || {};
+        buildDom();
+        if (S.open && S.id === id) return;
+        closeShow(true);
+        S.open = true; S.id = id;
+        S.token = opts.token || mineToken(id);
+        S.rec = opts.rec || null;
+        S.landed = false; S.stuck = false; S.following = true;
+        S.cardSig = ''; S.scSig = ''; S.statusText = ''; S.renders = 0;
+        S.panelFromDeck = false; S.scSettled = false; S.settleTicks = 0;
+        S.scrollY0 = window.scrollY || 0;
+        S.prevOverflow = document.body.style.overflow || '';
+        cardHost.innerHTML = '';
+        scEl.innerHTML = ''; scEl.hidden = true;
+        scrollEl.scrollTop = 0;
+        stageEl.hidden = false;
+        document.body.style.overflow = 'hidden';
+        if (S.rec) applySnapshot(S.rec);
+        else pollNow();
+        if (S.token) S.timer = setInterval(pollNow, 1000);
+        try { document.dispatchEvent(new CustomEvent('bs:opened', { detail: { id: id } })); } catch (e) {}
     }
     function closeShow(silent) {
         if (!S.open) return;
-        S.open = false; S.closed = true;
-        if (S.pollTimer) clearInterval(S.pollTimer);
-        if (S.tickTimer) clearInterval(S.tickTimer);
-        S.pollTimer = S.tickTimer = null;
-        stage.hidden = true;
-        document.body.style.overflow = '';
+        S.open = false;
+        if (S.timer) { clearInterval(S.timer); S.timer = 0; }
+        if (S.landTimer) { clearTimeout(S.landTimer); S.landTimer = 0; }
+        if (S.settleTimer) { clearTimeout(S.settleTimer); S.settleTimer = 0; }
+        if (stageEl) stageEl.hidden = true;
+        document.body.style.overflow = S.prevOverflow || '';
         if (!silent) { try { window.scrollTo(0, S.scrollY0); } catch (e) {} }
     }
-    function land() {
+    function takeOver() {
         if (!S.open) return;
-        var id = S.id;
-        closeShow(true);
-        document.body.style.overflow = '';
-        try { document.dispatchEvent(new CustomEvent('bs:landed', { detail: { id: id } })); } catch (e) {}
-        if (window.__jboReviewDraft) {
-            try { window.__jboReviewDraft(id); } catch (e) {}
-        }
+        var wasLanded = S.landed, id = S.id;
+        closeShow(!wasLanded ? false : true);
+        if (wasLanded) safe(window.__jboReviewDraft, id);
     }
-    function takeOver() { if (S.open) closeShow(false); }
 
-    el('bsTakeover').addEventListener('click', takeOver);
-    document.addEventListener('keydown', function (e) { if (S.open && (e.key === 'Escape' || e.keyCode === 27)) takeOver(); });
-    function inFeed(e) { return !!(e.target && e.target.closest && e.target.closest('.bs-feed')); }
-    stage.addEventListener('wheel', function (e) { if (!inFeed(e)) takeOver(); }, { passive: true });
-    var touchY = null;
-    stage.addEventListener('touchstart', function (e) { touchY = e.touches[0].clientY; }, { passive: true });
-    stage.addEventListener('touchmove', function (e) {
-        if (inFeed(e)) { touchY = null; return; }
-        if (touchY !== null && Math.abs(e.touches[0].clientY - touchY) > 48) { touchY = null; takeOver(); }
-    }, { passive: true });
-    window.addEventListener('resize', function () { if (S.open) layout(); });
-
-    /* ── entries ───────────────────────────────────────────────── */
+    /* ---------- entries (the old show's doors, unchanged) ---------- */
     var prevSaved = window.__jboLightningSaved;
     window.__jboLightningSaved = function (saved, isEdit, isProvisional) {
         if (prevSaved) prevSaved.apply(this, arguments);
@@ -25176,14 +25650,12 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
             return r;
         };
     }
-
-    /* replay / gate surface */
     window.__jboBuildShow = {
         open: openShow,
         apply: applySnapshot,
         close: takeOver,
         state: function () {
-            return { open: S.open, id: S.id, scene: S.scene, evSeen: S.evSeen, landed: S.landed, stuck: S.stuck };
+            return { open: S.open, id: S.id, scene: S.open ? 'card' : null, landed: S.landed, stuck: S.stuck, pct: S.rec ? buildProgress(S.rec) : 0, status: S.statusText };
         }
     };
 })();
