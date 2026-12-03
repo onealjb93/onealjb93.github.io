@@ -22,10 +22,8 @@
 // still, The Pillar Arch and The Cloud-Sea Habitat, and by one
 // batch-12 scene he approved later still, The Valley Arch, and by
 // two pool-growth scenes he approved on 2026-11-26, The Civic
-// Terraces and The River Pavilion, and by three pool-growth
-// scenes he approved on 2026-12-03, The Golden Arcade, The
-// Coastal Commons and The Gorge Village.
-// Twenty-three entries. Entries carry no credit field: the page
+// Terraces and The River Pavilion.
+// Twenty entries. Entries carry no credit field: the page
 // shows no credit line for this pool.
 window.SCIFI_DATA = [
   {
@@ -307,47 +305,5 @@ window.SCIFI_DATA = [
     "img": "https://johnny-oneal.com/scifi-river-pavilion.webp",
     "source": "https://johnny-oneal.com/scifi-river-pavilion.webp",
     "deep": "<p>Most buildings treat a landscape like this as a view — something to face, framed in glass. The River Pavilion treats it as a host. It borrows the gorge's span for its structure, the river's water for its pool and its waterfall, the canopy's light for its power, and gives back the one thing the gorge never had: a warm room in the middle of it, lit at dusk, where people can sit by a fire and watch the mist come up. The technology is modest and mostly old — timber, glass, cable, falling water. What is new is the address.</p>"
-  },
-  {
-    "id": "golden-arcade",
-    "name": "The Golden Arcade",
-    "sub": "Colossal stone arches filled with glass halls and sky-bridges, a marble floor full of people in the evening sun",
-    "overview": "The arches are the building's bones, and everything else hangs inside them. Stone piers rise in a row of openings tall as cathedrals, but the rooms between are modern — glass curtain walls, lit galleries, sky-bridges crossing the open air from arch to arch under a glass roof. Below, hundreds of people cross a polished marble floor in the last of the sun, which pours straight through the end arch and lays long shadows down the whole hall.",
-    "details": [
-      "An arch carries its load in compression, funnelling the weight along its curve into the piers — but it also pushes sideways as it presses down, and that outward thrust is why the piers here are built like small towers: their mass is the argument that holds the arch up.",
-      "The glass walls inside the arches carry nothing but themselves. A curtain wall is a hung skin — it keeps out weather and lets in light while the frame behind it does the structural work — so the newest way of walling a building is set here inside the oldest way of spanning one.",
-      "The sky-bridges cannot be rigidly fixed at both ends: two great structures sway and expand at different rates in wind and heat, so bridges like these rest on bearings that let one end slide — the crossing stays still underfoot while the buildings quietly move around it."
-    ],
-    "img": "https://johnny-oneal.com/scifi-golden-arcade.webp",
-    "source": "https://johnny-oneal.com/scifi-golden-arcade.webp",
-    "deep": "<p>Every age gets the arcade it can build. Rome spanned its markets in brick and concrete; the railway age answered in iron and glass. This hall refuses to choose: its skeleton is the oldest structural idea there is, cut in stone at a scale meant to outlast fashion, and its rooms are the newest — glass, steel and light, refilled as each generation's needs change. The stone will not notice. What makes the picture is the hour: the sun drops to the axis of the arcade and fires the end arch like a gate, and the crowd on the marble — shoppers, strollers, people simply crossing town — walks through the light on its ordinary business. The monument is not the arch. It is that a place this grand is on the way to somewhere.</p>"
-  },
-  {
-    "id": "coastal-commons",
-    "name": "The Coastal Commons",
-    "sub": "A white-and-timber commons terraced into a green coastal hillside under one sweeping curved roof, the bay spread out below",
-    "overview": "One roof gathers the whole town's afternoon. A great curved sweep of timber reaches out over glass halls terraced down a green hillside to the sea — a class in formation on the deck, a long still pool at the centre, families at board games on the steps — and below the headland the bay lies calm, dotted with boats at anchor. Everything faces the water; nothing is fenced off.",
-    "details": [
-      "The roof's sweeping beams are glulam — glued laminated timber. Straight boards of ordinary lumber are glued under pressure into members that can be curved to order and can span distances once reserved for steel, at a fraction of the weight — which is how a roof this size can be wood at all.",
-      "The roof reaches far beyond its last supports, and that reach is a cantilever: anchored and balanced at the back, free at the front. Because the structure does the reaching, the glass front below it needs no columns at its edge — the view out to the bay runs unbroken.",
-      "The building and the boats below are using the same geography. A headland folds the coast into a lee — water sheltered from the open sea's wind and swell — which is why anchorages gather in such bays, and why a town's glass rooms can face the water here without facing the storm."
-    ],
-    "img": "https://johnny-oneal.com/scifi-coastal-commons.webp",
-    "source": "https://johnny-oneal.com/scifi-coastal-commons.webp",
-    "deep": "<p>The foreground tells you what the building is for: a family on a blanket, deep in a board game, in no hurry at all. Behind them the architecture is doing grand things — a timber roof like a held wave, halls of glass stepping down a mountain — but the grandeur is spent on shade, shelter and room, the three things an afternoon outdoors actually needs. That is the commons idea at its best: the expensive structure is shared, and what it buys is unhurried time. The class on the deck, the still pool, the crowd on the steps are not using a monument. They are just somewhere good, together, on a bright day — which is the entire point of building it.</p>"
-  },
-  {
-    "id": "gorge-village",
-    "name": "The Gorge Village",
-    "sub": "Timber-and-glass halls on both banks of a rainforest gorge, one lamplit truss bridge between them, and a feast around the fire at dusk",
-    "overview": "The village is one settlement with a river through the middle of it. Dark timber halls with warm glass faces stand on both banks of a rainforest gorge, and a single steel truss bridge, strung with lights, carries the evening crowd between them. On the near deck the whole village sits down to long tables around a fire, and at the deck's edge a pool pours itself over the cliff as a waterfall, returning to the river below.",
-    "details": [
-      "The bridge is a truss — a lattice of triangles. A triangle is the one frame that cannot change shape without a member breaking, so a truss turns a modest amount of steel into a span stiff enough to carry a crowd, and light enough to build across a gorge no crane could reach into.",
-      "The halls stand on tall timber posts above the slope. Building on stilts is the tropics' old answer to steep, wet ground: the floor stays dry, air moves underneath and cools it, and the hillside's rain runs beneath the house instead of through it.",
-      "A gorge keeps short days. Its walls take the sun hours before the land above loses it, so dusk arrives early in the village — and the village answers in kind: lanterns along the bridge, fire on the deck, lamplit glass on both banks, every light doubled in the dark river below."
-    ],
-    "img": "https://johnny-oneal.com/scifi-gorge-village.webp",
-    "source": "https://johnny-oneal.com/scifi-gorge-village.webp",
-    "deep": "<p>Plenty of settlements have a main street; this one's is a bridge. Everything the village shares — the fire deck, the long tables, the pool at the cliff's edge — sits on the near bank, and everything it sleeps in is split between the two, so the day ends with the whole population crossing the lamplit span toward supper, silhouetted over the river. The architecture is not trying to conquer the gorge. The halls perch where the cliffs allow, the pool borrows the river and hands it back as a waterfall, and the mist comes up on schedule whether anyone watches or not. What the building adds is the oldest civic arrangement of all: one fire, long tables, and room at them for everyone in the valley.</p>"
   }
 ];
