@@ -847,8 +847,11 @@ def senate_paper_images(uuid, session=None):
         s = requests.Session()
         s.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                                         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"})
-        r = s.get(base + "/search/", timeout=60)
-        r.raise_for_status()
+        try:
+            r = s.get(base + "/search/", timeout=60)
+            r.raise_for_status()
+        except requests.RequestException as ex:
+            raise DocFail("eFD: search page fetch failed (%s)" % ex)
         m = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', r.text)
         if not m:
             # eFD answers a throttled/challenged session with a
@@ -861,8 +864,16 @@ def senate_paper_images(uuid, session=None):
         s.post(base + "/search/home/", data={"csrfmiddlewaretoken": m.group(1),
                                              "prohibition_agreement": "1"},
                headers={"Referer": base + "/search/"}, timeout=60)
-    v = s.get(base + "/search/view/paper/%s/" % uuid, timeout=60)
-    v.raise_for_status()
+    try:
+        v = s.get(base + "/search/view/paper/%s/" % uuid, timeout=60)
+        v.raise_for_status()
+    except requests.RequestException as ex:
+        # eFD throttles fresh sessions with a 403 (seen 2026-12-02,
+        # run 46875956069: one paper viewer 403'd mid-supplement and
+        # the raw HTTPError killed the whole nightly build). A fetch
+        # failure is a DocFail: the supplement accounts the document
+        # unparseable for the run and retries it on the next run.
+        raise DocFail("senate paper %s: viewer fetch failed (%s)" % (uuid, ex))
     srcs = re.findall(r'<img[^>]*class="filingImage"[^>]*src="([^"]+)"', v.text)
     if not srcs:
         srcs = re.findall(r'src="(https://efd-media-public[^"]+\.gif)"', v.text)
