@@ -14454,6 +14454,27 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (Math.abs(v) >= 10000) return (v / 1000).toFixed(1).replace(/\.0$/, "") + "k";
             return fmtNum(v);
         }
+        // One format family per axis (2026-12-03): the formatter
+        // is chosen once from the axis's own tick set, never per
+        // label — an axis that reaches five figures speaks the
+        // compact k family at every tick, one that stays below
+        // speaks full numbers at every tick. The old per-value
+        // choice switched families halfway up a straddling axis
+        // ("9,000.00" under "10k"), and its one-decimal compact
+        // form rounded a 2,500 tick to "2.5k" but a 63,096 tick
+        // to "63.1k" beside a full-digit neighbour on the spans
+        // that mixed both. Compact ticks keep up to two decimals
+        // (trimmed), which names every nice-step tick exactly.
+        function axisFormatter(ticks) {
+            var top = 0;
+            for (var i = 0; i < ticks.length; i++) top = Math.max(top, Math.abs(ticks[i]));
+            if (top >= 10000) return function (v) {
+                if (v === 0) return "0";
+                var k = Math.round((v / 1000) * 100) / 100;
+                return (Object.is(k, -0) ? 0 : k).toString() + "k";
+            };
+            return fmtNum;
+        }
         function fmtVol(v) {
             if (!v) return "0";
             if (v >= 1e9) return (v / 1e9).toFixed(1) + "B";
@@ -14528,7 +14549,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // the readout — keeps computing from the daily bars
             // above. Without the fine file the daily view stands,
             // exactly as it does without the intraday file.
-            if (dailyData) {
+            // A staleness refusal is the one case that skips the
+            // fine layer for an intraday window (2026-12-03): the
+            // fine files are weekly snapshots, so their right
+            // edge sits days behind, and a live tail appended
+            // there would bridge the whole gap in one segment —
+            // the cliff this fix exists to remove, one layer
+            // down. The daily bars stand instead, with the tail
+            // on the daily series, exactly as the view renders
+            // when the intraday file never arrives.
+            if (dailyData && !(intraWanted() && intraStaleRefusal)) {
                 var fview = fineViewFor(key);
                 if (fview) return fview;
             }
@@ -14606,7 +14636,24 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (v.intra) {
                 var irows = [{ label: "Close", value: fmtNum(b[4]), color: null, chip: "close" }];
                 if (rsiOn) irows.push({ label: "RSI", value: v.rsi[idx] === null ? "—" : v.rsi[idx].toFixed(1), color: RSI_COLOR, chip: "" });
-                if (v.hasVolume && volOn) irows.push({ label: "Volume", value: fmtVol(b[5]), color: null, chip: "" });
+                if (v.hasVolume && volOn) {
+                    // The session's volume so far (2026-12-03),
+                    // summed from the same bars the pane draws:
+                    // the single inspected bar's own volume read
+                    // 0 on any bar whose minute carried none —
+                    // the pane full of bars, the readout saying
+                    // nothing traded. The row sums the bar's own
+                    // session from its first bar through it.
+                    var cumV = 0, sessV = null;
+                    if (v.intra && v.intra.sessions) {
+                        for (var sj = 0; sj < v.intra.sessions.length; sj++) {
+                            if (idx >= v.intra.sessions[sj].start && idx <= v.intra.sessions[sj].end) { sessV = v.intra.sessions[sj]; break; }
+                        }
+                    }
+                    if (sessV) { for (var vj = sessV.start; vj <= idx; vj++) cumV += (v.s.bars[vj][5] || 0); }
+                    else cumV = b[5] || 0;
+                    irows.push({ label: "Volume", value: fmtVol(cumV), color: null, chip: "" });
+                }
                 return irows;
             }
             var per = "day";
@@ -14619,7 +14666,27 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // The P/E chip: a null week (the trailing earnings were
             // not positive) reads "—", never an invented multiple.
             if (peOn && v.pe) rows.push({ label: "P/E", value: v.pe[idx] === null ? "—" : fmtPE(v.pe[idx]), color: PE_COLOR, chip: "" });
-            if (v.hasVolume && volOn) rows.push({ label: "Volume", value: fmtVol(b[5]), color: null, chip: "" });
+            if (v.hasVolume && volOn) {
+                if (v.fine) {
+                    // The same day-so-far rule as the intraday
+                    // branch above (2026-12-03): a fine view's
+                    // resting bar is its day's last thin bar —
+                    // often a zero-volume after-hours stamp — so
+                    // the row sums the inspected bar's own day
+                    // through it, from the same bars the pane
+                    // draws. The daily fallback points stay out:
+                    // each already carries a whole day.
+                    var fday = etClock(b[0]).date, cumF = 0, fbF = v.fine.fb || null;
+                    for (var fj = idx; fj >= v.start; fj--) {
+                        if (etClock(v.s.bars[fj][0]).date !== fday) break;
+                        if (fbF && fbF[fj]) continue;
+                        cumF += (v.s.bars[fj][5] || 0);
+                    }
+                    rows.push({ label: "Volume", value: fmtVol(cumF), color: null, chip: "" });
+                } else {
+                    rows.push({ label: "Volume", value: fmtVol(b[5]), color: null, chip: "" });
+                }
+            }
             return rows;
         }
         // Why the P/E pane is empty, in plain words — the pane draws
@@ -15823,20 +15890,31 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var rsiH = rsiOn ? Math.round(plotH * 0.13) : 0;
             var peH = peOn ? Math.round(plotH * 0.13) : 0;
             // The resting floors (2026-11-30, the bubbles pass,
-            // from the approved mock): outside full screen the
-            // three strips rest at a fixed 26px — their smallest
-            // usable height, ladder-tested in the mock — and the
-            // price pane, already the remainder below, takes
-            // everything else at every canvas size. Full screen
-            // keeps its proportions and the caps in the next
-            // block exactly as they were. The P/E note floor
-            // further down still applies on top of this: a pane
-            // carrying the plain note instead of a line keeps
-            // the height the note's three lines need.
+            // from the approved mock; heights re-measured
+            // 2026-12-03): outside full screen the three strips
+            // rest at their smallest usable height and the price
+            // pane, already the remainder below, takes everything
+            // else at every canvas size. Usable is measured by
+            // each pane's own labels: at the old flat 26px the
+            // RSI pane's 8px thinning rule silently dropped its
+            // 70, 50 and 30 labels (only 100 and 0 survived) and
+            // the volume pane's half and top labels landed 7px
+            // apart inside one digit height. The floors below
+            // are the smallest heights at which every label the
+            // panes carry draws clear of its neighbours — the
+            // RSI's five labels need 50px (its tightest pitch,
+            // 100 to 70, is 0.3 of the pane), the volume scale's
+            // two labels clear at 34px, the P/E scale's three at
+            // 36px. Full screen keeps its proportions and the
+            // caps in the next block exactly as they were. The
+            // P/E note floor further down still applies on top
+            // of this: a pane carrying the plain note instead of
+            // a line keeps the height the note's three lines
+            // need.
             if (!fsOn) {
-                if (volH > 0) volH = 26;
-                if (rsiH > 0) rsiH = 26;
-                if (peH > 0) peH = 26;
+                if (volH > 0) volH = 34;
+                if (rsiH > 0) rsiH = 50;
+                if (peH > 0) peH = 36;
             }
             // Full screen only: the sub-panes keep the heights
             // they have at the chart's ordinary size instead of
@@ -15999,6 +16077,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // stroked first so the grid always spans the pane
             // exactly, the interior ticks after them.
             ctx.lineWidth = 1;
+            var fmtAx = axisFormatter(yTicks);
             var yOrder = yTicks.slice();
             if (yOrder.length > 2) yOrder = [yOrder[yOrder.length - 1], yOrder[0]].concat(yOrder.slice(1, -1));
             yOrder.forEach(function (gv) {
@@ -16007,7 +16086,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 ctx.strokeStyle = gridC;
                 ctx.beginPath(); ctx.moveTo(6, gy); ctx.lineTo(6 + plotW, gy); ctx.stroke();
                 ctx.fillStyle = subC; ctx.textAlign = "left";
-                ctx.fillText(fmtAxis(gv), 10 + plotW, axisY(gy + 3, 0, priceY + priceH));
+                ctx.fillText(fmtAx(gv), 10 + plotW, axisY(gy + 3, 0, priceY + priceH));
             });
             // the price pane's name, in the same top-left spot the
             // RSI and P/E panes below carry theirs
@@ -20068,7 +20147,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 chip.hidden = false;
                 // The hit area is 44px wide; vertically the areas
                 // tile — a strip's area spans its pane plus half
-                // the gap on each side (32px at the 26px rest),
+                // the gap on each side (the resting heights
+                // measured in draw()),
                 // capped at 44 — so neighbouring chips can never
                 // overlap and steal each other's taps. The visible
                 // chip is the mock's 20px circle, centred.
@@ -20085,9 +20165,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!g || !b || !cv || !view || !stripOpen) return;
             var paneH = { vol: g.volH, rsi: g.rsiH, pe: g.peH }[stripOpen];
             if (!(paneH > 0)) return;
-            // Twice the strip's resting height (52px at the 26px
-            // rest), its bottom edge 10px above the price pane's
-            // bottom — both from the approved mock.
+            // Twice the strip's resting height, its bottom edge
+            // 10px above the price pane's bottom — both from the
+            // approved mock.
             var bh = paneH * 2;
             b.style.height = bh + "px";
             b.style.bottom = (g.H - (g.priceY + g.priceH) + 10) + "px";
@@ -20913,6 +20993,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // for a series it doesn't carry, 1D / 1W fall back to the
         // daily bars (1 / 5 of them) with no error.
         var intraData = null, intraStarted = false, intraFailed = false;
+        // Set by intraSessionCurrent on every buildIntraView
+        // call: true when the intraday file is present but was
+        // refused as not current (2026-12-03). computeViewFor
+        // reads it in the same pass.
+        var intraStaleRefusal = false;
         var intraLive = false;
         // The intraday trigger (2026-11-23): the gesture-set
         // window over the daily series decides. A window that
@@ -20994,10 +21079,68 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var ec = etClock(bar[0]);
             return fmtDate(ec.date) + " · " + ec.label;
         }
+        // The current trading session's date in New York
+        // (2026-12-03): the session rolls at 04:00 ET — before
+        // that hour the live session is still yesterday's — and
+        // steps back over Saturday and Sunday to Friday. Pure
+        // calendar steps from the ET date etClock reports, so no
+        // timezone math is guessed at.
+        function shiftISODate(iso, days) {
+            var p = iso.split("-");
+            var t = Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])) + days * 86400000;
+            var d = new Date(t);
+            return d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2);
+        }
+        function isoWeekday(iso) {
+            var p = iso.split("-");
+            return new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]))).getUTCDay();
+        }
+        function expectedSessionDateET() {
+            var c = etClock(Date.now() / 1000);
+            var date = c.date;
+            if (c.mins < 240) date = shiftISODate(date, -1);
+            while (true) {
+                var wd = isoWeekday(date);
+                if (wd !== 0 && wd !== 6) break;
+                date = shiftISODate(date, -1);
+            }
+            return date;
+        }
+        function intraWindowOpenET() {
+            var c = etClock(Date.now() / 1000);
+            var wd = isoWeekday(c.date);
+            return wd >= 1 && wd <= 5 && c.mins >= 240 && c.mins < 1200;
+        }
+        // May the intraday file present its newest session as the
+        // current one (2026-12-03)? Two refusals, both honest:
+        // inside the refresh window (weekdays 04:00–20:00 ET) a
+        // file more than 30 minutes old is a stalled pipeline,
+        // whatever session it carries — the 2026-12-03 defect,
+        // where a day-old file's last session was drawn as "1D";
+        // and a fresh file whose newest session still predates
+        // the current session means today's session is genuinely
+        // absent (a holiday), so the view falls back to the daily
+        // bars and says so, instead of dressing an old day as
+        // this one. Outside the window the newest session is the
+        // last completed one and presents as itself, its date
+        // named by the span indicator and the data note.
+        function intraSessionCurrent(is) {
+            intraStaleRefusal = false;
+            if (!is || !is.sessions || !is.sessions.length) return false;
+            var newest = is.sessions[is.sessions.length - 1];
+            var gen = intraData && intraData.generated_at ? Date.parse(intraData.generated_at) : NaN;
+            if (!isFinite(gen)) return true;
+            var age = Date.now() - gen;
+            if (intraWindowOpenET() && age > 30 * 60000) { intraStaleRefusal = true; return false; }
+            if (age <= 30 * 60000 && newest.date < expectedSessionDateET()) { intraStaleRefusal = true; return false; }
+            return true;
+        }
         function buildIntraView(key, kind) {
+            intraStaleRefusal = false;
             if (!intraData || !intraData.series) return null;
             var is = intraData.series[key];
             if (!is || !is.sessions || !is.sessions.length) return null;
+            if (!intraSessionCurrent(is)) return null;
             var picked = kind === "1D" ? [is.sessions[is.sessions.length - 1]] : is.sessions;
             var bars = [], shade = [], sessInfo = [];
             picked.forEach(function (sn) {
