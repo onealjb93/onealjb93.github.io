@@ -246,21 +246,16 @@ body.light-mode .btc-header-price { color: #a35c06; }
     </section>
     <section class="thread-card" id="thread-card">
         <h2 class="thread-title" id="board-current-label">Finance &amp; Bitcoin</h2>
-        <p class="thread-sub">Join the conversation — sign in with GitHub to post.</p>
-        <p class="thread-sub">New to GitHub? On GitHub's page, tap Continue with Google or Continue with Apple — it creates your free account in a few clicks, with no new password.</p>
-        <div class="board-embed" id="board-embed"></div>
+        <p class="thread-sub">Join the conversation — sign in with Google to post.</p>
+        <div class="jbo-comments" id="board-comments" data-thread="board/finance"></div>
     </section>
 
     <script>
-        // Message board: ONE giscus widget, ONE conversation per category.
-        // Tabs switch the Discussion category; each category's conversation
-        // is its former general thread, so the term switches with the tab.
-        // Both go through the same setConfig message to the single iframe —
-        // giscus merges setConfig into the widget config and re-fetches the
-        // discussion for the new term (verified against giscus source,
-        // 2026-11-13). The hashtag chips, topic lists and topic search were
-        // removed 2026-11-16 at Johnny's order (too messy); the other topic
-        // discussions remain on GitHub, unlisted.
+        // Message board: ONE comments widget, ONE conversation per
+        // category. Tabs switch the thread by setting the widget
+        // container's data-thread attribute, which the widget
+        // observes and reloads — thread keys: board/finance,
+        // board/health, board/sustainability, board/general.
         (function () {
             var CATEGORIES = {
                 finance: { name: 'Finance', id: 'DIC_kwDOVlVNR84DK-nK', label: 'Finance & Bitcoin', term: 'General: Finance' },
@@ -269,141 +264,14 @@ body.light-mode .btc-header-price { color: #a35c06; }
                 general: { name: 'General', id: 'DIC_kwDOVlVNR84DK5gb', label: 'General', term: 'General: General' }
             };
             var tabs = document.querySelectorAll('.board-tab');
-            var embed = document.getElementById('board-embed');
+            var embed = document.getElementById('board-comments');
             var boardLabel = document.getElementById('board-current-label');
             var current = 'finance';
-            var pending = null; // switch requested before the widget is ready
-            var frameReady = false;
-            // Theme integrity (2026-11-30): the widget must never sit in
-            // the opposite theme from the page — not at load, not after a
-            // toggle, not after a tab switch. A setConfig send can be
-            // lost when it races the widget's boot (the frame exists
-            // before its listener does), so a send is never trusted
-            // until the widget proves it is alive AFTER the send: any
-            // message from the widget acknowledges every send queued
-            // before it. Until then the wanted theme is re-sent on a
-            // short timer, and every moment a visitor could notice a
-            // split — the toggle, a tab switch, the widget scrolling
-            // into view, the window regaining focus, the tab becoming
-            // visible — re-asserts it. (The 2026-11-23 one-shot version
-            // of this sync passed its gates yet the split reached
-            // Johnny's screen again on 2026-11-30; a single re-send
-            // riding on a single message is a chain with no slack.)
-            var sentTheme = null;      // theme last baked into or sent to the widget
-            var themeAcked = true;     // a widget message has arrived since the last send
-            var lastSendAt = 0;        // when the last theme send went out
-            var themeRetries = 0;      // re-sends attempted for the current send
-            var themeRetryTimer = null;
-
-            function siteTheme() {
-                try {
-                    if (document.body && document.body.classList.contains('light-mode')) return 'light';
-                    return localStorage.getItem('theme') === 'light' ? 'light' : 'dark';
-                } catch (e) { return 'dark'; }
-            }
-            function getFrame() { return document.querySelector('iframe.giscus-frame'); }
-            function boardConfig(board) {
-                var cat = CATEGORIES[board];
-                return { category: cat.name, categoryId: cat.id, term: cat.term };
-            }
-            function sendConfig(board) {
-                var frame = getFrame();
-                if (!frame || !frameReady) { pending = board; return; }
-                frame.contentWindow.postMessage(
-                    { giscus: { setConfig: boardConfig(board) } },
-                    'https://giscus.app'
-                );
-            }
-            function flushPending() {
-                if (!pending) return;
-                var b = pending;
-                if (!getFrame() || !frameReady) return;
-                pending = null;
-                sendConfig(b);
-            }
-            function postTheme(t) {
-                var frame = getFrame();
-                if (!frame || !frame.contentWindow) return false;
-                frame.contentWindow.postMessage(
-                    { giscus: { setConfig: { theme: t } } },
-                    'https://giscus.app'
-                );
-                return true;
-            }
-            function stopThemeRetry() {
-                if (themeRetryTimer) { clearInterval(themeRetryTimer); themeRetryTimer = null; }
-            }
-            // Send the site's current theme unless the widget already
-            // holds it AND has acknowledged the send that put it there.
-            // Re-sending a theme the widget already holds is a no-op in
-            // giscus (a theme-only setConfig swaps the stylesheet; an
-            // unchanged value changes nothing), so an extra send costs
-            // nothing and a lost send is never the end of the story.
-            function syncTheme() {
-                var t = siteTheme();
-                if (!getFrame()) return; // not built yet: the bake at build time carries the theme, and the frame's arrival re-runs this
-                if (t === sentTheme && themeAcked) return;
-                if (postTheme(t)) {
-                    sentTheme = t;
-                    themeAcked = false;
-                    lastSendAt = Date.now();
-                    themeRetries = 0;
-                    stopThemeRetry();
-                    themeRetryTimer = setInterval(function () {
-                        if (themeAcked || ++themeRetries > 40) { stopThemeRetry(); return; }
-                        var now = siteTheme();
-                        if (postTheme(now)) { sentTheme = now; lastSendAt = Date.now(); }
-                    }, 1200);
-                }
-            }
-            // The widget posts messages to the parent once it boots; that
-            // is the signal it is ready to receive setConfig. A message
-            // arriving after a send acknowledges it: the widget installs
-            // its listener before it posts, and queued messages are
-            // delivered in order, so a post-send message proves the send
-            // reached a listening widget. (The 250ms grace keeps a
-            // message that was already in flight before the send from
-            // acknowledging a send it predates.)
-            window.addEventListener('message', function (event) {
-                if (event.origin !== 'https://giscus.app') return;
-                if (!event.data || !event.data.giscus) return;
-                frameReady = true;
-                flushPending();
-                if (!themeAcked && Date.now() - lastSendAt > 250) {
-                    themeAcked = true;
-                    stopThemeRetry();
-                }
-                syncTheme();
-            });
-            // Fallback: if no message arrives (e.g. the widget is slow),
-            // try anyway after 3s rather than dropping the switch.
-            setTimeout(function () { frameReady = true; flushPending(); syncTheme(); }, 3000);
-            // The widget loads lazily, so the iframe may appear later:
-            // flush a queued switch shortly after it shows up, and give
-            // the (possibly stale-baked) frame the current theme.
-            if ('MutationObserver' in window) {
-                new MutationObserver(function () {
-                    if (getFrame()) setTimeout(function () { frameReady = true; flushPending(); syncTheme(); }, 300);
-                }).observe(embed, { childList: true });
-            }
-            // Every return is a re-check: a split the visitor comes
-            // back to — or scrolls down to — heals before it registers.
-            window.addEventListener('focus', syncTheme);
-            document.addEventListener('visibilitychange', function () {
-                if (!document.hidden) syncTheme();
-            });
-            if ('IntersectionObserver' in window) {
-                new IntersectionObserver(function (entries) {
-                    for (var i = 0; i < entries.length; i++) {
-                        if (entries[i].isIntersecting) { syncTheme(); break; }
-                    }
-                }, { threshold: 0.05 }).observe(embed);
-            }
 
             function applyBoard(board, opts) {
                 opts = opts || {};
                 if (!CATEGORIES[board]) board = 'finance';
-                if (board === current && opts.send !== false) return;
+                if (board === current && !opts.force) return;
                 current = board;
                 tabs.forEach(function (b) {
                     var on = b.getAttribute('data-board') === board;
@@ -419,12 +287,13 @@ body.light-mode .btc-header-price { color: #a35c06; }
                         history.replaceState(null, '', 'messageboard.html?category=' + encodeURIComponent(board));
                     } catch (e) { /* file:// or blocked: board still applies */ }
                 }
-                if (opts.send !== false) { sendConfig(board); syncTheme(); }
+                document.getElementById('board-comments')
+                    .setAttribute('data-thread', 'board/' + board);
             }
 
             tabs.forEach(function (btn) {
                 btn.addEventListener('click', function () {
-                    applyBoard(btn.getAttribute('data-board'), { send: true, url: true });
+                    applyBoard(btn.getAttribute('data-board'), { url: true });
                 });
             });
 
@@ -442,43 +311,10 @@ body.light-mode .btc-header-price { color: #a35c06; }
                 return CATEGORIES[category] ? category : 'finance';
             }
 
-            var initial = resolveInitial();
-            applyBoard(initial, { send: false, url: false });
-
-            // Load the single giscus instance once, for the initial board.
-            var s = document.createElement('script');
-            s.src = 'https://giscus.app/client.js';
-            s.setAttribute('data-repo', 'onealjb93/onealjb93.github.io');
-            s.setAttribute('data-repo-id', 'R_kgDOVlVNRw');
-            s.setAttribute('data-category', CATEGORIES[initial].name);
-            s.setAttribute('data-category-id', CATEGORIES[initial].id);
-            s.setAttribute('data-mapping', 'specific');
-            s.setAttribute('data-term', CATEGORIES[initial].term);
-            s.setAttribute('data-strict', '1');
-            sentTheme = siteTheme();
-            s.setAttribute('data-theme', sentTheme);
-            s.setAttribute('data-reactions-enabled', '1');
-            s.setAttribute('data-emit-metadata', '0');
-            s.setAttribute('data-input-position', 'top');
-            s.setAttribute('data-lang', 'en');
-            s.setAttribute('data-loading', 'lazy');
-            s.setAttribute('crossorigin', 'anonymous');
-            s.async = true;
-            embed.appendChild(s);
-            // Keep the widget on the site's theme when the toggle
-            // flips — the same setConfig channel the tabs use, and
-            // the same pattern as the Recipes and Random notes.
-            var lastTheme = siteTheme();
-            if ('MutationObserver' in window && document.body) {
-                new MutationObserver(function () {
-                    var t = siteTheme();
-                    if (t === lastTheme) return;
-                    lastTheme = t;
-                    syncTheme();
-                }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-            }
+            applyBoard(resolveInitial(), { force: true });
         })();
     </script>
+    <script src="comments-widget.js" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
 
 <footer class="site-footer">
         <div class="footer-links">
