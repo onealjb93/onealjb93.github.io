@@ -270,6 +270,43 @@
         color: var(--subtext-color);
         line-height: 1.6;
     }
+    /* The Email section: the row itself wears the same shape as
+       the alert rows; the change form and the sent note open
+       directly under it. */
+    .email-form { display: none; padding: 14px 0 6px; }
+    .email-form.active { display: block; }
+    .email-label {
+        display: block;
+        font-size: 0.9rem;
+        color: var(--subtext-color);
+        margin-bottom: 6px;
+    }
+    .email-input {
+        width: 100%;
+        font: inherit;
+        font-size: 16px;
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--border-color);
+        background: var(--hover-bg);
+        color: var(--text-color);
+    }
+    .email-error {
+        color: var(--fail-text);
+        min-height: 1.4em;
+        margin: 8px 0 0;
+        font-size: 0.95rem;
+    }
+    .email-actions {
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .email-note { display: none; padding: 14px 0 6px; line-height: 1.55; }
+    .email-note.active { display: block; }
+    .email-note p { color: var(--subtext-color); margin: 0 0 10px; }
+    .email-note strong { color: var(--text-color); }
     @media (prefers-reduced-motion: reduce) {
         .slider, .slider:before, body { transition: none; }
     }
@@ -311,6 +348,23 @@
 
             <div class="state" id="state-ready">
                 <p class="prefs-lede">Each alert has its own switch. Turn one off and the others keep coming — changes take effect right away.</p>
+                <div class="alert-row">
+                    <div>
+                        <div class="alert-name">Email</div>
+                        <div class="alert-desc">Your alerts go to <strong id="email-current">your address</strong>.</div>
+                    </div>
+                    <button type="button" class="btn" id="email-change-btn">Change</button>
+                </div>
+                <div class="email-form" id="email-form">
+                    <label class="email-label" for="email-input">New email address</label>
+                    <input class="email-input" type="email" id="email-input" autocomplete="email" placeholder="you@example.com">
+                    <p class="email-error" id="email-error" aria-live="polite"></p>
+                    <div class="email-actions">
+                        <button type="button" class="btn" id="email-send-btn">Send confirmation</button>
+                        <button type="button" class="quiet-button" id="email-cancel-btn">Cancel</button>
+                    </div>
+                </div>
+                <div class="email-note" id="email-note"></div>
                 <div class="alert-row">
                     <div>
                         <div class="alert-name">Bitcoin alerts</div>
@@ -378,6 +432,23 @@
                 <p>Your alert settings couldn't be loaded, and nothing has been changed. Check your connection and try again.</p>
                 <button type="button" class="btn" id="retry-btn">Try again</button>
             </div>
+
+            <div class="state" id="state-entry">
+                <h2>Your alert preferences</h2>
+                <p>This page is personal to each subscriber, so it opens from a link that's yours. Open any recent alert email and use the <strong>“Turn off just these alerts”</strong> link in its footer — it brings you straight here.</p>
+                <p>If you're signed in on the site, this page finds your subscription by itself — sign in, then come back to this page.</p>
+            </div>
+
+            <div class="state" id="state-nosub">
+                <h2>No alerts subscription yet</h2>
+                <p>Your account doesn't have an email alerts subscription linked to it, so there's nothing to manage here yet. Subscribe from the <a href="/bitcoin.html">Bitcoin</a> or <a href="/finance.html">Finance</a> page, and your picks will appear here.</p>
+                <p>Already subscribed at a different email address? The link in any alert email's footer opens your preferences directly.</p>
+            </div>
+
+            <div class="state" id="state-linked">
+                <h2>That subscription is linked to another account</h2>
+                <p>The alerts subscription at your account's email address is linked to a different site account, so this page can't open it. The link in any alert email's footer still opens it directly.</p>
+            </div>
         </div>
     </div>
 
@@ -388,6 +459,11 @@
         // this via window.ALERT_PREFS_API before this script runs.
         var API = window.ALERT_PREFS_API ||
             'https://alert-prefs.johnbryantoneal.workers.dev';
+        // The comments Worker — the site account. Read exactly
+        // the way the site reads it: a credentialed call with the
+        // request header; the session cookie does the rest.
+        var COMMENTS_API = window.COMMENTS_API ||
+            'https://comments.johnbryantoneal.workers.dev';
         var NAMES = {
             bitcoin: 'Bitcoin alerts',
             finance: "Johnny's indicator alerts",
@@ -399,7 +475,8 @@
         var t = params.get('t') || '';
 
         var states = {};
-        ['loading', 'ready', 'invalid', 'unsub', 'error'].forEach(function (k) {
+        ['loading', 'ready', 'invalid', 'unsub', 'error',
+         'entry', 'nosub', 'linked'].forEach(function (k) {
             states[k] = document.getElementById('state-' + k);
         });
         function show(k) {
@@ -444,9 +521,142 @@
                     if (!res.ok) { show('error'); return null; }
                     return res.json();
                 })
-                .then(function (data) { if (data) applyState(data); })
+                .then(function (data) {
+                    if (data) { applyState(data); loadEmail(); }
+                })
                 .catch(function () { show('error'); });
         }
+
+        // Arrival without a signed link: if the visitor is
+        // signed in with the site account, the comments Worker
+        // mints a short assertion of the account's verified
+        // email, and the prefs Worker trades it for this page's
+        // own signed link — from there the page runs exactly as
+        // it does for an emailed link.
+        function tryAccount() {
+            show('loading');
+            fetch(COMMENTS_API + '/account-assertion', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'X-Comments-Request': '1' }
+            })
+            .then(function (res) { return res.ok ? res.json() : null; })
+            .then(function (data) {
+                if (!data || !data.assertion) { show('entry'); return null; }
+                return fetch(API + '/account/resolve', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Prefs-Request': '1'
+                    },
+                    body: JSON.stringify({ assertion: data.assertion })
+                })
+                .then(function (res) {
+                    if (!res.ok) { show('error'); return null; }
+                    return res.json();
+                })
+                .then(function (resolved) {
+                    if (!resolved) return;
+                    if (resolved.linked_elsewhere) { show('linked'); return; }
+                    if (resolved.subscription === null) { show('nosub'); return; }
+                    s = resolved.s; t = resolved.t;
+                    setCurrentEmail(resolved.email);
+                    emailLoaded = true;
+                    applyState(resolved);
+                });
+            })
+            .catch(function () { show('entry'); });
+        }
+
+        // --- the Email section ----------------------------------
+        var emailLoaded = false;
+        var emailCurrentEl = document.getElementById('email-current');
+        function setCurrentEmail(email) {
+            if (email) emailCurrentEl.textContent = email;
+        }
+        function loadEmail() {
+            if (emailLoaded || !s || !t) return;
+            emailLoaded = true;
+            fetch(prefsUrl('/email'))
+                .then(function (res) { return res.ok ? res.json() : null; })
+                .then(function (data) {
+                    if (data) setCurrentEmail(data.email);
+                })
+                .catch(function () { /* the row keeps its plain wording */ });
+        }
+
+        var emailForm = document.getElementById('email-form');
+        var emailNote = document.getElementById('email-note');
+        var emailInput = document.getElementById('email-input');
+        var emailError = document.getElementById('email-error');
+        var emailSendBtn = document.getElementById('email-send-btn');
+        function esc(s) {
+            return String(s).replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+        document.getElementById('email-change-btn')
+            .addEventListener('click', function () {
+                emailNote.classList.remove('active');
+                emailError.textContent = '';
+                emailForm.classList.add('active');
+                emailInput.focus();
+            });
+        document.getElementById('email-cancel-btn')
+            .addEventListener('click', function () {
+                emailForm.classList.remove('active');
+                emailError.textContent = '';
+            });
+        emailSendBtn.addEventListener('click', function () {
+            var next = emailInput.value.trim();
+            emailError.textContent = '';
+            emailSendBtn.disabled = true;
+            fetch(prefsUrl('/email/change'), {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Prefs-Request': '1'
+                },
+                body: JSON.stringify({ new_email: next })
+            })
+            .then(function (res) {
+                return res.json().then(function (data) {
+                    return { ok: res.ok, status: res.status, data: data };
+                });
+            })
+            .then(function (out) {
+                emailSendBtn.disabled = false;
+                if (out.status === 401) { show('invalid'); return; }
+                if (!out.ok) {
+                    emailError.textContent = (out.data && out.data.error) ||
+                        "That didn't go through — try again.";
+                    return;
+                }
+                emailForm.classList.remove('active');
+                var html = '<p>We sent a confirmation to <strong>' +
+                    esc(next) + '</strong>. Click the link in that ' +
+                    'email to finish the move — nothing changes ' +
+                    'until you do.</p>' +
+                    '<p>The confirmation email may land in Spam. If ' +
+                    'it does, drag it to your inbox (or mark it ' +
+                    '“Not spam”) — your mail app learns from ' +
+                    'that, and the rest will arrive in your inbox.</p>';
+                if (out.data && out.data.conflict) {
+                    html += '<p>That address already has its own ' +
+                        'subscription. The confirmation email ' +
+                        'explains how to combine the two into ' +
+                        'one — nothing is merged unless you ' +
+                        'choose it there.</p>';
+                }
+                emailNote.innerHTML = html;
+                emailNote.classList.add('active');
+            })
+            .catch(function () {
+                emailSendBtn.disabled = false;
+                emailError.textContent =
+                    "That didn't go through — check your connection and try again.";
+            });
+        });
 
         Object.keys(NAMES).forEach(function (key) {
             var sw = document.getElementById('sw-' + key);
@@ -506,7 +716,7 @@
         });
         document.getElementById('retry-btn').addEventListener('click', load);
 
-        if (!s || !t) { show('invalid'); } else { load(); }
+        if (!s || !t) { tryAccount(); } else { load(); }
     })();
     </script>
 </body>
