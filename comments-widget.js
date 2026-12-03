@@ -324,8 +324,6 @@
         sign.appendChild(x);
       }
       this.bar.appendChild(sign);
-      this.bar.appendChild(el('span', 'jc-who',
-        'Sign in to join the conversation.'));
     }
   };
 
