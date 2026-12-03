@@ -8969,7 +8969,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             <div class="explainer-card" id="nutritionToolCard">
             <div class="nutrition-profile" id="nutrition-profile">
                 <h5>Your daily targets</h5>
-                <p class="nutrition-profile-intro">By default, scores use FDA Daily Values (2,000 kcal). Enter your details for targets matched to you — saved on this device, and in your shared profile when you link one, so they follow you to your other devices.</p>
+                <p class="nutrition-profile-intro">By default, scores use FDA Daily Values (2,000 kcal). Enter your details for targets matched to you — they're saved to your account, so they follow you to any device where you're signed in.</p>
                 <div class="nutrition-profile-fields">
                     <label>Age
                         <input type="number" id="profile-age" min="14" max="99" inputmode="numeric" placeholder="e.g. 33">
@@ -22018,12 +22018,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var dk = deviceKey();
         if (!dk) { state.ready = true; syncDoor(); syncViewControl(); return; }
         api('/device', { deviceKey: dk }).then(function (res) {
-            if (res.data && res.data.ok) { state.devices = res.data.devices || 0; state.bound = !!res.data.bound; }
+            if (res.data && res.data.ok) { state.devices = res.data.devices || 0; state.bound = !!res.data.bound || !!res.data.linked || !!window.__jboAccountBound; }
             return api('/mine-list', { deviceKey: dk });
         }).then(function (res) {
             if (res && res.data && res.data.ok) {
                 state.devices = res.data.devices || state.devices;
-                state.bound = !!res.data.bound;
+                state.bound = !!res.data.bound || !!res.data.linked || !!window.__jboAccountBound;
                 if (window.__jboBoundIds) (res.data.recipes || []).forEach(function (r) { window.__jboBoundIds[r.id] = true; });
             }
         }).catch(function () {}).then(function () {
@@ -22062,24 +22062,50 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
     
     var sheet = null;
+    /* The sheet's face follows the account (Google linking build,
+       2026-12-03): one door in, and the settled fact once the
+       device is linked. The Auth core and the bridge live in the
+       Google linking block; this painter reads their state. */
+    function paintSheet() {
+        if (!sheet) return;
+        var line = sheet.querySelector('#bindAcctLine');
+        var note = sheet.querySelector('#bindAcctNote');
+        var btn = sheet.querySelector('#bindGoogle');
+        var A = window.__jboAuth;
+        var u = A ? A.user : undefined;
+        var ls = window.__jboLinkState ? window.__jboLinkState() : { state: 'idle', error: '' };
+        if (btn) btn.hidden = true;
+        if (note) note.textContent = '';
+        if (!line) return;
+        if (u === undefined) {
+            line.textContent = 'Checking your sign-in\u2026';
+        } else if (!u) {
+            line.textContent = 'Your profile \u2014 your nutrition targets, your saved recipes, and the recipes you submit \u2014 is kept on this device. Sign in with Google and it follows your account: sign in on any device and it is all there.';
+            if (btn) { btn.hidden = false; btn.textContent = 'Continue with Google'; }
+        } else if (ls.state === 'bound') {
+            line.textContent = 'You are signed in as ' + (u.name || 'your account') + '. Your recipes and targets follow your account \u2014 sign in on another device and they are there.';
+        } else if (ls.state === 'working') {
+            line.textContent = 'Linking this device to your account\u2026';
+        } else if (ls.state === 'refused') {
+            line.textContent = 'You are signed in as ' + (u.name || 'your account') + ', but this device is linked to a different account, so nothing was changed.';
+            if (note) note.textContent = 'Unlink this device first if you want it to follow this account instead.';
+        } else {
+            line.textContent = 'You are signed in as ' + (u.name || 'your account') + '.';
+            if (ls.state === 'failed' && note) note.textContent = 'The link did not go through \u2014 check your connection and try again.';
+            if (btn) { btn.hidden = false; btn.textContent = 'Link this device to my account'; }
+        }
+    }
+    window.__jboPaintBindSheet = paintSheet;
     function openSheet() {
-        if (sheet) { sheet.hidden = false; sheet.style.display = ''; mintQr(); return; }
+        if (sheet) { sheet.hidden = false; sheet.style.display = ''; paintSheet(); return; }
         sheet = document.createElement('div');
         sheet.className = 'glass-scrim bind-scrim';
         sheet.innerHTML = '<div class="bind-sheet glass-bubble" role="dialog" aria-modal="true" aria-label="Your recipes, on all your devices">'
             + '<div class="bind-sheet-head"><span>Your recipes, on all your devices</span><button type="button" class="bind-sheet-x" aria-label="Close">&times;</button></div>'
-            + '<p class="bind-sheet-line">Your profile \u2014 your nutrition targets, your saved recipes, and the recipes you submit \u2014 is kept on this device. Link another device and it is all there too, yours to open and edit from either place. No account, no password.</p>'
-            + '<div class="bind-block"><label class="bind-label" for="bindEmail">Email me a link</label>'
-            + '<div class="bind-email-row"><input type="email" id="bindEmail" placeholder="you@example.com" autocomplete="email"><button type="button" class="bind-main" id="bindSend">Send the link</button></div>'
-            + '<p class="bind-note" id="bindEmailNote" role="status"></p></div>'
-            + '<div class="bind-block"><span class="bind-label">Or scan with the other device</span>'
-            + '<div class="bind-qr" id="bindQr"></div>'
-            + '<p class="bind-code-big" id="bindShortCode" aria-label="Your 6-character code"></p>'
-            + '<p class="bind-note">Point the other device\u2019s camera at the code, then tap Link this device there \u2014 or type the 6 characters into Have a code? on that device. The codes work once, for about 15 minutes.</p></div>'
-            + '<div class="bind-block"><label class="bind-label" for="bindCodeInput">Have a code?</label>'
-            + '<div class="bind-email-row"><input type="text" id="bindCodeInput" placeholder="6-character code" autocomplete="off" autocapitalize="characters" maxlength="8"><button type="button" class="bind-main" id="bindRedeem">Link this device</button></div>'
-            + '<p class="bind-note" id="bindCodeNote" role="status"></p></div>'
-            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" id="bindDone">Not now</button></div>'
+            + '<p class="bind-sheet-line" id="bindAcctLine"></p>'
+            + '<p class="bind-note" id="bindAcctNote" role="status"></p>'
+            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" id="bindDone">Not now</button>'
+            + '<button type="button" class="bind-main" id="bindGoogle">Continue with Google</button></div>'
             + '</div>';
         document.body.appendChild(sheet);
         var savedOverflow = document.body.style.overflow;
@@ -22088,8 +22114,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             sheet.hidden = true;
             sheet.style.display = 'none';
             document.body.style.overflow = savedOverflow;
-            
-            api('/bind-revoke', { deviceKey: deviceKey() }).catch(function () {});
             document.removeEventListener('keydown', onKey, true);
         }
         function onKey(e) { if (e.key === 'Escape') close(); }
@@ -22097,112 +22121,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         sheet.addEventListener('click', function (e) { if (e.target === sheet) close(); });
         sheet.querySelector('.bind-sheet-x').addEventListener('click', close);
         sheet.querySelector('#bindDone').addEventListener('click', close);
-        sheet.querySelector('#bindSend').addEventListener('click', function () {
-            var input = sheet.querySelector('#bindEmail');
-            var note = sheet.querySelector('#bindEmailNote');
-            var email = input ? input.value.trim() : '';
-            if (!email) { note.textContent = 'Type your email first.'; return; }
-            note.textContent = 'Sending\u2026';
-            api('/bind-email', { deviceKey: deviceKey(), email: email }).then(function (res) {
-                if (res.data && res.data.ok) note.textContent = 'Link sent \u2014 open the email on the other device and tap the button there.';
-                else note.textContent = (res.data && res.data.error) || 'The email could not be sent \u2014 the code below works instead.';
-            }).catch(function () { note.textContent = 'The email could not be sent \u2014 the code below works instead.'; });
+        sheet.querySelector('#bindGoogle').addEventListener('click', function () {
+            var A = window.__jboAuth;
+            if (A && A.user) { if (window.__jboLinkAccount) window.__jboLinkAccount(true); return; }
+            if (window.__jboGoogleDoor) window.__jboGoogleDoor('sheet');
         });
-        var redeemBtn = sheet.querySelector('#bindRedeem');
-        if (redeemBtn) redeemBtn.addEventListener('click', function () {
-            var input = sheet.querySelector('#bindCodeInput');
-            var note = sheet.querySelector('#bindCodeNote');
-            var code = input ? input.value : '';
-            if (!code.replace(/[^A-Za-z0-9]/g, '')) { note.textContent = 'Type the 6-character code from your other device first.'; return; }
-            note.textContent = 'Linking\u2026';
-            var proceed = function () {
-                api('/bind-redeem', { deviceKey: deviceKey(), code: code }).then(function (res) {
-                    if (res.data && res.data.ok) {
-                        note.textContent = 'Linked \u2014 your profile is here.';
-                        if (window.__jboIdentitySync) window.__jboIdentitySync();
-                        if (window.__jboProfileOnLinked) window.__jboProfileOnLinked();
-                        refreshIdentity();
-                        setTimeout(close, 1000);
-                    } else {
-                        note.textContent = (res.data && res.data.error) || 'That code did not work \u2014 ask the other device for a fresh one.';
-                    }
-                }).catch(function () { note.textContent = 'That code did not work \u2014 ask the other device for a fresh one.'; });
-            };
-            if (window.__jboProfileGuardLink) window.__jboProfileGuardLink(proceed); else proceed();
-        });
-        mintQr();
+        paintSheet();
     }
     window.__jboOpenBindSheet = openSheet;
-    function mintQr() {
-        if (!sheet) return;
-        api('/bind-code', { deviceKey: deviceKey() }).then(function (res) {
-            if (!(res.data && res.data.ok && res.data.code) || !sheet) return;
-            var link = 'https://johnny-oneal.com/recipes.html#bind=' + res.data.code;
-            var scEl = sheet.querySelector('#bindShortCode');
-            if (scEl) scEl.textContent = res.data.shortCode || '';
-            var box = sheet.querySelector('#bindQr');
-            if (!box) return;
-            try {
-                var qr = qrcode(0, 'M');
-                qr.addData(link);
-                qr.make();
-                box.innerHTML = '<img alt="A code to scan with your other device" src="' + qr.createDataURL(6, 12) + '">';
-            } catch (e) {
-                box.innerHTML = '<p class="bind-note">' + esc(link) + '</p>';
-            }
-        }).catch(function () {});
-    }
 
-    
-    function bindLanding() {
-        var m = (window.location.hash || '').match(/bind=([0-9a-f]{32,})/i);
-        if (!m) return;
-        var code = m[1];
-        
-        try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
-        var scrim = document.createElement('div');
-        scrim.className = 'glass-scrim bind-scrim';
-        scrim.innerHTML = '<div class="bind-sheet glass-bubble" role="dialog" aria-modal="true" aria-label="Link this device">'
-            + '<div class="bind-sheet-head"><span>Link this device?</span></div>'
-            + '<p class="bind-sheet-line">This link joins this device to recipes submitted from another of your devices. Your recipes \u2014 drafts, pending, all of them \u2014 will show here, yours to open and edit. Nothing is shared with anyone else.</p>'
-            + '<p class="bind-note" id="bindConfirmNote" role="status"></p>'
-            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" id="bindNo">Not now</button>'
-            + '<button type="button" class="bind-main" id="bindYes">Link this device</button></div></div>';
-        document.body.appendChild(scrim);
-        var savedOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-        function close() {
-            scrim.remove();
-            document.body.style.overflow = savedOverflow;
-            document.removeEventListener('keydown', onKey, true);
-        }
-        function onKey(e) { if (e.key === 'Escape') close(); }
-        document.addEventListener('keydown', onKey, true);
-        scrim.addEventListener('click', function (e) { if (e.target === scrim) close(); });
-        scrim.querySelector('#bindNo').addEventListener('click', close);
-        scrim.querySelector('#bindYes').addEventListener('click', function () {
-            var note = scrim.querySelector('#bindConfirmNote');
-            var yes = scrim.querySelector('#bindYes');
-            yes.disabled = true;
-            api('/bind', { code: code, deviceKey: deviceKey() }).then(function (res) {
-                if (res.data && res.data.ok) {
-                    note.textContent = 'Linked \u2014 your recipes are here.';
-                    if (window.__jboIdentitySync) window.__jboIdentitySync();
-                    if (window.__jboProfileOnLinked) window.__jboProfileOnLinked();
-                    refreshIdentity();
-                    setTimeout(close, 1000);
-                } else {
-                    yes.disabled = false;
-                    note.textContent = (res.data && res.data.error) || 'That link did not work \u2014 ask the other device for a fresh one.';
-                }
-            }).catch(function () {
-                yes.disabled = false;
-                note.textContent = 'That link did not work \u2014 ask the other device for a fresh one.';
-            });
-        });
-    }
-
-    
     function init() {
         deviceKey();
         buildViewControl();
@@ -22211,7 +22138,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         reapply();
         if (window.__jboIdentitySync) window.__jboIdentitySync();
         refreshIdentity();
-        bindLanding();
         var grid = document.getElementById('recipe-grid');
         if (grid && window.MutationObserver) {
             var t = null;
@@ -28044,8 +27970,8 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
      own version-checked push carries it to linked devices; strength
      and the recognition name ride in the same store on this device;
    - linking uses the inbox Worker's real bind endpoints, the same
-     ones the page's own bind sheet calls (/bind-email, /bind-code,
-     /bind-redeem, /bind-revoke), with the page's link guard first;
+     through the Google account (the Google linking block's bridge,
+     /bind-comments) — the email/QR/code doors retired 2026-12-03;
    - "bound" (this profile follows you) is the Worker's own word from
      /device, refreshed whenever the page fires 'jbo-identity'. */
 (function () {
@@ -28136,7 +28062,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         var dk = deviceKey();
         if (!dk) return;
         api('/device', { deviceKey: dk }).then(function (res) {
-            if (res.data && res.data.ok) bound = !!res.data.bound;
+            if (res.data && res.data.ok) bound = !!res.data.bound || !!res.data.linked;
             renderDoor();
             if (scrim && !scrim.hidden) renderMain();
         }).catch(function () {});
@@ -28179,7 +28105,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
     }
 
     /* ---------- sheet ---------- */
-    var scrim = null, minted = null, savedOverflow = '';
+    var scrim = null, savedOverflow = '';
     function tintBlockHTML() {
         var sw = Object.keys(TINTS).map(function (k) {
             return '<button type="button" class="rcg-swatch" data-rcg-tint="' + k + '" style="background:' + TINTS[k].hex + '" aria-pressed="' + (tintName() === k) + '" aria-label="' + TINTS[k].name + ' tint"></button>';
@@ -28224,17 +28150,10 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
             /* link view */
             + '<div data-rcg-view="link" hidden>'
             + '<div class="bind-sheet-head"><span class="rcg-greet">Link another device</span></div>'
-            + '<p class="bind-sheet-line">Link a device and your profile is there too — same name, same targets, same saved recipes. No account, no password.</p>'
-            + '<div class="bind-block"><label class="bind-label" for="rcgBindEmail">Email me a link</label>'
-            + '<div class="bind-email-row"><input type="email" id="rcgBindEmail" placeholder="you@example.com" autocomplete="email"><button type="button" class="bind-main" data-rcg-send>Send the link</button></div>'
-            + '<p class="bind-note" data-rcg-emailnote role="status"></p></div>'
-            + '<div class="bind-block"><span class="bind-label">Or scan with the other device</span>'
-            + '<div class="bind-qr" data-rcg-qr></div>'
-            + '<p class="rcg-code-line">Code: <strong data-rcg-code></strong></p>'
-            + '<p class="bind-note">Point the other device\u2019s camera at the code — or type the code there, under \u201CHave a code?\u201D The code works once, for about 15 minutes.</p></div>'
-            + '<div class="bind-block"><label class="bind-label" for="rcgBindCodeIn">Have a code?</label>'
-            + '<div class="bind-email-row"><input type="text" id="rcgBindCodeIn" placeholder="Type the code" autocomplete="off"><button type="button" class="bind-main" data-rcg-redeem>Link</button></div>'
-            + '<p class="bind-note" data-rcg-codenote role="status"></p></div>'
+            + '<p class="bind-sheet-line">Your profile follows your Google account. Sign in once and it is on every device where you sign in — same name, same targets, same saved recipes.</p>'
+            + '<p class="bind-sheet-line" data-rcg-acctline></p>'
+            + '<p class="bind-note" data-rcg-acctnote role="status"></p>'
+            + '<button type="button" class="bind-main" data-rcg-google>Continue with Google</button>'
             + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" data-rcg-back>Back</button><button type="button" class="bind-main" data-rcg-done>Done</button></div>'
             + '</div>'
 
@@ -28257,8 +28176,12 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
                 if (!nm) { scrim.querySelector('[data-rcg-setupnote]').textContent = 'Give your profile a name first — it is how the site says hello.'; if (inp) inp.focus(); return; }
                 setUi({ name: nm, signedOut: false }); renderDoor(); showView('main'); return;
             }
-            if (e.target.closest('[data-rcg-send]')) { sendEmail(); return; }
-            if (e.target.closest('[data-rcg-redeem]')) { redeemCode(); return; }
+            if (e.target.closest('[data-rcg-google]')) {
+                var A2 = window.__jboAuth;
+                if (A2 && A2.user) { if (window.__jboLinkAccount) window.__jboLinkAccount(true); }
+                else if (window.__jboGoogleDoor) window.__jboGoogleDoor('rcg');
+                return;
+            }
         });
         return scrim;
     }
@@ -28292,72 +28215,41 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         buildSheet();
         scrim.querySelectorAll('[data-rcg-view]').forEach(function (el) { el.hidden = el.getAttribute('data-rcg-view') !== v; });
         if (v === 'main') renderMain();
-        if (v === 'link') fillLink();
+        if (v === 'link') paintRcgLink();
     }
-    function fillLink() {
-        minted = null;
-        var codeEl = scrim.querySelector('[data-rcg-code]');
-        if (codeEl) codeEl.textContent = '';
-        var box = scrim.querySelector('[data-rcg-qr]');
-        if (box) box.innerHTML = '';
-        var dk = deviceKey();
-        if (!dk) return;
-        api('/bind-code', { deviceKey: dk }).then(function (res) {
-            if (!(res.data && res.data.ok && res.data.code) || !scrim || scrim.hidden) return;
-            minted = { code: res.data.code, shortCode: res.data.shortCode || '' };
-            if (codeEl) codeEl.textContent = minted.shortCode;
-            if (box) {
-                try {
-                    var qr = qrcode(0, 'M');
-                    qr.addData('https://johnny-oneal.com/recipes.html#bind=' + minted.code);
-                    qr.make();
-                    box.innerHTML = '<img alt="A code to scan with your other device" src="' + qr.createDataURL(6, 12) + '">';
-                } catch (e) {
-                    box.innerHTML = '<p class="bind-note">Code: ' + esc(minted.shortCode) + '</p>';
-                }
-            }
-        }).catch(function () {});
-    }
-    function sendEmail() {
-        var input = scrim.querySelector('#rcgBindEmail');
-        var note = scrim.querySelector('[data-rcg-emailnote]');
-        var email = input ? input.value.trim() : '';
-        if (!email) { note.textContent = 'Type your email first.'; return; }
-        note.textContent = 'Sending…';
-        api('/bind-email', { deviceKey: deviceKey(), email: email }).then(function (res) {
-            if (res.data && res.data.ok) note.textContent = 'Link sent — open the email on the other device and tap the button there.';
-            else note.textContent = (res.data && res.data.error) || 'The email could not be sent — the code below works instead.';
-        }).catch(function () { note.textContent = 'The email could not be sent — the code below works instead.'; });
-    }
-    function redeemCode() {
-        var input = scrim.querySelector('#rcgBindCodeIn');
-        var note = scrim.querySelector('[data-rcg-codenote]');
-        var raw = input ? input.value : '';
-        var code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (!code) { note.textContent = 'Type the code from the other device.'; return; }
-        if (minted) {
-            var norm = function (v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
-            if ((norm(minted.shortCode) && code === norm(minted.shortCode)) || (norm(minted.code) && code === norm(minted.code))) {
-                note.textContent = 'That is this device\u2019s code — enter it on the other device.'; return;
-            }
+    /* The link view's face (Google linking build, 2026-12-03):
+       the account state, painted from the Google linking block —
+       one door in, the settled fact once linked. */
+    function paintRcgLink() {
+        if (!scrim) return;
+        var line = scrim.querySelector('[data-rcg-acctline]');
+        var note = scrim.querySelector('[data-rcg-acctnote]');
+        var btn = scrim.querySelector('[data-rcg-google]');
+        if (!line) return;
+        var A = window.__jboAuth;
+        var u = A ? A.user : undefined;
+        var ls = window.__jboLinkState ? window.__jboLinkState() : { state: 'idle', error: '' };
+        if (btn) btn.hidden = true;
+        if (note) note.textContent = '';
+        if (u === undefined) {
+            line.textContent = 'Checking your sign-in\u2026';
+        } else if (!u) {
+            line.textContent = 'This device is not signed in. Sign in with Google and your profile follows your account.';
+            if (btn) { btn.hidden = false; btn.textContent = 'Continue with Google'; }
+        } else if (ls.state === 'bound') {
+            line.textContent = 'Signed in as ' + (u.name || 'your account') + ' \u2014 this profile follows your account. Sign in on another device and it is there too.';
+        } else if (ls.state === 'working') {
+            line.textContent = 'Linking this device to your account\u2026';
+        } else if (ls.state === 'refused') {
+            line.textContent = 'Signed in as ' + (u.name || 'your account') + ', but this device is linked to a different account, so nothing was changed.';
+            if (note) note.textContent = 'Unlink this device first if you want it to follow this account instead.';
+        } else {
+            line.textContent = 'Signed in as ' + (u.name || 'your account') + '.';
+            if (ls.state === 'failed' && note) note.textContent = 'The link did not go through \u2014 check your connection and try again.';
+            if (btn) { btn.hidden = false; btn.textContent = 'Link this device to my account'; }
         }
-        note.textContent = 'Linking…';
-        var proceed = function () {
-            api('/bind-redeem', { deviceKey: deviceKey(), code: raw }).then(function (res) {
-                if (res.data && res.data.ok) {
-                    note.textContent = 'Linked — your profile is here.';
-                    setUi({ signedOut: false });
-                    if (window.__jboIdentitySync) window.__jboIdentitySync();
-                    if (window.__jboProfileOnLinked) window.__jboProfileOnLinked();
-                    refreshBound();
-                    setTimeout(closeSheet, 1000);
-                } else {
-                    note.textContent = (res.data && res.data.error) || 'That code did not work — ask the other device for a fresh one.';
-                }
-            }).catch(function () { note.textContent = 'That code did not work — ask the other device for a fresh one.'; });
-        };
-        if (window.__jboProfileGuardLink) window.__jboProfileGuardLink(proceed); else proceed();
     }
+    window.__jboPaintRcgLink = paintRcgLink;
     function openSheet() {
         buildSheet();
         fillTintSlots();
@@ -28372,7 +28264,6 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         if (scrim) {
             scrim.hidden = true;
             document.body.style.overflow = savedOverflow;
-            if (minted) { api('/bind-revoke', { deviceKey: deviceKey() }).catch(function () {}); minted = null; }
         }
         if (door) { door.setAttribute('aria-expanded', 'false'); door.focus(); }
     }
@@ -28401,5 +28292,456 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
 </script>
 
 <script src="comments-widget.js" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script>
+/* =====================================================================
+   GOOGLE LINKING (build, 2026-12-03): the account is the link.
+   Johnny's rulings: Google is the ONLY sign-in anywhere (11:47);
+   a save-type action by a signed-out visitor triggers the sign-in
+   and resumes the exact action (11:53); the old device-linking
+   doors (email link, QR, 6-character code) are retired — devices
+   follow the ACCOUNT now, through the comments Worker's session
+   and the recipe-inbox bridge (LINKING.md §4: /bind-comments).
+
+   This block carries the page's Auth core — the header plumbing
+   build's contract, word for word in behavior: one memoized
+   return-token exchange (the token rides the URL fragment as
+   #jbo-auth= and is scrubbed in the same breath), one /me, one
+   sign-in flow (popup on desktop-class browsers, same-tab
+   redirect on touch/small screens), listeners told only when the
+   settled user actually changes. On every sign-in settle the
+   bridge runs once: mint at the comments Worker, redeem at
+   /bind-comments, confirm back — so the device's shared profile
+   (targets, Saved, hearts) belongs to the account, and a second
+   device signing in with the same account lands on the same
+   profile, unioned, nothing lost.
+   ===================================================================== */
+(function () {
+    'use strict';
+    var COMMENTS = 'https://comments.johnbryantoneal.workers.dev';
+    var INBOX = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var PENDING_KEY = 'jbo-pending-action-v1';
+    var PAGE_LOAD_TS = Date.now();
+
+    function deviceKey() { try { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ''; } catch (e) { return ''; } }
+    function cApi(path, body) {
+        var opts = { credentials: 'include', headers: {} };
+        if (body !== undefined) {
+            opts.method = 'POST';
+            opts.headers['Content-Type'] = 'application/json';
+            opts.headers['X-Comments-Request'] = '1';
+            opts.body = JSON.stringify(body);
+        }
+        return fetch(COMMENTS + path, opts).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, data: d }; });
+        });
+    }
+    function iApi(path, body) {
+        return fetch(INBOX + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, data: d }; });
+            });
+    }
+
+    /* ---------- the return token (the core's contract) ---------- */
+    function takeAuthToken() {
+        var hash = window.location.hash || '';
+        if (hash.indexOf('jbo-auth=') === -1) return null;
+        var token = null;
+        var kept = [];
+        hash.slice(1).split('&').forEach(function (part) {
+            var eq = part.indexOf('=');
+            var key = eq === -1 ? part : part.slice(0, eq);
+            if (key === 'jbo-auth' && eq !== -1) token = decodeURIComponent(part.slice(eq + 1));
+            else if (part) kept.push(part);
+        });
+        if (token) {
+            try {
+                window.history.replaceState(null, '',
+                    window.location.pathname + window.location.search +
+                    (kept.length ? '#' + kept.join('&') : ''));
+            } catch (e) { /* the token still works from memory */ }
+        }
+        return token;
+    }
+
+    /* ---------- return scroll (the core's pair) ---------- */
+    var SCROLL_KEY = 'jbo-acct-return-scroll';
+    function saveReturnScroll() {
+        try {
+            window.sessionStorage.setItem(SCROLL_KEY, JSON.stringify({
+                path: window.location.pathname,
+                y: window.scrollY || window.pageYOffset || 0
+            }));
+        } catch (e) { /* storage unavailable: the top of the page it is */ }
+    }
+    function restoreReturnScroll() {
+        var s = null;
+        try {
+            var raw = window.sessionStorage.getItem(SCROLL_KEY);
+            if (!raw) return;
+            window.sessionStorage.removeItem(SCROLL_KEY);
+            s = JSON.parse(raw);
+        } catch (e) { return; }
+        if (!s || s.path !== window.location.pathname || typeof s.y !== 'number') return;
+        var y = s.y;
+        window.scrollTo(0, y);
+        if (document.readyState !== 'complete') {
+            window.addEventListener('load', function () { window.scrollTo(0, y); }, { once: true });
+        }
+    }
+
+    /* ---------- the Auth core ---------- */
+    var Auth = {
+        user: undefined, // undefined = not settled yet, null = signed out
+        _ready: null,
+        _refreshing: false,
+        _listeners: [],
+        on: function (fn) { this._listeners.push(fn); },
+        _notify: function () {
+            var u = this.user;
+            this._listeners.slice().forEach(function (fn) {
+                try { fn(u); } catch (e) { /* one surface never breaks another */ }
+            });
+        },
+        _setUser: function (u) {
+            var prev = this.user;
+            var same = prev === u ||
+                (prev === null && u === null) ||
+                (!!prev && !!u && prev.name === u.name &&
+                 prev.avatar === u.avatar && prev.profile_name === u.profile_name);
+            this.user = u;
+            if (!same) this._notify();
+        },
+        exchange: function (token) {
+            return cApi('/auth/exchange', { token: token })
+                .then(function (res) { return res.status === 200; })
+                .catch(function () { return false; });
+        },
+        me: function () {
+            return cApi('/me').then(function (res) { return (res.data && res.data.user) || null; });
+        },
+        ensure: function () {
+            if (this._ready) return this._ready;
+            var self = this;
+            var ret = takeAuthToken();
+            var step = ret ? this.exchange(ret) : Promise.resolve(false);
+            this._ready = step.then(function (exchanged) {
+                return self.me().then(function (u) {
+                    self._setUser(u);
+                    if (exchanged) restoreReturnScroll();
+                    return u;
+                }).catch(function () {
+                    self._setUser(null);
+                    return null;
+                });
+            });
+            return this._ready;
+        },
+        refresh: function () {
+            if (this._refreshing) return;
+            this._refreshing = true;
+            var self = this;
+            this.me().then(function (u) { self._setUser(u); })
+                .catch(function () { /* keep the state we already have */ })
+                .then(function () { self._refreshing = false; });
+        },
+        /* onDone(userOrNull) fires only when a POPUP flow concludes
+           in this page (the redirect flow leaves the page; its
+           return is ensure()'s business). A concluded popup with
+           no session is a cancelled sign-in. */
+        signIn: function (onDone) {
+            saveReturnScroll();
+            var ret = encodeURIComponent(window.location.href);
+            var start = COMMENTS + '/auth/google';
+            var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+            var small = Math.min(window.screen.width || 9999, window.screen.height || 9999) < 820;
+            if (coarse || small) {
+                window.location.assign(start + '?flow=redirect&return=' + ret);
+                return;
+            }
+            var pop = window.open(start + '?flow=popup&return=' + ret,
+                'jbo-comments-signin', 'width=480,height=640');
+            if (!pop) {
+                window.location.assign(start + '?flow=redirect&return=' + ret);
+                return;
+            }
+            var self = this;
+            var timer = window.setInterval(function () {
+                if (!pop.closed) return;
+                window.clearInterval(timer);
+                var tries = 0;
+                (function settle() {
+                    self.refresh();
+                    self.me().then(function (u) {
+                        if (u) { if (onDone) onDone(u); return; }
+                        if (++tries < 6) { window.setTimeout(settle, 700); }
+                        else if (onDone) onDone(null);
+                    }).catch(function () { if (onDone) onDone(null); });
+                })();
+            }, 600);
+        },
+        signOut: function () {
+            var self = this;
+            /* the link proof belongs to the account leaving;
+               the next account must prove its own */
+            linkState = 'idle';
+            boundFor = '';
+            window.__jboAccountBound = false;
+            return cApi('/auth/signout', {}).then(function () { self._setUser(null); })
+                .catch(function () { self.refresh(); });
+        }
+    };
+    window.__jboAuth = Auth;
+
+    /* A sign-in finished in the popup posts its exchange token
+       back here; one listener serves every surface (the core's). */
+    window.addEventListener('message', function (ev) {
+        if (!ev.data || ev.data.type !== 'jbo-comments-auth') return;
+        try { if (ev.origin !== new URL(COMMENTS).origin) return; } catch (e) { return; }
+        if (ev.data.exchange) {
+            Auth.exchange(ev.data.exchange).then(function () { Auth.refresh(); });
+        } else {
+            Auth.refresh();
+        }
+    });
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && Auth.user === null) Auth.refresh();
+    });
+    window.addEventListener('focus', function () {
+        if (Auth.user === null) Auth.refresh();
+    });
+
+    /* ---------- the bridge: mint -> /bind-comments -> confirm ---------- */
+    var linkState = 'idle'; // idle | working | bound | refused | failed
+    var linkError = '';
+    /* 'bound' is a proof about ONE account: when the signed-in
+       account changes, the proof must be re-run for the new
+       account (it may bind, or be refused), never carried over. */
+    var boundFor = '';
+    function userKey(u) { return u ? (u.name || '') + '|' + (u.profile_name || '') : ''; }
+    window.__jboLinkState = function () { return { state: linkState, error: linkError }; };
+    function paintLinkSurfaces() {
+        if (window.__jboPaintBindSheet) { try { window.__jboPaintBindSheet(); } catch (e) {} }
+        if (window.__jboPaintRcgLink) { try { window.__jboPaintRcgLink(); } catch (e) {} }
+    }
+    function linkAccount(force) {
+        var u = Auth.user;
+        if (!u) return Promise.resolve(false);
+        if (linkState === 'working') return Promise.resolve(false);
+        if (linkState === 'bound' && boundFor === userKey(u)) return Promise.resolve(true);
+        if (linkState === 'bound') linkState = 'idle'; // another account: re-prove
+        if (!force && linkState !== 'idle') return Promise.resolve(false);
+        linkState = 'working';
+        linkError = '';
+        paintLinkSurfaces();
+        return cApi('/profile-link/mint', {}).then(function (res) {
+            if (!(res.status === 200 && res.data && res.data.token)) throw new Error('mint');
+            return iApi('/bind-comments', { deviceKey: deviceKey(), token: res.data.token });
+        }).then(function (res) {
+            if (res.status === 409) {
+                linkState = 'refused';
+                linkError = (res.data && res.data.error) || '';
+                paintLinkSurfaces();
+                return false;
+            }
+            if (!(res.data && res.data.ok)) throw new Error('bind');
+            var done = function () {
+                linkState = 'bound';
+                boundFor = userKey(Auth.user);
+                window.__jboAccountBound = true;
+                document.dispatchEvent(new CustomEvent('jbo-identity'));
+                if (window.__jboIdentitySync) { try { window.__jboIdentitySync(); } catch (e) {} }
+                if (window.__jboProfileOnLinked) { try { window.__jboProfileOnLinked(); } catch (e) {} }
+                paintLinkSurfaces();
+                return true;
+            };
+            /* The confirm mirrors the binding onto the account
+               (its profile name, for greetings). The bind itself is
+               already the fact; a refused confirm (a name the
+               comments side reserves) never unbinds it. */
+            var body = { identity_id: res.data.identityId };
+            if (typeof res.data.profileName === 'string' && res.data.profileName) body.profile_name = res.data.profileName;
+            return cApi('/profile-link/confirm', body).then(done, done);
+        }).catch(function () {
+            linkState = 'failed';
+            paintLinkSurfaces();
+            return false;
+        });
+    }
+    window.__jboLinkAccount = linkAccount;
+
+    /* The sheet's and the link view's one door. The pending action
+       is written first so the redirect flow's return resumes into
+       the linked state exactly where the visitor left. */
+    window.__jboGoogleDoor = function (resumeKind) {
+        if (Auth.user) { linkAccount(true); return; }
+        if (Auth.user === undefined) {
+            Auth.ensure().then(function () { window.__jboGoogleDoor(resumeKind); });
+            return;
+        }
+        writePending({ kind: resumeKind || 'sheet', ts: Date.now() });
+        startPendingWatch();
+        Auth.signIn(function (u) {
+            if (!u) writePending(null); // popup cancelled: nothing created, nothing resumed
+        });
+    };
+
+    /* ---------- pending resumed actions (the 11:53 pattern) ---------- */
+    function readPending() {
+        try {
+            var p = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null');
+            if (p && typeof p.kind === 'string' && (Date.now() - (p.ts || 0)) < 30 * 60 * 1000) return p;
+        } catch (e) {}
+        return null;
+    }
+    function writePending(p) {
+        try {
+            if (p) sessionStorage.setItem(PENDING_KEY, JSON.stringify(p));
+            else sessionStorage.removeItem(PENDING_KEY);
+        } catch (e) {}
+    }
+    var watchTimer = null;
+    function stopPendingWatch() { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } }
+    function startPendingWatch() {
+        stopPendingWatch();
+        var tries = 0;
+        watchTimer = setInterval(function () {
+            if (!readPending() || Auth.user) { stopPendingWatch(); return; }
+            if (++tries > 150) { stopPendingWatch(); writePending(null); return; }
+            Auth.refresh();
+        }, 1200);
+    }
+    function completePending() {
+        var p = readPending();
+        if (!p) return;
+        stopPendingWatch();
+        if (p.kind === 'sheet') {
+            if (window.__jboOpenBindSheet) window.__jboOpenBindSheet();
+            confirmPending(p, function () {
+                var b = document.getElementById('bindGoogle');
+                var s = b && b.closest('.bind-scrim');
+                return !!s && !s.hidden;
+            });
+        } else if (p.kind === 'new-profile') {
+            openEditorThenNew();
+            confirmPending(p, function () {
+                var chip = document.querySelector('[data-tp-new]');
+                return !!chip && chip.classList.contains('on');
+            });
+        } else if (p.kind === 'rcg') {
+            resumeRcgLink();
+            confirmPending(p, function () {
+                var el = document.querySelector('[data-rcg-acctline]');
+                return !!el && el.getClientRects().length > 0;
+            });
+        }
+    }
+    /* The profile layer reloads the page once when a pull changes
+       the roster (its guarded reload), which can land a moment
+       after the resumed surface opens. So the pending is cleared
+       only once the resumed state has held steady for a few
+       seconds; if a reload interrupts, the fresh page's own
+       settle runs completePending again and re-opens it. */
+    function confirmPending(p, test) {
+        var firstOkAt = 0;
+        var tries = 0;
+        var iv = setInterval(function () {
+            var ok = false;
+            try { ok = test(); } catch (e) {}
+            if (ok) {
+                if (!firstOkAt) firstOkAt = Date.now();
+                if (Date.now() - firstOkAt >= 2500) {
+                    clearInterval(iv);
+                    var cur = readPending();
+                    if (cur && cur.id === p.id) writePending(null);
+                }
+            } else {
+                firstOkAt = 0;
+                if (++tries > 40) clearInterval(iv);
+            }
+        }, 300);
+    }
+    /* The recognition sheet's resume: its door is the targets
+       bar's profile chip; open it, then take its own link row. */
+    function resumeRcgLink() {
+        var door = document.getElementById('rcgDoor');
+        if (door) door.click();
+        var tries = 0;
+        var iv = setInterval(function () {
+            var rows = document.querySelectorAll('[data-rcg-goto="link"]');
+            for (var i = 0; i < rows.length; i++) {
+                if (rows[i].getClientRects().length) { clearInterval(iv); rows[i].click(); return; }
+            }
+            if (++tries > 25) clearInterval(iv);
+        }, 200);
+    }
+    function openEditorThenNew() {
+        var chip = document.querySelector('[data-tp-new]');
+        var prof = document.getElementById('nutrition-profile');
+        var closed = !prof || prof.hidden || !prof.getClientRects().length;
+        if (chip && !closed) { chip.click(); return; }
+        var basis = document.getElementById('targetsBasis');
+        if (basis) basis.click();
+        var tries = 0;
+        var iv = setInterval(function () {
+            var c = document.querySelector('[data-tp-new]');
+            var pr = document.getElementById('nutrition-profile');
+            if (c && pr && !pr.hidden && pr.getClientRects().length) { clearInterval(iv); c.click(); }
+            else if (++tries > 30) clearInterval(iv);
+        }, 200);
+    }
+
+    /* ---------- + New is a save-type action (11:53) ----------
+       Capture phase, ahead of the roster block's own handler: a
+       signed-out tap never reaches it. The sign-in runs first;
+       the tap itself is then completed by pressing the real chip
+       through the page's own handler once the visitor is back
+       signed in. A cancelled sign-in creates nothing and leaves
+       the form exactly as it was. */
+    document.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest ? e.target.closest('[data-tp-new]') : null;
+        if (!t) return;
+        if (Auth.user) { linkAccount(); return; } // signed in: the tap runs; the bind rides the settle
+        e.preventDefault();
+        e.stopPropagation();
+        if (Auth.user === null) {
+            window.__jboGoogleDoor('new-profile');
+        } else {
+            Auth.ensure().then(function (u) {
+                if (u) { linkAccount().then(function () { completePendingDirect(); }); }
+                else window.__jboGoogleDoor('new-profile');
+            });
+            writePending({ kind: 'new-profile', ts: Date.now() });
+        }
+    }, true);
+    function completePendingDirect() {
+        var p = readPending();
+        if (!p || p.kind !== 'new-profile') return;
+        writePending(null);
+        openEditorThenNew();
+    }
+
+    /* ---------- settle: bind, then resume ---------- */
+    var firstSettle = true;
+    Auth.on(function (u) {
+        if (u) {
+            linkAccount().then(function () { completePending(); });
+        } else if (firstSettle) {
+            /* A pending action older than this page load rode a
+               redirect return that landed signed out — the sign-in
+               was given up on Google's side. It lapses; nothing
+               was created. (Pendings written during this page load
+               belong to the popup flow and are governed by it.) */
+            var p = readPending();
+            if (p && (p.ts || 0) < PAGE_LOAD_TS) writePending(null);
+            if (readPending()) startPendingWatch();
+        }
+        firstSettle = false;
+        paintLinkSurfaces();
+    });
+    Auth.ensure();
+})();
+</script>
+
 </body>
 </html>
