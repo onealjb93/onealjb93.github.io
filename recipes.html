@@ -291,8 +291,6 @@
         .tip-search-results { margin: 0.25rem 0 1.1rem; }
         .tip-search-results[hidden] { display: none; }
         .tip-search-results .food-tips-heading { margin-top: 0.6rem; }
-        .tip-search-results .search-hit-meta { display: block; color: var(--subtext-color); font-size: 0.85em; margin-top: 0.15rem; }
-        .tip-search-results .search-hit-desc { display: block; margin-top: 0.15rem; }
         
         .recipe-wrapper { position: relative; }
         .cook-toggle { position: absolute; top: 10px; right: 10px; z-index: 5; font-size: 0.75rem; font-weight: 700; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-color); background: rgba(255, 255, 255, 0.94); color: #1a1a1a; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
@@ -2406,14 +2404,6 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
             <p class="leave-out-empty" id="leave-out-empty" hidden>No recipes match. Tap a filter above to bring recipes back.</p>
 
             <div class="tip-search-results" id="tipSearchResults" hidden>
-                <div id="tipSearchPantryWrap" hidden>
-                    <h3 class="food-tips-heading">Pantry</h3>
-                    <ol class="food-tips-list" id="tipSearchPantryList"></ol>
-                </div>
-                <div id="tipSearchSuppWrap" hidden>
-                    <h3 class="food-tips-heading">Supplements</h3>
-                    <ol class="food-tips-list" id="tipSearchSuppList"></ol>
-                </div>
                 <div id="tipSearchTipsWrap" hidden>
                     <h3 class="food-tips-heading">Cooking &amp; nutrition tips</h3>
                     <ol class="food-tips-list" id="tipSearchTipList"></ol>
@@ -19394,16 +19384,12 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
         var guideWrap = document.getElementById('tipSearchGuideWrap');
         var tipListEl = document.getElementById('tipSearchTipList');
         var guideListEl = document.getElementById('tipSearchGuideList');
-        var pantryWrap = document.getElementById('tipSearchPantryWrap');
-        var suppWrap = document.getElementById('tipSearchSuppWrap');
-        var pantryListEl = document.getElementById('tipSearchPantryList');
-        var suppListEl = document.getElementById('tipSearchSuppList');
         var secCountEl = document.getElementById('recipe-search-count');
         var topCountEl = document.getElementById('top-search-count');
         var emptyEl = document.getElementById('recipe-search-empty');
         var EMPTY_DEFAULT = 'No recipes match your search.';
-        var EMPTY_NONE = 'No recipes, pantry items, supplements, tips or guidelines match your search.';
-        var EMPTY_NONE_PILL = 'No recipes, pantry items, supplements, tips or guidelines match. Clear the search or tap All to bring recipes back.';
+        var EMPTY_NONE = 'No recipes, tips or guidelines match your search.';
+        var EMPTY_NONE_PILL = 'No recipes, tips or guidelines match. Clear the search or tap All to bring recipes back.';
         var TOPIC_TERMS = {
             'tip-4-3': 'probiotic probiotics',
             'tip-top-1': 'prebiotic prebiotics',
@@ -19415,8 +19401,6 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
         };
         var tipIndex = null;
         var guideIndex = null;
-        var pantryIndex = null;
-        var suppIndex = null;
 
         function groupName(group) {
             var s = group.querySelector('summary');
@@ -19450,33 +19434,6 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
                 var hay = ('Nutrition & Dietary Guidelines ' + pair[1] + ' ' +
                     card.textContent.replace(/\s+/g, ' ').trim()).toLowerCase();
                 guideIndex.push({ id: pair[0], label: pair[1], tog: null, card: card, hay: hay });
-            });
-            pantryIndex = [];
-            Array.prototype.forEach.call(document.querySelectorAll('#pantry-section .pantry-card'), function (card) {
-                if (card.id === 'pantrySubmitCard') return;
-                var name = card.querySelector('.pantry-name');
-                var meta = card.querySelector('.pantry-meta');
-                var desc = card.querySelector('.pantry-desc');
-                pantryIndex.push({
-                    el: card,
-                    name: name ? name.textContent.replace(/\s+/g, ' ').trim() : '',
-                    meta: meta ? meta.textContent.replace(/\s+/g, ' ').trim() : '',
-                    desc: desc ? desc.textContent.replace(/\s+/g, ' ').trim() : '',
-                    hay: ('Pantry ' + card.textContent.replace(/\s+/g, ' ').trim()).toLowerCase()
-                });
-            });
-            suppIndex = [];
-            Array.prototype.forEach.call(document.querySelectorAll('#vitamins-section .vitamin-card'), function (card) {
-                var name = card.querySelector('.vitamin-name');
-                var meta = card.querySelector('.vitamin-meta');
-                var desc = card.querySelector('.vitamin-nutrients');
-                suppIndex.push({
-                    el: card,
-                    name: name ? name.textContent.replace(/\s+/g, ' ').trim() : '',
-                    meta: meta ? meta.textContent.replace(/\s+/g, ' ').trim() : '',
-                    desc: desc ? desc.textContent.replace(/\s+/g, ' ').trim() : '',
-                    hay: ('Supplements ' + card.textContent.replace(/\s+/g, ' ').trim()).toLowerCase()
-                });
             });
         }
         
@@ -19518,70 +19475,9 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
             }
             settleTo(g.card);
         }
-        function travelToItem(sectionId, el) {
-            // Land on the real card in its home section, through the page's own
-            // doors: clear the search first (every pass restores), then open the
-            // section the way the page itself opens it. A bare unhide would be
-            // undone by the deck's deferred pass on this very click.
-            if (topInput && topInput.value) {
-                var topClear = document.getElementById('top-search-clear');
-                if (topClear) topClear.click();
-                else {
-                    topInput.value = '';
-                    topInput.dispatchEvent(new Event('input', { bubbles: true }));
-                }
-            }
-            if (sectionId === 'pantry-section') {
-                var pill = document.querySelector('#cookPillbar .cook-pill[data-nav="pantry"]');
-                if (pill) pill.click();
-            } else {
-                var chip = document.querySelector('#filterPop .deck-chip[data-filter="vitamin"]');
-                if (chip && chip.getAttribute('aria-pressed') !== 'true' && !chip.classList.contains('on')) chip.click();
-                var sec = document.getElementById(sectionId);
-                if (sec) sec.hidden = false;
-            }
-            settleTo(el);
-        }
-        function hitLink(item, sectionId) {
-            var a = document.createElement('a');
-            a.className = 'food-tip-link';
-            a.href = '#';
-            var strong = document.createElement('strong');
-            strong.textContent = item.name;
-            a.appendChild(strong);
-            if (item.meta) {
-                var meta = document.createElement('span');
-                meta.className = 'search-hit-meta';
-                meta.textContent = item.meta;
-                a.appendChild(meta);
-            }
-            if (item.desc) {
-                var desc = document.createElement('span');
-                desc.className = 'search-hit-desc';
-                desc.textContent = item.desc;
-                a.appendChild(desc);
-            }
-            a.addEventListener('click', function (e) {
-                e.preventDefault();
-                travelToItem(sectionId, item.el);
-            });
-            return a;
-        }
-        function render(tips, guides, pantry, supps) {
+        function render(tips, guides) {
             tipListEl.innerHTML = '';
             guideListEl.innerHTML = '';
-            pantryListEl.innerHTML = '';
-            suppListEl.innerHTML = '';
-            pantry.forEach(function (p) {
-                var li = document.createElement('li');
-                li.appendChild(hitLink(p, 'pantry-section'));
-                pantryListEl.appendChild(li);
-            });
-            supps.forEach(function (s) {
-                var li = document.createElement('li');
-                li.appendChild(hitLink(s, 'vitamins-section'));
-                suppListEl.appendChild(li);
-            });
             tips.forEach(function (t) {
                 var li = document.createElement('li');
                 var a = document.createElement('a');
@@ -19618,9 +19514,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
             });
             tipWrap.hidden = tips.length === 0;
             guideWrap.hidden = guides.length === 0;
-            pantryWrap.hidden = pantry.length === 0;
-            suppWrap.hidden = supps.length === 0;
-            block.hidden = tips.length === 0 && guides.length === 0 && pantry.length === 0 && supps.length === 0;
+            block.hidden = tips.length === 0 && guides.length === 0;
         }
         function norm(v) { return (v || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
         function currentQuery() {
@@ -19631,7 +19525,7 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
             return { q: '', driver: null };
         }
         
-        function extendCount(el, driver, nPantry, nSupps, nTips, nGuides) {
+        function extendCount(el, driver, nTips, nGuides) {
             if (!el || el.hidden) return null;
             var m = driver === 'sec'
                 ? el.textContent.match(/^(\d+) of (\d+) recipes/)
@@ -19640,8 +19534,6 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
             var n = parseInt(m[1], 10);
             var base = driver === 'sec' ? (n + ' of ' + m[2] + ' recipes') : (n + ' recipes');
             var parts = '';
-            if (nPantry) parts += ' · ' + nPantry + (nPantry === 1 ? ' pantry item' : ' pantry items');
-            if (nSupps) parts += ' · ' + nSupps + (nSupps === 1 ? ' supplement' : ' supplements');
             if (nTips) parts += ' · ' + nTips + (nTips === 1 ? ' tip' : ' tips');
             if (nGuides) parts += ' · ' + nGuides + (nGuides === 1 ? ' guideline' : ' guidelines');
             el.textContent = base + parts;
@@ -19653,17 +19545,15 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
             if (!tipIndex) buildIndex();
             var tm = tipIndex.filter(function (t) { return window.__jboSearchMatch(t.hay, cur.q); });
             var gm = guideIndex.filter(function (g) { return window.__jboSearchMatch(g.hay, cur.q); });
-            var pm = pantryIndex.filter(function (p) { return window.__jboSearchMatch(p.hay, cur.q); });
-            var sm = suppIndex.filter(function (s) { return window.__jboSearchMatch(s.hay, cur.q); });
-            render(tm, gm, pm, sm);
+            render(tm, gm);
             var el = cur.driver === 'sec' ? secCountEl : topCountEl;
-            var nRecipes = extendCount(el, cur.driver, pm.length, sm.length, tm.length, gm.length);
+            var nRecipes = extendCount(el, cur.driver, tm.length, gm.length);
             if (emptyEl) {
                 if (window.__loActive) {
                     
-                    if (tm.length || gm.length || pm.length || sm.length) emptyEl.hidden = true;
+                    if (tm.length || gm.length) emptyEl.hidden = true;
                 } else if (nRecipes !== null) {
-                    if (nRecipes + tm.length + gm.length + pm.length + sm.length > 0) {
+                    if (nRecipes + tm.length + gm.length > 0) {
                         emptyEl.hidden = true;
                     } else {
                         var pill = document.querySelector('.recipe-filters .filter-pill.active');
@@ -19678,8 +19568,6 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
             block.hidden = true;
             tipListEl.innerHTML = '';
             guideListEl.innerHTML = '';
-            pantryListEl.innerHTML = '';
-            suppListEl.innerHTML = '';
             if (emptyEl && (emptyEl.textContent === EMPTY_NONE || emptyEl.textContent === EMPTY_NONE_PILL)) {
                 emptyEl.textContent = EMPTY_DEFAULT;
             }
@@ -23094,8 +22982,8 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
                 if (sEmpty && !tipsShown) {
                     sEmpty.hidden = n !== 0;
                     if (n === 0) sEmpty.textContent = facetsOn()
-                        ? 'No recipes, pantry items, supplements, tips or guidelines match. Clear the search or tap All to bring recipes back.'
-                        : 'No recipes, pantry items, supplements, tips or guidelines match your search.';
+                        ? 'No recipes match. Clear the search or tap All to bring recipes back.'
+                        : 'No recipes match your search.';
                 }
                 if (rEmpty) rEmpty.hidden = true;
                 if (lEmpty) lEmpty.hidden = true;
@@ -25424,6 +25312,156 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
     refresh(true, false);
 })();
 </script>
+
+<!-- TARGETS-TWO-ROWS (2026-12-02): readout as two left-aligned rows sharing one
+     left edge — row 1 = name (when present) + body facts; row 2 = the activity
+     phrase, unbreakable, with Edit at its right end (Edit moves to row 1's end
+     only when the phrase cannot share row 2 with it). Container radius to the
+     signature card radius (26px, the control deck's own). Presentation only:
+     every readout word byte-identical, roster/editor/mode logic untouched. -->
+<style id="targets-two-rows-css">
+#targetsBar .targets-inner { border-radius: 26px; }
+#targetsBar .tr-readout { position: relative; min-width: 0; }
+@media (max-width: 640px) { #targetsBar .tr-readout { flex: 1 0 100%; } }
+@media (min-width: 641px) { #targetsBar .tr-readout { flex: 0 1 auto; margin-left: auto; } }
+#targetsBar .tr-readout #tpNameLead { position: absolute; left: 0; top: 0; margin: 0; }
+#targetsBar .tr-readout.tr-lead-own #tpNameLead { position: static; display: block; }
+#targetsBar .tr-readout > .targets-basis { display: block; width: 100%; }
+#targetsBar .targets-basis.tr-split { margin: 0; flex: none; text-align: left; }
+#targetsBar .tr-a { display: block; padding-left: var(--tr-shift, 0px); }
+#targetsBar .tr-lead-own .tr-a { padding-left: 0; }
+#targetsBar .tr-edit-row1 .tr-a { padding-right: 4rem; }
+#targetsBar .tr-b { display: block; white-space: nowrap; padding-right: 4rem; }
+#targetsBar .tr-edit-row1 .tr-b { padding-right: 0; }
+#targetsBar .tr-b-full .tr-b { margin-right: -14px; }
+#targetsBar .tr-readout #targetsEdit { position: absolute; right: 0; bottom: 0; margin: 0; }
+#targetsBar .tr-readout.tr-edit-row1 #targetsEdit { bottom: auto; top: 0; }
+</style>
+<script id="targets-two-rows-js">
+(function () {
+  var bar = document.getElementById('targetsBar');
+  var basis = document.getElementById('targetsBasis');
+  if (!bar || !basis) return;
+  var wrap = null, aSpan = null, bSpan = null, sepSpan = null, split = false;
+
+  function lead() { return document.getElementById('tpNameLead'); }
+  function editBtn() { return document.getElementById('targetsEdit'); }
+
+  function ensureWrap() {
+    var ld = lead(), ed = editBtn();
+    if (!wrap) {
+      wrap = document.createElement('span');
+      wrap.className = 'tr-readout';
+      basis.parentNode.insertBefore(wrap, basis);
+      wrap.appendChild(basis);
+    }
+    if (ld && ld.parentNode !== wrap) wrap.insertBefore(ld, basis);
+    if (ed && ed.parentNode !== wrap) wrap.appendChild(ed);
+  }
+
+  function wrapDigits(span) {
+    var nodes = Array.prototype.slice.call(span.childNodes);
+    nodes.forEach(function (n) {
+      if (n.nodeType !== 3) return;
+      var t = n.nodeValue;
+      if (!/\d/.test(t)) return;
+      var frag = document.createDocumentFragment();
+      t.split(/(\d[\d,\.]*)/).forEach(function (part) {
+        if (!part) return;
+        if (/^\d/.test(part)) {
+          var s = document.createElement('span');
+          s.className = 'tb-num';
+          s.textContent = part;
+          frag.appendChild(s);
+        } else {
+          frag.appendChild(document.createTextNode(part));
+        }
+      });
+      span.replaceChild(frag, n);
+    });
+  }
+
+  function unsplit() {
+    if (!split) return;
+    var full = basis.textContent;
+    basis.textContent = full;
+    aSpan = bSpan = sepSpan = null;
+    basis.classList.remove('tr-split');
+    split = false;
+  }
+
+  var mctx = document.createElement('canvas').getContext('2d');
+  function fontOf(el) { var cs = getComputedStyle(el); return cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; }
+  function textW(text, font) { if (!text) return 0; mctx.font = font; return mctx.measureText(text).width; }
+
+  function layout() {
+    if (!wrap) return;
+    if (!split) {
+      wrap.classList.remove('tr-lead-own', 'tr-edit-row1', 'tr-b-full');
+      wrap.style.removeProperty('--tr-shift');
+      return;
+    }
+    var ld = lead(), ed = editBtn();
+    var inner = bar.querySelector('.targets-inner');
+    if (!inner) return;
+    var ics = getComputedStyle(inner);
+    var innerAvail = inner.clientWidth - (parseFloat(ics.paddingLeft) || 0) - (parseFloat(ics.paddingRight) || 0);
+    if (!innerAvail) return;
+    var bFont = fontOf(basis);
+    var tA = textW(aSpan.textContent, bFont), tB = textW(bSpan.textContent, bFont);
+    var tLead = (ld && !ld.hidden) ? textW(ld.textContent, fontOf(ld)) : 0;
+    var shift = tLead ? tLead + 5 : 0;
+    wrap.style.setProperty('--tr-shift', shift + 'px');
+    var reserve = (ed && ed.offsetWidth) ? ed.offsetWidth + 12 : 62;
+    var wrapW;
+    if (window.matchMedia('(max-width: 640px)').matches) {
+      wrapW = innerAvail;
+    } else {
+      wrapW = Math.min(Math.max(shift + tA, tB + 64) + 4, innerAvail);
+    }
+    wrap.classList.toggle('tr-lead-own', tLead > 0 && (shift + tA > wrapW));
+    wrap.classList.toggle('tr-edit-row1', tB > wrapW - reserve);
+    wrap.classList.toggle('tr-b-full', tB > wrapW);
+  }
+
+  function apply() {
+    ensureWrap();
+    var text = basis.textContent;
+    var m = text.match(/^(.*? · )((?:Sedentary|Lightly active|Moderately active|Very active|Extra active) — .*)$/);
+    if (!m) { unsplit(); layout(); return; }
+    var wantA = m[1].replace(/ · $/, ''), wantB = m[2];
+    if (split && aSpan && bSpan && aSpan.textContent === wantA && bSpan.textContent === wantB) { layout(); return; }
+    unsplit();
+    aSpan = document.createElement('span');
+    aSpan.className = 'tr-a';
+    aSpan.textContent = wantA;
+    sepSpan = document.createElement('span');
+    sepSpan.className = 'tr-sep';
+    sepSpan.textContent = ' · ';
+    sepSpan.style.fontSize = '0';
+    bSpan = document.createElement('span');
+    bSpan.className = 'tr-b';
+    bSpan.textContent = wantB;
+    basis.textContent = '';
+    basis.appendChild(aSpan);
+    basis.appendChild(sepSpan);
+    basis.appendChild(bSpan);
+    wrapDigits(aSpan);
+    wrapDigits(bSpan);
+    basis.classList.add('tr-split');
+    split = true;
+    layout();
+  }
+
+  function applySettled() { apply(); requestAnimationFrame(layout); }
+  new MutationObserver(applySettled).observe(basis, { childList: true, characterData: true, subtree: true });
+  new MutationObserver(applySettled).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  window.addEventListener('resize', layout);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+  applySettled();
+})();
+</script>
+<!-- /TARGETS-TWO-ROWS -->
 
 </body>
 </html>
