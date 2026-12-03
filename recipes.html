@@ -22453,7 +22453,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var RING_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
         '<path class="sc-ring-plus" d="M12 7.5v9M7.5 12h9"/>' +
         '<path class="sc-ring-check" d="M5.5 12.5l4.3 4.3L18.5 7.5"/></svg>';
-    var bubble = null, anchor = null, anchorId = null;
+    var bubble = null, anchor = null, anchorId = null, scrim = null;
 
     function scoreHTML(id) {
         if (!id || typeof window.__jboCookScorecard !== 'function') return '';
@@ -22721,6 +22721,47 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         }
     }, true);
 
+    /* The title-bar targets chip (Johnny's decision, 2026-12-03):
+       its label is the active target's name — "Standard" for the
+       FDA profile, the custom profile's own name otherwise — plus
+       the day's kcal figure, read from the page's own day line so
+       the chip can never disagree with it. Tapping the chip rides
+       the [data-profile-edit] door into the targets editor. Synced
+       on open and on a slow timer, so an edit made in the targets
+       bubble lands on the chip without a reopen. */
+    var cmChipTimer = 0;
+    function cmChipSync() {
+        if (!cmChipTimer) cmChipTimer = setInterval(cmChipSync, 1000);
+        var chips = document.querySelectorAll('.cm-targets-chip');
+        if (!chips.length) return;
+        /* the label is read off the page's own day line — the same
+           text the targets bar carries — so the chip can never
+           disagree with the page about which target is active:
+           "Standard target: 2,000 kcal \u00B7 50 g protein" reads
+           Standard, "Your target: ~2,980 kcal \u00B7 \u2026" reads
+           the custom profile's name, from the roster. */
+        var name = 'Standard', kcalTxt = '';
+        try {
+            var dayEl = document.querySelector('[data-profile-day]');
+            var line = dayEl ? (dayEl.textContent || '') : '';
+            var m = /([\d,]+)\s*kcal/.exec(line);
+            if (m) kcalTxt = ' \u00B7 ' + m[1] + ' kcal';
+            if (/^\s*Your target/.test(line)) {
+                var roster = null;
+                try { roster = JSON.parse(localStorage.getItem('jbo-nutrition-profiles-v1') || 'null'); } catch (e) {}
+                var entry = roster && roster.list ? roster.list[roster.active || 0] : null;
+                name = (entry && entry.name) || 'Custom';
+            }
+        } catch (e) {}
+        for (var i = 0; i < chips.length; i++) {
+            var nEl = chips[i].querySelector('.cm-chip-name');
+            var kEl = chips[i].querySelector('.cm-chip-kcal');
+            if (nEl && nEl.textContent !== name) nEl.textContent = name;
+            if (kEl && kEl.textContent !== kcalTxt) kEl.textContent = kcalTxt;
+            if (!nEl && chips[i].textContent !== name + kcalTxt) chips[i].textContent = name + kcalTxt;
+        }
+    }
+
     /* ---------- the bubble ---------- */
     function ensureBubble() {
         if (bubble) return bubble;
@@ -22731,8 +22772,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         bubble.setAttribute('aria-label', 'Nutrition Scorecard');
         bubble.tabIndex = -1;
         bubble.hidden = true;
-        bubble.innerHTML = '<div class="sc-bubble-head">Nutrition Scorecard</div><div class="sc-bubble-body"></div>';
+        bubble.innerHTML = '<div class="sc-bubble-head"><span>Nutrition Scorecard</span><button type="button" class="cm-targets-chip" data-profile-edit><span class="cm-chip-name">Standard</span><span class="cm-chip-kcal"></span></button><button type="button" class="sc-exit" aria-label="Close scorecard">✕</button></div><div class="sc-bubble-body"></div>';
         document.body.appendChild(bubble);
+        scrim = document.createElement('div');
+        scrim.className = 'sc-scrim';
+        scrim.hidden = true;
+        scrim.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(scrim);
+        addSwipeExit(bubble.querySelector('.sc-bubble-head'), bubble, function () { return scrim; }, close);
         return bubble;
     }
     /* The scorecard's own controls (Johnny, 12:26) — the page's
@@ -22810,6 +22857,83 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             b.setAttribute('aria-expanded', on ? 'true' : 'false');
         });
     }
+    /* The layer law (Johnny, 2026-12-03 12:26\u201312:28): while a
+       scorecard bubble is open it floats as a layer over a dimmed
+       page, and the page behind it does not move \u2014 the body is
+       frozen at the exact scroll position (position: fixed at -Y,
+       so nothing on screen shifts a pixel) and every close restores
+       that position to the pixel. Placement reads the frozen Y
+       through pageY(), so a re-place while open (a resize, an iOS
+       URL-bar turn) lands the bubble exactly where it already was
+       instead of chasing the live window. Shared with the combined
+       bubble through window.__jboPageLock. */
+    var lockOwners = {};
+    var lockY = 0;
+    function lockPage(owner) {
+        if (lockOwners[owner]) return;
+        var wasLocked = Object.keys(lockOwners).length > 0;
+        lockOwners[owner] = true;
+        if (wasLocked) return;
+        lockY = window.scrollY || 0;
+        document.body.classList.add('sc-locked');
+        document.body.style.top = (-lockY) + 'px';
+    }
+    function unlockPage(owner) {
+        if (!lockOwners[owner]) return;
+        delete lockOwners[owner];
+        if (Object.keys(lockOwners).length) return;
+        document.body.classList.remove('sc-locked');
+        document.body.style.top = '';
+        window.scrollTo(0, lockY);
+    }
+    function pageY() {
+        return Object.keys(lockOwners).length ? lockY : (window.scrollY || 0);
+    }
+    window.__jboPageLock = { lock: lockPage, unlock: unlockPage, y: pageY };
+
+    /* Swipe down on the sheet's head is a quiet exit (Johnny,
+       2026-12-03): the sheet follows the finger as one rigid piece
+       and the scrim fades with it; past the threshold it closes,
+       short of it the sheet settles back into place. Buttons in
+       the head (the targets chip, the \u2715) never start a drag. */
+    function addSwipeExit(head, bubbleEl, getScrim, closeFn) {
+        if (!head || !bubbleEl) return;
+        var y0 = 0, dy = 0, tracking = false;
+        head.addEventListener('pointerdown', function (e) {
+            if (e.target && e.target.closest && e.target.closest('button')) return;
+            y0 = e.clientY; dy = 0; tracking = true;
+            try { head.setPointerCapture(e.pointerId); } catch (err) {}
+        });
+        head.addEventListener('pointermove', function (e) {
+            if (!tracking) return;
+            dy = Math.max(0, e.clientY - y0);
+            bubbleEl.style.transform = 'translateY(' + dy + 'px)';
+            var s = getScrim && getScrim();
+            if (s) s.style.opacity = String(Math.max(0, 1 - dy / 260));
+        });
+        function endSwipe() {
+            if (!tracking) return;
+            tracking = false;
+            var s = getScrim && getScrim();
+            if (dy > 70) {
+                bubbleEl.style.transform = '';
+                if (s) s.style.opacity = '';
+                closeFn();
+                return;
+            }
+            bubbleEl.style.transition = 'transform 0.18s ease';
+            bubbleEl.style.transform = '';
+            if (s) { s.style.transition = 'opacity 0.18s ease'; s.style.opacity = ''; }
+            setTimeout(function () {
+                bubbleEl.style.transition = '';
+                if (s) s.style.transition = '';
+            }, 200);
+        }
+        head.addEventListener('pointerup', endSwipe);
+        head.addEventListener('pointercancel', endSwipe);
+    }
+    window.__jboSwipeExit = addSwipeExit;
+
     /* Placement (Johnny, 12:03): a bubble places itself against the
        VIEWPORT, not blindly against its anchor. Prefer centered on
        the anchor, just below it; else just above it; else centered
@@ -22831,7 +22955,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         else if (r.top - 10 - bh >= M) top = r.top - 10 - bh;           /* above the anchor */
         if (top === null) top = Math.max(M, (vh - bh) / 2);             /* centered in the window */
         el.style.left = (left + window.scrollX) + 'px';
-        el.style.top = (top + window.scrollY) + 'px';
+        el.style.top = (top + pageY()) + 'px';
     }
     function place() {
         if (!bubble || bubble.hidden || !anchor) return;
@@ -22850,10 +22974,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         bubble.querySelector('.sc-bubble-body').innerHTML =
             '<div class="sc-controls"><span class="sc-ctl"><span class="sc-ctl-label">Servings</span>' +
             stepperHTML(id, name) + '</span>' + FRAME_TOGGLE_HTML +
-            '<span class="sc-targets-line"><span class="profile-day" data-profile-day></span></span></div><div class="sc-render"></div>';
+            '</div><div class="sc-render"></div>';
+        lockPage('sc');
+        if (scrim) scrim.hidden = false;
         bubble.hidden = false;
         setExpanded(id, true);
         renderBubbleBody(id, btn);
+        cmChipSync();
         place();
         try { bubble.focus({ preventScroll: true }); } catch (e) { bubble.focus(); }
     }
@@ -22874,6 +23001,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     function close() {
         if (!bubble || bubble.hidden) return;
         bubble.hidden = true;
+        if (scrim) scrim.hidden = true;
+        unlockPage('sc');
         if (anchorId) setExpanded(anchorId, false);
         var back = anchor;
         anchor = null; anchorId = null;
@@ -22896,6 +23025,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             }
         }
         if (bubble && !bubble.hidden && anchorId && bubble.contains(t)) {
+            if (t.closest('.sc-exit')) { close(); return; }
             var stepBtn = t.closest('.serv-step, .serv-mult');
             if (stepBtn) {
                 /* the page's own stepping over the shared state, then
@@ -22948,6 +23078,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         close();
     });
     window.addEventListener('resize', function () { place(); placeTargets(); });
+    cmChipSync();
 
     /* ---------- init + observers ---------- */
     function initTargets() {
@@ -23153,7 +23284,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
     'use strict';
     var pill = document.getElementById('nutriPill');
     if (!pill) return;
-    var bubble = null, included = [];
+    var bubble = null, included = [], cScrim = null;
 
     function cookIds() { return window.__jboCookIds ? window.__jboCookIds() : []; }
     function dishName(id) {
@@ -23191,12 +23322,18 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         bubble.setAttribute('aria-label', 'Nutrition Scorecard');
         bubble.tabIndex = -1;
         bubble.hidden = true;
-        bubble.innerHTML = '<div class="sc-bubble-head">Nutrition Scorecard</div><div class="sc-bubble-body">' +
+        bubble.innerHTML = '<div class="sc-bubble-head"><span>Nutrition Scorecard</span><button type="button" class="cm-targets-chip" data-profile-edit><span class="cm-chip-name">Standard</span><span class="cm-chip-kcal"></span></button><button type="button" class="sc-exit" aria-label="Close scorecard">✕</button></div><div class="sc-bubble-body">' +
             '<div class="sc-controls"><div class="sc-dish-row" role="group" aria-label="Dishes in this scorecard"></div>' +
             FRAME_TOGGLE_HTML + TARGETS_TOGGLE_HTML +
-            '<span class="sc-targets-line"><span class="profile-day" data-profile-day></span></span></div>' +
+            '</div>' +
             '<div class="sc-render"></div></div>';
         document.body.appendChild(bubble);
+        cScrim = document.createElement('div');
+        cScrim.className = 'sc-scrim';
+        cScrim.hidden = true;
+        cScrim.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(cScrim);
+        if (window.__jboSwipeExit) window.__jboSwipeExit(bubble.querySelector('.sc-bubble-head'), bubble, function () { return cScrim; }, close);
         pill.setAttribute('aria-controls', 'scComboBubble');
         return bubble;
     }
@@ -23218,7 +23355,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         else if (r.top - 10 - bh >= M) top = r.top - 10 - bh;
         if (top === null) top = Math.max(M, (vh - bh) / 2);
         bubble.style.left = (left + window.scrollX) + 'px';
-        bubble.style.top = (top + window.scrollY) + 'px';
+        bubble.style.top = (top + (window.__jboPageLock ? window.__jboPageLock.y() : window.scrollY)) + 'px';
     }
     function syncControls() {
         if (!bubble) return;
@@ -23290,6 +23427,8 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         var ids = cookIds();
         if (!ids.length) return;
         included = ids.slice();
+        if (window.__jboPageLock) window.__jboPageLock.lock('combo');
+        if (cScrim) cScrim.hidden = false;
         bubble.hidden = false;
         pill.setAttribute('aria-expanded', 'true');
         render();
@@ -23299,6 +23438,8 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
     function close() {
         if (!bubble || bubble.hidden) return;
         bubble.hidden = true;
+        if (cScrim) cScrim.hidden = true;
+        if (window.__jboPageLock) window.__jboPageLock.unlock('combo');
         pill.setAttribute('aria-expanded', 'false');
         try { pill.focus({ preventScroll: true }); } catch (e) {}
     }
@@ -23321,6 +23462,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
     document.addEventListener('click', function (e) {
         var t = e.target && e.target.closest ? e.target : null;
         if (!t || !bubble || bubble.hidden || !bubble.contains(t)) return;
+        if (t.closest('.sc-exit')) { close(); return; }
         var chip = t.closest('[data-sc-dish]');
         if (chip) {
             var id = chip.getAttribute('data-sc-dish');
@@ -26898,15 +27040,20 @@ body.light-mode #scBubble.cm-pin-on .sc-controls,
 body.light-mode #scBubble.cm-pin-on .cm-lens-row { background: rgb(247, 242, 229); }
 body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px rgba(101, 78, 25, 0.45); }
 
-/* the compact form: two slim rows. The targets line leaves the
-   pinned cluster (it keeps its place at rest, under Row A); the
-   lens toggle sizes to its words and the lens's own value rides at
-   Row B's right end. */
-#scBubble.cm-compact .sc-targets-line { display: none; }
-#scBubble.cm-compact .cm-lens-row .frame-toggle { flex: 0 1 auto; }
-#scBubble.cm-compact .cm-lens-row .frame-toggle button { flex: 0 1 auto; }
-.cm-lens-mini { display: none; align-items: baseline; gap: 6px; margin-left: auto; white-space: nowrap; }
-#scBubble.cm-compact .cm-lens-mini { display: inline-flex; }
+/* the compact form, reached continuously: two slim rows. The
+   targets line is not in the band at all (Johnny's decision,
+   2026-12-03: the active target rides a chip on the title bar
+   instead), Row B's toggle hands its flex growth back as the morph
+   advances, the row's gap opens with the same value, and the lens's
+   own value rides in at Row B's right end on a width that grows
+   with the same value — no class flips a geometry property
+   anywhere in the range, so no frame of the morph can jump. The
+   cm-compact class still lands at the endpoint, where it now
+   changes nothing geometric. */
+#scBubble .cm-lens-row .frame-toggle { flex-grow: calc(1 - var(--cm-morph, 0)); }
+#scBubble .cm-lens-row { gap: calc(10px * var(--cm-morph, 0)); }
+.cm-lens-mini { display: inline-flex; align-items: baseline; gap: 6px; margin-left: auto; white-space: nowrap;
+    flex: 0 0 auto; overflow: hidden; width: calc(var(--cm-mini-w, 0px) * var(--cm-morph, 0)); opacity: var(--cm-morph, 0); }
 /* the morph: --cm-morph (0 rest → 1 compact) interpolates every
    height-affecting band property; the script drives it from the
    scroll position and compensates scrollTop in the same frame (see
@@ -26920,17 +27067,69 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
     #scBubble .frame-toggle button { padding-top: calc(0.32rem - 0.16rem * var(--cm-morph, 0)); padding-bottom: calc(0.32rem - 0.16rem * var(--cm-morph, 0)); }
 }
 #scBubble .serv-stepper button { min-height: calc(1.35rem - 0.15rem * var(--cm-morph, 0)); }
-#scBubble .sc-targets-line { height: calc(var(--cm-tl-h, 1.5rem) * (1 - var(--cm-morph, 0))); min-height: 0; box-sizing: border-box; overflow: hidden; opacity: calc(1 - var(--cm-morph, 0)); }
+/* the targets line's morph rule is gone with the line itself: the
+   line left the band entirely (title-bar chip, below). */
 .cm-lens-mini-num { font-family: Georgia, 'Times New Roman', serif; font-weight: 700; font-size: 0.95rem; line-height: 1; }
 .cm-lens-mini.good .cm-lens-mini-num { color: var(--sc-good); }
 .cm-lens-mini.mid .cm-lens-mini-num { color: var(--sc-mid); }
 .cm-lens-mini.bad .cm-lens-mini-num { color: var(--sc-bad); }
 .cm-lens-mini-label { font-size: 0.8rem; font-weight: 600; }
 .cm-lens-mini-none { font-size: 0.78rem; font-weight: 600; opacity: 0.75; }
+/* the pin spacer: a flex item between the lens row and the lens
+   definition that grows by exactly the height the band gives back,
+   so the reading line below the band never moves while the band
+   morphs (see the driver below). */
+#scBubble .cm-pin-spacer { order: 4; flex: none; }
+/* the targets chip on the scorecard title bar (Johnny's decision
+   2026-12-03): the active target's identity rides the bar that
+   never morphs, present in the open and pinned states alike, at the
+   same position and size; tapping it opens the targets editor. */
+.sc-bubble-head:has(> .cm-targets-chip) { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.cm-targets-chip { flex: 0 0 auto; margin-left: auto; font: inherit; font-size: 0.78rem; font-weight: 600; line-height: 1.25;
+    padding: 0.24rem 0.62rem; border-radius: 999px; border: 1px solid rgba(140, 150, 160, 0.38);
+    background: rgba(140, 150, 160, 0.14); color: inherit; cursor: pointer; white-space: nowrap;
+    touch-action: manipulation; }
+.cm-targets-chip:active { transform: scale(0.96); }
+/* the exit (Johnny, 2026-12-03 12:28): a visible \u2715 at the title
+   bar's far right, present in every state of the open card \u2014 the
+   deletion principle's sanctioned exception, because opening the
+   bubble covers the control that opened it. */
+.sc-exit { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; border-radius: 999px;
+    border: 1px solid rgba(140, 150, 160, 0.38); background: rgba(140, 150, 160, 0.14);
+    color: inherit; font: inherit; font-size: 0.8rem; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; touch-action: manipulation; }
+.sc-exit:active { transform: scale(0.96); }
+/* at phone widths the day's kcal figure leaves the chip (the name
+   stays) so title \u00B7 chip \u00B7 exit never crowd the bar */
+@media (max-width: 370px) {
+    .cm-targets-chip .cm-chip-kcal { display: none; }
+    .cm-targets-chip { padding-left: 0.5rem; padding-right: 0.5rem; }
+    .sc-exit { width: 26px; height: 26px; }
+}
+/* the layer: a dimmed scrim under the floating card, and the frozen
+   page behind it (the lock itself is the body's sc-locked class) */
+.sc-scrim { position: fixed; inset: 0; z-index: 1240; background: rgba(8, 10, 14, 0.45);
+    animation: scScrimIn 0.18s ease backwards; }
+.sc-scrim[hidden] { display: none; }
+body.light-mode .sc-scrim { background: rgba(24, 22, 16, 0.38); }
+@keyframes scScrimIn { from { opacity: 0; } }
+body.sc-locked { position: fixed; left: 0; right: 0; width: 100%; }
+.sc-bubble-body { overscroll-behavior: contain; }
+/* while the card's body is scrolling, the sheet goes solid and the
+   verdict's layered shadows flatten to one soft shadow: WebKit
+   repaints stale tiles through the glass and the big shadow stack
+   mid-scroll (the doubling in Johnny's recordings). At rest the
+   glass and the full shadows return \u2014 the settled look is
+   untouched; only the scroll state's paint is simplified. */
+#scBubble.cm-scrolling::after { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(22, 30, 41); }
+body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); }
+#scBubble.cm-scrolling .sc-verdict { box-shadow: 0 12px 24px -12px rgba(0, 0, 0, 0.5); }
+#scBubble.cm-scrolling .sc-bubble-body { will-change: scroll-position; }
 /* at phone widths the verdict word would crowd Row B: the number
    rides alone and the full score line stays in the body */
 @container (max-width: 430px) {
-    #scBubble.cm-compact .cm-lens-mini-label { display: none; }
+    #scBubble .cm-lens-mini-label { display: none; }
 }
 
 /* no padding transition on the band: the morph is driven by the
@@ -27478,27 +27677,33 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
     }
     /* ----- the pinned control band -----
        The band (the scorecard's controls + the lens row) sticks at
-       the top of the sheet while the body scrolls. Scrolled into the
-       pin zone it MORPHS to its two slim rows: every height-affecting
-       band property is a calc() on one custom property, --cm-morph
-       (0 = the resting band, 1 = the compact band), so the band is a
-       single element changing shape — never two states painted over
-       each other, and no CSS transition chasing the scroll. The
-       driver runs inside the scroll handler, before the frame
-       paints: it restates the scroll position in resting geometry
-       (the virtual scroll v), derives the morph from v, applies it,
-       measures the band's new height in the same turn, and corrects
-       scrollTop by exactly that delta in the same turn — the line
-       being read never moves. The correction leaves v unchanged, so
-       the scroll event it causes is a no-op: no chasing loop, no
-       scroll fighting. The old hysteresis endpoints (50 / 110) are
-       now the morph zone. The discrete changes (the targets line
-       leaving, the lens value riding Row B) flip with the cm-compact
-       class only at the morph's endpoints, where the interpolated
-       geometry already equals them — the flip itself moves nothing.
-       Reduced motion keeps the endpoint swap. Endpoint heights are
-       probed synchronously (one JS turn, never painted) at attach
-       and whenever a render leaves them stale. */
+       the top of the sheet while the body scrolls. Scrolled into
+       the pin zone it MORPHS to its two slim rows: every
+       height-affecting band property is a calc() on one custom
+       property, --cm-morph (0 = the resting band, 1 = the compact
+       band), and every other band property that used to flip with
+       the cm-compact class at the endpoint — the lens toggle's flex
+       growth, the lens row's gap, the mini value's width — is a
+       calc() on the same value, so the band is a single element
+       changing shape continuously and no frame of the morph can
+       jump. The targets line is not in the band at all (Johnny's
+       decision, 2026-12-03: the active target rides a chip on the
+       title bar instead).
+
+       The driver is a per-frame loop — the mechanism the homepage
+       logo's scroll animation uses: each animation frame reads the
+       body's actual scrollTop, restates it in resting geometry
+       (the virtual scroll v), and derives the morph from v. The
+       band's shrink is handed to a spacer flex item below the band
+       in the same frame, so the line being read never moves and
+       the driver never writes scrollTop: nothing fights the native
+       scroll, and throttled or deferred scroll events (iOS
+       momentum scrolling) cannot step the morph, because events
+       play no part in it. The old hysteresis endpoints (50 / 110)
+       are now the morph zone. Reduced motion keeps the endpoint
+       swap. Endpoint heights are probed synchronously (one JS
+       turn, never painted) at attach and whenever a render leaves
+       them stale. */
     var pinBody = null;
     var cmMorph = { p: 0, hRest: 0, hCompact: 0, probed: false };
     var CM_REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -27532,14 +27737,58 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
         if (prevVar) b.style.setProperty('--cm-morph', prevVar);
         else b.style.removeProperty('--cm-morph');
         cmMorph.probed = true;
+        cmMeasureMini();
+    }
+    var pinFrame = 0;
+    var cmScrollLast = -1;
+    var cmScrollMoveT = 0;
+    var pinSpacer = null;
+    var cmMiniText = null;
+    function cmMeasureMini() {
+        var b = document.getElementById('scBubble');
+        if (!b) return;
+        var mini = b.querySelector('.cm-lens-mini');
+        if (!mini) return;
+        var label = mini.querySelector('.cm-lens-mini-label');
+        var prevD = mini.style.display, prevW = mini.style.width;
+        var prevL = label ? label.style.display : null;
+        mini.style.display = 'inline-flex';
+        mini.style.width = 'auto';
+        if (label && b.clientWidth <= 430) label.style.display = 'none';
+        var w = mini.offsetWidth;
+        mini.style.display = prevD;
+        mini.style.width = prevW;
+        if (label) label.style.display = prevL || '';
+        if (w > 0) b.style.setProperty('--cm-mini-w', w + 'px');
+        cmMiniText = mini.textContent;
+    }
+    function cmEnsureSpacer() {
+        var b = document.getElementById('scBubble');
+        if (!b) return null;
+        if (pinSpacer && pinSpacer.isConnected) return pinSpacer;
+        var row = b.querySelector('.cm-lens-row');
+        if (!row) { pinSpacer = null; return null; }
+        pinSpacer = document.createElement('div');
+        pinSpacer.className = 'cm-pin-spacer';
+        pinSpacer.setAttribute('aria-hidden', 'true');
+        pinSpacer.style.height = '0px';
+        row.insertAdjacentElement('afterend', pinSpacer);
+        return pinSpacer;
     }
     function cmMorphApply() {
         if (!pinBody) return;
         var b = document.getElementById('scBubble');
-        if (!b) return;
+        if (!b || b.hidden) return;
         var st = pinBody.scrollTop;
         var on = st > 2;
         if (b.classList.contains('cm-pin-on') !== on) b.classList.toggle('cm-pin-on', on);
+        if (st !== cmScrollLast) {
+            cmScrollLast = st;
+            cmScrollMoveT = performance.now();
+            if (!b.classList.contains('cm-scrolling')) b.classList.add('cm-scrolling');
+        } else if (b.classList.contains('cm-scrolling') && performance.now() - cmScrollMoveT > 160) {
+            b.classList.remove('cm-scrolling');
+        }
         if (!cmMorph.probed || cmMorph.hRest === 0) cmMeasureBand();
         var hBefore = cmBandH(b);
         if ((cmMorph.p === 0 && hBefore !== cmMorph.hRest) || (cmMorph.p === 1 && hBefore !== cmMorph.hCompact)) {
@@ -27553,15 +27802,20 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
             b.style.setProperty('--cm-morph', String(p));
             if (p >= 0.999) b.classList.add('cm-compact');
             else if (p <= 0.001) b.classList.remove('cm-compact');
-            var hAfter = cmBandH(b);
-            if (hAfter !== hBefore) {
-                var want = Math.max(0, st + (hAfter - hBefore));
-                if (pinBody.scrollTop !== want) pinBody.scrollTop = want;
-            }
         }
+        var sp = cmEnsureSpacer();
+        if (sp) {
+            var want = ((cmMorph.hRest - cmMorph.hCompact) * cmMorph.p) + 'px';
+            if (sp.style.height !== want) sp.style.height = want;
+        }
+        var mini = b.querySelector('.cm-lens-mini');
+        if (mini && cmMiniText !== null && mini.textContent !== cmMiniText) cmMeasureMini();
         pinSyncTop();
     }
-    function pinOnScroll() { cmMorphApply(); }
+    function pinLoop() {
+        cmMorphApply();
+        pinFrame = requestAnimationFrame(pinLoop);
+    }
     function pinAttach() {
         var b = document.getElementById('scBubble');
         if (!b) return;
@@ -27569,7 +27823,7 @@ body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px
         if (!body) return;
         if (pinBody !== body) {
             pinBody = body;
-            body.addEventListener('scroll', pinOnScroll, { passive: true });
+            if (!pinFrame) pinFrame = requestAnimationFrame(pinLoop);
             if (window.ResizeObserver) {
                 new ResizeObserver(function () { cmMorph.probed = false; cmMorphApply(); }).observe(b);
             }
