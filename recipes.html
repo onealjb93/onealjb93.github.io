@@ -24821,6 +24821,20 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
   padding:14px 18px 8px;border-bottom:1px solid rgba(246,245,241,.08)}
 .bs-top-name{font-weight:700;font-size:1rem;letter-spacing:.01em}
 .bs-top-count{margin-left:auto;font-size:.85rem;color:#a9b8ab;white-space:nowrap}
+/* Progress clock (2026-12-03): the elapsed timer lives in the top bar,
+   beside the honest expectation, on every scene — it never relocates.
+   The clock cluster is the rightmost item, so the count's changing
+   width can never shove it. */
+.bs-top-clockwrap{display:flex;align-items:baseline;gap:8px;flex:0 0 auto}
+.bs-top-expect{font-size:.8rem;color:#a9b8ab;white-space:nowrap}
+.bs-top-clock{font-size:1rem;font-weight:700;color:#4ae88a;white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+@media (max-width:600px){
+  .bs-top{flex-wrap:wrap;row-gap:2px}
+  .bs-top-name{flex:1 1 auto;min-width:0;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .bs-top-clockwrap{order:3;flex-basis:100%;justify-content:flex-end}
+}
 .bs-view{flex:1 1 auto;position:relative;overflow:hidden}
 .bs-world{position:absolute;top:0;left:0;height:100%;display:flex;
   transition:transform .85s cubic-bezier(.22,.9,.26,1)}
@@ -24851,7 +24865,6 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 .bs-cover-meta{font-size:.9rem;color:#a9b8ab;margin:0}
 .bs-wait{margin-top:auto;padding-top:18px}
 .bs-wait-line{font-size:1rem;color:#f6f5f1}
-.bs-wait-clock{font-size:1.6rem;font-weight:700;color:#4ae88a;margin-top:2px}
 /* source scene */
 .bs-src{flex:1 1 auto;border:1px solid rgba(246,245,241,.14);border-radius:14px;
   background:#10160f;padding:14px 16px;overflow:hidden;display:flex;flex-direction:column}
@@ -24889,9 +24902,30 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 .bs-done-line{margin-top:14px;font-size:1.05rem;font-weight:700;color:#4ae88a}
 .bs-stuck{margin-top:14px;padding:10px 12px;border-radius:10px;
   background:rgba(217,119,6,.14);color:#f5c169;font-size:.95rem;line-height:1.4}
-/* caption + takeover */
-.bs-caption{flex:0 0 auto;padding:10px 20px 4px;font-size:.92rem;color:#cfd8cd;
-  min-height:1.4em;text-align:center}
+/* step-by-step feed + takeover (2026-12-03): the dialogue box — the
+   workup's own event lines, newest last, in a fixed-height window.
+   The frame never grows as lines arrive; older lines scroll inside
+   the window only. The old one-line caption is retired: the feed's
+   current line is the narration, and a visually-hidden live region
+   keeps the announcements for screen readers. */
+.bs-feed{flex:0 0 auto;height:clamp(104px,17vh,148px);display:flex;
+  flex-direction:column;padding:8px 18px 6px;
+  border-top:1px solid rgba(246,245,241,.08);background:rgba(246,245,241,.02)}
+.bs-feed-head{flex:0 0 auto;font-size:.72rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:#4ae88a;margin-bottom:4px}
+.bs-feed-list{list-style:none;margin:0;padding:0;flex:1 1 auto;min-height:0;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.bs-feed-list li{font-size:.88rem;line-height:1.4;color:#cfd8cd;
+  padding:2px 0;animation:bsIn .45s ease both}
+.bs-feed-list li.bs-feed-pre{animation:none}
+.bs-stage.bs-rm .bs-feed-list li{animation:none}
+.bs-feed-list li.bs-feed-cur{color:#f6f5f1}
+.bs-feed-list li.kind-problem{color:#f5c169}
+.bs-feed-list li.kind-done{color:#4ae88a;font-weight:600}
+.bs-feed-list li.kind-question{color:#f6f5f1;border-left:2px solid #4ae88a;
+  padding-left:8px}
+.bs-sr{position:absolute;width:1px;height:1px;overflow:hidden;
+  clip:rect(0 0 0 0);white-space:nowrap}
 .bs-takeover{flex:0 0 auto;margin:8px auto 20px;padding:10px 26px;border-radius:999px;
   border:1px solid rgba(246,245,241,.35);background:rgba(246,245,241,.06);
   color:#f6f5f1;font-size:.95rem;cursor:pointer}
@@ -24940,14 +24974,19 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
     stage.setAttribute('aria-label', 'Watching your recipe build');
     stage.innerHTML =
         '<div class="bs-top"><span class="bs-top-name">Building your recipe</span>' +
-        '<span class="bs-top-count" id="bsTopCount"></span></div>' +
+        '<span class="bs-top-count" id="bsTopCount"></span>' +
+        '<span class="bs-top-clockwrap"><span class="bs-top-expect">Usually about a minute</span>' +
+        '<span class="bs-top-clock" id="bsTopClock">0:00</span></span></div>' +
         '<div class="bs-view"><div class="bs-world" id="bsWorld">' +
         SCENES.map(function (n) { return '<section class="bs-scene" data-scene="' + n + '" id="bsScene-' + n + '"></section>'; }).join('') +
         '</div></div>' +
-        '<div class="bs-caption" id="bsCaption" aria-live="polite"></div>' +
+        '<div class="bs-feed"><div class="bs-feed-head">Step by step</div>' +
+        '<ul class="bs-feed-list" id="bsFeedList" aria-label="The build, step by step"></ul></div>' +
+        '<div class="bs-sr" id="bsCaption" aria-live="polite"></div>' +
         '<button class="bs-takeover" id="bsTakeover" type="button">Take over</button>';
     document.body.appendChild(stage);
     var world = el('bsWorld'), caption = el('bsCaption'), topCount = el('bsTopCount');
+    var feedList = el('bsFeedList'), topClock = el('bsTopClock');
 
     function layout() {
         var w = stage.clientWidth || window.innerWidth;
@@ -24974,7 +25013,7 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 
     /* ── state ─────────────────────────────────────────────────── */
     var S = {
-        open: false, id: null, token: '', rec: null, evSeen: 0, scene: 'cover',
+        open: false, id: null, token: '', rec: null, evSeen: 0, feedN: 0, scene: 'cover',
         dwellUntil: 0, pendingScene: null, pollTimer: null, tickTimer: null,
         scrollY0: 0, landed: false, stuck: false, replay: false, bornAt: 0,
         premiered: {}, premiereQ: []
@@ -25002,8 +25041,7 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
         var wk = workup();
         var waiting = !wk || ((wk.stage === 'reading' || !wk.stage) && !(wk.events && wk.events.length > 1) && !wk.done);
         if (waiting && !S.landed) {
-            h += '<div class="bs-wait"><div class="bs-wait-line">Waiting for the workup to start</div>' +
-                 '<div class="bs-wait-clock" id="bsWaitClock">0:00</div></div>';
+            h += '<div class="bs-wait"><div class="bs-wait-line">Waiting for the workup to start</div></div>';
         }
         if (S._coverH !== h) { S._coverH = h; el('bsScene-cover').innerHTML = h; }
     }
@@ -25136,6 +25174,35 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
             default: return null;
         }
     }
+    /* ── step-by-step feed ─────────────────────────────────────────
+       The workup's own event lines, appended as they truly arrive —
+       nothing is written here that the record does not carry. A bulk
+       arrival (a reopened show meeting its history) renders plainly;
+       a live line fades in. The window is fixed-height: the list
+       scrolls inside itself, and only when the visitor is already
+       following the bottom. */
+    function feedAppend(fresh) {
+        if (!feedList || !fresh.length) return;
+        var bulk = fresh.length > 4;
+        var nearBottom = feedList.scrollHeight - feedList.scrollTop - feedList.clientHeight < 48;
+        var prev = feedList.lastElementChild;
+        if (prev) prev.classList.remove('bs-feed-cur');
+        fresh.forEach(function (e) {
+            var li = document.createElement('li');
+            li.className = 'kind-' + (e.kind || 'note') + (bulk ? ' bs-feed-pre' : '');
+            li.textContent = e.text || '';
+            feedList.appendChild(li);
+        });
+        var last = feedList.lastElementChild;
+        if (last) last.classList.add('bs-feed-cur');
+        S.feedN += fresh.length;
+        if (bulk || nearBottom || S.feedN === fresh.length) feedList.scrollTop = feedList.scrollHeight;
+    }
+    function feedReset() {
+        if (feedList) feedList.innerHTML = '';
+        S.feedN = 0;
+    }
+
     function applySnapshot(rec) {
         if (!rec || S.closed) return;
         S.rec = rec;
@@ -25143,8 +25210,10 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
         if (wk && wk.stage === 'stuck') S.stuck = true;
         renderAll();
         var evs = events();
+        if (evs.length < S.evSeen) { S.evSeen = 0; feedReset(); }
         var fresh = evs.slice(S.evSeen);
         S.evSeen = evs.length;
+        feedAppend(fresh);
         var freshScenes = [];
         fresh.forEach(function (e) {
             caption.textContent = e.text || '';
@@ -25177,6 +25246,8 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
         S.open = true; S.closed = false; S.id = id; S.replay = !!opts.replay;
         S.token = opts.token || mineToken(id);
         S.rec = opts.rec || null; S.evSeen = 0; S.landed = false; S.stuck = false;
+        feedReset();
+        if (topClock) topClock.textContent = '0:00';
         S.bornAt = Date.now(); S.scrollY0 = window.scrollY || 0;
         S.premiered = {}; S.premiereQ = []; S.pendingScene = null;
         stage.hidden = false;
@@ -25196,8 +25267,7 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
     function waitBase() { return S.replay ? S.bornAt : ((S.rec && S.rec.ts) || S.bornAt); }
     function tick() {
         if (!S.open) return;
-        var c = el('bsWaitClock');
-        if (c && S.rec) c.textContent = fmtClock(Date.now() - waitBase());
+        if (topClock) topClock.textContent = fmtClock(Date.now() - waitBase());
         if (Date.now() >= S.dwellUntil) {
             while (S.premiereQ.length && S.premiereQ[0] === S.scene) S.premiereQ.shift();
             if (S.premiereQ.length) go(S.premiereQ.shift());
@@ -25228,10 +25298,12 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 
     el('bsTakeover').addEventListener('click', takeOver);
     document.addEventListener('keydown', function (e) { if (S.open && (e.key === 'Escape' || e.keyCode === 27)) takeOver(); });
-    stage.addEventListener('wheel', function () { takeOver(); }, { passive: true });
+    function inFeed(e) { return !!(e.target && e.target.closest && e.target.closest('.bs-feed')); }
+    stage.addEventListener('wheel', function (e) { if (!inFeed(e)) takeOver(); }, { passive: true });
     var touchY = null;
     stage.addEventListener('touchstart', function (e) { touchY = e.touches[0].clientY; }, { passive: true });
     stage.addEventListener('touchmove', function (e) {
+        if (inFeed(e)) { touchY = null; return; }
         if (touchY !== null && Math.abs(e.touches[0].clientY - touchY) > 48) { touchY = null; takeOver(); }
     }, { passive: true });
     window.addEventListener('resize', function () { if (S.open) layout(); });
@@ -25264,7 +25336,7 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
                             if (tok) apiMine(id, tok).then(function (rec) {
                                 var wk = rec && rec.workup;
                                 if (rec && wk && wk.stage !== 'done' && wk.stage !== 'stuck' &&
-                                    ((rec.links && rec.links.length) || rec.sourceMode === 'photo')) openShow(id, { token: tok });
+                                    ((rec.links && rec.links.length) || rec.sourceMode === 'photo')) openShow(id, { token: tok, rec: rec });
                             });
                             break;
                         }
