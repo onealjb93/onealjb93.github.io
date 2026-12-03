@@ -1121,7 +1121,11 @@
         .share-toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%) translateY(6px); background: var(--card-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 999px; padding: 7px 15px; font-size: 0.82rem; line-height: 1.25; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18); opacity: 0; pointer-events: none; transition: opacity 0.25s ease, transform 0.25s ease; z-index: 3000; }
         .share-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-        .recipe-share { position: absolute; top: 10px; left: 10px; z-index: 5; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--card-bg); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid var(--border-color); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15); color: var(--subtext-color); cursor: pointer; }
+        .cover-edit-door { position: absolute; top: 54px; right: 10px; z-index: 5; display: inline-flex; align-items: center; gap: 5px; font-size: 0.72rem; font-weight: 600; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--border-color); background: var(--card-bg); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); color: var(--subtext-color); cursor: pointer; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15); }
+    .cover-edit-door:hover { color: var(--link-color); border-color: var(--link-color); }
+    .cover-edit-door:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+    .cover-nudge { display: block; margin: 2px 2px 8px; padding: 0; background: none; border: none; font-size: 0.8rem; font-weight: 600; color: var(--link-color); cursor: pointer; text-align: left; }
+    .recipe-share { position: absolute; top: 10px; left: 10px; z-index: 5; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--card-bg); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid var(--border-color); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15); color: var(--subtext-color); cursor: pointer; }
         .recipe-share:hover { color: var(--link-color); border-color: var(--link-color); }
         .recipe-share:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
 
@@ -20143,6 +20147,65 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         }
         w.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
+    var COVER_NUDGE_LS = 'jbo-cover-nudge-v1';
+    var coverNudgeSession = {};
+    window.addEventListener('beforeunload', function () { Object.keys(coverNudgeSession).forEach(function (id) { markCoverNudged(id); }); });
+    function coverNudged(id) { try { return !!(JSON.parse(localStorage.getItem(COVER_NUDGE_LS) || '{}')[id]); } catch (e) { return false; } }
+    function markCoverNudged(id) { try { var o = JSON.parse(localStorage.getItem(COVER_NUDGE_LS) || '{}'); o[id] = 1; localStorage.setItem(COVER_NUDGE_LS, JSON.stringify(o)); } catch (e) {} }
+    function coverDoorHtml(rec) {
+        return '<button type="button" class="cover-edit-door" data-cover-edit="' + rec.id + '" aria-label="Change the cover photo" title="Change the cover photo"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>Cover</span></button>';
+    }
+    var coverInputEl = null, coverTargetId = null;
+    function openCoverPicker(id) {
+        coverTargetId = id;
+        if (!coverInputEl) {
+            coverInputEl = document.createElement('input');
+            coverInputEl.type = 'file';
+            coverInputEl.accept = 'image/*';
+            coverInputEl.style.display = 'none';
+            document.body.appendChild(coverInputEl);
+            coverInputEl.addEventListener('change', function () {
+                var f = coverInputEl.files && coverInputEl.files[0];
+                coverInputEl.value = '';
+                if (f && coverTargetId) replaceCover(coverTargetId, f);
+            });
+        }
+        coverInputEl.click();
+    }
+    function downscaleCover(file, done) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+            var scale = Math.min(1, 1200 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+            var c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+            c.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            var q = 0.85, data = c.toDataURL('image/jpeg', q);
+            while (data.length > 235000 && q > 0.45) { q -= 0.1; data = c.toDataURL('image/jpeg', q); }
+            URL.revokeObjectURL(url);
+            done(data);
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); };
+        img.src = url;
+    }
+    function replaceCover(id, file) {
+        downscaleCover(file, function (data) {
+            var tok = (records[id] || {}).editToken || mineToken(id);
+            apiStatus('/edit-mine', { id: id, token: tok, patch: { cover: { kind: 'photo', thumb: data }, coverLocked: true, coverNote: 'submitted' } }).then(function (res) {
+                if (res.data && res.data.ok) {
+                    markCoverNudged(id);
+                    var fresh = res.data.recipe ? Object.assign({}, records[id], res.data.recipe) : Object.assign({}, records[id], { cover: { kind: 'photo', thumb: data }, coverLocked: true, coverNote: 'submitted' });
+                    records[id] = fresh;
+                    rememberMine(fresh);
+                    render(fresh);
+                } else {
+                    var door = document.querySelector('[data-cover-edit="' + id + '"]');
+                    if (door) { var label = door.querySelector('span'); if (label) { var old = label.textContent; label.textContent = 'Try again'; setTimeout(function () { label.textContent = old; }, 2200); } }
+                }
+            }).catch(function () {});
+        });
+    }
     function removeMine(id) {
         var st = (records[id] || {}).status;
         if (!window.confirm(st === 'draft' ? 'Delete your draft recipe?' : 'Delete your pending recipe?')) return;
@@ -20167,11 +20230,12 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             var badgeText = rec.unsent ? 'Not sent yet' : (rec.status === 'draft' ? 'Draft' : 'Pending');
             badge = '<span class="live-pending-badge' + (rec.unsent ? ' live-unsent-badge' : '') + (rec.status === 'draft' && !rec.unsent ? ' live-draft-badge' : '') + '">' + badgeText + '</span>';
         }
+        var ownCover = !!(rec.editToken || mineToken(rec.id) || (window.__jboBoundIds && window.__jboBoundIds[rec.id]));
         var contentAttrs = ' class="recipe-content" id="' + slug + '"';
         if (rec.status === 'approved' && rec.name) contentAttrs += ' data-sub-name="' + esc(rec.name) + '" data-sub-slug="' + esc(subSlug(rec.name)) + '"';
         var rv = videoLink(rec);
         if (rv) contentAttrs += ' data-rv-link="' + esc(rv) + '"';
-        w.innerHTML = badge +
+        w.innerHTML = badge + (ownCover ? coverDoorHtml(rec) : '') +
             '<button type="button" class="cook-toggle" data-cook-for="' + slug + '" aria-pressed="false" title="Add to cook mode">\uD83C\uDF73 Cook</button>' +
             '<button type="button" class="recipe-share" data-share-recipe="' + slug + '" aria-label="Share this recipe" title="Share this recipe"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#jboShareIcon"></use></svg></button>' +
             '<button type="button" class="recipe-toggle" onclick="toggleNestedRecipe(\'' + slug + '\', \'' + arrow + '\')" aria-expanded="false">' +
@@ -20179,6 +20243,14 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             '<span class="recipe-card-body"><span class="recipe-card-title">' + esc(rec.title) + (card.standout ? ' <span class="standout-badge">\u2605 Standout</span>' : '') + '</span>' +
             '<span class="recipe-card-foot"><span class="recipe-card-tag">' + esc(card.tag || '') + '</span><span class="recipe-card-arrow" id="' + arrow + '">\u25B6</span></span></span></button>' +
             '<div' + contentAttrs + '>' + contentHtml(rec, card, slug) + '</div>';
+        if (ownCover && !rec.unsent && (rec.status === 'approved' || (rec.workup && rec.workup.stage === 'done')) && !coverNudged(rec.id)) {
+            var nb = document.createElement('button');
+            nb.type = 'button'; nb.className = 'cover-nudge'; nb.setAttribute('data-cover-edit', rec.id);
+            nb.textContent = 'Cooked it? Add your photo';
+            var contentEl = w.querySelector('.recipe-content');
+            if (contentEl) w.insertBefore(nb, contentEl); else w.appendChild(nb);
+            coverNudgeSession[rec.id] = 1;
+        }
         if (isOwner() && rec.status === 'pending' && !rec.unsent) w.appendChild(controlsBar(rec));
         else if ((rec.status === 'pending' || rec.status === 'draft') && !rec.unsent && (rec.editToken || mineToken(rec.id) || (window.__jboBoundIds && window.__jboBoundIds[rec.id]))) w.appendChild(myControlsBar(rec));
     }
@@ -20189,6 +20261,9 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         function safe(fn) { try { fn(); } catch (e) {} }
         if (window.__jboInitScalerCard) safe(function () { window.__jboInitScalerCard(w); });
         if (window.__jboInitQtyCard) safe(function () { window.__jboInitQtyCard(w); });
+        w.querySelectorAll('[data-cover-edit]').forEach(function (door) {
+            door.addEventListener('click', function (e) { e.stopPropagation(); openCoverPicker(rec.id); });
+        });
         var cookBtn = w.querySelector('.cook-toggle');
         if (cookBtn && window.__jboBindCookToggle) safe(function () { window.__jboBindCookToggle(cookBtn); });
         var shareBtn = w.querySelector('.recipe-share');
