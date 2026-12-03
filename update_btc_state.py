@@ -18,6 +18,7 @@ one tiny file, btc-state.json, at the repo root:
                          "mayer": ..., "mvrv": ...}},
      "record": {...}, "score_record": {...},
      "score_series": [["2011-02-02", ...], ...],
+     "wick_series": [["2014-09-17", low, high, low_px, high_px], ...],
      "spiral_series": {"source": ..., "first": "2010-07-18",
                        "last": "YYYY-MM-DD",
                        "closes": [["2010-07-18", ...], ...]}}
@@ -957,6 +958,149 @@ def score_series(inputs, peak, prices, mvrv_rows, tail_diffs):
              "day %s — refusing to publish a truncated record"
              % (out[-1][0], price_days[-1] - last_day,
                 str(GENESIS + timedelta(days=price_days[-1]))))
+    return out
+
+
+def fetch_ohlc_history():
+    """Yahoo Finance BTC-USD daily OHLC over the full listed
+    history (the pair lists from Sep 17, 2014): {day: (low, high)}.
+    The wick series' raw material — the real traded extremes the
+    CoinMetrics closes cannot see, from the same Yahoo chart feed
+    fetch_cycle_extremes uses. Any failure or implausible payload
+    fails the run, like every other feed here: a partial extreme
+    history would grade wicks against a silent gap."""
+    start = datetime(2014, 9, 17, tzinfo=timezone.utc)
+    end = datetime.now(timezone.utc) + timedelta(days=1)
+    try:
+        j = get_json(
+            "https://query1.finance.yahoo.com/v8/finance/chart/BTC-USD",
+            params={"period1": int(start.timestamp()),
+                    "period2": int(end.timestamp()),
+                    "interval": "1d"})
+        result = j["chart"]["result"][0]
+        stamps = result["timestamp"]
+        quote = result["indicators"]["quote"][0]
+        out = {}
+        for t, hi, lo in zip(stamps, quote["high"], quote["low"]):
+            if hi is None or lo is None:
+                continue
+            hi, lo = float(hi), float(lo)
+            if hi > 0 and lo > 0 and hi >= lo:
+                d = datetime.fromtimestamp(t, timezone.utc).date()
+                out[(d - GENESIS).days] = (lo, hi)
+    except Exception as exc:
+        fail("Yahoo OHLC history unavailable: %s" % exc)
+    today_day = (datetime.now(timezone.utc).date() - GENESIS).days
+    if len(out) < 4000 or max(out) < today_day - 2:
+        fail("implausible Yahoo OHLC history: %d days, last %s"
+             % (len(out),
+                str(GENESIS + timedelta(days=max(out))) if out
+                else None))
+    return out
+
+
+def wick_series(inputs, prices, mvrv_rows, tail_diffs, ohlc):
+    """The wick record (2026-12-03): for every day the combined
+    score is published AND a real traded high/low exists (Yahoo
+    OHLC, Sep 17, 2014 on), the same score graded at the day's LOW
+    price and at the day's HIGH price — [ISO date, score at low,
+    score at high, low, high], scores rounded to 2 decimals like
+    the close series. The grading is score_series' own machinery
+    with the day's extreme price standing in for its close: the
+    power-law position and the cost ratio take the price directly;
+    the Mayer window swaps the day's close for the extreme in its
+    own 200-close average, exactly as reading_mayer stands the
+    live price in for today's candle; the MVRV Z-Score scales the
+    day's market cap by the price ratio (realized cap does not
+    move with the day's price) and rebuilds that day's Welford
+    step on the scaled cap, the running history before the day
+    untouched. A day whose close was never published gets no
+    wick — the wick grades the day's own record, it does not
+    invent one. The extremes are Yahoo's traded values, as in
+    cycle_extremes; consumers draw a day's wick only when an
+    extreme's score landed in a band the close never closed in
+    (SPEC §3: dipped into the buy band on a close above it, or
+    reached into the sell band on a close below it), so a
+    source-noise day whose Yahoo range sits inside the
+    CoinMetrics close's shadow can never claim a crossing that
+    did not happen."""
+    # The MVRV running state BEFORE each row, so a day's step can
+    # be rebuilt on a scaled market cap.
+    pre_state = []
+    row_index = {}
+    mvrv_z = {}
+    n = 0
+    mean = 0.0
+    m2 = 0.0
+    for i, (day, mv, ratio) in enumerate(mvrv_rows):
+        pre_state.append((n, mean, m2))
+        row_index[day] = i
+        rv = mv / ratio
+        n += 1
+        delta = mv - mean
+        mean += delta / n
+        m2 += delta * (mv - mean)
+        if i >= 199:
+            std = math.sqrt(m2 / n)
+            if std > 0:
+                mvrv_z[day] = (mv - rv) / std
+    row_of = {day: (mv, ratio)
+              for day, mv, ratio in mvrv_rows}
+
+    price_days = sorted(prices)
+    mayer_sum = {}
+    run = 0.0
+    for i, day in enumerate(price_days):
+        run += prices[day]
+        if i >= 200:
+            run -= prices[price_days[i - 200]]
+        if i >= 199:
+            mayer_sum[day] = run
+
+    diff, fees = inputs["diff"], inputs["fees"]
+    eff, sub = inputs["eff"], inputs["sub"]
+
+    def cost_of(day):
+        gi = (day - GRID_START) // GRID_STEP
+        if gi < len(diff):
+            return cost_for(day, diff[gi], fees[gi], eff, sub)
+        if day in tail_diffs:
+            return cost_for(day, tail_diffs[day], fees[-1], eff, sub)
+        return None
+
+    def grade(day, price):
+        fair = 10 ** (PL_A + PL_N * math.log10(day))
+        pos_pl = (math.log10(price) - math.log10(fair * PL_LO)) \
+            / math.log10(PL_HI / PL_LO) * 100
+        ratio = price / cost_of(day)
+        mayer = price / ((mayer_sum[day] - prices[day] + price)
+                         / 200.0)
+        mv, cm_ratio = row_of[day]
+        rv = mv / cm_ratio
+        mv_x = mv * price / prices[day]
+        n0, mean0, m2_0 = pre_state[row_index[day]]
+        n1 = n0 + 1
+        delta = mv_x - mean0
+        mean1 = mean0 + delta / n1
+        m2_1 = m2_0 + delta * (mv_x - mean1)
+        std = math.sqrt(m2_1 / n1)
+        z = (mv_x - rv) / std if std > 0 else 0.0
+        return score_value(score_parts(pos_pl, ratio, mayer, z))
+
+    out = []
+    for day in range(price_days[0], price_days[-1] + 1):
+        if day not in prices or day not in mayer_sum \
+                or day not in mvrv_z or day not in ohlc:
+            continue
+        if day < GRID_START or cost_of(day) is None:
+            continue
+        lo, hi = ohlc[day]
+        out.append([str(GENESIS + timedelta(days=day)),
+                    round(grade(day, lo), 2),
+                    round(grade(day, hi), 2),
+                    round(lo, 2), round(hi, 2)])
+    if len(out) < 4000:
+        fail("wick series implausibly short (%d days)" % len(out))
     return out
 
 
@@ -1921,6 +2065,15 @@ def main():
     # so the Spiral's top and bottom claims refresh with the same
     # bake instead of going stale. Additive only, like the series.
     cycle_extremes = fetch_cycle_extremes()
+    # The wick record (2026-12-03): the same score graded at each
+    # published day's traded low and high (Yahoo OHLC), so a day
+    # that touched a zone intraday but closed outside it keeps the
+    # fact on the record. Additive only, like the series above:
+    # no existing key changes, and golden_alert.py reads named
+    # keys, never this one.
+    ohlc = fetch_ohlc_history()
+    wicks = wick_series(inputs, cm_prices, mvrv_rows, tail_diffs,
+                        ohlc)
     state = {
         "golden": golden,
         "top": top,
@@ -1938,6 +2091,7 @@ def main():
         "record": record,
         "score_record": score_record,
         "score_series": series,
+        "wick_series": wicks,
         "spiral_series": spiral_series,
         "cycle_extremes": cycle_extremes,
     }
@@ -1948,12 +2102,13 @@ def main():
     os.replace(tmp, OUT_PATH)
     print("update_btc_state: golden=%s top=%s score=%s band=%s "
           "readings=%s record=%s score_record=%s series=%d days "
-          "(%s to %s, last %.2f)"
+          "(%s to %s, last %.2f) wicks=%d days (%s to %s)"
           % (golden, top, round(score, 2), band,
              json.dumps(readings, sort_keys=True),
              json.dumps(record, sort_keys=True),
              json.dumps(score_record, sort_keys=True),
-             len(series), series[0][0], series[-1][0], series[-1][1]))
+             len(series), series[0][0], series[-1][0], series[-1][1],
+             len(wicks), wicks[0][0], wicks[-1][0]))
 
     # The share picture rides the same run, from the same state —
     # best-effort: a picture failure never blocks the state above.

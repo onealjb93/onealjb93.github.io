@@ -908,6 +908,7 @@
         body.light-mode .btc-gauge-yellow { background: #d97706; }
         body.light-mode .btc-gauge-red { background: #dc2626; }
         .btc-gauge-needle { position: absolute; top: 0; bottom: 0; left: var(--pos, 50%); width: 3px; margin-left: -1.5px; background: #111827; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9); }
+        .btc-gauge-state { text-align: center; font-size: 0.78rem; color: var(--text-muted, #94a3b8); margin: 6px 0 0; }
         /* The scale's ends carry no symbols (2026-11-19: dots
            everywhere — the two end stars the gauge once wore
            above its ends are retired; the segments' own colors
@@ -3084,7 +3085,7 @@
             <summary><span class="btc-chartkey-chev" aria-hidden="true">&#9654;</span>Chart key</summary>
             <p class="pl-legend"><span class="pl-sw pl-sw-mvrv"></span> MVRV Z-Score &nbsp; <span class="pl-sq pl-sq-hi"></span> Above 7</p>
             <p class="mm-state" id="mv-state"></p>
-            <p class="pl-fine">The MVRV Z-Score is (market cap &minus; realized cap) &divide; the standard deviation of market cap, the standard deviation built up day by day over the full history. Market cap and the MVRV ratio are CoinMetrics&rsquo; daily figures, from <span id="mv-hist-start">Jul 18, 2010</span>. Realized cap itself is a paid metric on their API, so here it is worked out from the two figures they publish free &mdash; realized cap = market cap &divide; the MVRV ratio, the ratio&rsquo;s own definition, so nothing is estimated. The line starts <span id="mv-line-start">Feb 2, 2011</span>, once the history behind the standard deviation is 200 days deep &mdash; a standard deviation over a days-old market would say nothing. If the live fetch fails, the chart and figures stand as of Nov 16, 2026. The 0 and 7 lines are the MVRV Z-Score&rsquo;s long-standing reference points &mdash; not buy or sell signals.</p>
+            <p class="pl-fine">The MVRV Z-Score is (market cap &minus; realized cap) &divide; the standard deviation of market cap, the standard deviation built up day by day over the full history. Market cap and the MVRV ratio are CoinMetrics&rsquo; daily figures, from <span id="mv-hist-start">Jul 18, 2010</span>. Realized cap itself is a paid metric on their API, so here it is worked out from the two figures they publish free &mdash; realized cap = market cap &divide; the MVRV ratio, the ratio&rsquo;s own definition, so nothing is estimated. The line starts <span id="mv-line-start">Feb 2, 2011</span>, once the history behind the standard deviation is 200 days deep &mdash; a standard deviation over a days-old market would say nothing. If the live fetch fails, the chart and figures stand as of Nov 16, 2026. The live reading prices the market cap at the current price against the latest published realized cap &mdash; realized cap is a daily figure, so between its daily updates the live Z-Score moves with the price alone. The 0 and 7 lines are the MVRV Z-Score&rsquo;s long-standing reference points &mdash; not buy or sell signals.</p>
         </details>
         </div>
             <p class="pl-fine" id="btcFineNote" hidden></p>
@@ -5275,7 +5276,7 @@ window.BTC_FINE = (function () {
        the finest layer already drawn stands, and the daily
        points stand behind everything. ---- */
     var CB_URL = "https://api.exchange.coinbase.com/products/BTC-USD/candles";
-    var cbCache = {}, cbCover = {}, cbInflight = false, cbTimer = null, cbPending = null, cbFailedAt = 0, lastCbGran = 0;
+    var cbCache = {}, cbCover = {}, cbInflight = false, cbTimer = null, cbPending = null, cbFailedAt = 0, lastCbGran = 0, cbThru = null;
     function cbGranFor(spanDays) {
         var g = spanDays <= 2 ? 60 : (spanDays <= 6 ? 300 : (spanDays <= 16 ? 900 : 0));
         if (lastCbGran === 60 && g === 300 && spanDays <= 2.2) g = 60;
@@ -5319,7 +5320,7 @@ window.BTC_FINE = (function () {
         var p = cbPending; cbPending = null;
         if (!p) return;
         if (cbInflight) { cbNeed(p.gran, p.s0, p.s1); return; }
-        if (Date.now() - cbFailedAt < 30000) return;
+        if (Date.now() - cbFailedAt < 5000) return;
         var missing = cbMissing(p.gran, p.s0, p.s1);
         if (!missing.length) return;
         var chunks = [];
@@ -5380,7 +5381,7 @@ window.BTC_FINE = (function () {
                     if (bars[i][0] * 1000 >= todayStart) break; // the seam rule: never the current UTC day from a file
                     if (bars[i][4] > 0) fc.push([(bars[i][0] * 1000 - GENESIS) / DAY, bars[i][4]]);
                 }
-                if (fc.length >= 2) { cand = fc; src = "Yahoo Finance"; }
+                if (fc.length >= 2) { cand = fc; src = "Yahoo Finance"; cbThru = fdoc.through_et || null; }
             }
         }
         if (cand.length < 2) return null;
@@ -5395,13 +5396,22 @@ window.BTC_FINE = (function () {
         }
         var out = kept.concat(cand);
         var endDay = null;
-        if (reachesToday) {
+        var livePx = (window.BTC_LIVE && window.BTC_LIVE.get) ? window.BTC_LIVE.get() : null;
+        if (livePx && c1 >= today - 1) {
+            /* One price (2026-12-03): every span's last point is
+               the live price — the path terminates at the poller's
+               current print, never at a day-old spot point wearing
+               a live costume. */
+            var nowF = (nowMs - GENESIS) / DAY;
+            out.push([nowF, livePx]);
+            endDay = nowF;
+        } else if (reachesToday) {
             var nowFloat = (nowMs - GENESIS) / DAY;
             if (tailPrice !== null) out.push([nowFloat, tailPrice]);
             endDay = tailPrice !== null ? nowFloat : c1;
         }
         out.sort(function (a, b) { return a[0] - b[0]; });
-        return { pts: out, src: src, endDay: endDay };
+        return { pts: out, src: src, endDay: endDay, through: src === "Yahoo Finance" ? cbThru : null };
     }
     /* Pixel decimation (the speed gate): the drawn path never
        carries more than ~3 points per pixel of plot width. Each
@@ -5464,7 +5474,7 @@ window.BTC_FINE = (function () {
                     pts: decimate(r2.pts, dMin, dMax, pxW),
                     rung: String(gran / 60),
                     rungLabel: gran === 60 ? "1-minute" : (gran === 300 ? "5-minute" : "15-minute"),
-                    src: r2.src, through: null, endDay: r2.endDay
+                    src: r2.src, through: r2.through || null, endDay: r2.endDay
                 };
             }
         }
@@ -5495,7 +5505,7 @@ window.BTC_FINE = (function () {
         if (!st) { el.hidden = true; return; }
         el.hidden = false;
         if (st.src) {
-            el.textContent = "Prices in " + st.rungLabel + " bars (" + st.src + ") for this view — the models, score and dots still run on daily closes.";
+            el.textContent = "Prices in " + st.rungLabel + " bars (" + st.src + ")" + (st.src === "Yahoo Finance" && st.through ? " through " + fmtThrough(st.through) : "") + " for this view — the models, score and dots still run on daily closes.";
         } else {
             el.textContent = "Prices in " + (st.rung === "30" ? "30-minute" : "hourly") + " bars (Yahoo Finance) through " + fmtThrough(st.through) + " — the models, score and dots still run on daily closes.";
         }
@@ -5698,7 +5708,7 @@ window.BTC_FINE = (function () {
             set('pl-date', dateStr(SPOT.days));
             var dn = document.getElementById('pl-date-note');
             if (dn) { dn.textContent = ''; dn.style.color = ''; }
-            (window.BTC_ZONE = window.BTC_ZONE || {}).powerlaw = { dist: (SPOT.price / fl - 1) * 100, pos: (Math.log10(SPOT.price) - Math.log10(fl)) / (Math.log10(ce) - Math.log10(fl)) * 100, inZone: SPOT.price <= fl };
+            (window.BTC_ZONE = window.BTC_ZONE || {}).powerlaw = { dist: (SPOT.price / fl - 1) * 100, pos: (Math.log10(SPOT.price) - Math.log10(fl)) / (Math.log10(ce) - Math.log10(fl)) * 100, inZone: SPOT.price <= fl, live: liveSeen };
             if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
             /* The live "where it stands now" line under the chart:
                the model's reading of today, computed from these same
@@ -6024,6 +6034,27 @@ window.BTC_FINE = (function () {
                     ctx.strokeStyle = cRim; ctx.lineWidth = 1.5;
                     ctx.beginPath(); ctx.arc(bp[0], bp[1], 3.5, 0, Math.PI * 2); ctx.stroke();
                 }
+                if (window.BTC_OVERLAY !== false && window.BTC_WICKS) {
+                    /* The wick (2026-12-03): on a day whose intraday
+                       score crossed a zone its close never touched,
+                       a thin line runs from the close point to the
+                       day's extreme price, in the touched zone's
+                       color. Ordinary days stay clean. */
+                    var wks = window.BTC_WICKS.daysIn(PTS[0][0], PTS[PTS.length - 1][0]);
+                    ctx.lineWidth = 1.5;
+                    for (var wi = 0; wi < wks.length; wi++) {
+                        var wp = bandPos(wks[wi].day);
+                        if (!wp) continue;
+                        if (wks[wi].lo !== undefined) {
+                            ctx.strokeStyle = cBuy;
+                            ctx.beginPath(); ctx.moveTo(wp[0], wp[1]); ctx.lineTo(wp[0], g.y(wks[wi].loPx)); ctx.stroke();
+                        }
+                        if (wks[wi].hi !== undefined) {
+                            ctx.strokeStyle = cSell;
+                            ctx.beginPath(); ctx.moveTo(wp[0], wp[1]); ctx.lineTo(wp[0], g.y(wks[wi].hiPx)); ctx.stroke();
+                        }
+                    }
+                }
             }
 
             /* hover marker — its center takes the hovered point's
@@ -6119,10 +6150,20 @@ window.BTC_FINE = (function () {
             var noteEl = document.getElementById('pl-date-note');
             if (!noteEl) return;
             var txt = '', col = '';
-            if (window.BTC_OVERLAY !== false && window.BTC_BANDS) {
+            var lm = document.body.classList.contains('light-mode');
+            var wk = (window.BTC_OVERLAY !== false && window.BTC_WICKS) ? window.BTC_WICKS.crossing(day) : null;
+            if (wk) {
+                /* The wick readout (2026-12-03), in plain words:
+                   what the day's extreme touched, then the close
+                   the record keeps. */
+                var parts = [];
+                if (wk.lo !== undefined) parts.push('Dipped to ' + wk.lo.toFixed(1) + ' at the day\u2019s low');
+                if (wk.hi !== undefined) parts.push('Reached ' + wk.hi.toFixed(1) + ' at the day\u2019s high');
+                txt = parts.join(' · ') + ' · closed ' + wk.close.toFixed(1);
+                col = wk.lo !== undefined ? (lm ? '#16a34a' : '#22c55e') : (lm ? '#dc2626' : '#ef4444');
+            } else if (window.BTC_OVERLAY !== false && window.BTC_BANDS) {
                 var b = window.BTC_BANDS.bandOf(day);
                 if (b) {
-                    var lm = document.body.classList.contains('light-mode');
                     col = b.band === 'buy' ? (lm ? '#16a34a' : '#22c55e') : (lm ? '#dc2626' : '#ef4444');
                     txt = '● ' + (b.band === 'buy' ? 'Buy zone' : 'Sell zone') + ' · ' + b.score.toFixed(1);
                 }
@@ -6721,15 +6762,17 @@ window.BTC_FINE = (function () {
                 if (chartVisible && pendingDraw) { liveDraw(true); }
             }, { rootMargin: '100%' }).observe(cv);
         }
+        var liveSeen = false;
         function renderReadoutLive() {
             if (!inspecting) { renderReadout(); return; }
             var fv = fair(SPOT.days), fl = fv * LO, ce = fv * HI;
-            (window.BTC_ZONE = window.BTC_ZONE || {}).powerlaw = { dist: (SPOT.price / fl - 1) * 100, pos: (Math.log10(SPOT.price) - Math.log10(fl)) / (Math.log10(ce) - Math.log10(fl)) * 100, inZone: SPOT.price <= fl };
+            (window.BTC_ZONE = window.BTC_ZONE || {}).powerlaw = { dist: (SPOT.price / fl - 1) * 100, pos: (Math.log10(SPOT.price) - Math.log10(fl)) / (Math.log10(ce) - Math.log10(fl)) * 100, inZone: SPOT.price <= fl, live: liveSeen };
             if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
         }
         function applyLivePrice(v) {
             todayDays = Math.floor((Date.now() - GENESIS) / DAY);
             SPOT = { days: todayDays, price: Math.round(v), label: dateStr(todayDays), source: 'Coinbase' };
+            liveSeen = true;
             renderReadoutLive();
             set('pl-fine-spot', '~' + money(SPOT.price) + ' on ' + SPOT.label + ' (Coinbase)');
             if (!tailStarted) {
@@ -6864,7 +6907,7 @@ window.BTC_FINE = (function () {
             set('pc-cost-note', 'model, today');
             var dn = document.getElementById('pc-date-note');
             if (dn) { dn.textContent = ''; dn.style.color = ''; }
-            (window.BTC_ZONE = window.BTC_ZONE || {}).cost = { dist: devPct, pos: (SPOT.price / c - 1) / (PEAK_RATIO - 1) * 100, inZone: devPct <= 0 };
+            (window.BTC_ZONE = window.BTC_ZONE || {}).cost = { dist: devPct, pos: (SPOT.price / c - 1) / (PEAK_RATIO - 1) * 100, inZone: devPct <= 0, live: liveSeen };
             if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
             /* The "where it stands now" line under the chart — the
                same form as the power-law view's line, computed from
@@ -7796,11 +7839,12 @@ window.BTC_FINE = (function () {
                 if (chartVisible && pendingDraw) { liveDraw(true); }
             }, { rootMargin: '100%' }).observe(cv);
         }
+        var liveSeen = false;
         function renderReadoutLive() {
             if (!inspecting) { renderReadout(); return; }
             var c = todayCost();
             var devPct = (SPOT.price / c - 1) * 100;
-            (window.BTC_ZONE = window.BTC_ZONE || {}).cost = { dist: devPct, pos: (SPOT.price / c - 1) / (PEAK_RATIO - 1) * 100, inZone: devPct <= 0 };
+            (window.BTC_ZONE = window.BTC_ZONE || {}).cost = { dist: devPct, pos: (SPOT.price / c - 1) / (PEAK_RATIO - 1) * 100, inZone: devPct <= 0, live: liveSeen };
             if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
         }
         function startTail() {
@@ -7817,6 +7861,7 @@ window.BTC_FINE = (function () {
         function applyLivePrice(v) {
             todayDays = Math.floor((Date.now() - GENESIS) / DAY);
             SPOT = { days: todayDays, price: Math.round(v), label: dateStr(todayDays), source: 'Coinbase' };
+            liveSeen = true;
             if (!tailStarted) {
                 tailStarted = true; liveOn = true; liveDay = todayDays;
                 startTail();
@@ -7889,7 +7934,7 @@ window.BTC_FINE = (function () {
             set('mm-state', stateLine(last[1]));
             set('mm-hist-start', dateStr(FIRST_CLOSE_DAY));
             set('mm-line-start', dateStr(PTS[0][0]));
-            (window.BTC_ZONE = window.BTC_ZONE || {}).mayer = { dist: (last[1] - 1) * 100, band: last[1] <= 1 ? 'green' : (last[1] >= 2.4 ? 'red' : 'yellow'), inZone: last[1] <= 1 };
+            (window.BTC_ZONE = window.BTC_ZONE || {}).mayer = { dist: (last[1] - 1) * 100, band: last[1] <= 1 ? 'green' : (last[1] >= 2.4 ? 'red' : 'yellow'), inZone: last[1] <= 1, live: liveSeen };
             if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
         }
         renderReadout();
@@ -8755,10 +8800,11 @@ window.BTC_FINE = (function () {
             tailStats.drawn = drawnPrice; tailStats.day = liveDay;
             tailStats.tail = PTS.slice(-3).map(function (p) { return [p[0], Math.round(p[2])]; });
         }
+        var liveSeen = false;
         function publishZoneFromLast() {
             var last = PTS[PTS.length - 1];
             if (!last) return;
-            (window.BTC_ZONE = window.BTC_ZONE || {}).mayer = { dist: (last[1] - 1) * 100, band: last[1] <= 1 ? 'green' : (last[1] >= 2.4 ? 'red' : 'yellow'), inZone: last[1] <= 1 };
+            (window.BTC_ZONE = window.BTC_ZONE || {}).mayer = { dist: (last[1] - 1) * 100, band: last[1] <= 1 ? 'green' : (last[1] >= 2.4 ? 'red' : 'yellow'), inZone: last[1] <= 1, live: liveSeen };
             if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
         }
         function drawLiveHalo(x, y) {
@@ -8787,7 +8833,23 @@ window.BTC_FINE = (function () {
         }
         function tryRebuild() {
             if (!closesRes || !liveSpot) return;
-            if (!chartVisible || !cv.clientWidth) { pendingRebuild = true; publishTail(); return; }
+            if (!chartVisible || !cv.clientWidth) {
+                /* The gauge's live leg (2026-12-03): the canvas
+                   may rest while its view is closed, but the zone
+                   reading still publishes from the live price —
+                   the indicator card is live on load, without a
+                   tour of the views. The cheap last-point
+                   computation is the same one the visible path
+                   uses between rebuilds. */
+                pendingRebuild = true;
+                var cheap0 = cheapLast();
+                if (cheap0) {
+                    (window.BTC_ZONE = window.BTC_ZONE || {}).mayer = { dist: (cheap0.mult - 1) * 100, band: cheap0.mult <= 1 ? 'green' : (cheap0.mult >= 2.4 ? 'red' : 'yellow'), inZone: cheap0.mult <= 1, live: liveSeen };
+                    if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
+                }
+                publishTail();
+                return;
+            }
             if (drawnPrice !== null && liveSpot.day === drawnDay && liveSpot.price !== drawnPrice) {
                 var cheap = cheapLast();
                 if (cheap) {
@@ -8800,7 +8862,7 @@ window.BTC_FINE = (function () {
                         set('mm-spot-date', dateStr(liveSpot.day) + ' (Coinbase)');
                         set('mm-avg', money(cheap.avg));
                         set('mm-mult', cheap.mult.toFixed(2));
-                        (window.BTC_ZONE = window.BTC_ZONE || {}).mayer = { dist: (cheap.mult - 1) * 100, band: cheap.mult <= 1 ? 'green' : (cheap.mult >= 2.4 ? 'red' : 'yellow'), inZone: cheap.mult <= 1 };
+                        (window.BTC_ZONE = window.BTC_ZONE || {}).mayer = { dist: (cheap.mult - 1) * 100, band: cheap.mult <= 1 ? 'green' : (cheap.mult >= 2.4 ? 'red' : 'yellow'), inZone: cheap.mult <= 1, live: liveSeen };
                         if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
                         publishTail();
                         return;
@@ -8828,6 +8890,7 @@ window.BTC_FINE = (function () {
             whenLive(function (v) {
                 todayDays = Math.floor((Date.now() - GENESIS) / DAY);
                 liveOn = true;
+                liveSeen = true;
                 if (liveSpot && todayDays !== liveSpot.day) {
                     settledDays[liveSpot.day] = liveSpot.price;
                     liveDay = todayDays;
@@ -9655,7 +9718,7 @@ window.BTC_FINE = (function () {
             draw();
         }
         if (window.fetch) {
-            fetch('https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=CapMrktCurUSD,CapMVRVCur&frequency=1d&page_size=10000&start_time=2010-01-01T00:00:00.000Z&sort=time')
+            fetch('https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=CapMrktCurUSD,CapMVRVCur,PriceUSD&frequency=1d&page_size=10000&start_time=2010-01-01T00:00:00.000Z&sort=time')
                 .then(function (r) {
                     if (!r.ok) throw new Error('HTTP ' + r.status);
                     return r.json();
@@ -9665,13 +9728,53 @@ window.BTC_FINE = (function () {
                     var rows = [];
                     data.forEach(function (row) {
                         var parts = String(row.time || '').slice(0, 10).split('-');
-                        var mv = parseFloat(row.CapMrktCurUSD), ratio = parseFloat(row.CapMVRVCur);
-                        if (parts.length !== 3 || !(mv > 0) || !(ratio > 0)) return;
+                        var mv = parseFloat(row.CapMrktCurUSD), ratio = parseFloat(row.CapMVRVCur), px = parseFloat(row.PriceUSD);
+                        if (parts.length !== 3 || !(mv > 0) || !(ratio > 0) || !(px > 0)) return;
                         var days = Math.round((Date.UTC(+parts[0], +parts[1] - 1, +parts[2]) - GENESIS) / DAY);
-                        rows.push([days, mv, ratio]);
+                        rows.push([days, mv, ratio, px]);
                     });
                     rows.sort(function (a, b) { return a[0] - b[0]; });
                     rebuild(rows);
+                    (function () {
+                        /* The live leg (2026-12-03): the same
+                           Z-Score graded at the live price. The
+                           history's running stats stand as the
+                           fetched rows left them; the live market
+                           value — the last day's supply at the live
+                           price — joins as today's provisional
+                           observation, and realized value stays at
+                           the latest published figure (a daily
+                           on-chain number; the explainer names the
+                           approximation). Until this publishes, the
+                           module's zone is the completed day's and
+                           the gauge shows the labeled close. */
+                        var last = rows[rows.length - 1];
+                        if (!last || !(last[3] > 0)) return;
+                        var n = 0, mean = 0, m2 = 0;
+                        rows.forEach(function (r) { n++; var d = r[1] - mean; mean += d / n; m2 += d * (r[1] - mean); });
+                        var cmLive = { n: n, mean: mean, m2: m2, rv: last[1] / last[2], supply: last[1] / last[3] };
+                        function publishLiveMvrv(price) {
+                            var mvLive = cmLive.supply * price;
+                            var n1 = cmLive.n + 1, d = mvLive - cmLive.mean;
+                            var mean1 = cmLive.mean + d / n1, m21 = cmLive.m2 + d * (mvLive - mean1);
+                            var std = Math.sqrt(m21 / n1);
+                            if (!(std > 0)) return;
+                            var z = (mvLive - cmLive.rv) / std, ratio = mvLive / cmLive.rv;
+                            (window.BTC_ZONE = window.BTC_ZONE || {}).mvrv = { dist: (ratio - 1) * 100, band: ratio <= 1.15 ? 'green' : (z >= 7 ? 'red' : 'yellow'), inZone: ratio <= 1.15, z: z, live: true };
+                            if (window.BTC_ZONE_PING) window.BTC_ZONE_PING();
+                        }
+                        function whenLive(fn) {
+                            if (window.BTC_LIVE) {
+                                if (window.BTC_LIVE.get()) fn(window.BTC_LIVE.get());
+                                window.BTC_LIVE.onChange(fn);
+                            } else {
+                                var iv = setInterval(function () {
+                                    if (window.BTC_LIVE) { clearInterval(iv); if (window.BTC_LIVE.get()) fn(window.BTC_LIVE.get()); window.BTC_LIVE.onChange(fn); }
+                                }, 250);
+                            }
+                        }
+                        whenLive(publishLiveMvrv);
+                    })();
                 }).catch(function () { /* offline or blocked: the baked figures stand */ });
         }
     })();
@@ -11236,7 +11339,7 @@ window.BTC_FINE = (function () {
                 }).then(function (j) {
                     var v = parseFloat(j && j.data && j.data.amount);
                     if (!(v > 0)) { return; }
-                    if (window.BTC_LIVE) { window.BTC_LIVE._set(v); }
+                    if (window.BTC_LIVE) { window.BTC_LIVE.lastOkAt = Date.now(); window.BTC_LIVE._set(v); }
                     var s = '$' + Math.round(v).toLocaleString('en-US');
                     if (el && s !== last) { last = s; el.textContent = s; }
                 }).catch(function () { /* keep the last real price */ });
@@ -11869,6 +11972,44 @@ window.BTC_FINE = (function () {
                     else if (row[1] >= SELL_MIN) sell.push([dn, row[1]]);
                 });
                 if (buy.length && sell.length) { rebuild(buy, sell); notify(); }
+                if (d.wick_series && d.wick_series.length) {
+                    /* The wick record (2026-12-03): the same score
+                       graded at each day's low and high. A day
+                       wicks only when an extreme's score landed in
+                       a band the close never closed in — dipped
+                       into the buy band on a close above it, or
+                       reached into the sell band on a close below
+                       it (SPEC §3's rule, restated here so the
+                       chart and the record can never disagree
+                       about which days wick). */
+                    var closes = {}, wmap = {};
+                    d.score_series.forEach(function (row) { closes[dayNumOf(row[0])] = row[1]; });
+                    d.wick_series.forEach(function (w) {
+                        var dn2 = dayNumOf(w[0]);
+                        if (closes[dn2] === undefined) return;
+                        wmap[dn2] = { lo: w[1], hi: w[2], loPx: w[3], hiPx: w[4], close: closes[dn2] };
+                    });
+                    window.BTC_WICKS = (function () {
+                        function crossing(day) {
+                            var w = wmap[day];
+                            if (!w) return null;
+                            var out = null;
+                            if (w.lo <= 7.79 && w.close > 7.79) { out = out || {}; out.lo = w.lo; out.loPx = w.loPx; }
+                            if (w.hi >= 92.91 && w.close < 92.91) { out = out || {}; out.hi = w.hi; out.hiPx = w.hiPx; }
+                            if (out) out.close = w.close;
+                            return out;
+                        }
+                        return {
+                            crossing: crossing,
+                            daysIn: function (a, b) {
+                                var r = [];
+                                for (var dn3 = a; dn3 <= b; dn3++) { var c = crossing(dn3); if (c) { c.day = dn3; r.push(c); } }
+                                return r;
+                            }
+                        };
+                    })();
+                    notify();
+                }
             }).catch(function () {});
         }
         /* the current day, from the indicator card's own live
@@ -12641,8 +12782,33 @@ window.BTC_FINE = (function () {
             };
             return { parts: parts, value: (parts.powerlaw + parts.cost + parts.mayer + parts.mvrv) / 4 };
         }
+        /* The labeled-close fallback (2026-12-03): until every
+           model's zone has been republished from the live price —
+           and again whenever the live feed has been quiet for over
+           20 seconds — the gauge runs on the nightly published
+           score and labels it with its close date. A stale number
+           never wears a live costume. */
+        var closeInfo = null, feedDown = false;
+        var stateLine = document.createElement('p');
+        stateLine.className = 'btc-gauge-state';
+        stateLine.hidden = true;
+        if (gauge && gauge.parentNode) gauge.parentNode.insertBefore(stateLine, gauge.nextSibling);
+        function monthDay(iso) {
+            var M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            var p = String(iso).split('-');
+            return M[+p[1] - 1] + ' ' + (+p[2]);
+        }
         function render() {
             var z = window.BTC_ZONE || {};
+            var fb = feedDown || !ORDER.every(function (k) { return z[k] && z[k].live === true; });
+            if (fb) {
+                if (!closeInfo) { stateLine.hidden = true; return; }
+                z = closeInfo.zones;
+                stateLine.textContent = 'At the ' + closeInfo.dateLabel + ' close' + (closeInfo.stale ? ' · the nightly record is stale' : '');
+                stateLine.hidden = false;
+            } else {
+                stateLine.hidden = true;
+            }
             var sum = 0, ready = 0;
             var bands = {};
             ORDER.forEach(function (k) {
@@ -12666,8 +12832,8 @@ window.BTC_FINE = (function () {
                daily record. The four dots keep their own bands
                either way; the reading is the overlay's verdict. */
             var sc = scoreOf(z);
-            var inBuy = !!sc && sc.value <= 7.79;
-            var inSell = !!sc && sc.value >= 92.91;
+            var inBuy = fb ? closeInfo.band === 'buy' : (!!sc && sc.value <= 7.79);
+            var inSell = fb ? closeInfo.band === 'sell' : (!!sc && sc.value >= 92.91);
             if (sc) {
                 /* The gauge (2026-11-19): the needle and the flag
                    ride the --pos custom property — the reading as a
@@ -12676,10 +12842,10 @@ window.BTC_FINE = (function () {
                    gauge replaced (the reading line and its state
                    sentence) lives on in the gauge bar's aria-label
                    only. */
-                if (gauge) gauge.style.setProperty('--pos', Math.max(0, Math.min(100, sc.value)) + '%');
-                if (gaugeFlag) gaugeFlag.textContent = sc.value.toFixed(1);
+                if (gauge) gauge.style.setProperty('--pos', Math.max(0, Math.min(100, fb ? closeInfo.value : sc.value)) + '%');
+                if (gaugeFlag) gaugeFlag.textContent = (fb ? closeInfo.value : sc.value).toFixed(1);
                 if (gaugeTrack) gaugeTrack.setAttribute('aria-label',
-                    "Johnny's ₿ Indicator: " + sc.value.toFixed(1) + ' of 100. ' + (inBuy
+                    "Johnny's ₿ Indicator: " + (fb ? closeInfo.value : sc.value).toFixed(1) + ' of 100' + (fb ? ' at the ' + closeInfo.dateLabel + ' close. ' : '. ') + (inBuy
                     ? 'The reading is in the buy band: a reading of 7.79 or lower is the rare buy. The sell band is a reading of 92.91 or higher.'
                     : inSell
                     ? 'The reading is in the sell band: a reading of 92.91 or higher is the rare sell. The buy band is a reading of 7.79 or lower.'
@@ -12790,6 +12956,29 @@ window.BTC_FINE = (function () {
                 bandPanels.forEach(function (p) { p.classList.toggle(c, on); });
             });
         }
+        if (window.fetch) {
+            fetch('btc-state.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+                if (!d || !d.score || !d.readings || !d.score_series || !d.score_series.length) return;
+                var rd = d.readings;
+                closeInfo = {
+                    value: d.score.value,
+                    band: d.score.band,
+                    dateLabel: monthDay(d.score_series[d.score_series.length - 1][0]),
+                    stale: d.as_of ? (Date.now() - Date.parse(d.as_of) > 36 * 3600 * 1000) : false,
+                    zones: {
+                        powerlaw: { dist: rd.powerlaw.pct, pos: rd.powerlaw.pos, band: rd.powerlaw.band },
+                        cost: { dist: rd.cost.pct, band: rd.cost.band },
+                        mayer: { dist: (rd.mayer.ratio - 1) * 100, band: rd.mayer.band },
+                        mvrv: { dist: rd.mvrv.pct, z: rd.mvrv.z, band: rd.mvrv.band }
+                    }
+                };
+                render();
+            }).catch(function () {});
+        }
+        setInterval(function () {
+            var down = !!(window.BTC_LIVE && window.BTC_LIVE.lastOkAt && Date.now() - window.BTC_LIVE.lastOkAt > 20000);
+            if (down !== feedDown) { feedDown = down; render(); }
+        }, 5000);
         window.BTC_ZONE_PING = render;
         ORDER.forEach(function (k) {
             var b = btns[k];
@@ -12931,7 +13120,7 @@ window.BTC_FINE = (function () {
         function fromBands() {
             if (!window.BTC_BANDS || !BTC_BANDS.bandOf) return null;
             var t = todayNum(), last = -1, band = null;
-            for (var d = t; d >= t - 3; d--) {
+            for (var d = t - 1; d >= t - 3; d--) {
                 var hit = BTC_BANDS.bandOf(d);
                 if (hit) { last = d; band = hit.band; break; }
             }
@@ -12949,8 +13138,8 @@ window.BTC_FINE = (function () {
             var t = todayNum();
             var live = (window.BTC_BANDS && BTC_BANDS.bandOf) ? BTC_BANDS.bandOf(t) : null;
             if (live) {
-                if (s && s.band === live.band) { render(live.band, s.lastDay === t ? s.n : s.n + 1); return; }
-                if (s) { render(live.band, 1); return; }
+                if (s && s.band === live.band) { render(live.band, s.n); return; }
+                if (s) { render(s.band, s.n); return; }
                 var b = fromBands();
                 if (b) { render(b.band, b.n); return; }
                 render(live.band, 1); return;
