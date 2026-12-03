@@ -34,6 +34,20 @@
 // is a separate tab there, whose opener message never arrives),
 // and the widget re-checks /me whenever the tab comes back to the
 // front, so a finished sign-in is picked up without a reload.
+//
+// The header account chip (2026-12-03): account state has ONE home
+// on every page. Johnny picked Style D3 — Two Doors, One Chip:
+// the avatar lives inside the Explore pages chip itself, at its
+// left, always visible in both states. One capsule, two
+// independent press targets: the avatar opens the account menu
+// (the profile hub); the words open the pages menu. Neither
+// press opens the other's menu. Signed out the avatar shows an
+// empty portrait and a press starts the same sign-in flow the
+// comments bar used; signed in it shows the visitor's Google
+// photo (or their initial). The old in-card sign-in bar is gone:
+// no page narrates sign-in state any more. Both surfaces run on
+// the single Auth core below — one /me, one exchange, one flow —
+// so a sign-in finished anywhere settles everywhere on the page.
 (function () {
   'use strict';
 
@@ -42,36 +56,16 @@
   var PROVIDERS = (script && script.getAttribute('data-providers')) || '';
   var styleDone = false;
 
-  // Google's official "G", copied byte-for-byte from Google's own
-  // current button asset (developers.google.com's Sign in with
-  // Google sample SVG): the same four paths, with the viewBox
-  // cropped to the G's own 20×20 box exactly as the asset draws
-  // it. Never redrawn, never recolored (branding guidelines).
-  var GOOGLE_G_SVG =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 20 20" ' +
-    'aria-hidden="true" focusable="false">' +
-    '<path d="M29.6 20.2273C29.6 19.5182 29.5364 18.8364 29.4182 18.1818H20V22.05H25.3818C25.15 23.3 24.4455 24.3591 23.3864 25.0682V27.5773H26.6182C28.5091 25.8364 29.6 23.2727 29.6 20.2273Z" fill="#4285F4"/>' +
-    '<path d="M20 30C22.7 30 24.9636 29.1045 26.6181 27.5773L23.3863 25.0682C22.4909 25.6682 21.3454 26.0227 20 26.0227C17.3954 26.0227 15.1909 24.2636 14.4045 21.9H11.0636V24.4909C12.7091 27.7591 16.0909 30 20 30Z" fill="#34A853"/>' +
-    '<path d="M14.4045 21.9C14.2045 21.3 14.0909 20.6591 14.0909 20C14.0909 19.3409 14.2045 18.7 14.4045 18.1V15.5091H11.0636C10.3864 16.8591 10 18.3864 10 20C10 21.6136 10.3864 23.1409 11.0636 24.4909L14.4045 21.9Z" fill="#FBBC04"/>' +
-    '<path d="M20 13.9773C21.4681 13.9773 22.7863 14.4818 23.8227 15.4727L26.6909 12.6045C24.9591 10.9909 22.6954 10 20 10C16.0909 10 12.7091 12.2409 11.0636 15.5091L14.4045 18.1C15.1909 15.7364 17.3954 13.9773 20 13.9773Z" fill="#E94235"/>' +
-    '</svg>';
-
   function injectStyle() {
     if (styleDone) return;
     styleDone = true;
     var css =
       '.jbo-comments{font:inherit;color:var(--text-color,#e8e4da)}' +
-      '.jbo-comments .jc-bar{display:flex;align-items:center;gap:.6rem;' +
-      'flex-wrap:wrap;margin:0 0 .8rem}' +
-      '.jbo-comments .jc-who{display:flex;align-items:center;gap:.5rem;' +
-      'color:var(--subtext-color,#9a958a);font-size:.88rem}' +
-      '.jbo-comments .jc-who img{width:26px;height:26px;border-radius:50%}' +
       '.jbo-comments button{font:inherit;cursor:pointer;border-radius:999px;' +
       'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
       'background:var(--glass-bg,rgba(60,58,50,.35));' +
       'color:var(--text-color,#e8e4da);padding:.42rem .9rem}' +
       '.jbo-comments button:hover{border-color:var(--link-color,#7db4e8)}' +
-      '.jbo-comments .jc-signin{display:flex;gap:.5rem;flex-wrap:wrap}' +
       '.jbo-comments .jc-list{list-style:none;margin:0;padding:0}' +
       '.jbo-comments .jc-item{display:flex;gap:.6rem;padding:.6rem 0;' +
       'border-top:1px solid var(--border-color,rgba(140,135,120,.25))}' +
@@ -92,22 +86,88 @@
       'color:var(--text-color,#e8e4da)}' +
       '.jbo-comments .jc-postrow{display:flex;justify-content:flex-end;' +
       'margin-top:.5rem}' +
-      // Google's official button presentation (branding
-      // guidelines): the site's dark theme takes the Dark variant,
-      // light-mode the Light variant. Web padding: 12px before the
-      // G, 10px after it, 12px after the text; 40px pill.
-      '.jbo-comments .jc-google{display:inline-flex;align-items:center;' +
-      'height:40px;padding:0 12px;border-radius:999px;' +
-      'background:#131314;border:1px solid #8E918F;color:#E3E3E3;' +
-      'font-family:"Google Sans",Roboto,Arial,sans-serif;' +
-      'font-size:14px;font-weight:500;line-height:20px}' +
-      '.jbo-comments .jc-google svg{width:20px;height:20px;' +
-      'flex:none;margin-right:10px}' +
-      '.jbo-comments .jc-google:hover{box-shadow:0 1px 3px ' +
-      'rgba(0,0,0,.4)}' +
-      'body.light-mode .jbo-comments .jc-google,' +
-      'html.light-mode .jbo-comments .jc-google{' +
-      'background:#FFFFFF;border-color:#747775;color:#1F1F1F}';
+      // === HEADER ACCOUNT CHIP — STYLE D3 =====================
+      // Johnny picked Style D3 — Two Doors, One Chip
+      // (2026-12-03): the avatar sits inside the Explore pages
+      // chip itself, at its left, always visible in both
+      // states. The chip capsule (.jbo-chip3) restates the pill
+      // the site's .site-nav-toggle used to carry; inside it the
+      // toggle is bare text and the avatar is its own 24px
+      // button. Every chip rule lives between these two markers
+      // and the chip's markup is built in ONE function
+      // (buildChip). Nothing outside the markers styles the chip.
+      '.jbo-chip3{display:inline-flex;align-items:center;' +
+      'height:32px;background:var(--card-bg,#26241f);' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'border-radius:20px;padding:0 13px 0 4px;flex:none}' +
+      // The chip is inline-flex inside a block wrapper; making
+      // the wrapper a flex container removes its line box, whose
+      // font strut + the chip's shifting baseline (photo swapping
+      // in) would otherwise stretch the 55px header (the mock's
+      // gate caught exactly this).
+      '.site-nav-menu:has(> .jbo-chip3){display:flex;' +
+      'align-items:center}' +
+      '.jbo-acct-wrap{position:relative;display:flex;' +
+      'align-items:center;flex:none;margin-right:7px}' +
+      '.jbo-acct-btn{width:24px;height:24px;border-radius:50%;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:var(--bg-color,#171613);' +
+      'color:var(--subtext-color,#9a958a);display:inline-flex;' +
+      'align-items:center;justify-content:center;padding:0;' +
+      'cursor:pointer;overflow:hidden;flex:none}' +
+      '.jbo-acct-btn:hover{border-color:var(--link-color,#7db4e8);' +
+      'color:var(--text-color,#e8e4da)}' +
+      '.jbo-acct-btn[aria-expanded="true"]{' +
+      'border-color:var(--link-color,#7db4e8)}' +
+      '.jbo-acct-btn:focus-visible{outline:2px solid ' +
+      'var(--link-color,#7db4e8);outline-offset:2px}' +
+      '.jbo-acct-btn svg{width:14px;height:14px;display:block}' +
+      '.jbo-acct-btn img{width:100%;height:100%;object-fit:cover;' +
+      'display:block}' +
+      '.jbo-acct-initial{font-size:11px;font-weight:600;' +
+      'color:var(--text-color,#e8e4da);line-height:1}' +
+      '.jbo-acct-btn.jbo-acct-pending{opacity:.55;cursor:default}' +
+      '.jbo-chip3 .site-nav-toggle{background:none;border:none;' +
+      'border-radius:0;height:32px;padding:0}' +
+      '.jbo-chip3 .site-nav-toggle:hover{' +
+      'color:var(--link-color,#7db4e8)}' +
+      '.jbo-acct-menu{position:absolute;left:0;' +
+      'top:calc(100% + 12px);min-width:190px;z-index:1200;' +
+      'border-radius:14px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:var(--glass-bg,rgba(46,44,38,.97));' +
+      'backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);' +
+      'box-shadow:0 12px 32px rgba(0,0,0,.35);padding:.5rem;' +
+      'color:var(--text-color,#e8e4da);font-size:.92rem;' +
+      'font-family:-apple-system,BlinkMacSystemFont,"Inter",' +
+      'sans-serif}' +
+      '.jbo-acct-menu[hidden]{display:none}' +
+      '.jbo-acct-name{display:flex;align-items:center;gap:.5rem;' +
+      'font-weight:600;padding:.35rem .55rem .5rem;white-space:nowrap}' +
+      '.jbo-acct-name img{width:24px;height:24px;border-radius:50%;' +
+      'flex:none}' +
+      '.jbo-acct-door{display:block;font:inherit;' +
+      'padding:.45rem .55rem;border-radius:9px;' +
+      'color:var(--text-color,#e8e4da);text-decoration:none;' +
+      'white-space:nowrap;cursor:pointer}' +
+      '.jbo-acct-door:hover{background:rgba(140,135,120,.16)}' +
+      '.jbo-acct-div{height:1px;margin:.45rem .3rem;' +
+      'background:var(--border-color,rgba(140,135,120,.35))}' +
+      '.jbo-acct-out{font:inherit;cursor:pointer;width:100%;' +
+      'text-align:left;border:none;border-radius:9px;' +
+      'padding:.45rem .55rem;background:transparent;' +
+      'color:var(--text-color,#e8e4da)}' +
+      '.jbo-acct-out:hover{background:rgba(140,135,120,.16)}' +
+      // Style D3 responsive steps (mirror the toggle's own).
+      '@media (max-width:480px){' +
+      '.jbo-chip3{padding:0 10px 0 3px}' +
+      '.jbo-acct-wrap{margin-right:6px}}' +
+      '@media (max-width:380px){' +
+      '.jbo-chip3{padding:0 9px 0 3px}' +
+      '.jbo-acct-wrap{margin-right:5px}' +
+      '.jbo-acct-btn{width:22px;height:22px}' +
+      '.jbo-acct-menu{top:calc(100% + 13px)}}';
+      // === END HEADER ACCOUNT CHIP BLOCK =======================
     var el = document.createElement('style');
     el.textContent = css;
     document.head.appendChild(el);
@@ -153,25 +213,229 @@
     return token;
   }
 
+  function providerList() {
+    return PROVIDERS
+      ? PROVIDERS.split(',').map(function (p) { return p.trim(); })
+      : ['google', 'x'];
+  }
+
+  // --- return scroll -------------------------------------------
+  // A redirect-flow sign-in leaves the page and comes back to the
+  // same URL; the browser does not always restore the reading
+  // position on that landing. The position is stashed as the flow
+  // starts and restored when the return token is traded in.
+  var SCROLL_KEY = 'jbo-acct-return-scroll';
+
+  function saveReturnScroll() {
+    try {
+      window.sessionStorage.setItem(SCROLL_KEY, JSON.stringify({
+        path: window.location.pathname,
+        y: window.scrollY || window.pageYOffset || 0,
+      }));
+    } catch (e) { /* storage unavailable: the top of the page it is */ }
+  }
+
+  function restoreReturnScroll() {
+    var s = null;
+    try {
+      var raw = window.sessionStorage.getItem(SCROLL_KEY);
+      if (!raw) return;
+      window.sessionStorage.removeItem(SCROLL_KEY);
+      s = JSON.parse(raw);
+    } catch (e) { return; }
+    if (!s || s.path !== window.location.pathname ||
+        typeof s.y !== 'number') return;
+    var y = s.y;
+    window.scrollTo(0, y);
+    // Late layout (images, decks) can shift the page after the
+    // first restore; land it once more when loading finishes.
+    if (document.readyState !== 'complete') {
+      window.addEventListener('load', function () {
+        window.scrollTo(0, y);
+      }, { once: true });
+    }
+  }
+
+  // --- the Auth core ---------------------------------------------
+  // ONE sign-in implementation for the whole page. The comments
+  // surfaces and the header chip read and drive this state and
+  // nothing else: one return-token exchange (memoized), one /me,
+  // one sign-in flow, one sign-out. Listeners are told only when
+  // the settled user actually changes (and once when it first
+  // settles), so no surface flickers between states.
+  var Auth = {
+    user: undefined, // undefined = not settled yet, null = signed out
+    _ready: null,
+    _refreshing: false,
+    _listeners: [],
+    _stash: [],
+
+    on: function (fn) { this._listeners.push(fn); },
+
+    // Surfaces with state worth carrying through a sign-in (a
+    // comment draft) register a stash hook; signIn runs them all
+    // before the flow starts.
+    onBeforeSignIn: function (fn) { this._stash.push(fn); },
+
+    _notify: function () {
+      var u = this.user;
+      this._listeners.slice().forEach(function (fn) {
+        try { fn(u); } catch (e) { /* one surface never breaks another */ }
+      });
+    },
+
+    _setUser: function (u) {
+      var prev = this.user;
+      var same = prev === u ||
+        (prev === null && u === null) ||
+        (!!prev && !!u && prev.id === u.id &&
+         prev.name === u.name && prev.avatar === u.avatar);
+      this.user = u;
+      if (!same) this._notify();
+    },
+
+    call: function (path, opts) {
+      opts = opts || {};
+      opts.credentials = 'include';
+      opts.headers = opts.headers || {};
+      if (opts.body) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.headers['X-Comments-Request'] = '1';
+      }
+      return fetch(API + path, opts).then(function (r) {
+        return r.json().catch(function () { return {}; })
+          .then(function (body) { return { status: r.status, body: body }; });
+      });
+    },
+
+    exchange: function (token) {
+      return this.call('/auth/exchange', {
+        method: 'POST',
+        body: JSON.stringify({ token: token }),
+      }).then(function (res) { return res.status === 200; })
+        .catch(function () { return false; });
+    },
+
+    me: function () {
+      return this.call('/me').then(function (res) {
+        return res.body.user || null;
+      });
+    },
+
+    // Settle the sign-in state once: a returning token is traded
+    // first, then /me decides — a signed-in visitor never sees a
+    // signed-out surface flash.
+    ensure: function () {
+      if (this._ready) return this._ready;
+      var self = this;
+      var ret = takeAuthToken();
+      var step = ret ? this.exchange(ret) : Promise.resolve(false);
+      this._ready = step.then(function (exchanged) {
+        return self.me().then(function (u) {
+          self._setUser(u);
+          if (exchanged) restoreReturnScroll();
+          return u;
+        }).catch(function () {
+          self._setUser(null);
+          return null;
+        });
+      });
+      return this._ready;
+    },
+
+    refresh: function () {
+      if (this._refreshing) return;
+      this._refreshing = true;
+      var self = this;
+      this.me().then(function (u) { self._setUser(u); })
+        .catch(function () { /* keep the state we already have */ })
+        .then(function () { self._refreshing = false; });
+    },
+
+    signIn: function (provider) {
+      this._stash.forEach(function (fn) {
+        try { fn(); } catch (e) { /* a stash must never block sign-in */ }
+      });
+      saveReturnScroll();
+      var ret = encodeURIComponent(window.location.href);
+      var start = API + '/auth/' + provider;
+      // Touch browsers take the whole tab through the redirect
+      // flow: there the "popup" is a separate tab whose opener
+      // message never reaches this page (Firefox iOS, 2026-12-03).
+      // The redirect return lands back on this page with the
+      // return token in the fragment, which ensure() trades in.
+      var coarse = !!(window.matchMedia &&
+        window.matchMedia('(pointer: coarse)').matches);
+      var small = Math.min(window.screen.width || 9999,
+        window.screen.height || 9999) < 820;
+      if (coarse || small) {
+        window.location.assign(start + '?flow=redirect&return=' + ret);
+        return;
+      }
+      var pop = window.open(start + '?flow=popup&return=' + ret,
+        'jbo-comments-signin', 'width=480,height=640');
+      if (!pop) {
+        // Popups blocked: take the whole tab through the redirect
+        // flow instead — the Worker sends the visitor back here.
+        window.location.assign(start + '?flow=redirect&return=' + ret);
+        return;
+      }
+      // If the popup's message never arrives, its closing still
+      // earns a re-check when this tab comes back to the front.
+      var self = this;
+      var timer = window.setInterval(function () {
+        if (pop.closed) {
+          window.clearInterval(timer);
+          self.refresh();
+        }
+      }, 600);
+    },
+
+    signOut: function () {
+      var self = this;
+      return this.call('/auth/signout', { method: 'POST', body: '{}' })
+        .then(function () { self._setUser(null); })
+        .catch(function () { self.refresh(); });
+    },
+  };
+
+  // A sign-in finished in the popup posts its exchange token back
+  // here; one listener serves every surface on the page.
+  window.addEventListener('message', function (ev) {
+    if (!API) return;
+    var origin = null;
+    try { origin = new URL(API).origin; } catch (e) { return; }
+    if (ev.origin !== origin) return;
+    if (!ev.data || ev.data.type !== 'jbo-comments-auth') return;
+    if (ev.data.exchange) {
+      Auth.exchange(ev.data.exchange)
+        .then(function () { Auth.refresh(); });
+    } else {
+      Auth.refresh();
+    }
+  });
+
   function Widget(root) {
     this.root = root;
-    this.api = root.getAttribute('data-api') || API;
     this.thread = root.getAttribute('data-thread') || '';
-    this.user = null;
     this._refreshing = false;
     this.render();
     var self = this;
-    // Settle the sign-in state before the bar paints: a returning
-    // token is traded first, then /me decides what the bar shows —
-    // a signed-in visitor never sees the signed-out bar flash.
-    var ret = takeAuthToken();
-    if (ret) {
-      this.exchange(ret).then(
-        function () { self.refresh(); },
-        function () { self.refresh(); });
-    } else {
-      this.refresh();
-    }
+    // The compose box follows the shared Auth state: it paints
+    // once that state settles and repaints whenever it changes —
+    // a sign-in or sign-out finished at the header chip settles
+    // here too, and the thread's comments reload with it.
+    Auth.on(function () {
+      self.renderCompose();
+      self.loadComments();
+    });
+    // Whatever is in the box rides through a sign-in started
+    // anywhere on the page, the header chip included.
+    Auth.onBeforeSignIn(function () {
+      var ta = self.compose.querySelector('textarea');
+      if (ta) self.saveDraft(ta);
+    });
+    Auth.ensure();
     new MutationObserver(function () {
       var t = root.getAttribute('data-thread') || '';
       if (t !== self.thread) {
@@ -183,61 +447,32 @@
         if (ta) { ta.value = ''; self.restoreDraft(ta); }
       }
     }).observe(root, { attributes: true, attributeFilter: ['data-thread'] });
-    window.addEventListener('message', function (ev) {
-      if (ev.origin !== new URL(self.api).origin) return;
-      if (!ev.data || ev.data.type !== 'jbo-comments-auth') return;
-      if (ev.data.exchange) {
-        self.exchange(ev.data.exchange)
-          .then(function () { self.refresh(); });
-      } else {
-        self.refresh();
-      }
-    });
     // A sign-in finished somewhere this tab never heard about (a
     // popup whose message was lost, a return in another tab) is
     // picked up when the tab comes back to the front.
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible' && !self.user) {
+      if (document.visibilityState === 'visible' && !Auth.user) {
         self.refresh();
       }
     });
     window.addEventListener('focus', function () {
-      if (!self.user) self.refresh();
+      if (!Auth.user) self.refresh();
     });
   }
 
   Widget.prototype.call = function (path, opts) {
-    opts = opts || {};
-    opts.credentials = 'include';
-    opts.headers = opts.headers || {};
-    if (opts.body) {
-      opts.headers['Content-Type'] = 'application/json';
-      opts.headers['X-Comments-Request'] = '1';
-    }
-    return fetch(this.api + path, opts).then(function (r) {
-      return r.json().catch(function () { return {}; })
-        .then(function (body) { return { status: r.status, body: body }; });
-    });
-  };
-
-  Widget.prototype.exchange = function (token) {
-    return this.call('/auth/exchange', {
-      method: 'POST',
-      body: JSON.stringify({ token: token }),
-    }).then(function (res) { return res.status === 200; })
-      .catch(function () { return false; });
+    return Auth.call(path, opts);
   };
 
   Widget.prototype.refresh = function () {
     if (this._refreshing) return;
     this._refreshing = true;
     var self = this;
-    this.call('/me').then(function (res) {
-      self.user = res.body.user || null;
-    }).catch(function () { /* keep the state we already have */ })
+    Auth.me().then(function (u) { Auth._setUser(u); })
+      .catch(function () { /* keep the state we already have */ })
       .then(function () {
         self._refreshing = false;
-        self.renderBar();
+        self.renderCompose();
         self.loadComments();
       });
   };
@@ -254,18 +489,17 @@
   Widget.prototype.render = function () {
     injectStyle();
     this.root.textContent = '';
-    this.bar = el('div', 'jc-bar');
     this.list = el('ul', 'jc-list');
     this.note = el('p', 'jc-note');
     this.note.hidden = true;
     this.compose = el('div', 'jc-compose');
-    this.root.appendChild(this.bar);
     this.root.appendChild(this.list);
     this.root.appendChild(this.note);
     this.root.appendChild(this.compose);
-    // The bar stays unpainted until the first refresh settles:
-    // /me (after any return-token exchange) is what decides
-    // whether it shows the sign-in buttons or the signed-in bar.
+    // No sign-in bar any more: account state lives in the header
+    // chip alone (Johnny's ruling, 2026-12-03). The compose box
+    // stays unpainted until the shared Auth state settles, so a
+    // signed-in visitor never sees the signed-out box flash.
   };
 
   // --- drafts ------------------------------------------------------
@@ -320,9 +554,9 @@
     var post = el('button', null, 'Post');
     post.type = 'button';
     post.addEventListener('click', function () {
-      if (self.user) { self.post(ta); return; }
+      if (Auth.user) { self.post(ta); return; }
       self.saveDraft(ta);
-      if (signInProvider) self.signIn(signInProvider);
+      if (signInProvider) Auth.signIn(signInProvider);
     });
     row.appendChild(post);
     box.appendChild(ta);
@@ -330,92 +564,20 @@
     return box;
   };
 
-  Widget.prototype.renderBar = function () {
-    var self = this;
-    this.bar.textContent = '';
+  // The compose box is the only sign-in-adjacent surface left in
+  // the card, and it never narrates state: signed in it just
+  // posts; signed out, Post starts the shared sign-in flow (the
+  // draft rides through, per the draft rules above).
+  Widget.prototype.renderCompose = function () {
+    if (Auth.user === undefined) return; // not settled yet
     this.compose.textContent = '';
-    if (this.user) {
-      var who = el('span', 'jc-who');
-      if (this.user.avatar) {
-        var img = document.createElement('img');
-        img.src = this.user.avatar;
-        img.alt = '';
-        who.appendChild(img);
-      }
-      who.appendChild(el('span', null,
-        'Signed in as ' + this.user.name));
-      var out = el('button', null, 'Sign out');
-      out.type = 'button';
-      out.addEventListener('click', function () {
-        self.call('/auth/signout', { method: 'POST', body: '{}' })
-          .then(function () { self.user = null; self.refresh(); });
-      });
-      this.bar.appendChild(who);
-      this.bar.appendChild(out);
+    if (Auth.user) {
       this.compose.appendChild(this.composeBox(null));
     } else {
-      var sign = el('div', 'jc-signin');
-      var providers = PROVIDERS
-        ? PROVIDERS.split(',').map(function (p) { return p.trim(); })
-        : ['google', 'x'];
-      if (providers.indexOf('google') !== -1) {
-        // The official button: Google's G (a fixed asset string,
-        // not visitor text) + the approved wording.
-        var g = el('button', 'jc-google');
-        g.type = 'button';
-        g.innerHTML = GOOGLE_G_SVG;
-        g.appendChild(el('span', null, 'Continue with Google'));
-        g.addEventListener('click', function () { self.signIn('google'); });
-        sign.appendChild(g);
-      }
-      if (providers.indexOf('x') !== -1) {
-        var x = el('button', null, 'Continue with X');
-        x.type = 'button';
-        x.addEventListener('click', function () { self.signIn('x'); });
-        sign.appendChild(x);
-      }
-      this.bar.appendChild(sign);
+      var providers = providerList();
       this.compose.appendChild(
         this.composeBox(providers[0] || 'google'));
     }
-  };
-
-  Widget.prototype.signIn = function (provider) {
-    // Whatever is in the box rides through the round trip.
-    var ta = this.compose.querySelector('textarea');
-    if (ta) this.saveDraft(ta);
-    var ret = encodeURIComponent(window.location.href);
-    var start = this.api + '/auth/' + provider;
-    // Touch browsers take the whole tab through the redirect flow:
-    // there the "popup" is a separate tab whose opener message
-    // never reaches this page (Firefox iOS, 2026-12-03). The
-    // redirect return lands back on this page with the return
-    // token in the fragment, which the constructor trades in.
-    var coarse = !!(window.matchMedia &&
-      window.matchMedia('(pointer: coarse)').matches);
-    var small = Math.min(window.screen.width || 9999,
-      window.screen.height || 9999) < 820;
-    if (coarse || small) {
-      window.location.assign(start + '?flow=redirect&return=' + ret);
-      return;
-    }
-    var pop = window.open(start + '?flow=popup&return=' + ret,
-      'jbo-comments-signin', 'width=480,height=640');
-    if (!pop) {
-      // Popups blocked: take the whole tab through the redirect flow
-      // instead — the Worker sends the visitor back to this page.
-      window.location.assign(start + '?flow=redirect&return=' + ret);
-      return;
-    }
-    // If the popup's message never arrives, its closing still
-    // earns a re-check when this tab comes back to the front.
-    var self = this;
-    var timer = window.setInterval(function () {
-      if (pop.closed) {
-        window.clearInterval(timer);
-        self.refresh();
-      }
-    }, 600);
   };
 
   Widget.prototype.post = function (ta) {
@@ -465,10 +627,191 @@
     });
   };
 
+  // === HEADER ACCOUNT CHIP — markup + behavior (Style D3) =====
+  // The chip's markup is built in this one function and styled
+  // only by the marked CSS block in injectStyle(). buildChip
+  // retargets into the Explore pages pill the page already
+  // carries: it wraps the pill's own toggle and dropdown in the
+  // chip capsule and sets the avatar at the capsule's left, so
+  // the header gains no element and the pill is the chip. The
+  // pages menu stays script.js's own (it wires #nav-toggle /
+  // #nav-menu by id); this code only adds the two-doors
+  // exclusivity — opening either menu closes the other. The
+  // account menu is the visitor's profile hub (Johnny,
+  // 2026-12-03): name with photo, Manage subscriptions, Manage
+  // nutrition targets, a divider, Sign out — nothing else
+  // without his word. Exits are structural only: press the
+  // avatar again, press outside, or Esc — there is no close
+  // button (the deletion principle).
+  var PORTRAIT_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.7" stroke-linecap="round" aria-hidden="true" ' +
+    'focusable="false"><circle cx="12" cy="8.2" r="3.6"/>' +
+    '<path d="M4.9 19.3c1.3-3.1 4-4.7 7.1-4.7s5.8 1.6 7.1 4.7"/></svg>';
+
+  var openChip = null; // the one chip whose menu is open, if any
+
+  function closeChipMenu() {
+    if (!openChip) return;
+    openChip.menu.hidden = true;
+    openChip.btn.setAttribute('aria-expanded', 'false');
+    openChip = null;
+  }
+
+  document.addEventListener('pointerdown', function (ev) {
+    if (openChip && !openChip.slot.contains(ev.target)) {
+      closeChipMenu();
+    }
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' || ev.keyCode === 27) closeChipMenu();
+  });
+
+  function buildChip(menuWrap) {
+    if (menuWrap.__jboChip || !API) return;
+    var toggle = menuWrap.querySelector('#nav-toggle');
+    var dropdown = menuWrap.querySelector('#nav-menu');
+    if (!toggle || !dropdown) return;
+    menuWrap.__jboChip = true;
+    injectStyle();
+    var chip = el('div', 'jbo-chip3');
+    var wrap = el('span', 'jbo-acct-wrap');
+    var btn = el('button', 'jbo-acct-btn jbo-acct-pending');
+    btn.type = 'button';
+    btn.disabled = true;
+    btn.setAttribute('aria-label', 'Account');
+    var menu = el('div', 'jbo-acct-menu');
+    menu.hidden = true;
+    menu.setAttribute('role', 'menu');
+    wrap.appendChild(btn);
+    wrap.appendChild(menu);
+    chip.appendChild(wrap);
+    menuWrap.appendChild(chip);
+    chip.appendChild(toggle);
+    chip.appendChild(dropdown);
+    var chipObj = { slot: chip, btn: btn, menu: menu };
+
+    function closePages() {
+      dropdown.classList.remove('open');
+      toggle.setAttribute('aria-expanded', 'false');
+    }
+    // The toggle's own press opens the pages menu (script.js);
+    // this listener only adds the exclusivity: that press also
+    // closes the account menu. (Pressing the avatar closes the
+    // pages menu in its own handler below, and script.js's
+    // document handler closes it too — the avatar is outside
+    // #nav-menu.)
+    toggle.addEventListener('click', function () {
+      closeChipMenu();
+    });
+
+    function fillMenu(u) {
+      menu.textContent = '';
+      var name = el('div', 'jbo-acct-name');
+      if (u.avatar) {
+        var img = document.createElement('img');
+        img.src = u.avatar;
+        img.alt = '';
+        name.appendChild(img);
+      }
+      name.appendChild(el('span', null, u.name));
+      menu.appendChild(name);
+      // Subscriptions are keyed by email in the alert-preferences
+      // system while this account is Google-keyed, and /me never
+      // exposes the email — so this door lands on the manage
+      // page's normal entry (its email confirm), never on a link
+      // guessed at client-side. The matched-email direct landing
+      // needs a server-side resolver; see header-avatar/REPORT.md.
+      var subs = el('a', 'jbo-acct-door', 'Manage subscriptions');
+      subs.href = 'alert-preferences.html';
+      subs.setAttribute('role', 'menuitem');
+      menu.appendChild(subs);
+      var targets = el('a', 'jbo-acct-door',
+        'Manage nutrition targets');
+      targets.href = 'recipes.html#targets';
+      targets.setAttribute('role', 'menuitem');
+      menu.appendChild(targets);
+      menu.appendChild(el('div', 'jbo-acct-div'));
+      var out = el('button', 'jbo-acct-out', 'Sign out');
+      out.type = 'button';
+      out.setAttribute('role', 'menuitem');
+      out.addEventListener('click', function () {
+        closeChipMenu();
+        Auth.signOut();
+      });
+      menu.appendChild(out);
+    }
+
+    function paint(u) {
+      btn.classList.remove('jbo-acct-pending');
+      btn.textContent = '';
+      menu.hidden = true;
+      if (openChip === chipObj) openChip = null;
+      if (u === undefined) {
+        // The avatar's place inside the chip is reserved from
+        // the moment buildChip runs (the wrap and button are in
+        // the capsule); its face waits for the settled state, so
+        // it never flashes the wrong one.
+        btn.classList.add('jbo-acct-pending');
+        btn.disabled = true;
+        return;
+      }
+      btn.disabled = false;
+      if (!u) {
+        btn.innerHTML = PORTRAIT_SVG; // a fixed asset string
+        btn.setAttribute('aria-label', 'Sign in with Google');
+        btn.removeAttribute('aria-haspopup');
+        btn.removeAttribute('aria-expanded');
+        return;
+      }
+      if (u.avatar) {
+        var img = document.createElement('img');
+        img.src = u.avatar;
+        img.alt = '';
+        btn.appendChild(img);
+      } else {
+        btn.appendChild(el('span', 'jbo-acct-initial',
+          (u.name || '?').charAt(0).toUpperCase()));
+      }
+      btn.setAttribute('aria-label', 'Account — ' + u.name);
+      btn.setAttribute('aria-haspopup', 'menu');
+      btn.setAttribute('aria-expanded', 'false');
+      fillMenu(u);
+    }
+
+    btn.addEventListener('click', function () {
+      if (Auth.user === undefined) return;
+      if (!Auth.user) {
+        var providers = providerList();
+        Auth.signIn(providers[0] || 'google');
+        return;
+      }
+      if (menu.hidden) {
+        closeChipMenu();
+        closePages();
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+        openChip = chipObj;
+      } else {
+        closeChipMenu();
+      }
+    });
+
+    Auth.on(paint);
+    paint(Auth.user);
+    Auth.ensure();
+  }
+
+  function mountChips() {
+    document.querySelectorAll('.site-nav-menu')
+      .forEach(function (menuWrap) { buildChip(menuWrap); });
+  }
+
   function boot() {
     document.querySelectorAll('.jbo-comments').forEach(function (root) {
       if (!root.__jboWidget) root.__jboWidget = new Widget(root);
     });
+    mountChips();
   }
 
   if (document.readyState === 'loading') {
