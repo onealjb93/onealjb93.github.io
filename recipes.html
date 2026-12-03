@@ -2331,6 +2331,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                     <a href="messageboard.html" role="menuitem">Message Board</a>
                 </div>
             </div>
+            <button type="button" class="rcg-badge" id="rcgBadge" data-state="out" aria-haspopup="dialog" aria-expanded="false" aria-label="Set up your profile"><span class="rcg-badge-dot" aria-hidden="true"></span><span class="rcg-badge-label">Set up profile</span></button>
             <div class="theme-switch-wrapper">
                 <label class="switch">
                     <input type="checkbox" id="theme-toggle" aria-label="Toggle light and dark mode" checked>
@@ -27954,5 +27955,427 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
 })();
 
 </script>
+<style>
+/* ===== Recognition layer (2026-12-03, live): header badge + profile sheet
+   + personal tint. Built exactly as the approved mock (2026-12-02)
+   demonstrated it, wired to the page's real profile machinery. Everything
+   is rcg- prefixed; the sheet reuses the page's own bind-sheet register.
+   The tint reads three custom properties the layer script sets on :root:
+   --rcg-wash (nav band gradient), --rcg-bandline (nav bottom border),
+   --rcg-glow (soft tint shadow under the header). Signed out / tint off
+   sets all three to the page's own neutral values, so the page is then
+   byte-for-byte the live page's look. (Mock-only harness and mailbox
+   styles, and the mock's harness foot-room accommodation, are not here:
+   there is no harness on the live page.) */
+
+/* ---- Header badge: the nav toggle's own register (32px pill, card
+   surface, 1px border), so the cluster reads as one family. ---- */
+.rcg-badge { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 20px; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-color); font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; font-size: 0.85rem; font-weight: 600; line-height: 1; cursor: pointer; white-space: nowrap; flex: 0 1 auto; min-width: 0; touch-action: manipulation; }
+.rcg-badge-label { min-width: 0; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcg-badge:active { transform: scale(0.96); }
+.rcg-badge-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rcg-dot, #2e7d4f); flex: none; }
+.rcg-badge[data-state="out"] { color: var(--subtext-color); font-weight: 500; }
+.rcg-badge[data-state="out"] .rcg-badge-dot { display: none; }
+@media (max-width: 380px) { .rcg-badge { padding: 0 10px; font-size: 0.8rem; gap: 6px; } .rcg-badge-label { max-width: 84px; } }
+
+/* ---- Personal tint on the header band (chrome only) ---- */
+.site-nav { background-image: var(--rcg-wash, none); border-bottom-color: var(--rcg-bandline, var(--border-color)); box-shadow: var(--rcg-glow, none); transition: background-image 0.35s ease, border-bottom-color 0.35s ease, box-shadow 0.35s ease; }
+
+/* ---- Profile sheet: bind-sheet body, recognition contents ---- */
+/* The page's .bind-scrim sets display:flex, which overrides the hidden
+   attribute — the layer's scrim must win it back or the sheet never closes. */
+.rcg-scrim[hidden] { display: none !important; }
+.rcg-sheet .rcg-greet { font-size: 1.12rem; }
+.rcg-fact { margin-top: 0.95rem; }
+.rcg-fact-label { display: block; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--subtext-color); margin-bottom: 0.3rem; }
+.rcg-fact-line { font-size: 0.95rem; line-height: 1.5; color: var(--text-color); }
+.rcg-fact-sub { font-size: 0.85rem; line-height: 1.45; color: var(--subtext-color); margin-top: 0.15rem; }
+.rcg-row-btn { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin-top: 1rem; padding: 0.7rem 0.9rem; border-radius: 14px; border: 1px solid var(--border-color); background: transparent; color: var(--text-color); font: inherit; font-size: 0.92rem; font-weight: 600; cursor: pointer; text-align: left; touch-action: manipulation; }
+.rcg-row-btn:hover { border-color: var(--rcg-dot, #2e7d4f); }
+.rcg-row-btn .rcg-row-sub { display: block; font-size: 0.82rem; font-weight: 400; color: var(--subtext-color); margin-top: 0.15rem; }
+.rcg-row-btn .rcg-chev { color: var(--subtext-color); flex: none; }
+
+/* tint swatches + strength segmented control */
+.rcg-swatches { display: flex; gap: 10px; margin-top: 0.45rem; }
+.rcg-swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; flex: none; touch-action: manipulation; position: relative; }
+.rcg-swatch[aria-pressed="true"] { border-color: var(--text-color); box-shadow: inset 0 0 0 2px var(--bg-color); }
+.rcg-swatch-name { font-size: 0.8rem; color: var(--subtext-color); margin-top: 0.4rem; }
+.rcg-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border-color); border-radius: 999px; background: var(--badge-bg); margin-top: 0.5rem; }
+.rcg-seg button { border: 0; background: transparent; color: var(--subtext-color); font: inherit; font-size: 0.8rem; font-weight: 600; line-height: 1.2; padding: 0.32rem 0.75rem; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.rcg-seg button[aria-pressed="true"] { background: var(--card-bg); color: var(--text-color); box-shadow: inset 0 0 0 1px var(--border-color); }
+.rcg-name-input { width: 100%; box-sizing: border-box; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); border-radius: 12px; padding: 0.6rem 0.8rem; font: inherit; font-size: 16px; margin-top: 0.35rem; }
+.rcg-code-line { text-align: center; font-size: 1.1rem; letter-spacing: 0.14em; margin: 8px 0 2px; color: var(--text-color); }
+.rcg-code-line strong { font-weight: 700; }
+.rcg-back { margin-top: 0.2rem; }
+
+</style>
+<script>
+/* ===== Recognition layer (2026-12-03, live) =====
+   The approved mock (2026-12-02) wired to the page's real machinery:
+   - the name is the page's own truth: the active nutrition roster
+     entry's name, else the name kept in the page's profile-UI store;
+   - the targets line reads the roster (read-only, as the mock did);
+   - the saved count is the page's own saved set (__jboSavedCount /
+     the 'jbo-profile' event the profile module emits for this layer);
+   - the tint name lives in the page's profile-UI store, so the page's
+     own version-checked push carries it to linked devices; strength
+     and the recognition name ride in the same store on this device;
+   - linking uses the inbox Worker's real bind endpoints, the same
+     ones the page's own bind sheet calls (/bind-email, /bind-code,
+     /bind-redeem, /bind-revoke), with the page's link guard first;
+   - "bound" (this profile follows you) is the Worker's own word from
+     /device, refreshed whenever the page fires 'jbo-identity'. */
+(function () {
+    'use strict';
+    var API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var UI_LS = 'jbo-profile-ui-v1';
+    var ROSTER_KEY = 'jbo-nutrition-profiles-v1';
+    var SAVED_LS = 'jbo-saved-recipes-v1';
+    var TINTS = {
+        forest: { name: 'Forest', hex: '#2E7D4F' },
+        ocean:  { name: 'Ocean',  hex: '#3E7CB1' },
+        clay:   { name: 'Clay',   hex: '#AE5F38' },
+        plum:   { name: 'Plum',   hex: '#77598F' },
+        wine:   { name: 'Wine',   hex: '#96506B' }
+    };
+    var ACT = {
+        sedentary: 'Sedentary — little or no exercise',
+        light: 'Lightly active — 1–3 days/week',
+        moderate: 'Moderately active — 3–5 days/week',
+        very: 'Very active — 6–7 days/week',
+        extra: 'Extra active — very hard exercise / physical job'
+    };
+
+    function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+    function ui() { return lsGet(UI_LS) || {}; }
+    function setUi(patch) { var u = ui(); Object.keys(patch).forEach(function (k) { u[k] = patch[k]; }); lsSet(UI_LS, u); }
+    function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function rgba(hex, a) {
+        var n = parseInt(hex.slice(1), 16);
+        return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+    }
+    function deviceKey() { try { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ''; } catch (e) { return ''; } }
+    function api(path, body) {
+        var opts = { headers: { 'Content-Type': 'application/json' } };
+        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(body); }
+        return fetch(API + path, opts).then(function (r) {
+            return r.json().then(function (j) { return { status: r.status, data: j }; }).catch(function () { return { status: r.status, data: {} }; });
+        });
+    }
+
+    /* ---------- live state ---------- */
+    var bound = false;
+    function signedOut() { return !!ui().signedOut; }
+    function roster() { return lsGet(ROSTER_KEY); }
+    function activeEntry() {
+        var r = roster();
+        if (r && r.list && r.list.length) return r.list[Math.min(r.active || 0, r.list.length - 1)];
+        return null;
+    }
+    function profileName() {
+        if (signedOut()) return '';
+        var e = activeEntry();
+        if (e && e.name && String(e.name).trim()) return String(e.name).trim();
+        return (ui().name || '');
+    }
+    function savedCount() {
+        try { if (window.__jboSavedCount) return window.__jboSavedCount(); } catch (e) {}
+        try { if (window.__jboProfileState) return window.__jboProfileState.savedCount; } catch (e) {}
+        var s = lsGet(SAVED_LS);
+        return Array.isArray(s) ? s.length : 0;
+    }
+    function hasPresence() {
+        if (signedOut()) return false;
+        var r = roster();
+        if (r && r.list && r.list.length) return true;
+        if (savedCount() > 0) return true;
+        if (ui().name) return true;
+        return false;
+    }
+    function state() {
+        if (signedOut()) return 'out';
+        if (bound && profileName()) return 'in';
+        if (hasPresence() || bound) return 'local';
+        return 'out';
+    }
+    function figures() {
+        var p = activeEntry();
+        if (p && p.age) {
+            var parts = [p.age, p.sex, p.weightLb + ' lb'];
+            if (p.heightFt) parts.push(p.heightFt + ' ft ' + (p.heightIn || 0) + ' in');
+            if (ACT[p.activity]) parts.push(ACT[p.activity]);
+            return parts.join(' · ');
+        }
+        return null;
+    }
+    function refreshBound() {
+        var dk = deviceKey();
+        if (!dk) return;
+        api('/device', { deviceKey: dk }).then(function (res) {
+            if (res.data && res.data.ok) bound = !!res.data.bound;
+            renderBadge();
+            if (scrim && !scrim.hidden) renderMain();
+        }).catch(function () {});
+    }
+
+    /* ---------- tint ---------- */
+    function tintName() { return ui().tint || 'forest'; }
+    function strength() { return ui().strength || 'whisper'; }
+    function applyTint() {
+        var root = document.documentElement.style;
+        var badge = document.getElementById('rcgBadge');
+        var st = state();
+        if (badge) badge.setAttribute('data-state', st);
+        if (st === 'out' || strength() === 'off') {
+            root.setProperty('--rcg-wash', 'none');
+            root.setProperty('--rcg-bandline', 'var(--border-color)');
+            root.setProperty('--rcg-glow', 'none');
+            root.setProperty('--rcg-dot', '#2E7D4F');
+            return;
+        }
+        var hex = (TINTS[tintName()] || TINTS.forest).hex;
+        var s = strength() === 'stronger' ? { wash: 0.20, band: 0.50, glow: 0.50 } : { wash: 0.10, band: 0.30, glow: 0.30 };
+        root.setProperty('--rcg-wash', 'linear-gradient(180deg, ' + rgba(hex, s.wash) + ' 0%, ' + rgba(hex, 0) + ' 100%)');
+        root.setProperty('--rcg-bandline', rgba(hex, s.band));
+        root.setProperty('--rcg-glow', '0 16px 32px -14px ' + rgba(hex, s.glow));
+        root.setProperty('--rcg-dot', hex);
+    }
+
+    /* ---------- badge ---------- */
+    var badge = document.getElementById('rcgBadge');
+    function renderBadge() {
+        if (!badge) return;
+        var label = badge.querySelector('.rcg-badge-label');
+        var st = state();
+        if (st === 'in') label.textContent = profileName() || 'Profile';
+        else if (st === 'local') label.textContent = 'Profile';
+        else label.textContent = 'Set up profile';
+        badge.setAttribute('aria-label', st === 'out' ? 'Set up your profile' : 'Your profile — ' + label.textContent);
+        applyTint();
+    }
+
+    /* ---------- sheet ---------- */
+    var scrim = null, minted = null, savedOverflow = '';
+    function tintBlockHTML() {
+        var sw = Object.keys(TINTS).map(function (k) {
+            return '<button type="button" class="rcg-swatch" data-rcg-tint="' + k + '" style="background:' + TINTS[k].hex + '" aria-pressed="' + (tintName() === k) + '" aria-label="' + TINTS[k].name + ' tint"></button>';
+        }).join('');
+        return '<div class="rcg-fact"><span class="rcg-fact-label">Your tint</span>'
+            + '<div class="rcg-swatches">' + sw + '</div>'
+            + '<div class="rcg-swatch-name" data-rcg-tint-name>' + (TINTS[tintName()] || TINTS.forest).name + ' — a whisper of it settles on the header while you are signed in.</div>'
+            + '<div class="rcg-seg" role="group" aria-label="Tint strength">'
+            + ['off', 'whisper', 'stronger'].map(function (v) {
+                return '<button type="button" data-rcg-strength="' + v + '" aria-pressed="' + (strength() === v) + '">' + (v === 'off' ? 'Off' : (v === 'whisper' ? 'Whisper' : 'Stronger')) + '</button>';
+            }).join('') + '</div></div>';
+    }
+    function buildSheet() {
+        if (scrim) return scrim;
+        scrim = document.createElement('div');
+        scrim.className = 'glass-scrim bind-scrim rcg-scrim';
+        scrim.hidden = true;
+        scrim.innerHTML = '<div class="bind-sheet glass-bubble rcg-sheet" role="dialog" aria-modal="true" aria-label="Your profile">'
+
+            /* main view */
+            + '<div data-rcg-view="main">'
+            + '<div class="bind-sheet-head"><span class="rcg-greet" data-rcg-greet></span></div>'
+            + '<p class="bind-sheet-line" data-rcg-line></p>'
+            + '<div class="rcg-fact"><span class="rcg-fact-label">Nutrition targets</span><div class="rcg-fact-line" data-rcg-targets></div></div>'
+            + '<div class="rcg-fact"><span class="rcg-fact-label">Saved recipes</span><div class="rcg-fact-line" data-rcg-saved></div></div>'
+            + '<div data-rcg-tintslot></div>'
+            + '<button type="button" class="rcg-row-btn" data-rcg-goto="link"><span>Link another device<span class="rcg-row-sub">Your profile, on your phone, your tablet, your computer — the same everywhere.</span></span><span class="rcg-chev" aria-hidden="true">›</span></button>'
+            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" data-rcg-signout>Sign out</button><button type="button" class="bind-main" data-rcg-done>Done</button></div>'
+            + '</div>'
+
+            /* setup view */
+            + '<div data-rcg-view="setup" hidden>'
+            + '<div class="bind-sheet-head"><span class="rcg-greet">Set up your profile</span></div>'
+            + '<p class="bind-sheet-line">Your name, your nutrition targets, the recipes you save — one profile that follows you to every device. No password.</p>'
+            + '<div class="rcg-fact"><span class="rcg-fact-label">Your name</span><input type="text" class="rcg-name-input" data-rcg-nameinput placeholder="Your name" autocomplete="name"></div>'
+            + '<div data-rcg-tintslot></div>'
+            + '<p class="bind-note" data-rcg-setupnote role="status"></p>'
+            + '<button type="button" class="rcg-row-btn" data-rcg-goto="link"><span>Already have a profile?<span class="rcg-row-sub">Link this device to it instead.</span></span><span class="rcg-chev" aria-hidden="true">›</span></button>'
+            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" data-rcg-done>Not now</button><button type="button" class="bind-main" data-rcg-create>Create profile</button></div>'
+            + '</div>'
+
+            /* link view */
+            + '<div data-rcg-view="link" hidden>'
+            + '<div class="bind-sheet-head"><span class="rcg-greet">Link another device</span></div>'
+            + '<p class="bind-sheet-line">Link a device and your profile is there too — same name, same targets, same saved recipes. No account, no password.</p>'
+            + '<div class="bind-block"><label class="bind-label" for="rcgBindEmail">Email me a link</label>'
+            + '<div class="bind-email-row"><input type="email" id="rcgBindEmail" placeholder="you@example.com" autocomplete="email"><button type="button" class="bind-main" data-rcg-send>Send the link</button></div>'
+            + '<p class="bind-note" data-rcg-emailnote role="status"></p></div>'
+            + '<div class="bind-block"><span class="bind-label">Or scan with the other device</span>'
+            + '<div class="bind-qr" data-rcg-qr></div>'
+            + '<p class="rcg-code-line">Code: <strong data-rcg-code></strong></p>'
+            + '<p class="bind-note">Point the other device\u2019s camera at the code — or type the code there, under \u201CHave a code?\u201D The code works once, for about 15 minutes.</p></div>'
+            + '<div class="bind-block"><label class="bind-label" for="rcgBindCodeIn">Have a code?</label>'
+            + '<div class="bind-email-row"><input type="text" id="rcgBindCodeIn" placeholder="Type the code" autocomplete="off"><button type="button" class="bind-main" data-rcg-redeem>Link</button></div>'
+            + '<p class="bind-note" data-rcg-codenote role="status"></p></div>'
+            + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost" data-rcg-back>Back</button><button type="button" class="bind-main" data-rcg-done>Done</button></div>'
+            + '</div>'
+
+            + '</div>';
+        document.body.appendChild(scrim);
+        scrim.addEventListener('click', function (e) { if (e.target === scrim) closeSheet(); });
+        scrim.addEventListener('click', function (e) {
+            var t = e.target.closest('[data-rcg-tint]');
+            if (t) { setUi({ tint: t.getAttribute('data-rcg-tint') }); syncTintControls(); applyTint(); return; }
+            var s = e.target.closest('[data-rcg-strength]');
+            if (s) { setUi({ strength: s.getAttribute('data-rcg-strength') }); syncTintControls(); applyTint(); return; }
+            var g = e.target.closest('[data-rcg-goto]');
+            if (g) { showView(g.getAttribute('data-rcg-goto')); return; }
+            if (e.target.closest('[data-rcg-done]')) { closeSheet(); return; }
+            if (e.target.closest('[data-rcg-back]')) { showView(state() === 'out' ? 'setup' : 'main'); return; }
+            if (e.target.closest('[data-rcg-signout]')) { setUi({ signedOut: true }); closeSheet(); renderBadge(); return; }
+            if (e.target.closest('[data-rcg-create]')) {
+                var inp = scrim.querySelector('[data-rcg-nameinput]');
+                var nm = inp ? inp.value.trim() : '';
+                if (!nm) { scrim.querySelector('[data-rcg-setupnote]').textContent = 'Give your profile a name first — it is how the site says hello.'; if (inp) inp.focus(); return; }
+                setUi({ name: nm, signedOut: false }); renderBadge(); showView('main'); return;
+            }
+            if (e.target.closest('[data-rcg-send]')) { sendEmail(); return; }
+            if (e.target.closest('[data-rcg-redeem]')) { redeemCode(); return; }
+        });
+        return scrim;
+    }
+    function syncTintControls() {
+        if (!scrim) return;
+        scrim.querySelectorAll('[data-rcg-tint]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-rcg-tint') === tintName())); });
+        scrim.querySelectorAll('[data-rcg-tint-name]').forEach(function (el) { el.textContent = (TINTS[tintName()] || TINTS.forest).name + ' — a whisper of it settles on the header while you are signed in.'; });
+        scrim.querySelectorAll('[data-rcg-strength]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-rcg-strength') === strength())); });
+    }
+    function fillTintSlots() {
+        scrim.querySelectorAll('[data-rcg-tintslot]').forEach(function (slot) { slot.innerHTML = tintBlockHTML(); });
+        syncTintControls();
+    }
+    function renderMain() {
+        var st = state();
+        var fig = figures();
+        var nm = profileName();
+        scrim.querySelector('[data-rcg-greet]').textContent = st === 'in' ? ('Hi ' + (nm || 'there')) : 'Your profile';
+        scrim.querySelector('[data-rcg-line]').textContent = bound
+            ? 'Signed in — this profile follows you to every device.'
+            : 'This profile lives on this device only. Link it and it follows you everywhere.';
+        scrim.querySelector('[data-rcg-targets]').textContent = fig
+            ? ((st === 'in' && nm) ? (nm + ' · ' + fig) : fig)
+            : 'No targets set yet — set them under Nutrition, on this page.';
+        var n = savedCount();
+        scrim.querySelector('[data-rcg-saved]').textContent = n === 1 ? '1 recipe saved' : (n + ' recipes saved');
+        var so = scrim.querySelector('[data-rcg-signout]');
+        if (so) so.hidden = st !== 'in';
+    }
+    function showView(v) {
+        buildSheet();
+        scrim.querySelectorAll('[data-rcg-view]').forEach(function (el) { el.hidden = el.getAttribute('data-rcg-view') !== v; });
+        if (v === 'main') renderMain();
+        if (v === 'link') fillLink();
+    }
+    function fillLink() {
+        minted = null;
+        var codeEl = scrim.querySelector('[data-rcg-code]');
+        if (codeEl) codeEl.textContent = '';
+        var box = scrim.querySelector('[data-rcg-qr]');
+        if (box) box.innerHTML = '';
+        var dk = deviceKey();
+        if (!dk) return;
+        api('/bind-code', { deviceKey: dk }).then(function (res) {
+            if (!(res.data && res.data.ok && res.data.code) || !scrim || scrim.hidden) return;
+            minted = { code: res.data.code, shortCode: res.data.shortCode || '' };
+            if (codeEl) codeEl.textContent = minted.shortCode;
+            if (box) {
+                try {
+                    var qr = qrcode(0, 'M');
+                    qr.addData('https://johnny-oneal.com/recipes.html#bind=' + minted.code);
+                    qr.make();
+                    box.innerHTML = '<img alt="A code to scan with your other device" src="' + qr.createDataURL(6, 12) + '">';
+                } catch (e) {
+                    box.innerHTML = '<p class="bind-note">Code: ' + esc(minted.shortCode) + '</p>';
+                }
+            }
+        }).catch(function () {});
+    }
+    function sendEmail() {
+        var input = scrim.querySelector('#rcgBindEmail');
+        var note = scrim.querySelector('[data-rcg-emailnote]');
+        var email = input ? input.value.trim() : '';
+        if (!email) { note.textContent = 'Type your email first.'; return; }
+        note.textContent = 'Sending…';
+        api('/bind-email', { deviceKey: deviceKey(), email: email }).then(function (res) {
+            if (res.data && res.data.ok) note.textContent = 'Link sent — open the email on the other device and tap the button there.';
+            else note.textContent = (res.data && res.data.error) || 'The email could not be sent — the code below works instead.';
+        }).catch(function () { note.textContent = 'The email could not be sent — the code below works instead.'; });
+    }
+    function redeemCode() {
+        var input = scrim.querySelector('#rcgBindCodeIn');
+        var note = scrim.querySelector('[data-rcg-codenote]');
+        var raw = input ? input.value : '';
+        var code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (!code) { note.textContent = 'Type the code from the other device.'; return; }
+        if (minted) {
+            var norm = function (v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+            if ((norm(minted.shortCode) && code === norm(minted.shortCode)) || (norm(minted.code) && code === norm(minted.code))) {
+                note.textContent = 'That is this device\u2019s code — enter it on the other device.'; return;
+            }
+        }
+        note.textContent = 'Linking…';
+        var proceed = function () {
+            api('/bind-redeem', { deviceKey: deviceKey(), code: raw }).then(function (res) {
+                if (res.data && res.data.ok) {
+                    note.textContent = 'Linked — your profile is here.';
+                    setUi({ signedOut: false });
+                    if (window.__jboIdentitySync) window.__jboIdentitySync();
+                    if (window.__jboProfileOnLinked) window.__jboProfileOnLinked();
+                    refreshBound();
+                    setTimeout(closeSheet, 1000);
+                } else {
+                    note.textContent = (res.data && res.data.error) || 'That code did not work — ask the other device for a fresh one.';
+                }
+            }).catch(function () { note.textContent = 'That code did not work — ask the other device for a fresh one.'; });
+        };
+        if (window.__jboProfileGuardLink) window.__jboProfileGuardLink(proceed); else proceed();
+    }
+    function openSheet() {
+        buildSheet();
+        fillTintSlots();
+        showView(state() === 'out' ? 'setup' : 'main');
+        savedOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        scrim.hidden = false;
+        if (badge) badge.setAttribute('aria-expanded', 'true');
+        refreshBound();
+    }
+    function closeSheet() {
+        if (scrim) {
+            scrim.hidden = true;
+            document.body.style.overflow = savedOverflow;
+            if (minted) { api('/bind-revoke', { deviceKey: deviceKey() }).catch(function () {}); minted = null; }
+        }
+        if (badge) { badge.setAttribute('aria-expanded', 'false'); badge.focus(); }
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && scrim && !scrim.hidden) closeSheet();
+    });
+    if (badge) badge.addEventListener('click', openSheet);
+
+    /* ---------- live seams: the profile module's event, identity changes,
+       and cross-tab store changes all re-render the badge ---------- */
+    document.addEventListener('jbo-profile', function () {
+        renderBadge();
+        if (scrim && !scrim.hidden) renderMain();
+    });
+    document.addEventListener('jbo-identity', function () { refreshBound(); });
+    window.addEventListener('storage', function (e) {
+        if (e.key === ROSTER_KEY || e.key === UI_LS) renderBadge();
+    });
+
+    renderBadge();
+    (function bootBound(tries) {
+        if (deviceKey()) { refreshBound(); return; }
+        if (tries < 25) setTimeout(function () { bootBound(tries + 1); }, 200);
+    })(0);
+})();
+</script>
+
 </body>
 </html>
