@@ -22617,14 +22617,91 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         tAnchor = fromEl || document.getElementById('targetsBasis');
         tBubble.hidden = false;
         placeTargets();
+        targetsArm();
+        targetsFitSoon();
         try { tBubble.focus({ preventScroll: true }); } catch (e) { tBubble.focus(); }
     }
     function closeTargets() {
         if (!tBubble || tBubble.hidden) return;
         tBubble.hidden = true;
+        tBubble.style.maxHeight = '';
         var back = tAnchor;
         tAnchor = null;
         focusBack(back);
+    }
+    /* ---------- the keyboard fit (2026-12-03 recording fix) ----------
+       The editor was placed once, against the full window, and
+       nothing answered the on-screen keyboard: on phones the
+       keyboard overlays the lower part of the layout viewport (the
+       visual viewport shrinks and pans; innerHeight does not move),
+       so the sheet's lower half — the Activity field, the Use my
+       targets button — sat under the keyboard, the browser panned
+       the page chasing focus and the sheet appeared to jump, and no
+       code ever scrolled a focused field into view inside the
+       sheet's own body. While the editor is open it now follows the
+       VISUAL viewport: its height is capped to the visible window
+       (never past the settled 720px cap), its box is clamped inside
+       the visible window on every visual-viewport resize/scroll —
+       so a browser pan is answered by re-seating the sheet in the
+       same turn instead of leaving it behind — and a focused field
+       is scrolled into view inside the sheet's body. On a desktop
+       (visual viewport == layout viewport) every value computes to
+       the settled placement, untouched. */
+    var tFitArmed = false, tFitRaf = 0, tFitTimer = 0;
+    function targetsArm() {
+        if (tFitArmed) return;
+        tFitArmed = true;
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', targetsFitSoon);
+            window.visualViewport.addEventListener('scroll', targetsFitSoon);
+        }
+        window.addEventListener('resize', targetsFitSoon);
+        if (tBubble) tBubble.addEventListener('focusin', function () {
+            targetsFitSoon();
+            /* the keyboard takes a few hundred ms to finish opening;
+               seat the field once more when it has settled */
+            if (tFitTimer) clearTimeout(tFitTimer);
+            tFitTimer = setTimeout(targetsFitSoon, 350);
+        });
+    }
+    function targetsFitSoon() {
+        if (tFitRaf) return;
+        tFitRaf = requestAnimationFrame(function () { tFitRaf = 0; targetsFit(); });
+    }
+    function targetsFit() {
+        if (!tBubble || tBubble.hidden) return;
+        var vv = window.visualViewport;
+        if (vv) {
+            var cap = Math.min(720, Math.max(200, vv.height - 32));
+            var want = cap + 'px';
+            if (tBubble.style.maxHeight !== want) tBubble.style.maxHeight = want;
+            placeTargets();
+            /* clamp the box inside the visible window (document
+               coordinates: the visual viewport's top edge sits at
+               scrollY + offsetTop in the document) */
+            var docTop = (window.scrollY || 0) + (vv.offsetTop || 0);
+            var top = parseFloat(tBubble.style.top) || 0;
+            var h = tBubble.offsetHeight;
+            var minTop = docTop + 16;
+            var maxTop = Math.max(minTop, docTop + vv.height - 16 - h);
+            var clamped = Math.min(Math.max(top, minTop), maxTop);
+            if (Math.abs(clamped - top) > 0.5) tBubble.style.top = clamped + 'px';
+        }
+        targetsFieldInView();
+    }
+    function targetsFieldInView() {
+        if (!tBubble || tBubble.hidden) return;
+        var a = document.activeElement;
+        if (!a || !tBubble.contains(a)) return;
+        if (!/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName || '')) return;
+        var body = tBubble.querySelector('.sc-bubble-body');
+        if (!body) return;
+        var br = body.getBoundingClientRect();
+        var fr = a.getBoundingClientRect();
+        var pad = 12, d = 0;
+        if (fr.bottom > br.bottom - pad) d = fr.bottom - (br.bottom - pad);
+        else if (fr.top < br.top + pad) d = fr.top - (br.top + pad);
+        if (d) body.scrollTop += d;
     }
     function toggleTargets(fromEl) {
         if (tBubble && !tBubble.hidden) closeTargets();
@@ -27058,24 +27135,37 @@ body.light-mode .cm-lens-row, body.light-mode .cm-lens-val, body.light-mode .cm-
 #scBubble .cm-lens-row .frame-toggle { flex: 1 1 auto; display: flex; }
 #scBubble .cm-lens-row .frame-toggle button { flex: 1 1 0; }
 
-/* the pin: the band sticks at the top of the sheet; while it is
-   stuck it wears the bubble's glass as a strip, so the body scrolls
-   beneath it and is never covered by it */
+/* the pin: the band sticks at the top of the sheet; the body
+   scrolls beneath it, and the band's own solid backing (below)
+   is what the scrolling body passes under — never the glass */
 #scBubble .sc-controls { position: sticky; top: 0; z-index: 6; }
 #scBubble .cm-lens-row { position: sticky; top: var(--cm-pin-top, 0px); z-index: 6; }
-#scBubble.cm-pin-on .sc-controls,
-#scBubble.cm-pin-on .cm-lens-row {
-    /* pinned strips are solid-backed: a backdrop blur over scrolling
-       content repaints every frame on WebKit and ghosts the text;
-       at 0.97 alpha the blur showed ~nothing of what sat behind */
+#scBubble .sc-controls,
+#scBubble .cm-lens-row {
+    /* the strips are solid-backed AT ALL TIMES (2026-12-03 recording
+       fix): the backing used to ride the cm-pin-on class, so it was a
+       property of a JS state — any frame the pin loop lagged behind
+       the compositor's sticky movement, the stuck rows painted
+       transparent and the card showed through them (the ghost family
+       inside the scorecard's own scroll). Backing is now a property
+       of the rows themselves, in the same colors the pin state
+       already used; a backdrop blur over scrolling content repaints
+       every frame on WebKit and ghosts the text, so none is worn. */
     background: rgb(22, 30, 41);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 }
-#scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px rgba(0, 0, 0, 0.6); }
-body.light-mode #scBubble.cm-pin-on .sc-controls,
-body.light-mode #scBubble.cm-pin-on .cm-lens-row { background: rgb(247, 242, 229); }
-body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 12px 16px -14px rgba(101, 78, 25, 0.45); }
+/* while pinned, the same solid color extends past the band's own
+   edges: 8px above the controls (the body's top padding zone, in
+   engines whose sticky aligns to the content box) and 2px above
+   the lens row (the seam between the rows) — no sliver of scrolling
+   content can show at the band's borders at any scroll position */
+#scBubble.cm-pin-on .sc-controls { box-shadow: 0 -8px 0 0 rgb(22, 30, 41); }
+#scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 -2px 0 0 rgb(22, 30, 41), 0 12px 16px -14px rgba(0, 0, 0, 0.6); }
+body.light-mode #scBubble .sc-controls,
+body.light-mode #scBubble .cm-lens-row { background: rgb(247, 242, 229); }
+body.light-mode #scBubble.cm-pin-on .sc-controls { box-shadow: 0 -8px 0 0 rgb(247, 242, 229); }
+body.light-mode #scBubble.cm-pin-on .cm-lens-row { box-shadow: 0 -2px 0 0 rgb(247, 242, 229), 0 12px 16px -14px rgba(101, 78, 25, 0.45); }
 
 /* the compact form, reached continuously: two slim rows. The
    targets line is not in the band at all (Johnny's decision,
