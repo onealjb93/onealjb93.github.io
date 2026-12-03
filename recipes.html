@@ -2296,8 +2296,13 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
                 <select id="recipe-sort" aria-label="Sort recipes">
                     <option value="archive">Sort</option>
                     <option value="name">Name A–Z</option>
+                    <option value="name-desc">Name Z–A</option>
                     <option value="newest">Newest first</option>
-                    <option value="nutrition">Nutrition score</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="nutrition">Nutrition score, highest first</option>
+                    <option value="nutrition-asc">Nutrition score, lowest first</option>
+                    <option value="readyin">Ready in, shortest first</option>
+                    <option value="readyin-desc">Ready in, longest first</option>
                 </select>
             </div>
             <div class="recipe-empty" id="recipe-empty" hidden>No recipes in this category yet.</div>
@@ -9164,6 +9169,52 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
             var grade = num ? parseFloat(num.textContent) : NaN;
             return isFinite(grade) ? grade : null;
         }
+        /* Ready in (MOCK round 2; rule completed by Johnny's ruling
+           2026-12-02 19:02): the total is the LONGEST time the card
+           itself states -- the printed Prep + Cook summed, or the
+           printed Total time when the card carries one, whichever is
+           longer. One duration segment -> its UPPER bound in minutes
+           (a range promises ready-by), hours x60, 'Approximately N'
+           counts as N. A combined 'Prep/Cook: N' is the card printing
+           one figure for both, so it is the constructed total. No
+           constructed sum and no printed Total time -> null: no honest
+           total, sorts last in both directions. Release / chill /
+           oven-finish segments are not the printed Prep or Cook and
+           never count toward the sum. */
+        function recipeMinutes(text) {
+            var FR = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+            function val(tok) {
+                var m = tok.match(/^(\d+)([½¼¾⅓⅔])$/);
+                if (m) return parseInt(m[1], 10) + FR[m[2]];
+                if (Object.prototype.hasOwnProperty.call(FR, tok)) return FR[tok];
+                var n = parseFloat(tok);
+                return isNaN(n) ? null : n;
+            }
+            var s = text.replace(/[–—]/g, '-').toLowerCase();
+            var m = s.match(/^\s*(?:approximately\s+|about\s+)?(\d+(?:\.\d+)?|[½¼¾⅓⅔]|\d+[½¼¾⅓⅔])\s*(?:-\s*(\d+(?:\.\d+)?|[½¼¾⅓⅔]|\d+[½¼¾⅓⅔]))?\s*(hours?|hrs?|minutes?|mins?)\b/);
+            if (!m) return null;
+            var hi = val(m[2] || m[1]);
+            if (hi === null) return null;
+            return m[3].charAt(0) === 'h' ? hi * 60 : hi;
+        }
+        function recipeTotalTime(wrapper) {
+            var meta = wrapper.querySelector('.recipe-meta');
+            if (!meta) return null;
+            var parts = meta.textContent.replace(/\s+/g, ' ').split('·');
+            var prep = null, cook = null, combined = null, printed = null, m;
+            for (var i = 0; i < parts.length; i++) {
+                var p = parts[i].replace(/^\s+|\s+$/g, '');
+                if ((m = p.match(/^Total time:\s*(.+)$/i))) printed = recipeMinutes(m[1]);
+                else if ((m = p.match(/^Prep\/Cook:\s*(.+)$/i))) combined = recipeMinutes(m[1]);
+                else if ((m = p.match(/^Prep:\s*(.+)$/i))) prep = recipeMinutes(m[1]);
+                else if ((m = p.match(/^Cook:\s*(.+)$/i))) cook = recipeMinutes(m[1]);
+            }
+            var constructed = combined !== null ? combined
+                : (prep !== null && cook !== null ? prep + cook : null);
+            if (constructed === null) return printed;
+            if (printed === null) return constructed;
+            return Math.max(constructed, printed);
+        }
         function applyRecipeSort(value) {
             var grid = document.getElementById('recipe-grid') || document.getElementById('recipeCard');
             var ordered = recipeArchiveOrder.slice();
@@ -9181,6 +9232,44 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked:not(.expanded) .recipe-to
                     if (ga === null) return 1;
                     if (gb === null) return -1;
                     return gb - ga;
+                });
+            } else if (value === 'name-desc') {
+                /* Descending comparator on the stable sort -- never
+                   sort-then-reverse -- so equal names keep their
+                   archive relative order, same as A-Z. */
+                ordered.sort(function (a, b) {
+                    var na = recipeName(a), nb = recipeName(b);
+                    return na < nb ? 1 : (na > nb ? -1 : 0);
+                });
+            } else if (value === 'oldest') {
+                /* 'newest' is the archive order reversed; oldest is
+                   the archive order itself -- nothing to do. */
+            } else if (value === 'nutrition-asc') {
+                /* Ungraded cards stay last, as in highest-first. */
+                ordered.sort(function (a, b) {
+                    var ga = recipeGrade(a), gb = recipeGrade(b);
+                    if (ga === null && gb === null) return 0;
+                    if (ga === null) return 1;
+                    if (gb === null) return -1;
+                    return ga - gb;
+                });
+            } else if (value === 'readyin') {
+                /* No honest total sorts last, stable, in BOTH
+                   directions -- never promoted by the flip. */
+                ordered.sort(function (a, b) {
+                    var ta = recipeTotalTime(a), tb = recipeTotalTime(b);
+                    if (ta === null && tb === null) return 0;
+                    if (ta === null) return 1;
+                    if (tb === null) return -1;
+                    return ta - tb;
+                });
+            } else if (value === 'readyin-desc') {
+                ordered.sort(function (a, b) {
+                    var ta = recipeTotalTime(a), tb = recipeTotalTime(b);
+                    if (ta === null && tb === null) return 0;
+                    if (ta === null) return 1;
+                    if (tb === null) return -1;
+                    return tb - ta;
                 });
             }
             ordered.forEach(function (w) { grid.appendChild(w); });
@@ -21903,6 +21992,28 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
     .deck-sort-menu .deck-check { color: #4ae88a; visibility: hidden; }
     body.light-mode .deck-sort-menu .deck-check { color: #2e7d4f; }
     .deck-sort-menu button[aria-checked="true"] .deck-check { visibility: visible; }
+    /* Two-way sort rows (MOCK, Johnny 2026-12-02): label left, two
+       direction buttons right; each button draws its order as a
+       miniature stack with a down arrow. */
+    .deck-sort-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 5px 4px 5px 10px; }
+    .deck-sort-row + .deck-sort-row { border-top: 1px solid var(--border-color); }
+    .deck-sort-row-label { font-size: 0.9rem; white-space: nowrap; }
+    .deck-sort-dirs { display: inline-flex; gap: 6px; }
+    .deck-sort-menu .deck-dir-btn { display: inline-flex; width: auto; align-items: center; justify-content: center; padding: 5px 10px; border: 1px solid var(--border-color); border-radius: 10px; background: none; color: var(--text-color); cursor: pointer; }
+    .deck-sort-menu .deck-dir-btn:hover { background: var(--hover-bg); border-color: var(--link-color); }
+    .deck-glyph { display: inline-flex; align-items: center; gap: 4px; }
+    .deck-glyph-stack { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; font-size: 0.62rem; font-weight: 700; }
+    .deck-glyph-words { font-size: 0.5rem; letter-spacing: 0.05em; }
+    .deck-glyph-arrow { font-size: 0.8rem; line-height: 1; color: var(--subtext-color); }
+    .deck-sort-menu .deck-dir-btn[aria-checked="true"] { background: #4ae88a; border-color: transparent; color: #0b1512; }
+    body.light-mode .deck-sort-menu .deck-dir-btn[aria-checked="true"] { background: #2e7d4f; color: #ffffff; }
+    .deck-sort-menu .deck-dir-btn[aria-checked="true"] .deck-glyph-arrow { color: inherit; }
+    /* Round 2 (Johnny 2026-12-02): glyph faces + Original order row. */
+    .deck-face-glyph { display: inline-flex; align-items: center; margin-left: -2px; }
+    .deck-face-glyph[hidden] { display: none; }
+    .deck-face-glyph .deck-glyph-stack { font-size: 0.5rem; }
+    .deck-sort-pill.sorted .deck-caret { display: none; }
+    .deck-orig-btn { margin-bottom: 4px; padding-bottom: 0.65rem; border-bottom: 1px solid var(--border-color); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
     /* Filter bubble: the deck body (collection + categories + Standout + Leave out + Clear all) */
     #filterPopPills, #filterPopSortRow { display: none; }
     .deck-bubble-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0.35rem 1rem 1rem; display: flex; flex-direction: column; gap: 14px; }
@@ -22132,31 +22243,129 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         menu.hidden = true;
         menu.setAttribute('role', 'menu');
         menu.setAttribute('aria-label', 'Sort recipes');
-        Array.prototype.forEach.call(sortSel.options, function (o) {
-            var b = document.createElement('button');
-            b.type = 'button';
-            b.setAttribute('role', 'menuitemradio');
-            b.setAttribute('data-value', o.value);
-            var name = document.createElement('span');
-            name.textContent = o.textContent;
-            var check = document.createElement('span');
-            check.className = 'deck-check';
-            check.setAttribute('aria-hidden', 'true');
-            check.textContent = '\u2713';
-            b.appendChild(name);
-            b.appendChild(check);
-            b.addEventListener('click', function () {
-                sortSel.value = o.value;
-                sortSel.dispatchEvent(new Event('change'));
-                closeMenu();
-                sortBtn.focus();
+        /* Two-way sort menu (MOCK, Johnny 2026-12-02; round 2 same
+           day): a quiet 'Original order' row on top -- the archive
+           value, the exact state the page loads in -- then four rows, a
+           label and two direction buttons each. Each button DRAWS its
+           order as a miniature stack with a down arrow (the Excel/Sheets
+           convention): Name as A over Z, Age as NEW over OLD, Nutrition
+           score in the page's own numbers, 0.9 over 0.1, Ready in as
+           10m over 2h. The stack is decoration; the button's accessible
+           name is the full sort name. */
+        function sortStack(top, bot, word) {
+            var stack = document.createElement('span');
+            stack.className = 'deck-glyph-stack' + (word ? ' deck-glyph-words' : '');
+            var t = document.createElement('span');
+            t.textContent = top;
+            var b = document.createElement('span');
+            b.textContent = bot;
+            stack.appendChild(t);
+            stack.appendChild(b);
+            return stack;
+        }
+        function sortGlyph(top, bot, word) {
+            var g = document.createElement('span');
+            g.className = 'deck-glyph';
+            g.setAttribute('aria-hidden', 'true');
+            g.appendChild(sortStack(top, bot, word));
+            var arrow = document.createElement('span');
+            arrow.className = 'deck-glyph-arrow';
+            arrow.textContent = '\u2193';
+            g.appendChild(arrow);
+            return g;
+        }
+        var SORT_ROWS = [
+            { label: 'Name', dirs: [['name', 'A', 'Z', false], ['name-desc', 'Z', 'A', false]] },
+            { label: 'Age', dirs: [['newest', 'NEW', 'OLD', true], ['oldest', 'OLD', 'NEW', true]] },
+            { label: 'Nutrition score', dirs: [['nutrition', '0.9', '0.1', false], ['nutrition-asc', '0.1', '0.9', false]] },
+            { label: 'Ready in', dirs: [['readyin', '10m', '2h', false], ['readyin-desc', '2h', '10m', false]] }
+        ];
+        var origBtn = document.createElement('button');
+        origBtn.type = 'button';
+        origBtn.className = 'deck-orig-btn';
+        origBtn.setAttribute('role', 'menuitemradio');
+        origBtn.setAttribute('data-value', 'archive');
+        var origName = document.createElement('span');
+        origName.textContent = 'Original order';
+        var origCheck = document.createElement('span');
+        origCheck.className = 'deck-check';
+        origCheck.setAttribute('aria-hidden', 'true');
+        origCheck.textContent = '\u2713';
+        origBtn.appendChild(origName);
+        origBtn.appendChild(origCheck);
+        origBtn.addEventListener('click', function () {
+            sortSel.value = 'archive';
+            sortSel.dispatchEvent(new Event('change'));
+            closeMenu();
+            sortBtn.focus();
+        });
+        menu.appendChild(origBtn);
+        SORT_ROWS.forEach(function (row) {
+            var r = document.createElement('div');
+            r.className = 'deck-sort-row';
+            var lab = document.createElement('span');
+            lab.className = 'deck-sort-row-label';
+            lab.textContent = row.label;
+            r.appendChild(lab);
+            var dirs = document.createElement('span');
+            dirs.className = 'deck-sort-dirs';
+            row.dirs.forEach(function (d) {
+                var value = d[0];
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'deck-dir-btn';
+                b.setAttribute('role', 'menuitemradio');
+                b.setAttribute('data-value', value);
+                var opt = sortSel.querySelector('option[value="' + value + '"]');
+                b.setAttribute('aria-label', opt ? opt.textContent : value);
+                b.appendChild(sortGlyph(d[1], d[2], d[3]));
+                b.addEventListener('click', function () {
+                    sortSel.value = value;
+                    sortSel.dispatchEvent(new Event('change'));
+                    closeMenu();
+                    sortBtn.focus();
+                });
+                dirs.appendChild(b);
             });
-            menu.appendChild(b);
+            r.appendChild(dirs);
+            menu.appendChild(r);
         });
         document.body.appendChild(menu);
+        /* Glyph faces (MOCK round 2, Johnny 2026-12-02): the face
+           keeps the criterion's full name and carries the direction as
+           the miniature stack -- the same drawing the menu buttons use
+           -- never as wording, and the name is never trimmed. The
+           button's accessible name still spells the full state. While
+           a sort is active the stack takes the pill's trailing slot
+           (the caret returns with the plain 'Sort' face). */
+        var SORT_FACE = {
+            'name': { name: 'Name', top: 'A', bot: 'Z', word: false },
+            'name-desc': { name: 'Name', top: 'Z', bot: 'A', word: false },
+            'newest': { name: 'Age', top: 'NEW', bot: 'OLD', word: true },
+            'oldest': { name: 'Age', top: 'OLD', bot: 'NEW', word: true },
+            'nutrition': { name: 'Nutrition score', top: '0.9', bot: '0.1', word: false },
+            'nutrition-asc': { name: 'Nutrition score', top: '0.1', bot: '0.9', word: false },
+            'readyin': { name: 'Ready in', top: '10m', bot: '2h', word: false },
+            'readyin-desc': { name: 'Ready in', top: '2h', bot: '10m', word: false }
+        };
+        var faceGlyph = document.createElement('span');
+        faceGlyph.className = 'deck-face-glyph';
+        faceGlyph.setAttribute('aria-hidden', 'true');
+        faceGlyph.hidden = true;
+        sortLabel.parentNode.insertBefore(faceGlyph, sortLabel.nextSibling);
         function syncSort() {
             var v = sortSel.value;
-            sortLabel.textContent = v === 'archive' ? 'Sort' : 'Sort \u2014 ' + sortSel.options[sortSel.selectedIndex].textContent;
+            var f = SORT_FACE[v];
+            sortLabel.textContent = f ? 'Sort \u2014 ' + f.name : 'Sort';
+            if (f) {
+                faceGlyph.hidden = false;
+                faceGlyph.textContent = '';
+                faceGlyph.appendChild(sortStack(f.top, f.bot, f.word));
+                sortBtn.setAttribute('aria-label', 'Sort \u2014 ' + sortSel.options[sortSel.selectedIndex].textContent);
+            } else {
+                faceGlyph.hidden = true;
+                sortBtn.removeAttribute('aria-label');
+            }
             sortBtn.classList.toggle('sorted', v !== 'archive');
             sortBtn.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
             menu.querySelectorAll('button').forEach(function (b) {
