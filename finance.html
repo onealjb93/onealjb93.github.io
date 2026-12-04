@@ -51,31 +51,26 @@
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){try{navigator.serviceWorker.register('/sw.js')}catch(e){}})}</script>
     <script>
         // Theme stamp — decided here in the head, before first paint
-        // (2026-11-30; canvas colour stamped 2026-12-03). The stored
-        // choice is read once and stamped on <html> — the class, the
-        // colour scheme, and the canvas background colour itself as an
-        // inline style — so every surface, including the bare canvas
-        // before the stylesheet arrives, paints in the stored theme
-        // from the very first frame; the first body script still
-        // applies body.light-mode for the component rules. A small
-        // observer keeps this stamp in step with the body class
-        // whenever the toggle flips it, so it can never go stale.
-        // Dark is the default; the OS setting is never followed;
-        // storage failure falls back to dark.
+        // (2026-11-30). The stored choice is read once and stamped on
+        // <html>, so the canvas and every root-token surface paint in the
+        // stored theme from the very first frame; the first body script
+        // still applies body.light-mode for the component rules. A small
+        // observer keeps this stamp in step with the body class whenever
+        // the toggle flips it, so it can never go stale. Dark is the
+        // default; the OS setting is never followed; storage failure
+        // falls back to dark.
         (function () {
-            var root = document.documentElement;
-            function stamp(light) {
-                root.classList.toggle('light-mode', light);
-                root.style.colorScheme = light ? 'light' : 'dark';
-                root.style.backgroundColor = light ? '#F7F1E3' : '#07090e';
-            }
-            var stored = null;
-            try { stored = localStorage.getItem('theme'); } catch (e) { /* storage blocked: stay on the dark default */ }
-            stamp(stored === 'light');
+            try {
+                if (localStorage.getItem('theme') === 'light') {
+                    document.documentElement.classList.add('light-mode');
+                    document.documentElement.style.colorScheme = 'light';
+                }
+            } catch (e) { /* storage blocked: stay on the dark default */ }
             document.addEventListener('DOMContentLoaded', function () {
                 if (!window.MutationObserver || !document.body) return;
                 new MutationObserver(function () {
-                    stamp(document.body.classList.contains('light-mode'));
+                    document.documentElement.classList.toggle('light-mode',
+                        document.body.classList.contains('light-mode'));
                 }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
             });
         })();
@@ -3095,6 +3090,22 @@
     #chartStockFace .stock-dd-face-text { flex: 0 1 auto; min-width: 0; }
     #chartStockFace .stock-dd-chev { margin-left: auto; }
     #chartStockFacePrice .stock-dd-pct { margin-left: 0; margin-right: 0.45rem; }
+    /* The live-price standard (2026-12-04, Johnny): a price that
+       is actually live breathes — a soft pulse in the Wave's
+       register, never a ring — and a price that is not live does
+       not. The pulse is opacity only, so nothing moves or
+       resizes; the price group is flex-none, so the name
+       ellipsizes before the price can ever be squeezed.
+       Freshness is the quote's own clock (see paintFaceQuote):
+       the class is present only while the painted quote's
+       exchange timestamp is fresh. Reduced motion stands
+       steady. */
+    #chartStockFacePrice { flex: none; }
+    #chartStockFacePrice.jbo-live-pulse { animation: jboLivePulse 2.4s ease-in-out infinite; }
+    @keyframes jboLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.78; } }
+    @media (prefers-reduced-motion: reduce) {
+        #chartStockFacePrice.jbo-live-pulse { animation: none; }
+    }
     /* The span slider (2026-11-30, Johnny — it replaces the
        range buttons in their slot): #chartRanges is the slider's
        enclosure, wearing the stock bar's exact frame and height
@@ -17021,7 +17032,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     // this price against the daily series' latest
                     // completed close (ddDailyBase); j.change_pct
                     // stands only until that series is in hand.
-                    ddLive[k] = { price: j.price, pct: j.change_pct, decimals: 2, unit: null, fromQuote: true };
+                    ddLive[k] = { price: j.price, pct: j.change_pct, decimals: 2, unit: null, fromQuote: true, quoteTime: (typeof j.quote_time === "number" ? j.quote_time : null) };
                     paintDdKey(k);
                     return true;
                 })
@@ -17058,6 +17069,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!el) return;
             var k = ddValue;
             var q = k ? (ddLive[k] || ddPublishedQuote(k)) : null;
+            // The pulse tells the truth (2026-12-04): it stands
+            // only while the painted quote is a live-route quote
+            // whose own exchange timestamp is within 45 seconds
+            // of now. A stalled feed, a failed poll, the
+            // published fallback, or a closed market (whose last
+            // print ages past the bound) all stand steady — the
+            // last good price holds, unpulled and unblanked.
+            var fresh = !!(q && q.fromQuote && typeof q.quoteTime === "number" && (Date.now() / 1000 - q.quoteTime) <= 45);
+            el.classList.toggle("jbo-live-pulse", fresh);
             if (!q || typeof q.price !== "number") { if (el.textContent !== "") el.textContent = ""; return; }
             var pct = q.pct;
             if (q.fromQuote) {
