@@ -638,9 +638,10 @@
   // #nav-menu by id); this code only adds the two-doors
   // exclusivity — opening either menu closes the other. The
   // account menu is the visitor's profile hub (Johnny,
-  // 2026-12-03): name with photo, Manage subscriptions, Manage
-  // nutrition targets, a divider, Sign out — nothing else
-  // without his word. Exits are structural only: press the
+  // 2026-12-03): name with photo, Manage profile (added by his
+  // word, 2026-12-04), Manage subscriptions, Manage nutrition
+  // targets, a divider, Sign out — nothing else without his
+  // word. Exits are structural only: press the
   // avatar again, press outside, or Esc — there is no close
   // button (the deletion principle).
   var PORTRAIT_SVG =
@@ -701,6 +702,31 @@
   if (document.readyState === 'complete') openTargetsFromHash();
   else window.addEventListener('load', openTargetsFromHash);
 
+  // === PROFILE SHEET DEEP LINK ===============================
+  // The account menu's "Manage profile" door points at
+  // recipes.html#profile. This receiver answers that hash on
+  // the Cooking page — on arrival and on hashchange — by
+  // calling the opener the page's profile layer exposes
+  // (window.__jboOpenProfileSheet, the recognition sheet).
+  // The opener is defined by a page script that can run after
+  // this file, so a landing is retried briefly before giving
+  // up; the sheet itself decides which view (setup or main)
+  // the visitor's state earns.
+  function openProfileFromHash() {
+    if ((window.location.hash || '') !== '#profile') return;
+    var tries = 0;
+    (function attempt() {
+      if (typeof window.__jboOpenProfileSheet === 'function') {
+        window.__jboOpenProfileSheet();
+        return;
+      }
+      if (++tries <= 10) window.setTimeout(attempt, 300);
+    })();
+  }
+  window.addEventListener('hashchange', openProfileFromHash);
+  if (document.readyState === 'complete') openProfileFromHash();
+  else window.addEventListener('load', openProfileFromHash);
+
   function buildChip(menuWrap) {
     if (menuWrap.__jboChip || !API) return;
     var toggle = menuWrap.querySelector('#nav-toggle');
@@ -750,6 +776,27 @@
       }
       name.appendChild(el('span', null, u.name));
       menu.appendChild(name);
+      // "Manage profile" is the menu's first door (Johnny,
+      // 2026-12-04): it opens the page's own profile sheet —
+      // the surface that carries the name, the account line,
+      // the tint, and the device linking. On the Cooking page
+      // the sheet lives in the page itself, so the door works
+      // in place through the opener the page exposes; from any
+      // other page the link carries the visitor to
+      // recipes.html#profile, where the deep-link receiver
+      // above opens the same sheet on arrival.
+      var profile = el('a', 'jbo-acct-door', 'Manage profile');
+      profile.href = 'recipes.html#profile';
+      profile.setAttribute('role', 'menuitem');
+      profile.addEventListener('click', function (ev) {
+        if (typeof window.__jboOpenProfileSheet !== 'function') {
+          return; // not the Cooking page: the link's navigation rules
+        }
+        ev.preventDefault();
+        closeChipMenu();
+        window.__jboOpenProfileSheet();
+      });
+      menu.appendChild(profile);
       // Subscriptions are keyed by email in the alert-preferences
       // system while this account is Google-keyed, and /me never
       // exposes the email — so this door lands on the manage
