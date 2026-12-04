@@ -750,6 +750,25 @@
       if (ta) self.saveDraft(ta);
     });
     Auth.ensure();
+    // A surface mounted after the session already settled — a
+    // Johnny's View notes bubble, a recipe card opened late in
+    // a long visit — paints from the settled state at once. The
+    // listener above only speaks when the state CHANGES; a
+    // state that settled before this surface existed would
+    // otherwise leave its composer unpainted until some
+    // unrelated refresh happened by (found by the completion
+    // pass's host probe, 2026-12-04: the View's notes mount sat
+    // blank on a settled signed-out state).
+    if (Auth.user !== undefined) {
+      this.renderCompose();
+      this.loadComments();
+      if (Auth.user && this._pendingPost) {
+        this._pendingPost = false;
+        this.clearPending();
+        var ta0 = this.compose.querySelector('textarea');
+        if (ta0 && ta0.value.trim()) this.post(ta0);
+      }
+    }
     // A sign-in finished somewhere this tab never heard about (a
     // popup whose message was lost, a return in another tab) is
     // picked up when the tab comes back to the front. EVERY
