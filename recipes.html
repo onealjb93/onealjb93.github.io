@@ -31001,5 +31001,506 @@ body.light-mode #scBubble .sc-controls, body.light-mode #scBubble .cm-lens-row {
   }
 })();
 </script>
+<!-- ════════════════════════════════════════════════════════════════════
+     GLASS BUBBLES — the three Cooking task surfaces in liquid glass.
+     Johnny's ruling, 2026-12-04 17:49–17:52 (tapped GO): Submit recipe
+     is a pop-up liquid-glass bubble form; on Send the SAME bubble
+     becomes the build show (card + Nutrition Scorecard assembling
+     inside it); the X is always there and closing never cancels the
+     build — the card stands in the My recipes filter and reopens the
+     bubble. Submit pantry item and the Grocery List wear the same
+     bubble. Appended block (gb- namespace): the shell hosts the page's
+     own nodes — the submit panel and the pantry submit card move into
+     the bubble and back; the build show's stage is restyled into the
+     same glass and gains the X beside Take over; the grocery manager
+     is rendered by this block from the visitor's cook-together picks.
+     Exits (S180): X and Esc, always visible, Δscroll = 0 — the page
+     never scrolls while a bubble is open, and closing restores
+     nothing because nothing moved.
+     ════════════════════════════════════════════════════════════════════ -->
+<style id="gbStyle">
+.gb-root { position: fixed; inset: 0; z-index: 3995; display: flex; align-items: center; justify-content: center; padding: 12px; box-sizing: border-box; background: var(--scrim-bg); -webkit-backdrop-filter: blur(var(--scrim-blur)) saturate(1.15); backdrop-filter: blur(var(--scrim-blur)) saturate(1.15); }
+.gb-root[hidden] { display: none; }
+.gb-show-scrim { position: fixed; inset: 0; z-index: 3990; background: var(--scrim-bg); -webkit-backdrop-filter: blur(var(--scrim-blur)) saturate(1.15); backdrop-filter: blur(var(--scrim-blur)) saturate(1.15); }
+.gb-show-scrim[hidden] { display: none; }
+@keyframes gbIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.gb-bubble { position: relative; width: min(880px, 100%); max-height: min(88dvh, 1000px); display: flex; flex-direction: column; border-radius: 26px; overflow: hidden; animation: gbIn 0.28s ease both; }
+.gb-root.gb-mode-pantry .gb-bubble { width: min(500px, 100%); }
+.gb-root.gb-mode-grocery .gb-bubble { width: min(600px, 100%); }
+.gb-body { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; min-height: 0; }
+.gb-x { position: absolute; top: 10px; right: 10px; z-index: 6; width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); font-size: 1.2rem; line-height: 1; padding: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.gb-x:active { transform: scale(0.94); }
+/* the hosted nodes shed their in-flow skin inside the bubble */
+.gb-host .submit-panel { margin: 0; background: transparent; border: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 0; }
+.gb-host .submit-panel-close { display: none; }
+.gb-host .submit-panel-head { padding-right: 3rem; }
+.gb-mode-pantry .gb-host { padding: 20px 20px 22px; }
+.gb-host .pantry-submit-card { margin: 0; max-width: none; background: transparent; border: none; box-shadow: none; }
+/* the build show, wearing the glass (its own block keeps every
+   behaviour; only the sheet's material and geometry change, and the
+   X joins Take over in the chrome) */
+.bs-stage { left: 50%; top: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); width: min(920px, calc(100vw - 24px)); height: min(86dvh, 960px); border: 1px solid var(--border-color); border-radius: 26px; background: var(--glass-bg); -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6); box-shadow: var(--glass-shadow), 0 40px 90px rgba(0, 0, 0, 0.45); pointer-events: auto; overflow: hidden; }
+.bs-stage .bs-chrome { background: transparent; }
+.bs-stage .bs-scroll { overscroll-behavior: contain; }
+.bs-stage .bs-takeover { right: 4.3rem; }
+.bs-x { position: absolute; right: 0.9rem; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); font-size: 1.15rem; line-height: 1; padding: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; z-index: 6; }
+.bs-x:active { transform: translateY(-50%) scale(0.94); }
+@media (max-width: 700px) {
+    .bs-stage { width: calc(100vw - 16px); height: min(88dvh, 960px); }
+    /* phone: Take over returns to its settled corner (the desktop
+       4.3rem shift would drag it into the title); the X takes the
+       title row's free left corner — clear of title, button and meter */
+    .bs-stage .bs-takeover { right: 0.9rem; }
+    .bs-stage .bs-x { top: 0.55rem; bottom: auto; left: 0.9rem; right: auto; transform: none; }
+    .bs-stage .bs-x:active { transform: scale(0.94); }
+    .gb-root { padding: 8px; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .bs-stage { background: var(--glass-bg-solid, var(--card-bg)); }
+}
+/* the grocery manager */
+.gb-grocery { padding: 20px 20px 22px; }
+.gb-grocery[hidden] { display: none; }
+.gb-g-title { margin: 0 2.6rem 0.15rem 0; font-size: 1.12rem; font-weight: 700; color: var(--text-color); }
+.gb-g-sub { margin: 0 0 0.9rem; font-size: 0.88rem; line-height: 1.5; color: var(--subtext-color); }
+.gb-g-recipes { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1rem; }
+.gb-g-chip { display: inline-flex; align-items: center; gap: 0.45rem; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); border-radius: 999px; padding: 0.32rem 0.4rem 0.32rem 0.8rem; font-size: 0.85rem; font-weight: 600; }
+.gb-g-chip button { width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--border-color); background: transparent; color: var(--subtext-color); font-size: 0.95rem; line-height: 1; padding: 0; cursor: pointer; }
+.gb-g-list { list-style: none; margin: 0; padding: 0; }
+.gb-g-item { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.5rem 0.1rem; border-bottom: 1px solid var(--border-color); font-size: 0.95rem; color: var(--text-color); }
+.gb-g-item input[type="checkbox"] { width: 20px; height: 20px; margin: 0.05rem 0 0; flex: none; accent-color: #2e7d4f; cursor: pointer; }
+.gb-g-item .gb-g-name { flex: 1 1 auto; min-width: 0; line-height: 1.4; }
+.gb-g-item .gb-g-qty { font-weight: 700; white-space: nowrap; }
+.gb-g-item.done .gb-g-name, .gb-g-item.done .gb-g-qty { text-decoration: line-through; color: var(--subtext-color); }
+.gb-g-item .gb-g-rm { flex: none; width: 24px; height: 24px; border-radius: 999px; border: 1px solid var(--border-color); background: transparent; color: var(--subtext-color); font-size: 1rem; line-height: 1; padding: 0; cursor: pointer; }
+.gb-g-group { margin: 1.1rem 0 0.3rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--subtext-color); }
+.gb-g-covered .gb-g-name { text-decoration: line-through; color: var(--subtext-color); }
+.gb-g-tag { flex: none; font-size: 0.72rem; font-weight: 700; color: #2e7d4f; border: 1px solid #2e7d4f; border-radius: 999px; padding: 0.1rem 0.5rem; margin-top: 0.1rem; }
+body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
+.gb-g-add { display: flex; gap: 0.5rem; margin-top: 1rem; }
+.gb-g-add input { flex: 1 1 auto; min-width: 0; font: inherit; font-size: 1rem; color: var(--text-color); background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 0.55rem 0.8rem; }
+.gb-g-add button, .gb-g-clear { font: inherit; font-weight: 700; font-size: 0.9rem; color: var(--text-color); background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 0.55rem 1rem; cursor: pointer; }
+.gb-g-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 1rem; }
+.gb-g-note { font-size: 0.82rem; color: var(--subtext-color); line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) { .gb-bubble { animation: none; } }
+</style>
+<script id="gbScript">
+(function () {
+    'use strict';
+    var panel = document.getElementById('submitRecipePanel');
+    var toggleBtn = document.getElementById('submitRecipeBtn');
+    var pantryCard = document.getElementById('pantrySubmitCard');
+    if (!panel || !toggleBtn) return;
+
+    /* ---------- the shell ---------- */
+    var showScrim = document.createElement('div');
+    showScrim.className = 'gb-show-scrim';
+    showScrim.id = 'gbShowScrim';
+    showScrim.hidden = true;
+    document.body.appendChild(showScrim);
+
+    var root = document.createElement('div');
+    root.className = 'gb-root';
+    root.id = 'gbRoot';
+    root.hidden = true;
+    root.innerHTML =
+        '<div class="gb-bubble glass-bubble" role="dialog" aria-modal="true" aria-label="Dialog">' +
+            '<button type="button" class="gb-x" id="gbX" aria-label="Close">&times;</button>' +
+            '<div class="gb-body" id="gbBody">' +
+                '<div class="gb-host" id="gbHost"></div>' +
+                '<div class="gb-grocery" id="gbGrocery" hidden></div>' +
+            '</div>' +
+        '</div>';
+    document.body.appendChild(root);
+    var bubble = root.querySelector('.gb-bubble');
+    var host = document.getElementById('gbHost');
+    var groceryEl = document.getElementById('gbGrocery');
+    var xBtn = document.getElementById('gbX');
+
+    var mode = null;              /* 'form' | 'pantry' | 'grocery' */
+    var anchors = {};             /* id -> {parent, next} for hosted nodes */
+    var prevOverflow = null;
+
+    function showIsOpen() {
+        var st = document.getElementById('bsStage');
+        return !!(st && !st.hidden);
+    }
+    function applyScrollLock() {
+        var want = !!mode || showIsOpen();
+        if (want && prevOverflow === null) {
+            prevOverflow = document.body.style.overflow || '';
+            document.body.style.overflow = 'hidden';
+        } else if (!want && prevOverflow !== null) {
+            document.body.style.overflow = prevOverflow;
+            prevOverflow = null;
+        }
+    }
+    function moveIn(node) {
+        if (!node || node.parentNode === host) return;
+        anchors[node.id] = { parent: node.parentNode, next: node.nextSibling };
+        host.appendChild(node);
+    }
+    function moveBack(node) {
+        if (!node) return;
+        var a = anchors[node.id];
+        if (a && a.parent) a.parent.insertBefore(node, a.next);
+        else if (node.parentNode === host) host.removeChild(node);
+    }
+    function setMode(m, label) {
+        mode = m;
+        root.className = 'gb-root' + (m ? ' gb-mode-' + m : '');
+        bubble.setAttribute('aria-label', label || 'Dialog');
+    }
+    function openShell(m, label) {
+        setMode(m, label);
+        root.hidden = false;
+        applyScrollLock();
+        try { xBtn.focus({ preventScroll: true }); } catch (e) { }
+    }
+    function retreatForm() {
+        panel.hidden = true;
+        moveBack(panel);
+        toggleBtn.setAttribute('aria-expanded', 'false');
+        if (window.__jboResetSubmitSteps) { try { window.__jboResetSubmitSteps(); } catch (e) { } }
+    }
+    var lastDoor = toggleBtn;
+    function closeShell(door) {
+        if (!mode) return;
+        var m = mode;
+        if (m === 'form') retreatForm();
+        if (m === 'pantry') moveBack(pantryCard);
+        if (m === 'grocery') groceryEl.hidden = true;
+        setMode(null);
+        root.hidden = true;
+        applyScrollLock();
+        if (door === false) return;
+        var back = door && door.nodeType === 1 ? door
+            : m === 'pantry' ? document.getElementById('submitPantryBtn')
+            : m === 'grocery' ? document.getElementById('groceryListBtn') : toggleBtn;
+        if (back) { try { back.focus({ preventScroll: true }); } catch (e) { } }
+    }
+    xBtn.addEventListener('click', function () { closeShell(lastDoor); });
+
+    /* ---------- 1 · Submit recipe ---------- */
+    function toggleForm() {
+        lastDoor = toggleBtn;
+        if (mode === 'form') { closeShell(toggleBtn); return; }
+        if (mode) closeShell(false);
+        moveIn(panel);
+        panel.hidden = false;
+        toggleBtn.setAttribute('aria-expanded', 'true');
+        openShell('form', 'Submit a recipe');
+    }
+    var segR = document.getElementById('pbRecipesSeg');
+    if (segR) segR.addEventListener('click', function (e) {
+        if (e.target && e.target.closest && e.target.closest('#submitRecipeBtn')) {
+            e.preventDefault(); e.stopPropagation(); toggleForm();
+        }
+    }, true);
+
+    /* ---------- 2 · Submit pantry item ---------- */
+    function togglePantry() {
+        lastDoor = document.getElementById('submitPantryBtn') || lastDoor;
+        if (mode === 'pantry') { closeShell(lastDoor); return; }
+        if (mode) closeShell(false);
+        if (pantryCard) moveIn(pantryCard);
+        openShell('pantry', 'Submit a pantry item');
+    }
+    /* ---------- 3 · Grocery List ---------- */
+    function toggleGrocery() {
+        lastDoor = document.getElementById('groceryListBtn') || lastDoor;
+        if (mode === 'grocery') { closeShell(lastDoor); return; }
+        if (mode) closeShell(false);
+        renderGrocery();
+        groceryEl.hidden = false;
+        openShell('grocery', 'Grocery list');
+    }
+    var segP = document.getElementById('pbPantrySeg');
+    if (segP) segP.addEventListener('click', function (e) {
+        if (!e.target || !e.target.closest) return;
+        if (e.target.closest('#submitPantryBtn')) { e.preventDefault(); e.stopPropagation(); togglePantry(); }
+        else if (e.target.closest('#groceryListBtn')) { e.preventDefault(); e.stopPropagation(); toggleGrocery(); }
+    }, true);
+
+    /* Esc — capture phase, so the panel's own in-flow Esc handler never
+       fires while the form lives in the bubble. Inner layers keep first
+       claim, exactly as the page's own handler rules: the camera, the
+       filter pop, and any sign-in/bind sheet standing above. */
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape' && e.key !== 'Esc') return;
+        if (!mode) return;
+        var cam = document.getElementById('srCam');
+        if (cam && !cam.hidden) return;
+        var fp = document.getElementById('filterPop');
+        if (fp && !fp.hidden) return;
+        var sheets = document.querySelectorAll('.rcg-gpop-scrim, .bind-scrim');
+        for (var i = 0; i < sheets.length; i++) if (!sheets[i].hidden && sheets[i].offsetParent !== null) return;
+        e.preventDefault(); e.stopPropagation();
+        closeShell(lastDoor);
+    }, true);
+
+    /* ---------- the show takes the glass ---------- */
+    function ensureShowX(stage) {
+        if (!stage || stage.querySelector('.bs-x')) return;
+        var chrome = stage.querySelector('.bs-chrome');
+        if (!chrome) return;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'bs-x';
+        b.setAttribute('aria-label', 'Close');
+        b.innerHTML = '&times;';
+        b.addEventListener('click', function () {
+            if (window.__jboBuildShow) window.__jboBuildShow.close();
+        });
+        chrome.appendChild(b);
+    }
+    function syncShow() {
+        var st = document.getElementById('bsStage');
+        var open = !!(st && !st.hidden);
+        if (open) {
+            ensureShowX(st);
+            if (mode) { /* the same bubble becomes the show */
+                if (mode === 'form') retreatForm();
+                if (mode === 'pantry') moveBack(pantryCard);
+                if (mode === 'grocery') groceryEl.hidden = true;
+                setMode(null);
+                root.hidden = true;
+            }
+            showScrim.hidden = false;
+        } else {
+            showScrim.hidden = true;
+        }
+        applyScrollLock();
+    }
+    function watchStage() {
+        var st = document.getElementById('bsStage');
+        if (!st) return false;
+        new MutationObserver(syncShow).observe(st, { attributes: true, attributeFilter: ['hidden'] });
+        syncShow();
+        return true;
+    }
+    if (!watchStage()) {
+        var bodyWatch = new MutationObserver(function () { if (watchStage()) bodyWatch.disconnect(); });
+        bodyWatch.observe(document.body, { childList: true });
+    }
+
+    /* ---------- the grocery manager ---------- */
+    var GKEY = 'jbo-grocery-v1';
+    function gLoad() { try { return JSON.parse(localStorage.getItem(GKEY)) || {}; } catch (e) { return {}; } }
+    function gSave(s) { try { localStorage.setItem(GKEY, JSON.stringify(s)); } catch (e) { } }
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function cardName(wrapper) {
+        var t = wrapper.querySelector('.recipe-card-title');
+        var text = t ? t.textContent : '';
+        if (!text) { var s = wrapper.querySelector('.recipe-toggle span'); text = s ? s.textContent : ''; }
+        return text.replace(/^[^A-Za-z]+/, '').replace(/\s+/g, ' ').trim();
+    }
+    function wrapperFor(contentId) {
+        var c = document.getElementById(contentId);
+        return c ? c.closest('.recipe-wrapper') : null;
+    }
+    function livePicks() {
+        var ids = [];
+        Array.prototype.forEach.call(document.querySelectorAll('.recipe-wrapper'), function (w) {
+            var tog = null;
+            for (var i = 0; i < w.children.length; i++) {
+                if (w.children[i].classList && w.children[i].classList.contains('cook-toggle')) { tog = w.children[i]; break; }
+            }
+            if (tog && tog.classList.contains('selected')) {
+                var c = w.querySelector('.recipe-content');
+                if (c && c.id) ids.push(c.id);
+            }
+        });
+        return ids;
+    }
+    var FRAC = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875 };
+    var UNIT_RE = '(cups?|tablespoons?|tbsp|teaspoons?|tsp|ounces?|oz|pounds?|lbs?|grams?|kg|ml|liters?|litres?|cloves?|cans?|bunch(?:es)?|heads?|stalks?|slices?|pieces?|packages?|bags?|box(?:es)?|pinch(?:es)?|dash(?:es)?)';
+    function parseQty(txt) {
+        var m = txt.match(new RegExp('^\\s*(?:(\\d+(?:\\.\\d+)?)\\s*)?([0-9]+\\/[0-9]+|[¼½¾⅓⅔⅛⅜⅝⅞])?\\s*' + UNIT_RE + '?\\s+(.+)$', 'i'));
+        var whole = 0, frac = 0, unit = '', name = txt, qty = null;
+        if (m) {
+            whole = m[1] ? parseFloat(m[1]) : 0;
+            if (m[2]) frac = FRAC[m[2]] != null ? FRAC[m[2]] : (function () { var p = m[2].split('/'); return p.length === 2 ? (parseFloat(p[0]) / parseFloat(p[1])) : 0; })();
+            if (m[1] || m[2]) { qty = whole + frac; unit = (m[3] || '').toLowerCase(); name = m[4]; }
+        } else {
+            var m2 = txt.match(new RegExp('^\\s*(\\d+(?:\\.\\d+)?)\\s*' + UNIT_RE + '\\s+(.+)$', 'i'));
+            if (m2) { qty = parseFloat(m2[1]); unit = m2[2].toLowerCase(); name = m2[3]; }
+        }
+        name = name.split('(')[0].split(',')[0].replace(/\s+/g, ' ').trim();
+        name = name.replace(/^(large|medium|small|fresh)\s+/i, '');
+        return { qty: qty, unit: unit, name: name, key: (name.toLowerCase() + '|' + unit) };
+    }
+    function fmtQty(q) {
+        var whole = Math.floor(q + 1e-9);
+        var rem = q - whole;
+        var glyphs = [[0.25, '¼'], [1 / 3, '⅓'], [0.5, '½'], [2 / 3, '⅔'], [0.75, '¾']];
+        for (var i = 0; i < glyphs.length; i++) {
+            if (Math.abs(rem - glyphs[i][0]) < 0.04) return (whole ? String(whole) : '') + glyphs[i][1];
+        }
+        if (rem < 0.04) return String(whole);
+        return (Math.round(q * 10) / 10).toString();
+    }
+    function pantryCoverage() {
+        var items = [];
+        Array.prototype.forEach.call(document.querySelectorAll('#pantry-section .pantry-card'), function (card) {
+            if (card.id === 'pantrySubmitCard') return;
+            var n = card.querySelector('.pantry-name');
+            if (n) items.push(n.textContent.replace(/\s+/g, ' ').trim());
+        });
+        return items;
+    }
+    var COVER_TOKENS = ['kielbasa', 'turkey', 'pumpkin'];
+    var COVER_PHRASES = ['dry rub', 'pumpkin seeds', 'turkey kielbasa'];
+    function coveredBy(name, pantryItems) {
+        var low = ' ' + name.toLowerCase() + ' ';
+        for (var i = 0; i < pantryItems.length; i++) {
+            var p = pantryItems[i].toLowerCase();
+            for (var j = 0; j < COVER_PHRASES.length; j++) if (p.indexOf(COVER_PHRASES[j]) !== -1 && low.indexOf(COVER_PHRASES[j]) !== -1) return pantryItems[i];
+            for (var k = 0; k < COVER_TOKENS.length; k++) if (p.indexOf(COVER_TOKENS[k]) !== -1 && low.indexOf(' ' + COVER_TOKENS[k]) !== -1) return pantryItems[i];
+        }
+        return '';
+    }
+    function buildItems(pickIds) {
+        var byKey = {}, order = [];
+        pickIds.forEach(function (id) {
+            var w = wrapperFor(id);
+            if (!w) return;
+            Array.prototype.forEach.call(w.querySelectorAll('.recipe-content .recipe-list li'), function (li) {
+                var txt = li.textContent.replace(/\s+/g, ' ').trim();
+                if (!txt) return;
+                var p = parseQty(txt);
+                if (!p.name) return;
+                if (!byKey[p.key]) { byKey[p.key] = { key: p.key, name: p.name, unit: p.unit, qty: 0, hasQty: false, count: 0 }; order.push(p.key); }
+                var it = byKey[p.key];
+                it.count++;
+                if (p.qty != null) { it.qty += p.qty; it.hasQty = true; }
+            });
+        });
+        return order.map(function (k) { return byKey[k]; });
+    }
+    function renderGrocery() {
+        var st = gLoad();
+        st.checks = st.checks || {}; st.extra = st.extra || []; st.picks = st.picks || [];
+        var live = livePicks();
+        if (live.length) st.picks = live;
+        var pantryItems = pantryCoverage();
+        var items = buildItems(st.picks);
+        var seen = {};
+        var toBuy = [], covered = [];
+        items.forEach(function (it) {
+            seen[it.key] = true;
+            var cov = coveredBy(it.name, pantryItems);
+            if (cov) covered.push({ item: it, pantry: cov }); else toBuy.push(it);
+        });
+        Object.keys(st.checks).forEach(function (k) { if (!seen[k] && k.indexOf('extra:') !== 0) delete st.checks[k]; });
+        gSave(st);
+        var names = st.picks.map(function (id) { var w = wrapperFor(id); return { id: id, name: w ? cardName(w) : id }; });
+        var html = '<h3 class="gb-g-title">Grocery List</h3>';
+        if (!st.picks.length && !st.extra.length) {
+            html += '<p class="gb-g-sub">Nothing on the list yet. Tap <strong>Cook</strong> on two or three recipe cards and the list builds itself from their ingredients — anything your Pantry already holds comes off the list on its own.</p>';
+        } else {
+            html += '<p class="gb-g-sub">From ' + names.length + (names.length === 1 ? ' recipe' : ' recipes') + ' · ' + toBuy.length + (toBuy.length === 1 ? ' thing' : ' things') + ' to buy' + (covered.length ? ' · ' + covered.length + ' already in the Pantry' : '') + '.</p>';
+            if (names.length) {
+                html += '<div class="gb-g-recipes">' + names.map(function (n) {
+                    return '<span class="gb-g-chip">' + esc(n.name) + '<button type="button" data-gb-remove="' + esc(n.id) + '" aria-label="Remove ' + esc(n.name) + ' from the list">&times;</button></span>';
+                }).join('') + '</div>';
+            }
+            if (toBuy.length) {
+                html += '<ul class="gb-g-list">' + toBuy.map(function (it) {
+                    var qty = it.hasQty ? fmtQty(it.qty) + (it.unit ? ' ' + it.unit : '') : (it.count > 1 ? '×' + it.count : '');
+                    var checked = !!st.checks[it.key];
+                    return '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + esc(it.key) + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(it.name) + '"><span class="gb-g-name">' + (qty ? '<span class="gb-g-qty">' + esc(qty) + '</span> ' : '') + esc(it.name) + '</span></li>';
+                }).join('') + '</ul>';
+            }
+            if (st.extra.length) {
+                html += '<div class="gb-g-group">Added by you</div><ul class="gb-g-list">' + st.extra.map(function (x, i) {
+                    var key = 'extra:' + i;
+                    var checked = !!st.checks[key];
+                    return '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + key + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(x) + '"><span class="gb-g-name">' + esc(x) + '</span><button type="button" class="gb-g-rm" data-gb-rmextra="' + i + '" aria-label="Remove ' + esc(x) + '">&times;</button></li>';
+                }).join('') + '</ul>';
+            }
+            if (covered.length) {
+                html += '<div class="gb-g-group">Already in the Pantry</div><ul class="gb-g-list">' + covered.map(function (c) {
+                    var it = c.item;
+                    var qty = it.hasQty ? fmtQty(it.qty) + (it.unit ? ' ' + it.unit : '') : '';
+                    return '<li class="gb-g-item gb-g-covered"><span class="gb-g-name">' + (qty ? '<span class="gb-g-qty">' + esc(qty) + '</span> ' : '') + esc(it.name) + '</span><span class="gb-g-tag">In the Pantry</span></li>';
+                }).join('') + '</ul>';
+            }
+        }
+        html += '<div class="gb-g-add"><input type="text" id="gbAddInput" placeholder="Add an item…" aria-label="Add an item to the grocery list" autocomplete="off"><button type="button" id="gbAddBtn">Add</button></div>';
+        html += '<div class="gb-g-foot"><span class="gb-g-note">Built from the recipes you picked to cook together.</span>' +
+            ((toBuy.length || st.extra.length) ? '<button type="button" class="gb-g-clear" id="gbClearBtn">Clear ticked</button>' : '') + '</div>';
+        groceryEl.innerHTML = html;
+        var addInput = document.getElementById('gbAddInput');
+        var addBtn = document.getElementById('gbAddBtn');
+        function doAdd() {
+            var v = (addInput.value || '').trim();
+            if (!v) return;
+            var s2 = gLoad(); s2.extra = s2.extra || []; s2.extra.push(v); gSave(s2);
+            renderGrocery();
+        }
+        if (addBtn) addBtn.addEventListener('click', doAdd);
+        if (addInput) addInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
+        var clearBtn = document.getElementById('gbClearBtn');
+        if (clearBtn) clearBtn.addEventListener('click', function () {
+            /* Clear ticked: ticked extras leave the list; recipe items
+               (derived from the picks) simply untick, ready for the
+               next shop. */
+            var s3 = gLoad();
+            var checks = s3.checks || {};
+            s3.extra = (s3.extra || []).filter(function (x, i) { return !checks['extra:' + i]; });
+            s3.checks = {};
+            gSave(s3);
+            renderGrocery();
+        });
+    }
+    groceryEl.addEventListener('change', function (e) {
+        var cb = e.target && e.target.closest ? e.target.closest('[data-gb-check]') : null;
+        if (!cb) return;
+        var s = gLoad(); s.checks = s.checks || {};
+        if (cb.checked) s.checks[cb.getAttribute('data-gb-check')] = 1; else delete s.checks[cb.getAttribute('data-gb-check')];
+        gSave(s);
+        var li = cb.closest('.gb-g-item');
+        if (li) li.classList.toggle('done', cb.checked);
+    });
+    groceryEl.addEventListener('click', function (e) {
+        if (!e.target || !e.target.closest) return;
+        var rm = e.target.closest('[data-gb-remove]');
+        if (rm) {
+            var id = rm.getAttribute('data-gb-remove');
+            var s = gLoad();
+            s.picks = (s.picks || []).filter(function (p) { return p !== id; });
+            gSave(s);
+            var w = wrapperFor(id);
+            if (w) {
+                for (var i = 0; i < w.children.length; i++) {
+                    if (w.children[i].classList && w.children[i].classList.contains('cook-toggle') && w.children[i].classList.contains('selected')) w.children[i].click();
+                }
+            }
+            renderGrocery();
+            return;
+        }
+        var rx = e.target.closest('[data-gb-rmextra]');
+        if (rx) {
+            var idx = parseInt(rx.getAttribute('data-gb-rmextra'), 10);
+            var s2 = gLoad();
+            s2.extra = (s2.extra || []).filter(function (x, i) { return i !== idx; });
+            var nc = {}; Object.keys(s2.checks || {}).forEach(function (k) {
+                if (k.indexOf('extra:') === 0) { var n = parseInt(k.slice(6), 10); if (n < idx) nc[k] = 1; else if (n > idx) nc['extra:' + (n - 1)] = 1; }
+                else nc[k] = 1;
+            });
+            s2.checks = nc;
+            gSave(s2);
+            renderGrocery();
+        }
+    });
+})();
+</script>
+<!-- ════ END GLASS BUBBLES ════ -->
+
 </body>
 </html>
