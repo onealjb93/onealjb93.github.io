@@ -34,26 +34,31 @@
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){try{navigator.serviceWorker.register('/sw.js')}catch(e){}})}</script>
     <script>
         // Theme stamp — decided here in the head, before first paint
-        // (2026-11-30). The stored choice is read once and stamped on
-        // <html>, so the canvas and every root-token surface paint in the
-        // stored theme from the very first frame; the first body script
-        // still applies body.light-mode for the component rules. A small
-        // observer keeps this stamp in step with the body class whenever
-        // the toggle flips it, so it can never go stale. Dark is the
-        // default; the OS setting is never followed; storage failure
-        // falls back to dark.
+        // (2026-11-30; canvas colour stamped 2026-12-03). The stored
+        // choice is read once and stamped on <html> — the class, the
+        // colour scheme, and the canvas background colour itself as an
+        // inline style — so every surface, including the bare canvas
+        // before the stylesheet arrives, paints in the stored theme
+        // from the very first frame; the first body script still
+        // applies body.light-mode for the component rules. A small
+        // observer keeps this stamp in step with the body class
+        // whenever the toggle flips it, so it can never go stale.
+        // Dark is the default; the OS setting is never followed;
+        // storage failure falls back to dark.
         (function () {
-            try {
-                if (localStorage.getItem('theme') === 'light') {
-                    document.documentElement.classList.add('light-mode');
-                    document.documentElement.style.colorScheme = 'light';
-                }
-            } catch (e) {  }
+            var root = document.documentElement;
+            function stamp(light) {
+                root.classList.toggle('light-mode', light);
+                root.style.colorScheme = light ? 'light' : 'dark';
+                root.style.backgroundColor = light ? '#F7F1E3' : '#07090e';
+            }
+            var stored = null;
+            try { stored = localStorage.getItem('theme'); } catch (e) { /* storage blocked: stay on the dark default */ }
+            stamp(stored === 'light');
             document.addEventListener('DOMContentLoaded', function () {
                 if (!window.MutationObserver || !document.body) return;
                 new MutationObserver(function () {
-                    document.documentElement.classList.toggle('light-mode',
-                        document.body.classList.contains('light-mode'));
+                    stamp(document.body.classList.contains('light-mode'));
                 }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
             });
         })();
