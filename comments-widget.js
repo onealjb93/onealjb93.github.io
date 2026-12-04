@@ -51,6 +51,25 @@
 // by itself once the sign-in settles, on the popup path and on
 // the redirect path alike (the intent is stashed with the draft).
 //
+// The town square, finished (2026-12-04, completion pass): the
+// composer's tag choice and the reader's filters are ONE tag set
+// — the same six page tags, in the same order, in the same chips
+// (an earlier cut offered only four posting contexts beside six
+// filters: two taxonomies, and the redundancy Johnny named). The
+// stream carries a presence line computed from the real /stream
+// payload — the recent voices, the post count in the record
+// served, the latest poster and when — never a faked crowd; and
+// the square stays in motion: posts settle in on arrival, and a
+// visible tab re-reads the stream on a slow poll, merging new
+// posts live when the reader is at the square and offering them
+// on a pill when they have scrolled into the stream, so nothing
+// ever shifts under their eyes. The bubble decision reads the
+// session fresh: before the bubble may rise — on a first
+// keystroke or a Post press — the widget re-reads /me, so a
+// visitor the settled state wrongly holds as signed out is never
+// asked to sign in; and the stream surface re-checks the session
+// when its tab returns to the front, like every other surface.
+//
 // The header account chip (2026-12-03): account state has ONE home
 // on every page. Johnny picked Style D3 — Two Doors, One Chip:
 // the avatar lives inside the Explore pages chip itself, at its
@@ -123,6 +142,40 @@
       '.jbo-comments .jc-tchip.on{border-color:var(--link-color,#7db4e8);' +
       'color:var(--link-color,#7db4e8);font-weight:600}' +
       '.jbo-comments.jc-stream .jc-compose{margin-top:0}' +
+      // === THE SQUARE: presence, the new-posts pill, motion ====
+      // Presence is a quiet line, not a banner: the recent
+      // voices' faces and one true sentence about the record.
+      '.jbo-comments .jc-presence{display:flex;align-items:center;' +
+      'gap:.55rem;margin:.55rem 0 .1rem;font-size:.86rem;' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jbo-comments .jc-presence[hidden]{display:none}' +
+      '.jbo-comments .jc-pfaces{display:flex;flex:none}' +
+      '.jbo-comments .jc-pfaces img{width:24px;height:24px;' +
+      'border-radius:50%;border:2px solid var(--card-bg,#26241f);' +
+      'margin-left:-7px;object-fit:cover}' +
+      '.jbo-comments .jc-pfaces img:first-child{margin-left:0}' +
+      '.jbo-comments .jc-presence b{color:var(--text-color,#e8e4da);' +
+      'font-weight:600}' +
+      // The new-posts pill: offered, never imposed — a press
+      // merges what arrived and brings the square back into view.
+      '.jbo-comments .jc-newpill{margin:.6rem 0 .1rem;' +
+      'border-color:var(--link-color,#7db4e8);' +
+      'color:var(--link-color,#7db4e8);font-weight:600;' +
+      'font-size:.86rem;padding:.34rem .85rem}' +
+      '.jbo-comments .jc-newpill[hidden]{display:none}' +
+      // Motion: posts settle in on first paint (a short stagger),
+      // and a post that arrives while the reader is here carries
+      // a brief wash of the link colour that fades on its own.
+      // Reduced motion turns both off entirely.
+      '@keyframes jc-in{from{opacity:0;transform:translateY(7px)}' +
+      'to{opacity:1;transform:none}}' +
+      '@keyframes jc-new{0%{background:rgba(125,180,232,.16)}' +
+      '100%{background:transparent}}' +
+      '.jbo-comments .jc-item.jc-in{animation:jc-in .45s ease both}' +
+      '.jbo-comments .jc-item.jc-new{animation:jc-new 2.4s ease both}' +
+      '@media (prefers-reduced-motion: reduce){' +
+      '.jbo-comments .jc-item.jc-in,.jbo-comments .jc-item.jc-new' +
+      '{animation:none}}' +
       // === THE R1 SIGN-IN BUBBLE ================================
       // Liquid glass, centred, fully in view at any width; exits
       // are structural — Esc or a press on the scrim — never a
@@ -244,6 +297,18 @@
     var d = new Date(ts);
     return d.toLocaleDateString(undefined,
       { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  // A relative time for the presence line: "just now", minutes,
+  // hours, days — then the plain date, the same when() the posts
+  // themselves carry.
+  function ago(ts) {
+    var s = Math.max(0, (Date.now() - ts) / 1000);
+    if (s < 90) return 'just now';
+    if (s < 5400) return Math.round(s / 60) + 'm ago';
+    if (s < 129600) return Math.round(s / 3600) + 'h ago';
+    if (s < 86400 * 6.5) return Math.round(s / 86400) + 'd ago';
+    return when(ts);
   }
 
   // A sign-in return lands on this page with its one-time token in
@@ -382,6 +447,40 @@
       });
     },
 
+    // /me with one retry on a network failure: a dropped request
+    // must not brand a signed-in visitor signed out. An answered
+    // /me — a user or an explicit null — is definitive and is
+    // never retried.
+    meSettled: function () {
+      var self = this;
+      return this.me().catch(function () {
+        return new Promise(function (res) {
+          window.setTimeout(res, 900);
+        }).then(function () { return self.me(); });
+      });
+    },
+
+    // A fresh session read for a decision point — the bubble is
+    // about to rise, or Post was pressed on a settled signed-out
+    // state: re-read /me now and settle the shared state with
+    // what it finds, so the decision is made on the real session,
+    // never on a state that merely raced or went stale. Callers
+    // share the one in-flight read. A network failure answers
+    // with the state already held; it invents nothing.
+    verify: function () {
+      if (this._verifying) return this._verifying;
+      var self = this;
+      this._verifying = this.me().then(function (u) {
+        self._verifying = null;
+        self._setUser(u);
+        return u;
+      }).catch(function () {
+        self._verifying = null;
+        return self.user || null;
+      });
+      return this._verifying;
+    },
+
     // Settle the sign-in state once: a returning token is traded
     // first, then /me decides — a signed-in visitor never sees a
     // signed-out surface flash.
@@ -391,7 +490,7 @@
       var ret = takeAuthToken();
       var step = ret ? this.exchange(ret) : Promise.resolve(false);
       this._ready = step.then(function (exchanged) {
-        return self.me().then(function (u) {
+        return self.meSettled().then(function (u) {
           self._setUser(u);
           if (exchanged) restoreReturnScroll();
           return u;
@@ -548,29 +647,53 @@
     }
   });
 
-  // The stream's tags (the Worker's TAGS, same order) and the
-  // board composer's optional posting contexts: choosing one files
-  // the post under that page's board thread; the default is the
-  // board itself. Cooking and Johnny's View are not offered here —
-  // their posts are made on their own surfaces.
+  // A sign-in that settles while the bubble stands — finished in
+  // another tab and picked up on this tab's return, say — puts
+  // the bubble away itself: it has nothing left to ask. The
+  // pending post it may carry is NOT disarmed (started = true);
+  // the owning surface's own listener completes it.
+  Auth.on(function (u) {
+    if (u) closeSignInBubble(true);
+  });
+
+  // ONE tag set for the whole square (2026-12-04, completion
+  // pass): the stream's tags — the Worker's TAGS, in its order —
+  // are the reader's filter lenses AND the board composer's tag
+  // choices, the same six chips in both rows. Choosing one in
+  // the composer files the post under that page's tag, through
+  // the thread the Worker derives that tag from; the default is
+  // the board itself, and no choice is ever required.
   var STREAM_TAGS = ['Finance', 'Health', 'Sustainability',
     'Cooking', "Johnny's View", 'Message Board'];
-  var POST_CONTEXTS = [
-    { tag: 'Message Board', thread: 'board/general' },
-    { tag: 'Finance', thread: 'board/finance' },
-    { tag: 'Health', thread: 'board/health' },
-    { tag: 'Sustainability', thread: 'board/sustainability' },
-  ];
+  var TAG_THREADS = {
+    'Finance': 'board/finance',
+    'Health': 'board/health',
+    'Sustainability': 'board/sustainability',
+    'Cooking': 'board/cooking',
+    "Johnny's View": 'board/johnnys-view',
+    'Message Board': 'board/general',
+  };
 
   function Widget(root) {
     this.root = root;
     this.thread = root.getAttribute('data-thread') || '';
     this.stream = root.getAttribute('data-stream') === 'all';
     this.tag = '';
+    this.postTag = 'Message Board';
     this.postThread = 'board/general';
     this._refreshing = false;
     this._pendingPost = false;
     this._bubbleArmed = false;
+    // The square's bookkeeping: the ids on screen (so an arriving
+    // post is known to be new), whether the list has painted yet,
+    // the newest id the unfiltered record has shown, and how
+    // many arrivals wait on the pill.
+    this._knownIds = null;
+    this._everIds = null;
+    this._listKey = null;
+    this._firstRender = true;
+    this._squareTopId = null;
+    this._pendingNew = 0;
     if (this.stream) {
       // A reader may land with a lens already chosen: ?tag=<name>,
       // or the old board deep links (?category=finance and its
@@ -627,7 +750,29 @@
       if (ta) self.saveDraft(ta);
     });
     Auth.ensure();
-    if (this.stream) return; // the stream has no thread to switch
+    // A sign-in finished somewhere this tab never heard about (a
+    // popup whose message was lost, a return in another tab) is
+    // picked up when the tab comes back to the front. EVERY
+    // surface registers this re-check, the stream included — an
+    // earlier cut returned before it on the stream path, so the
+    // board alone could sit on a stale signed-out state while
+    // the rest of the page had settled (defect (a), completion
+    // pass).
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && !Auth.user) {
+        self.refresh();
+      }
+    });
+    window.addEventListener('focus', function () {
+      if (!Auth.user) self.refresh();
+    });
+    if (this.stream) {
+      // The stream has no thread to switch; it has a square to
+      // keep alive instead — presence first, then the slow poll.
+      this.loadPresence();
+      this.startPoll();
+      return;
+    }
     new MutationObserver(function () {
       var t = root.getAttribute('data-thread') || '';
       if (t !== self.thread) {
@@ -639,17 +784,6 @@
         if (ta) { ta.value = ''; self.restoreDraft(ta); }
       }
     }).observe(root, { attributes: true, attributeFilter: ['data-thread'] });
-    // A sign-in finished somewhere this tab never heard about (a
-    // popup whose message was lost, a return in another tab) is
-    // picked up when the tab comes back to the front.
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible' && !Auth.user) {
-        self.refresh();
-      }
-    });
-    window.addEventListener('focus', function () {
-      if (!Auth.user) self.refresh();
-    });
   }
 
   Widget.prototype.call = function (path, opts) {
@@ -675,7 +809,19 @@
       var path = '/stream' + (this.tag
         ? '?tag=' + encodeURIComponent(this.tag) : '');
       this.call(path).then(function (res) {
-        self.renderList(res.body.comments || [], true);
+        var comments = res.body.comments || [];
+        // An identical payload is not re-painted: the settle
+        // re-reads (Auth settling, a focus return) would
+        // otherwise cut the entrance short and flicker the
+        // stream under the reader.
+        var key = comments.map(function (c) { return c.id; }).join(',');
+        if (key !== self._listKey) {
+          self._listKey = key;
+          self.renderList(comments, true);
+        }
+        // The unfiltered read IS the whole square: presence is
+        // computed from it. A lens read never shrinks presence.
+        if (!self.tag) self.renderPresence(comments);
       }).catch(function () { /* keep what is on screen */ });
       return;
     }
@@ -684,6 +830,100 @@
       .then(function (res) {
         self.renderList(res.body.comments || [], false);
       }).catch(function () { /* keep what is on screen */ });
+  };
+
+  // --- presence --------------------------------------------------
+  // The square shows it is alive with the record's own facts:
+  // the recent voices' faces, who posted last and when, and the
+  // counts of the record the stream serves. Every figure comes
+  // from the payload in hand — nothing is estimated, rounded
+  // into existence, or carried from anywhere else.
+  Widget.prototype.renderPresence = function (comments) {
+    if (!this.presence) return;
+    if (comments.length && comments[0]) {
+      this._squareTopId = comments[0].id;
+    }
+    this.presence.textContent = '';
+    if (!comments.length) {
+      this.presence.appendChild(el('span', null,
+        'No posts yet — yours could be the first voice here.'));
+      this.presence.hidden = false;
+      return;
+    }
+    var seen = {};
+    var voices = [];
+    comments.forEach(function (c) {
+      if (!seen[c.name]) { seen[c.name] = c; voices.push(c); }
+    });
+    var faces = el('span', 'jc-pfaces');
+    voices.slice(0, 5).forEach(function (c) {
+      if (!c.avatar) return;
+      var img = document.createElement('img');
+      img.src = c.avatar;
+      img.alt = '';
+      img.title = c.name;
+      faces.appendChild(img);
+    });
+    if (faces.childNodes.length) this.presence.appendChild(faces);
+    var latest = comments[0];
+    var text = el('span');
+    var b = el('b', null, latest.name);
+    text.appendChild(b);
+    text.appendChild(document.createTextNode(
+      ' posted ' + ago(latest.created_at) + ' · ' +
+      comments.length + (comments.length === 1 ? ' post' : ' posts') +
+      ' · ' + voices.length +
+      (voices.length === 1 ? ' voice' : ' voices') + ' here'));
+    this.presence.appendChild(text);
+    this.presence.hidden = false;
+  };
+
+  Widget.prototype.loadPresence = function () {
+    var self = this;
+    this.call('/stream').then(function (res) {
+      self.renderPresence(res.body.comments || []);
+    }).catch(function () { /* presence waits for a read that lands */ });
+  };
+
+  // --- the slow poll ---------------------------------------------
+  // A visible tab re-reads the square every 45 seconds. New
+  // posts merge live, marked, when the reader is at the square;
+  // when they have scrolled into the stream the arrivals wait on
+  // the pill instead — the page never moves under a reader.
+  Widget.prototype.startPoll = function () {
+    var self = this;
+    window.setInterval(function () {
+      if (document.visibilityState !== 'visible') return;
+      self.pollTick();
+    }, 45000);
+  };
+
+  Widget.prototype.pollTick = function () {
+    var self = this;
+    this.call('/stream').then(function (res) {
+      var comments = res.body.comments || [];
+      var topId = comments.length ? comments[0].id : null;
+      var arrived = topId !== null &&
+        topId !== self._squareTopId && self._squareTopId !== null;
+      self.renderPresence(comments);
+      if (!arrived) return;
+      // Arrivals that belong to the reader's current lens.
+      var fresh = comments.filter(function (c) {
+        return !(self._knownIds || {})[c.id] &&
+          (!self.tag || c.tag === self.tag);
+      });
+      if (!fresh.length) return;
+      var r = self.root.getBoundingClientRect();
+      if (r.top > -260) {
+        self.loadComments(); // at the square: merge live
+      } else {
+        self._pendingNew = fresh.length;
+        self.newPill.textContent = fresh.length +
+          (fresh.length === 1 ? ' new post' : ' new posts') +
+          ' — see ' + (fresh.length === 1 ? 'it' : 'them');
+        self.newPill.hidden = false;
+      }
+    }).catch(function () { /* the next tick reads again */ });
   };
 
   Widget.prototype.render = function () {
@@ -695,13 +935,28 @@
     this.compose = el('div', 'jc-compose');
     if (this.stream) {
       // The global square: the composer is the front door, the
-      // tag filters are the reader's lenses, and the stream
-      // itself — real posts, real names — is the invitation.
+      // tag filters are the reader's lenses, the presence line
+      // names the voices already here, and the stream itself —
+      // real posts, real names — is the invitation.
       this.root.classList.add('jc-stream');
       this.filters = el('div', 'jc-filters');
       this.renderFilters();
+      this.presence = el('div', 'jc-presence');
+      this.presence.hidden = true;
+      this.newPill = el('button', 'jc-newpill');
+      this.newPill.type = 'button';
+      this.newPill.hidden = true;
+      var self = this;
+      this.newPill.addEventListener('click', function () {
+        self._pendingNew = 0;
+        self.newPill.hidden = true;
+        self.loadComments();
+        self.root.scrollIntoView({ block: 'start' });
+      });
       this.root.appendChild(this.compose);
       this.root.appendChild(this.filters);
+      this.root.appendChild(this.presence);
+      this.root.appendChild(this.newPill);
       this.root.appendChild(this.note);
       this.root.appendChild(this.list);
       this.loadComments();
@@ -734,6 +989,11 @@
         if (self.tag === f.tag) return;
         self.tag = f.tag;
         self.renderFilters();
+        // One instrument, not two: reading under a lens files
+        // the composer's next post under that lens's tag (the
+        // picker still lets the poster choose otherwise). The
+        // All lens returns the composer to the board itself.
+        self.setPostTag(f.tag || 'Message Board');
         self.loadComments();
       });
       self.filters.appendChild(b);
@@ -825,7 +1085,15 @@
       self.saveDraft(ta);
       if (!Auth.user && !self._bubbleArmed) {
         self._bubbleArmed = true;
-        raiseSignInBubble(self);
+        // The bubble decision reads the real session, fresh
+        // (defect (a)): a settled state can be stale or raced,
+        // so /me is re-read before the bubble may rise. A
+        // signed-in answer stands the bubble down — the state
+        // settles, the box rebuilds with the words in it, and
+        // no prompt is ever shown.
+        Auth.verify().then(function (u) {
+          if (!u) raiseSignInBubble(self);
+        });
       }
     });
     this.restoreDraft(ta);
@@ -837,48 +1105,73 @@
     post.addEventListener('click', function () {
       if (Auth.user) { self.post(ta); return; }
       self.saveDraft(ta);
-      self.armPending();
-      raiseSignInBubble(self);
+      // The same fresh read governs Post: if the session is in
+      // fact signed in, the post simply lands.
+      Auth.verify().then(function (u) {
+        if (u) { self.post(ta); return; }
+        self.armPending();
+        raiseSignInBubble(self);
+      });
     });
     row.appendChild(post);
     box.appendChild(row);
     return box;
   };
 
-  // The board composer's posting context — a choice, never a
-  // requirement. The post lands under the chosen page's tag; the
-  // default is the board itself. (Amendment, 2026-12-04: a post
-  // made on the board carries a tag only if the poster chooses
-  // one; the board's own context is the choice already made.)
+  // The board composer's tag — a choice, never a requirement,
+  // from the square's ONE tag set: the same six chips, in the
+  // same order, as the reader's filters below. The board itself
+  // is the standing default; choosing another page's tag files
+  // the post under that page's name, through its thread.
   Widget.prototype.tagRow = function () {
     var self = this;
     var row = el('div', 'jc-tagrow');
-    row.appendChild(el('span', 'jc-taglead', 'Posts under'));
-    POST_CONTEXTS.forEach(function (c) {
+    row.appendChild(el('span', 'jc-taglead', 'Tag — optional'));
+    STREAM_TAGS.forEach(function (tag) {
       var b = el('button',
-        'jc-tchip' + (self.postThread === c.thread ? ' on' : ''), c.tag);
+        'jc-tchip' + (self.postTag === tag ? ' on' : ''), tag);
       b.type = 'button';
+      b.setAttribute('data-tag', tag);
       b.setAttribute('aria-pressed',
-        self.postThread === c.thread ? 'true' : 'false');
-      b.addEventListener('click', function () {
-        if (self.postThread === c.thread) return;
-        self.postThread = c.thread;
-        // Rebuild just the row's states.
-        row.querySelectorAll('.jc-tchip').forEach(function (x, i) {
-          var on = POST_CONTEXTS[i].thread === self.postThread;
-          x.classList.toggle('on', on);
-          x.setAttribute('aria-pressed', on ? 'true' : 'false');
-        });
-      });
+        self.postTag === tag ? 'true' : 'false');
+      b.addEventListener('click', function () { self.setPostTag(tag); });
       row.appendChild(b);
     });
     return row;
   };
 
+  Widget.prototype.setPostTag = function (tag) {
+    this.postTag = tag;
+    this.postThread = TAG_THREADS[tag] || 'board/general';
+    if (!this.compose) return;
+    this.compose.querySelectorAll('.jc-tchip').forEach(function (x) {
+      var on = x.getAttribute('data-tag') === tag;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  };
+
   Widget.prototype.renderCompose = function () {
     if (Auth.user === undefined) return; // not settled yet
+    // A rebuild must not steal the visitor's place mid-sentence:
+    // if the box being replaced holds the focus, the new box
+    // takes it back with the caret where it was (the draft
+    // mechanism already carries the words themselves). A box
+    // rebuilt onto a signed-out state re-arms the bubble for
+    // its own first keystroke.
+    var old = this.compose.querySelector('textarea');
+    var hadFocus = !!(old && document.activeElement === old);
+    var caret = hadFocus ? old.selectionStart : null;
+    if (!Auth.user) this._bubbleArmed = false;
     this.compose.textContent = '';
     this.compose.appendChild(this.composeBox());
+    if (hadFocus) {
+      var ta = this.compose.querySelector('textarea');
+      if (ta) {
+        ta.focus();
+        try { ta.setSelectionRange(caret, caret); } catch (e) { /* end of the words is fine */ }
+      }
+    }
   };
 
   Widget.prototype.post = function (ta) {
@@ -918,10 +1211,28 @@
   };
 
   Widget.prototype.renderList = function (comments, withTags) {
+    // On the square, a render knows what is new: the first paint
+    // settles its posts in with a short stagger, and a later
+    // paint marks only the posts that were not on screen before.
+    // Thread surfaces render exactly as they always have.
+    var ever = this.stream ? (this._everIds || {}) : null;
+    var first = this.stream && this._firstRender;
     this.list.textContent = '';
     var self = this;
-    comments.forEach(function (c) {
+    var next = {};
+    comments.forEach(function (c, i) {
       var li = el('li', 'jc-item');
+      if (self.stream) {
+        next[c.id] = true;
+        if (first) {
+          li.classList.add('jc-in');
+          li.style.animationDelay = Math.min(i * 60, 600) + 'ms';
+        } else if (ever && !ever[c.id]) {
+          // New means new to the square this session — a post
+          // returning to view when a lens lifts is not marked.
+          li.classList.add('jc-new');
+        }
+      }
       if (c.avatar) {
         var img = document.createElement('img');
         img.src = c.avatar;
@@ -940,6 +1251,14 @@
       li.appendChild(main);
       self.list.appendChild(li);
     });
+    if (this.stream) {
+      this._knownIds = next;
+      this._everIds = Object.assign({}, this._everIds, next);
+      this._firstRender = false;
+      // Whatever waited on the pill is on screen now.
+      this._pendingNew = 0;
+      if (this.newPill) this.newPill.hidden = true;
+    }
   };
 
   // === HEADER ACCOUNT CHIP — markup + behavior (Style D3) =====
