@@ -1229,6 +1229,18 @@
 
     
     
+    /* One card size (Johnny, 2026-12-04): the deck grid keeps its
+       tracks when a row runs short — auto-fill, never auto-fit —
+       so a card is the deck's size in every list and at every
+       count: two drafts sit at deck width with empty space beside
+       them. Scoped to the widths style.css's own grid line
+       governs; its phone rule (two fixed tracks) already keeps
+       the size. (style.css's grid line carries auto-fit; this
+       page layer rules until that file's next write reconciles
+       it.) */
+    @media (min-width: 701px) {
+        .recipe-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+    }
     .recipe-grid .recipe-wrapper { border-radius: 22px; }
     .recipe-grid .recipe-wrapper.expanded { box-shadow: var(--feel-shadow); }
     .recipe-grid .recipe-wrapper:not(.expanded) .recipe-toggle { position: relative; display: block; aspect-ratio: 6 / 5; padding: 0; border-radius: 22px; overflow: hidden; box-shadow: var(--feel-shadow); }
@@ -1678,8 +1690,19 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 <style>
 
 .live-build-line { color: var(--subtext-color); font-size: .92rem; margin: 0 0 .55rem; }
-.live-build-face { position: absolute; left: 10px; bottom: 10px; z-index: 6; display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; font-size: .8rem; font-weight: 700; letter-spacing: .01em; color: #fff; background: rgba(18, 22, 18, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); cursor: pointer; }
+.live-build-face { position: absolute; left: 10px; top: 54px; z-index: 6; display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; font-size: .8rem; font-weight: 700; letter-spacing: .01em; color: #fff; background: rgba(18, 22, 18, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); cursor: pointer; }
 .recipe-wrapper.expanded .live-build-face { display: none; }
+/* The building pill rides the cover's top left, under the chip
+   row and clear of the title at the photo's foot (Johnny,
+   2026-12-04); while a build runs, the status badge steps one
+   row down to make room for it. */
+.recipe-wrapper.live-building .live-pending-badge { top: 90px; }
+/* A draft's own actions on its face (Johnny, 2026-12-04): an
+   in-flow row under the score row, in the controls bar's own
+   language; the opened card is served by the review strip
+   inside, so the face row steps aside there. */
+.live-face-controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 4px 2px; }
+.recipe-wrapper.expanded .live-face-controls { display: none; }
 .live-score-frame { margin-top: 1rem; }
 .live-score-frame .live-shimmer { height: .8rem; border-radius: 6px; margin: .5rem 0;
     background-color: color-mix(in srgb, var(--text-color) 13%, transparent);
@@ -2525,8 +2548,8 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
 
             <div class="recipe-controls">
                 <div class="recipe-filters" role="group" aria-label="Filter recipes by category">
-                    <span class="deck-sort-wrap"><button type="button" class="deck-pill deck-sort-pill" id="deckSortBtn" aria-haspopup="menu" aria-expanded="false"><span class="deck-sort-label">Sort</span><span class="deck-caret" aria-hidden="true">▾</span></button></span>
                     <button type="button" class="deck-pill deck-filter-pill" id="deckFilterBtn" aria-haspopup="dialog" aria-controls="filterPop"><span class="deck-filter-label">Filter</span><span class="deck-caret" aria-hidden="true">⌄</span></button>
+                    <span class="deck-sort-wrap"><button type="button" class="deck-pill deck-sort-pill" id="deckSortBtn" aria-haspopup="menu" aria-expanded="false"><span class="deck-sort-label">Sort</span><span class="deck-caret" aria-hidden="true">▾</span></button></span>
                     <button class="filter-pill" data-filter="chicken">Chicken (9)</button>
                     <button class="filter-pill" data-filter="vegetarian">Vegetarian (57)</button>
                     <button class="filter-pill" data-filter="main">Mains (34)</button>
@@ -17215,11 +17238,14 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 var rCard = document.getElementById('recipeCard');
                 var tCard = document.getElementById('nutritionTab');
                 if (nav === 'recipes') {
-                    var curFp = document.querySelector('.recipe-filters .filter-pill.active');
-                    if (curFp && curFp.getAttribute('data-filter') !== recipesFilter) {
-                        var backFp = document.querySelector('.recipe-filters .filter-pill[data-filter="' + recipesFilter + '"]');
-                        if (backFp) backFp.click();
-                    }
+                    /* Pressing Recipes always lands on the Recipes
+                       deck (Johnny, 2026-12-04): an active pantry
+                       facet is cleared by the press itself, through
+                       the deck engine's own door — the restore-by-
+                       click this replaces was dead, because a
+                       programmatic pill click is not a toggle in
+                       the engine. */
+                    if (window.__jboClearPantryFacet) window.__jboClearPantryFacet();
                     if (rCard && !rCard.classList.contains('active')) document.getElementById('doorRecipes').click();
                     else if (rCard) scrollToEl(rCard.closest('.explainer-wrapper'));
                 } else if (nav === 'nutrition') {
@@ -19810,6 +19836,54 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         for (var i = 0; i < list.length; i++) if (list[i].id === id && list[i].editToken) return list[i].editToken;
         return '';
     }
+    /* Ownership for a card's own controls (Johnny, 2026-12-04):
+       a record the server returns for this visitor's device key
+       or bound account is theirs, whether or not this browser
+       holds its edit token — the token is the credential for
+       acting, not the proof of ownership. serverMineIds fills
+       from the server's own list (refreshServerMine); the render
+       gate reads it beside the local token and the bound ids. */
+    var serverMineIds = {};
+    function controlsOwned(rec) {
+        if (!rec) return false;
+        return !!(rec.editToken || mineToken(rec.id)
+            || (window.__jboBoundIds && window.__jboBoundIds[rec.id])
+            || serverMineIds[rec.id]);
+    }
+    /* The acting token, fetched when this browser does not hold
+       it: the single-record /mine path answers for the device
+       key (apiStatus carries it), and the record it returns
+       carries the token, which then lives in the local store
+       like any other. A record the server will not hand over
+       resolves to an empty token, and the action's own failure
+       path runs exactly as before. */
+    function withMineToken(id, cb) {
+        var tok = mineToken(id);
+        if (tok) { cb(tok); return; }
+        apiStatus('/mine', { id: id, token: '' }).then(function (res) {
+            if (res.data && res.data.ok && res.data.recipe) {
+                var fresh = Object.assign({}, records[id] || {}, res.data.recipe);
+                records[id] = fresh;
+                rememberMine(fresh);
+            }
+            cb(mineToken(id));
+        }).catch(function () { cb(''); });
+    }
+    function refreshServerMine() {
+        apiStatus('/mine-list', {}).then(function (res) {
+            if (!(res.data && res.data.ok && res.data.recipes)) return;
+            res.data.recipes.forEach(function (r) {
+                if (!r || !r.id) return;
+                var isNew = !serverMineIds[r.id];
+                serverMineIds[r.id] = true;
+                var cur = records[r.id];
+                var fresh = Object.assign({}, cur || {}, r);
+                records[r.id] = fresh;
+                rememberMine(fresh);
+                if (isNew || !cur || cur.status !== fresh.status) render(fresh);
+            });
+        }).catch(function () {});
+    }
     function mine() { try { return JSON.parse(localStorage.getItem(MINE_LS) || '[]'); } catch (e) { return []; } }
     function saveMine(list) { try { localStorage.setItem(MINE_LS, JSON.stringify(list.slice(0, 60))); } catch (e) {} }
     function rememberMine(rec) {
@@ -19829,6 +19903,38 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (window.__jboParseCard) return window.__jboParseCard(rec.text || '', rec.title || '');
         return { title: rec.title || '', tag: '', tags: '', meta: '', groups: [], stepSections: [], tips: [] };
     }
+    /* One title typography (Johnny, 2026-12-04): the deck's title
+       case, applied at display in the card renderer, so no record
+       can break it — small joining words stay small in the middle
+       (Chicken au Poivre, Pork Cutlets with Capers), a shouted
+       word keeps its voice (BBQ), and the first and last words
+       always stand tall. The stored title is never rewritten. */
+    var TITLE_SMALL = { 'a': 1, 'an': 1, 'the': 1, 'and': 1, 'or': 1, 'of': 1, 'with': 1, 'for': 1, 'on': 1, 'in': 1, 'to': 1, 'au': 1, 'aux': 1, 'de': 1, 'en': 1, 'e': 1, 'vs': 1 };
+    function titleCase(t) {
+        var words = String(t == null ? '' : t).split(/\s+/).filter(function (w) { return w; });
+        /* dash-joined parts are their own words (Crisp–Butter) */
+        var partLists = words.map(function (w) { return w.split(/([-\u2013\u2014])/).filter(function (p) { return p !== ''; }); });
+        var totalParts = 0;
+        partLists.forEach(function (pl) { pl.forEach(function (p) { if (!/^[-\u2013\u2014]$/.test(p)) totalParts++; }); });
+        var seen = 0;
+        return words.map(function (w, wi) {
+            return partLists[wi].map(function (part) {
+                if (/^[-\u2013\u2014]$/.test(part)) return part;
+                seen++;
+                var letters = part.replace(/[^A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/g, '');
+                if (letters.length > 1 && letters === letters.toUpperCase()) return part;
+                var isEdge = (seen === 1 || seen === totalParts);
+                var small = TITLE_SMALL[letters.toLowerCase()] && (letters.length > 1 || letters === letters.toLowerCase());
+                if (!isEdge && small) return part.toLowerCase();
+                var done = false;
+                return part.replace(/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/g, function (ch) {
+                    if (!done) { done = true; return ch.toUpperCase(); }
+                    return ch.toLowerCase();
+                });
+            }).join('');
+        }).join(' ');
+    }
+    window.__jboTitleCase = titleCase;
     function subSlug(name) {
         return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
     }
@@ -20024,6 +20130,11 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         return bar;
     }
     
+    function editMine(id) {
+        var rec = records[id];
+        if (!rec) return;
+        withMineToken(id, function () { enterEdit(records[id] || rec); });
+    }
     function myControlsBar(rec) {
         var bar = document.createElement('div');
         bar.className = 'live-controls live-mine-controls';
@@ -20039,7 +20150,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             '<button type="button" class="live-btn live-edit">' + (photoWorked && rec.photoWorkup.confidence !== 'unknown' ? 'Review the recipe' : 'Edit') + '</button>' +
             '<button type="button" class="live-btn live-delete">Delete</button>' +
             (rec.status === 'draft' ? '<button type="button" class="live-btn live-finalize">Final submit</button>' : '');
-        bar.querySelector('.live-edit').addEventListener('click', function () { enterEdit(records[rec.id] || rec); });
+        bar.querySelector('.live-edit').addEventListener('click', function () { editMine(rec.id); });
         bar.querySelector('.live-delete').addEventListener('click', function () { removeMine(rec.id); });
         if (rec.status === 'draft') bar.querySelector('.live-finalize').addEventListener('click', function () { finalizeMine(rec.id); });
         return bar;
@@ -20054,7 +20165,8 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             if (!window.confirm('This looks a lot like ' + named + '.\n\nSend yours anyway because it is different?')) { if (done) done(false); return; }
             confirmDup = true;
         }
-        apiStatus('/finalize', { id: id, token: mineToken(id), confirmDup: confirmDup }).then(function (res) {
+        withMineToken(id, function (tok) {
+        apiStatus('/finalize', { id: id, token: tok, confirmDup: confirmDup }).then(function (res) {
             if (res.data && res.data.ok) {
                 var rec = Object.assign({}, records[id] || {}, res.data.recipe || {}, { status: 'pending' });
                 render(rec);
@@ -20063,6 +20175,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 if (done) done(true);
             } else if (done) done(false);
         }).catch(function () { if (done) done(false); });
+        });
     }
     window.__jboFinalizeDraft = finalizeMine;
     
@@ -20138,13 +20251,15 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
     function removeMine(id) {
         var st = (records[id] || {}).status;
         if (!window.confirm(st === 'draft' ? 'Delete your draft recipe?' : 'Delete your pending recipe?')) return;
-        apiStatus('/delete-mine', { id: id, token: mineToken(id) }).then(function (res) {
+        withMineToken(id, function (tok) {
+        apiStatus('/delete-mine', { id: id, token: tok }).then(function (res) {
             if ((res.data && res.data.ok) || res.status === 403 || res.status === 404) {
-                
+
                 unrender(id);
                 forgetMine(id);
             }
         }).catch(function () {});
+        });
     }
     function fillCard(w, rec) {
         var card = cardOf(rec);
@@ -20169,7 +20284,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             '<button type="button" class="recipe-share" data-share-recipe="' + slug + '" aria-label="Share this recipe" title="Share this recipe"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#jboShareIcon"></use></svg></button>' +
             '<button type="button" class="recipe-toggle" onclick="toggleNestedRecipe(\'' + slug + '\', \'' + arrow + '\')" aria-expanded="false">' +
             coverHtml(rec, card) +
-            '<span class="recipe-card-body"><span class="recipe-card-title">' + esc(rec.title) + (card.standout ? ' <span class="standout-badge">\u2605 Standout</span>' : '') + '</span>' +
+            '<span class="recipe-card-body"><span class="recipe-card-title">' + esc(titleCase(rec.title)) + (card.standout ? ' <span class="standout-badge">\u2605 Standout</span>' : '') + '</span>' +
             '<span class="recipe-card-foot"><span class="recipe-card-tag">' + esc(card.tag || '') + '</span><span class="recipe-card-arrow" id="' + arrow + '">\u25B6</span></span></span></button>' +
             '<div' + contentAttrs + '>' + contentHtml(rec, card, slug) + '</div>';
         if (ownCover && !rec.unsent && (rec.status === 'approved' || (rec.workup && rec.workup.stage === 'done')) && !coverNudged(rec.id)) {
@@ -20181,7 +20296,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             coverNudgeSession[rec.id] = 1;
         }
         if (isOwner() && rec.status === 'pending' && !rec.unsent) w.appendChild(controlsBar(rec));
-        else if ((rec.status === 'pending' || rec.status === 'draft') && !rec.unsent && (rec.editToken || mineToken(rec.id) || (window.__jboBoundIds && window.__jboBoundIds[rec.id]))) w.appendChild(myControlsBar(rec));
+        else if ((rec.status === 'pending' || rec.status === 'draft') && !rec.unsent && controlsOwned(rec)) w.appendChild(myControlsBar(rec));
     }
     
     function registerCard(w, rec) {
@@ -20447,6 +20562,8 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
 
     
     mine().forEach(function (rec) { render(rec); });
+    refreshServerMine();
+    document.addEventListener('jbo-identity', function () { refreshServerMine(); });
     mine().filter(function (r) { return r.unsent; }).forEach(function (rec) {
         var payload = Object.assign({}, rec);
         delete payload.id; delete payload.unsent; delete payload.status; delete payload.ts;
@@ -21471,8 +21588,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 }
             } else if (count) count.remove();
         } else if (frame) frame.remove();
-        var fin = w.querySelector('.live-finalize');
-        if (fin) {
+        w.querySelectorAll('.live-finalize').forEach(function (fin) {
             if (!complete) {
                 fin.disabled = true;
                 fin.textContent = buildStageName(rec, id);
@@ -21482,8 +21598,40 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 fin.textContent = 'Final submit';
                 fin.classList.remove('live-finalize-waiting');
             }
-        }
+        });
         buildStrip(id);
+        /* The face carries its own actions (Johnny, 2026-12-04):
+           a draft's Final submit · Edit · Delete sit on the card
+           face, in the list — reaching them never requires opening
+           the card. The row mirrors the review strip's buttons and
+           handlers; it shows only while the card is collapsed (the
+           strip serves the opened card, and the stylesheet hides
+           the face row there), and only in the strip's own case —
+           a draft whose controls bar the strip hosts inside the
+           content. A pending card keeps its settled face bar; an
+           unowned record gets neither row. */
+        var faceBar = w.querySelector(':scope > .live-face-controls');
+        var mineBar = w.querySelector('.live-mine-controls');
+        var faceOn = rec.status === 'draft' && !rec.unsent && controlsOwned(rec)
+            && mineBar && content.contains(mineBar);
+        if (faceOn) {
+            if (!faceBar) {
+                faceBar = document.createElement('div');
+                faceBar.className = 'live-face-controls';
+                faceBar.innerHTML =
+                    '<button type="button" class="live-btn live-edit">Edit</button>' +
+                    '<button type="button" class="live-btn live-delete">Delete</button>' +
+                    '<button type="button" class="live-btn live-finalize">Final submit</button>';
+                faceBar.querySelector('.live-edit').addEventListener('click', function () { editMine(id); });
+                faceBar.querySelector('.live-delete').addEventListener('click', function () { removeMine(id); });
+                faceBar.querySelector('.live-finalize').addEventListener('click', function () { finalizeMine(id); });
+                w.appendChild(faceBar);
+            }
+            var fEd = faceBar.querySelector('.live-edit');
+            if (fEd) fEd.disabled = !buildHasAnatomy(rec);
+            var fFin = faceBar.querySelector('.live-finalize');
+            if (fFin && !complete) { fFin.disabled = true; fFin.textContent = buildStageName(rec, id); }
+        } else if (faceBar) faceBar.remove();
         qflagRender(id, rec);
         
         if (complete && stageGrain(rec) && stageState[id] && !stageState[id].finalShown) stageEnsure(id, content);
@@ -22468,7 +22616,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return b;
     }
     function ensureDoors(wrapper) {
-        if (!wrapper || wrapper.getAttribute('data-sc-doors')) { if (wrapper) syncCard(wrapper); return; }
+        if (!wrapper || (wrapper.getAttribute('data-sc-doors') && wrapper.querySelector(':scope > .sc-grade'))) { if (wrapper) syncCard(wrapper); return; }
         var content = wrapper.querySelector('.recipe-content');
         if (!content || !content.id) return;
         var html = scoreHTML(content.id);
@@ -23028,8 +23176,23 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (r.bottom + 10 + bh <= vh - M) top = r.bottom + 10;          /* below the anchor */
         else if (r.top - 10 - bh >= M) top = r.top - 10 - bh;           /* above the anchor */
         if (top === null) top = Math.max(M, (vh - bh) / 2);             /* centered in the window */
+        top = Math.max(M, Math.min(top, vh - M - bh));                  /* the invariant, whichever branch won: fully inside */
         el.style.left = (left + window.scrollX) + 'px';
         el.style.top = (top + pageY()) + 'px';
+        /* The rendered box is the truth (Johnny, 2026-12-04): the
+           page's own offsets — the locked body keeps a margin the
+           computed spot cannot see — can sit between the intended
+           spot and the painted one, so the box is measured where
+           it landed and nudged the difference. Fully inside the
+           window by measurement, not by arithmetic alone. */
+        var rr = el.getBoundingClientRect();
+        var dx = 0, dy = 0;
+        if (rr.left < M) dx = M - rr.left;
+        else if (rr.right > vw - M) dx = (vw - M) - rr.right;
+        if (rr.top < M) dy = M - rr.top;
+        else if (rr.bottom > vh - M) dy = (vh - M) - rr.bottom;
+        if (dx) el.style.left = (parseFloat(el.style.left) + dx) + 'px';
+        if (dy) el.style.top = (parseFloat(el.style.top) + dy) + 'px';
     }
     function place() {
         if (!bubble || bubble.hidden || !anchor) return;
@@ -23056,6 +23219,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         renderBubbleBody(id, btn);
         cmChipSync();
         place();
+        /* Placed again as the box settles (Johnny, 2026-12-04):
+           the scorecard's height and the page lock's offset both
+           move in the first frames, and a bubble placed against
+           the unsettled box landed clipped at the screen's edge.
+           The settled law is the whole bubble inside the window,
+           so placement re-runs until the box is still. */
+        requestAnimationFrame(function () { requestAnimationFrame(place); });
+        setTimeout(place, 180);
+        setTimeout(place, 450);
         try { bubble.focus({ preventScroll: true }); } catch (e) { bubble.focus(); }
     }
     /* Focus return: the invoking control takes focus back on close.
@@ -23455,6 +23627,18 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         if (top === null) top = Math.max(M, (vh - bh) / 2);
         bubble.style.left = (left + window.scrollX) + 'px';
         bubble.style.top = (top + (window.__jboPageLock ? window.__jboPageLock.y() : window.scrollY)) + 'px';
+        /* The rendered box is the truth (Johnny, 2026-12-04): the
+           same measure-and-nudge as the card scorecard's placement
+           — the locked body's own margin can sit between the
+           computed spot and the painted one. */
+        var rr = bubble.getBoundingClientRect();
+        var dx = 0, dy = 0;
+        if (rr.left < M) dx = M - rr.left;
+        else if (rr.right > vw - M) dx = (vw - M) - rr.right;
+        if (rr.top < M) dy = M - rr.top;
+        else if (rr.bottom > vh - M) dy = (vh - M) - rr.bottom;
+        if (dx) bubble.style.left = (parseFloat(bubble.style.left) + dx) + 'px';
+        if (dy) bubble.style.top = (parseFloat(bubble.style.top) + dy) + 'px';
     }
     function syncControls() {
         if (!bubble) return;
@@ -23902,6 +24086,14 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             else if (f === 'pantry') sel[f] = true;
             queueApply();
         });
+
+        /* The segment bar's Recipes press clears the pantry facet
+           through this door (Johnny, 2026-12-04): a programmatic
+           pill click is not a toggle in this engine, so the press
+           gets a named path instead of a dead click. */
+        window.__jboClearPantryFacet = function () {
+            if (sel['pantry']) { delete sel['pantry']; queueApply(); }
+        };
 
         /* ---- Filter pill face (Johnny, 2026-12-02): the label always leads,
            then the active selections by name — Standout, categories,
@@ -24930,8 +25122,17 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
    like — never a full-screen field of nothing. */
 .bs-stage { position: fixed; inset: 6vh 0; z-index: 4000; background: var(--bg-color); color: var(--text-color); display: flex; flex-direction: column; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35), 0 -18px 60px rgba(0, 0, 0, 0.35); }
 .bs-stage[hidden] { display: none; }
-.bs-chrome { flex: none; display: flex; align-items: center; gap: 0.7rem; padding: calc(0.55rem + env(safe-area-inset-top, 0px)) 0.9rem 0.55rem; border-bottom: 1px solid var(--border-color); background: var(--bg-color); }
-.bs-pct { flex: none; font-size: 0.82rem; font-weight: 700; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.6em; }
+.bs-chrome { position: relative; flex: none; display: flex; align-items: center; justify-content: center; padding: calc(0.6rem + env(safe-area-inset-top, 0px)) 0.9rem 0.6rem; border-bottom: 1px solid var(--border-color); background: var(--bg-color); }
+/* The header cluster (Johnny, 2026-12-04, "middle of the theater"):
+   the dish's name, the percent, the timer and the status line sit
+   together as one centered unit at the top of the sheet — never a
+   row of small print hugging the left edge. Take over keeps its
+   own corner, clear of the cluster. */
+.bs-head { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; width: 100%; max-width: 560px; gap: 0.1rem; }
+@media (max-width: 700px) { .bs-head { max-width: calc(100% - 5.25rem); } }
+.bs-title { font-family: Georgia, 'Times New Roman', serif; font-size: 1.14rem; font-weight: 650; line-height: 1.2; color: var(--text-color); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-meter { display: flex; align-items: baseline; justify-content: center; gap: 0.55rem; min-width: 0; max-width: 100%; }
+.bs-pct { flex: none; font-size: 0.82rem; font-weight: 700; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: right; }
 .bs-elapsed { flex: none; font-size: 0.82rem; font-weight: 600; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.9em; }
 /* Playback slots (item 4): a slot's box is laid out from the start;
    only its visibility flips when its turn comes, so nothing already
@@ -24944,11 +25145,83 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 .bs-chrome, .bs-col { pointer-events: auto; }
 /* The deck's building affordances are the re-entry door (item 5). */
 .live-dial, .live-build-line { cursor: pointer; }
-.bs-status { flex: 1 1 auto; min-width: 0; font-size: 0.9rem; color: var(--text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bs-takeover { flex: none; font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--subtext-color); background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 0.34rem 0.8rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-.bs-takeover:active { transform: scale(0.96); }
+.bs-status { flex: 0 1 auto; min-width: 0; font-size: 0.9rem; color: var(--text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-takeover { position: absolute; right: 0.9rem; top: 50%; transform: translateY(-50%); flex: none; font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--subtext-color); background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 0.34rem 0.8rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.bs-takeover:active { transform: translateY(-50%) scale(0.96); }
 .bs-scroll { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: auto; }
-.bs-col { max-width: 1140px; margin: 0 auto; padding: 0.9rem 0.8rem 3rem; }
+.bs-col { max-width: 720px; margin: 0 auto; padding: 0.75rem 0.9rem 1.4rem; }
+/* "Middle of the theater" composition (Johnny, 2026-12-04): the
+   cover sits at a comfortable size — never a full-bleed plate
+   filling the view — and the ingredients, the preparation and the
+   scorecard regions share the one screen with it, filling in as
+   the build writes them. Every rule here is stage-scoped: the
+   deck's own cards keep their geometry. The card's name rides in
+   the chrome's header cluster, so the toggle's own name bar (the
+   deck face's glass strip) steps aside inside the show. */
+.bs-stage .recipe-toggle { display: flex; flex-direction: column; align-items: center; width: 100%; }
+.bs-stage .recipe-card-body { display: none; }
+.bs-stage .recipe-wrapper.expanded .recipe-card-photo { max-width: min(320px, 80%); max-height: 24vh; border-radius: 14px; }
+.bs-stage .recipe-wrapper.expanded .live-cover { width: min(320px, 80%); height: 150px; aspect-ratio: auto; margin-inline: auto; border-radius: 14px; }
+.bs-stage .recipe-content { margin-top: 0.55rem; font-size: 0.93rem; line-height: 1.4; }
+.bs-stage .recipe-section-title { margin: 0.65rem 0 0.3rem; font-size: 1.04rem; }
+.bs-stage .recipe-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0.12rem 1.3rem; }
+.bs-stage .recipe-list li, .bs-stage .recipe-steps li { padding-top: 0.14rem; padding-bottom: 0.14rem; }
+.bs-stage .bs-sc { margin-top: 0.8rem; padding: 0.7rem 0.9rem 0.8rem; }
+.bs-stage .bs-sc-rows { grid-template-columns: 1fr 1fr; }
+/* The settled card's own nutrition panel steps aside inside the
+   show: the show's scorecard panel is the scorecard region here,
+   and the card keeps its full panel in the deck. */
+.bs-stage .recipe-content .nutrition-panel { display: none; }
+@media (max-width: 380px) { .bs-stage .recipe-list { grid-template-columns: 1fr; } }
+@media (min-width: 900px) {
+    .bs-col { max-width: 1060px; display: grid; grid-template-columns: minmax(0, 1fr) 308px; gap: 0 1.1rem; align-items: start; }
+    .bs-col > #bsCardHost { grid-column: 1; min-width: 0; }
+    .bs-col > #bsScorecard { grid-column: 2; grid-row: 1; }
+    .bs-stage .bs-sc { margin-top: 0; }
+}
+@media (max-width: 700px) {
+    /* Phone: the sheet breathes a little taller (the page still
+       shows above and below it), Take over keeps the chrome's
+       corner, and the stage's type and spacing tighten one step
+       so the cover, the ingredients, the preparation and the
+       scorecard share the one screen. The exit rules are
+       untouched — same button, same press, same close. */
+    .bs-stage { inset: 3vh 0; }
+    .bs-head { max-width: 100%; }
+    .bs-title { font-size: 1.08rem; max-width: 12rem; }
+    /* Take over rides on the title row's right corner, so the
+       meter line below it — percent, timer, status — centres on
+       the full width and never slides under the button. */
+    .bs-takeover { top: 0.55rem; transform: none; }
+    .bs-takeover:active { transform: scale(0.96); }
+    .bs-pct { font-size: 0.8rem; }
+    .bs-elapsed { font-size: 0.8rem; }
+    .bs-status { font-size: 0.86rem; }
+    .bs-stage .recipe-wrapper.expanded .recipe-card-photo { max-height: 10.5vh; }
+    .bs-stage .bs-sc { padding: 0.6rem 0.8rem 0.7rem; }
+    .bs-stage .bs-sc-title { font-size: 0.95rem; }
+    .bs-stage .bs-sc-sub, .bs-stage .bs-sc-count { margin-bottom: 0.3rem; }
+    .bs-stage .bs-sc-rows { grid-template-columns: 1fr 1fr 1fr; gap: 0.18rem 0.8rem; }
+    .bs-stage .bs-sc-row { font-size: 0.8rem; line-height: 1.25; gap: 0.5rem; padding: 0.12rem 0; }
+    .bs-stage .recipe-list { grid-template-columns: 1fr 1fr 1fr; gap: 0.1rem 0.9rem; }
+    /* Phone order: the scorecard panel sits directly under the
+       header cluster and the card builds below it, so all four
+       regions — header, scorecard, cover, ingredients and
+       preparation — share the one screen. In story order the
+       stack runs taller than a phone sheet at any readable type
+       size; the desktop composition keeps the story order with
+       the scorecard beside the card. */
+    .bs-col { display: flex; flex-direction: column; }
+    .bs-col > #bsScorecard { order: 1; margin-top: 0.6rem; }
+    .bs-col > #bsCardHost { order: 2; }
+    .bs-stage .recipe-wrapper.expanded .live-cover { height: 96px; }
+    .bs-stage .recipe-content { font-size: 0.86rem; line-height: 1.3; margin-top: 0.4rem; }
+    .bs-stage .recipe-section-title { margin: 0.5rem 0 0.25rem; font-size: 1rem; }
+    .bs-stage .recipe-list li, .bs-stage .recipe-steps li { padding-top: 0.1rem; padding-bottom: 0.1rem; }
+    .bs-stage .bs-sc { margin-top: 0.6rem; padding: 0.6rem 0.8rem 0.7rem; }
+    .bs-stage .recipe-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 0.15rem 0.9rem; }
+}
+@media (max-width: 380px) { .bs-stage .recipe-list { grid-template-columns: 1fr 1fr; } }
 .bs-col .recipe-wrapper { margin: 0; }
 /* The card host wears the page's own .recipe-grid class (set in the
    markup), so every grid-scoped face rule — the block toggle, the
@@ -25292,7 +25565,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             '<button type="button" class="recipe-share" data-share-recipe="' + slug + '" aria-label="Share this recipe" title="Share this recipe"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#jboShareIcon"></use></svg></button>' +
             '<button type="button" class="recipe-toggle" onclick="toggleNestedRecipe(\'' + slug + '\', \'' + arrow + '\')" aria-expanded="true">' +
             coverHtml(rec, card) +
-            '<span class="recipe-card-body"><span class="recipe-card-title">' + esc(rec.title) + (card.standout ? ' <span class="standout-badge">★ Standout</span>' : '') + '</span>' +
+            '<span class="recipe-card-body"><span class="recipe-card-title">' + esc(window.__jboTitleCase ? window.__jboTitleCase(rec.title) : rec.title) + (card.standout ? ' <span class="standout-badge">★ Standout</span>' : '') + '</span>' +
             '<span class="recipe-card-foot"><span class="recipe-card-tag">' + esc(card.tag || '') + '</span><span class="recipe-card-arrow" id="' + arrow + '">▶</span></span></span></button>' +
             '<div' + contentAttrs + '>' + (contentHtml || '') + '</div>';
     }
@@ -25467,27 +25740,60 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (stage === 'identified') return 'Reading your photo…';
         if (stage === 'extracted') return 'Reading the ingredients…';
         if (stage === 'matching') return 'Matching the ingredients…';
-        if (stage === 'scorecard') return 'Adding up the scorecard…';
+        if (stage === 'scorecard') return 'Building the scorecard…';
         if (stage === 'done') return 'Your recipe is ready';
-        if (stage === 'stuck') return 'The build hit a problem — your draft is saved on the page';
-        return 'Starting your recipe…';
+        if (stage === 'stuck') return 'The build hit a problem — your draft is saved on this card';
+        return 'Getting your recipe started…';
+    }
+    /* The deck's orphan predicate, mirrored on the show's own
+       signals (2026-12-04): a build that is neither live nor
+       finished is dead, and the show says so with the card's own
+       plain statement. Same freshness rule as the deck: the
+       machinery's terminal verdict (stage 'stuck') counts at
+       once; otherwise the newest build-state mark — workup.at,
+       the now-line, the last event, the record's own stamp —
+       more than ten minutes old. A live build moves those marks
+       as it works, so a slow-but-live build never trips it. */
+    function showOrphaned(rec) {
+        if (!rec || rec.unsent) return false;
+        if (!buildExpected(rec)) return false;
+        var c = rec.card || {};
+        var anatomy = !!((c.groups && c.groups.length) || (c.stepSections && c.stepSections.length));
+        if (anatomy && rec.nutrition) return false;
+        var wk = rec.workup || null;
+        if (wk && wk.stage === 'stuck') return true;
+        if (wk && wk.stage === 'done') return false;
+        var last = 0;
+        if (wk) {
+            if (wk.at) last = Math.max(last, wk.at || 0);
+            if (wk.now && wk.now.at) last = Math.max(last, wk.now.at || 0);
+            var evs = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : null;
+            if (evs) evs.forEach(function (ev) { if (ev && ev.t && ev.t > last) last = ev.t; });
+        }
+        if (!last) last = rec.updated || rec.ts || 0;
+        if (!last) return false;
+        return Date.now() - last > 10 * 60 * 1000;
     }
     function statusFor(rec) {
+        if (showOrphaned(rec)) return 'The build hit a problem \u2014 your draft is saved on this card';
         var wk = (rec && rec.workup) || {};
         var stage = wk.stage || '';
         if (stage === 'done') return 'Your recipe is ready';
-        /* FIX 1 \u2014 the queued-state contract (CRON-BODY annex,
+        /* FIX 1 \u2014 the waiting-state contract (CRON-BODY annex,
            the Marsala occasion): a born record that is not yet
-           claimed is IN LINE, not working. The machinery writes no
-           progress event before the claim, so a record at stage
-           "reading" with done 0 and nothing in its ledger beyond
-           the opening event is queued, and the line says exactly
-           that. A claim is the moment work begins: the ledger
-           grows past the opening event, and only then may an
-           activity line appear. */
+           claimed is being prepared, not working. The machinery
+           writes no progress event before the claim, so a record
+           at stage "reading" with done 0 and nothing in its ledger
+           beyond the opening event is in that preparation, and the
+           line names it in the visitor's words \u2014 what is
+           happening to their recipe, never a queue ticket (Johnny,
+           2026-12-04: the old queue wording told the visitor
+           nothing). A claim is the moment work begins: the
+           ledger grows past the opening event, and only then may
+           an activity line appear. */
         if (stage === 'reading' && !(wk.done > 0)) {
             var evsQ = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : [];
-            if (evsQ.length <= 1) return 'In line \u2014 waiting to be picked up';
+            if (evsQ.length <= 1) return 'Getting everything ready to build your recipe…';
         }
         var evs = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : [];
         /* Staleness (item 3): a line derived from an event the stage
@@ -25514,12 +25820,12 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             if (!ev) continue;
             var kind = ev.kind || '', ref = ev.ref || '', text = ev.text || '';
             if (kind === 'done') return 'Your recipe is ready';
-            if (kind === 'question') return 'One question came up — the build used its best call';
+            if (kind === 'question') return 'A question came up — we went with the best answer';
             if (kind === 'match') return ref ? 'Counted ' + shortRef(ref) : 'Matching the ingredients…';
             if (kind === 'estimate') return ref ? 'Counted ' + shortRef(ref) + ' — from the maker’s label' : 'Matching the ingredients…';
             if (kind === 'nutrient') {
                 if (ref === 'Wholesomeness' || ref === 'Nutrient density') return 'Scoring your recipe…';
-                return 'Adding up the scorecard…';
+                return 'Building the scorecard…';
             }
             if (kind === 'prose') {
                 if (ref === 'lede') return 'Writing the opening line…';
@@ -25543,7 +25849,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                 if (checking) { var ct = cleanText(text); if (ct) return ct.length > 78 ? 'Checking the nutrition database for ' + shortRef(checking[1]) + '…' : ct; continue; }
                 if (/payload|anatomy|recompute|standard|meta line/i.test(text) || ref === 'standards') return 'Reading the nutrition standards…';
                 if (ref === 'usda') return 'Checking the nutrition database…';
-                if (ref === 'scorecard' || /classification/i.test(text)) return 'Adding up the scorecard…';
+                if (ref === 'scorecard' || /classification/i.test(text)) return 'Building the scorecard…';
                 if (ref === 'Nutrition Score') return 'Scoring your recipe…';
                 if (/comparing|consulting/i.test(text)) return 'Comparing the sources…';
                 if (/won't be counted|not counted|couldn't find|could not find|no nutrition/i.test(text)) {
@@ -25556,12 +25862,12 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                 continue;
             }
         }
-        if (stage === 'stuck') return 'The build hit a problem — your draft is saved on the page';
+        if (stage === 'stuck') return 'The build hit a problem — your draft is saved on this card';
         return dbFallback || stageFallback(stage);
     }
 
     /* ---------- the stage ---------- */
-    var stageEl = null, pctEl = null, statusEl = null, elapsedEl = null, scrollEl = null, colEl = null, cardHost = null, scEl = null;
+    var stageEl = null, pctEl = null, statusEl = null, elapsedEl = null, titleEl = null, scrollEl = null, colEl = null, cardHost = null, scEl = null;
     var S = { open: false, id: '', token: '', deviceKey: '', timer: 0, settleTimer: 0, rec: null, landed: false, stuck: false, following: true, followStop: false, followProg: false, lastSig: '', statusText: '', panelFromDeck: false, scSettled: false, landAt: 0, dismissed: {}, t0: 0, openAt: 0, pageY: 0, clockTimer: 0, playTimer: 0, slots: [], skelSlug: '', scBuilt: false, landWhenDone: false, latestRec: null };
     function buildDom() {
         if (stageEl) return;
@@ -25573,9 +25879,14 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         stageEl.setAttribute('aria-label', 'Watching your recipe build');
         stageEl.innerHTML =
             '<div class="bs-chrome">' +
-                '<span class="bs-pct" id="bsPct"></span>' +
-                '<span class="bs-elapsed" id="bsElapsed" aria-hidden="true"></span>' +
-                '<span class="bs-status" id="bsStatus" aria-live="polite"></span>' +
+                '<div class="bs-head">' +
+                    '<div class="bs-title" id="bsTitle"></div>' +
+                    '<div class="bs-meter">' +
+                        '<span class="bs-pct" id="bsPct"></span>' +
+                        '<span class="bs-elapsed" id="bsElapsed" aria-hidden="true"></span>' +
+                        '<span class="bs-status" id="bsStatus" aria-live="polite"></span>' +
+                    '</div>' +
+                '</div>' +
                 '<button type="button" class="bs-takeover" id="bsTakeover">Take over</button>' +
             '</div>' +
             '<div class="bs-scroll" id="bsScroll"><div class="bs-col">' +
@@ -25583,7 +25894,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                 '<section class="bs-sc" id="bsScorecard" hidden aria-label="Nutrition Scorecard"></section>' +
             '</div></div>';
         document.body.appendChild(stageEl);
-        pctEl = $('#bsPct', stageEl); statusEl = $('#bsStatus', stageEl); elapsedEl = $('#bsElapsed', stageEl);
+        pctEl = $('#bsPct', stageEl); statusEl = $('#bsStatus', stageEl); elapsedEl = $('#bsElapsed', stageEl); titleEl = $('#bsTitle', stageEl);
         scrollEl = $('#bsScroll', stageEl); colEl = $('.bs-col', stageEl);
         cardHost = $('#bsCardHost', stageEl); scEl = $('#bsScorecard', stageEl);
         $('#bsTakeover', stageEl).addEventListener('click', function () { takeOver(); });
@@ -25645,6 +25956,17 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (t === S.statusText) return;
         S.statusText = t;
         if (statusEl) statusEl.textContent = t;
+    }
+    /* The header cluster carries the dish's name (Johnny,
+       2026-12-04): the chrome's title follows the record, so the
+       name resolves in the header the moment the build knows it. */
+    function setTitle(rec) {
+        if (!titleEl) return;
+        var card = cardOf(rec || {});
+        var t = (rec && rec.title) || card.title || 'Your recipe';
+        if (window.__jboTitleCase) t = window.__jboTitleCase(t);
+        if (titleEl.textContent !== t) titleEl.textContent = t;
+        titleEl.title = t;
     }
     function setPct(rec) {
         var p = buildProgress(rec);
@@ -26068,6 +26390,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (S.skelSlug !== slug || !cardHost.firstElementChild) buildSkeleton(rec);
         else reconcile(rec);
         setPct(rec);
+        setTitle(rec);
         setStatus(statusFor(rec));
     }    /* The review strip / controls bar, mirrored from script39's
        myControlsBar + buildStrip. The buttons cannot reuse script39's
@@ -26187,6 +26510,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             S.scSig = sc;
         }
         setPct(rec);
+        setTitle(rec);
         setStatus('Your recipe is ready');
     }
     function settleTick() {
@@ -26326,11 +26650,12 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         /* The stage carries its timer, status line and percentage
            from the first second, in every state (2026-12-04
            repair): before the first snapshot lands, the line
-           already says the build is in line — never a blank stage
-           that reads as stuck. With no token the show cannot
+           already says the recipe is being prepared — never a
+           blank stage that reads as stuck. With no token the show cannot
            follow the build at all, and says so plainly instead of
            sitting silent. */
         setPct(S.rec || {});
+        setTitle(S.rec || {});
         setStatus(S.token ? statusFor(S.rec || {}) : 'This build is saved in your recipes below — open it there to watch it.');
         if (S.rec) applySnapshot(S.rec);
         else pollNow();
@@ -28029,12 +28354,10 @@ body.light-mode .recipe-grid .recipe-wrapper > .pl-save.on svg path { stroke: #f
    published Share · Save · Cook strip untouched. Every other state
    card (pending, text drafts) carries its actions in the bottom
    strip itself, and the circles step aside. */
-.recipe-grid .recipe-wrapper.live-recipe[data-vstatus="draft"]:not(.live-strip-host) > .recipe-share,
-.recipe-grid .recipe-wrapper.live-recipe[data-vstatus="draft"]:not(.live-strip-host) > .sc-ring,
-.recipe-grid .recipe-wrapper.live-recipe[data-vstatus="draft"]:not(.live-strip-host) > .pl-save,
-.recipe-grid .recipe-wrapper.live-recipe[data-vstatus="pending"] > .recipe-share,
-.recipe-grid .recipe-wrapper.live-recipe[data-vstatus="pending"] > .sc-ring,
-.recipe-grid .recipe-wrapper.live-recipe[data-vstatus="pending"] > .pl-save { display: none !important; }
+/* Chip consistency (Johnny, 2026-12-04): the circles no longer
+   step aside on state cards — every draft and pending card
+   carries the same Share · Save · Cook chips as a settled card,
+   with its actions on its face. */
 .recipe-grid .recipe-wrapper.live-recipe > .live-controls {
     position: absolute; left: 0; right: 0; bottom: 0; height: 54px; z-index: 6;
     margin: 0; padding: 0 10px;
@@ -29455,23 +29778,17 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
     function tintName() { return ui().tint || 'forest'; }
     function strength() { return ui().strength || 'whisper'; }
     function applyTint() {
+        /* The personal tint no longer paints (Johnny, 2026-12-04):
+           the header band keeps the page's own neutral treatment
+           in every state — the wash he never chose is gone, and
+           the profile sheet carries no tint controls. */
         var root = document.documentElement.style;
         var door = document.getElementById('rcgDoor');
-        var st = state();
-        if (door) door.setAttribute('data-state', st);
-        if (st === 'out' || strength() === 'off') {
-            root.setProperty('--rcg-wash', 'none');
-            root.setProperty('--rcg-bandline', 'var(--border-color)');
-            root.setProperty('--rcg-glow', 'none');
-            root.setProperty('--rcg-dot', '#2E7D4F');
-            return;
-        }
-        var hex = (TINTS[tintName()] || TINTS.forest).hex;
-        var s = strength() === 'stronger' ? { wash: 0.20, band: 0.50, glow: 0.50 } : { wash: 0.10, band: 0.30, glow: 0.30 };
-        root.setProperty('--rcg-wash', 'linear-gradient(180deg, ' + rgba(hex, s.wash) + ' 0%, ' + rgba(hex, 0) + ' 100%)');
-        root.setProperty('--rcg-bandline', rgba(hex, s.band));
-        root.setProperty('--rcg-glow', '0 16px 32px -14px ' + rgba(hex, s.glow));
-        root.setProperty('--rcg-dot', hex);
+        if (door) door.setAttribute('data-state', state());
+        root.setProperty('--rcg-wash', 'none');
+        root.setProperty('--rcg-bandline', 'var(--border-color)');
+        root.setProperty('--rcg-glow', 'none');
+        root.setProperty('--rcg-dot', '#2E7D4F');
     }
 
     /* ---------- door ---------- */
@@ -29511,16 +29828,9 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
     /* ---------- sheet ---------- */
     var scrim = null, savedOverflow = '';
     function tintBlockHTML() {
-        var sw = Object.keys(TINTS).map(function (k) {
-            return '<button type="button" class="rcg-swatch" data-rcg-tint="' + k + '" style="background:' + TINTS[k].hex + '" aria-pressed="' + (tintName() === k) + '" aria-label="' + TINTS[k].name + ' tint"></button>';
-        }).join('');
-        return '<div class="rcg-fact"><span class="rcg-fact-label">Your tint</span>'
-            + '<div class="rcg-swatches">' + sw + '</div>'
-            + '<div class="rcg-swatch-name" data-rcg-tint-name>' + (TINTS[tintName()] || TINTS.forest).name + ' — a whisper of it settles on the header while you are signed in.</div>'
-            + '<div class="rcg-seg" role="group" aria-label="Tint strength">'
-            + ['off', 'whisper', 'stronger'].map(function (v) {
-                return '<button type="button" data-rcg-strength="' + v + '" aria-pressed="' + (strength() === v) + '">' + (v === 'off' ? 'Off' : (v === 'whisper' ? 'Whisper' : 'Stronger')) + '</button>';
-            }).join('') + '</div></div>';
+        /* The tint controls are out of the sheet (Johnny,
+           2026-12-04): the slot renders nothing. */
+        return '';
     }
     function buildSheet() {
         if (scrim) return scrim;
@@ -29565,10 +29875,6 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         document.body.appendChild(scrim);
         scrim.addEventListener('click', function (e) { if (e.target === scrim) closeSheet(); });
         scrim.addEventListener('click', function (e) {
-            var t = e.target.closest('[data-rcg-tint]');
-            if (t) { setUi({ tint: t.getAttribute('data-rcg-tint') }); syncTintControls(); applyTint(); return; }
-            var s = e.target.closest('[data-rcg-strength]');
-            if (s) { setUi({ strength: s.getAttribute('data-rcg-strength') }); syncTintControls(); applyTint(); return; }
             var g = e.target.closest('[data-rcg-goto]');
             if (g) { showView(g.getAttribute('data-rcg-goto')); return; }
             if (e.target.closest('[data-rcg-done]')) { closeSheet(); return; }
