@@ -3051,7 +3051,7 @@
     #jboChartFrame .fin-stat-label { font-size: 0.6rem; }
     #jboChartFrame .fin-stat-value { font-size: 0.8rem; line-height: 1.2; white-space: nowrap; }
     #jboChartFrame .fin-chart-status { position: absolute; top: 40px; left: 10px; right: 10px; z-index: 6; margin: 0; padding: 9px 12px; height: auto; border: 1px solid var(--border-color); border-radius: 8px; background: var(--card-bg); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18); font-size: 0.86rem; line-height: 1.4; }
-    #chart:fullscreen #jboChartFrame .fin-readout, #chart:-webkit-full-screen #jboChartFrame .fin-readout, #chart.chart-fs #jboChartFrame .fin-readout { margin: 0; padding: 0 10px; height: 34px; }
+    #chart:fullscreen #jboChartFrame .fin-readout, #chart:-webkit-full-screen #jboChartFrame .fin-readout, #chart.chart-fs #jboChartFrame .fin-readout { margin: 0; padding: 0 10px; height: 34px; flex-wrap: nowrap; }
     /* The colour chip inside Chart tools */
     #finColorPill { display: inline-flex; align-items: center; }
     #finColorPill .fin-color-dots { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; }
@@ -3132,6 +3132,28 @@
     #jboChartFrame #chartToolsBtn { flex: none; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 40px; padding: 0; background: var(--badge-bg); color: var(--text-color); border: none; border-left: 1px solid var(--border-color); border-radius: 0; cursor: pointer; box-sizing: border-box; }
     #jboChartFrame #chartToolsBtn:hover { background: var(--hover-bg); }
     #jboChartFrame .fin-chart-status { top: 46px; }
+    /* Phone frame head (2026-12-04): the readout row is wider
+       than a phone — seven readings at their natural size run
+       ~340px against a ~240px strip — so on phone widths the
+       row WRAPS to a second line inside a taller head instead
+       of scrolling its tail (RSI, P/E, Volume) off the visible
+       strip. Nothing is shrunk and nothing is clipped: every
+       value stands at its full size on one of the two lines.
+       The canvas layout reads the head's real height
+       (measureHeadH), and the popovers that hang below the
+       head move down with it. Full screen keeps its own
+       settled one-row form (its rule above restates its
+       nowrap explicitly so this wrap can never reach it).
+       This block stands after the frame-head rules it
+       overrides — same selectors, later in the sheet. */
+    @media (max-width: 768px) {
+        .fin-frame-head { height: 68px; }
+        #jboChartFrame .fin-readout { flex-wrap: wrap; height: 68px; align-content: center; row-gap: 3px; }
+        #jboChartFrame #chartToolsBtn { height: 68px; }
+        #jboChartFrame #chartTools { top: 74px; }
+        #jboChartFrame .fin-chart-status { top: 74px; }
+        #chart #jboChartFrame > .pol-curve-bar { top: 68px; }
+    }
     #chart #jboChartFrame > .pol-curve-bar { top: 40px; }
     #jboChartFrame #chartTools { top: 46px; z-index: 60; }
     /* Full screen keeps the same grid, compacted — the graph
@@ -14417,6 +14439,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         } catch (e) { /* storage unavailable: the defaults stand */ }
         var pendingKey = null;
         var hover = -1; // full-series index under the pointer; -1 = latest bar
+        var hoverWinSig = null; // the window signature the live hover was taken in (see render)
         var lastPtr = { type: "mouse", y: 0 }; // last pointer spot inside the frame (touch tooltip placement)
         var view = null, layout = null;
         var dotPin = null; // the tap-selected marker's pin (2026-11-30): {key, date, kind}
@@ -14426,6 +14449,19 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // this far down the canvas, so the strip never covers
         // a price and the canvas stays 1:1 with the frame.
         var CHART_HEAD_H = 40;
+        // The head's height is CSS's word (2026-12-04): on phone
+        // widths the readout wraps to two rows and the head grows
+        // (see the max-width: 768px frame-head rules), so the
+        // layout reads the head's real height instead of assuming
+        // 40 — measured once per size, never per frame.
+        var headHStale = true;
+        function measureHeadH() {
+            if (!headHStale) return;
+            headHStale = false;
+            var fr = document.getElementById("jboChartFrame");
+            var hd = fr ? fr.querySelector(".fin-frame-head") : null;
+            if (hd && hd.offsetHeight) CHART_HEAD_H = hd.offsetHeight;
+        }
         var btnFit = null;      // {range, key, sig, fit}: the range-button price fit (2026-11-24) — armed by a range-button tap, it fits the price axis to that button's window (see applyBtnFit) and stands down the moment the window on screen is no longer the button's own
         // Pinch zoom (2026-11-16): a window inside the active
         // range's window, as full-series indices; null = the range
@@ -14795,6 +14831,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 }
             }
             applyBtnFit();
+            measureHeadH();
+            // A hover belongs to the window it was taken in
+            // (2026-12-04): when the window changes — slider drag
+            // or settle, wheel, pinch, pan, or a layer swap that
+            // reuses the same indices — the readout retires the
+            // old bar and rests on the new window's latest bar,
+            // exactly as it rests when idle, until the visitor
+            // hovers again. The signature is the window's own
+            // identity: series, layer, and the first and last
+            // bars it stands on.
+            var winSig = cur.key + "|" + (view.intra ? "i" + view.intra.kind : view.fine ? "f" + view.fine.rung : "d")
+                + "|" + view.start + "|" + view.end
+                + "|" + (view.s.bars[view.start] ? view.s.bars[view.start][0] : "")
+                + "|" + (view.s.bars[view.end] ? view.s.bars[view.end][0] : "");
+            if (winSig !== hoverWinSig) { hoverWinSig = winSig; hover = -1; }
             if (hover < view.start || hover > view.end) hover = -1;
             var nt = noteText(view);
             var btcNote = document.getElementById("finIndBtcNote");
@@ -16597,10 +16648,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // print over each other at any window or rung — the
             // smeared date axis in Johnny's pinch video came from
             // this loop trusting the tick ladders' spacing alone.
+            // The centre clamp is measured against the label's own
+            // box (2026-12-04): a fixed 24px margin centred a full
+            // date ("19 Nov 2026", ~66px wide) at x=24 and the
+            // canvas edge ate its first character, so the axis
+            // appeared to start days before the window did.
             var lastLabRight = -Infinity;
             (v.intra ? intraTicks(v, v.start, v.end) : (v.fine ? fineTicks(v, v.start, v.end) : xTicksFor(bars, v.start, v.end))).forEach(function (tk) {
-                var lx = Math.max(24, Math.min(W - 24, X(tk.idx)));
                 var lw = ctx.measureText(tk.label).width;
+                var lx = Math.max(lw / 2 + 2, Math.min(W - lw / 2 - 2, X(tk.idx)));
                 if (lx - lw / 2 < lastLabRight + 6) return;
                 lastLabRight = lx + lw / 2;
                 ctx.textAlign = "center";
@@ -21066,6 +21122,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         });
         var resizeTimer = null;
         window.addEventListener("resize", function () {
+            headHStale = true;
             clearTimeout(resizeTimer);
             resizeTimer = setTimeout(function () { if (chartData) render(); }, 120);
         });
