@@ -667,6 +667,40 @@
     if (ev.key === 'Escape' || ev.keyCode === 27) closeChipMenu();
   });
 
+  // === NUTRITION TARGETS DEEP LINK ===========================
+  // The account menu's "Manage nutrition targets" door points
+  // at recipes.html#targets. This receiver is what answers
+  // that hash on the Cooking page — on arrival and on
+  // hashchange — by pressing the page's own targets door (the
+  // basis line), the same press a tap on the bar makes. It
+  // fires only where the targets bar exists, and only while
+  // the targets editor is closed, so it never toggles an open
+  // editor shut. (The page-side hook from the D3 plumbing
+  // never landed on the served page; the door was a dead end
+  // without its receiver.)
+  function targetsEditorOpen() {
+    var tb = document.getElementById('targetsBubble');
+    if (tb && !tb.hidden) return true;
+    var prof = document.getElementById('nutrition-profile');
+    if (prof && !prof.hidden &&
+        !(prof.closest && prof.closest('.nt-machinery'))) return true;
+    return false;
+  }
+
+  function openTargetsHere() {
+    var basis = document.getElementById('targetsBasis');
+    if (!basis || targetsEditorOpen()) return;
+    basis.click();
+  }
+
+  function openTargetsFromHash() {
+    if ((window.location.hash || '') !== '#targets') return;
+    openTargetsHere();
+  }
+  window.addEventListener('hashchange', openTargetsFromHash);
+  if (document.readyState === 'complete') openTargetsFromHash();
+  else window.addEventListener('load', openTargetsFromHash);
+
   function buildChip(menuWrap) {
     if (menuWrap.__jboChip || !API) return;
     var toggle = menuWrap.querySelector('#nav-toggle');
@@ -730,6 +764,26 @@
         'Manage nutrition targets');
       targets.href = 'recipes.html#targets';
       targets.setAttribute('role', 'menuitem');
+      targets.addEventListener('click', function (ev) {
+        // From any other page the link's own navigation carries
+        // the visitor to recipes.html#targets, where the deep-
+        // link receiver above opens the targets on arrival; the
+        // menu closes behind them either way. On the Cooking
+        // page itself the door works in place: close the menu,
+        // bring the targets bar into view if it is off screen,
+        // and open the targets through the page's own door.
+        closeChipMenu();
+        if (!document.getElementById('targetsBasis')) return;
+        ev.preventDefault();
+        var bar = document.getElementById('targetsBar');
+        if (bar && bar.scrollIntoView) {
+          var r = bar.getBoundingClientRect();
+          if (r.bottom < 0 || r.top > window.innerHeight) {
+            bar.scrollIntoView({ block: 'start' });
+          }
+        }
+        openTargetsHere();
+      });
       menu.appendChild(targets);
       menu.appendChild(el('div', 'jbo-acct-div'));
       var out = el('button', 'jbo-acct-out', 'Sign out');
