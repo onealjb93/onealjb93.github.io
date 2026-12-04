@@ -2489,7 +2489,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 <button type="button" class="submit-send-btn" id="srSendBtn" disabled>Send recipe</button>
                 <p class="submit-need" id="srNeed" role="status">Add a photo, a link, or a few words to start</p>
             </div>
-            <p class="submit-promise">Saved as a draft ✓ — it stays private on this device until you final-submit it.</p>
+            <p class="submit-promise">Saved as a draft ✓ — only you can see it until you final-submit it.</p>
             </div>
             </div>
             <p class="submit-status" id="srStatus" role="status"></p>
@@ -18278,10 +18278,25 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
            send keeps failing, the state says so plainly and the
            draft stays safe on this device. */
         var sendRetry = { payload: null, rec: null, timer: 0, tries: 0, done: true };
+        /* A hung request must become a failed request (2026-12-04
+           repair): a POST that neither resolves nor rejects never
+           increments the retry counter, never updates any status,
+           and can freeze a submission invisibly for many minutes.
+           Every send fetch carries a 12 s bound, so a stall lands
+           in the same retry path as a refusal. */
+        function fetchBounded(url, opts, ms) {
+            var ctl = ('AbortController' in window) ? new AbortController() : null;
+            var t = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, ms || 12000) : 0;
+            var o = {};
+            for (var k in (opts || {})) o[k] = opts[k];
+            if (ctl) o.signal = ctl.signal;
+            return fetch(url, o).then(function (r) { if (t) clearTimeout(t); return r; }, function (e) { if (t) clearTimeout(t); throw e; });
+        }
+        window.__jboFetchBounded = fetchBounded;
         function sendPayloadNow() {
             var job = sendRetry;
             if (job.done || !job.payload) return;
-            fetch(INBOX_API + '/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(job.payload) }).then(function (r) { return r.json(); }).then(function (data) {
+            fetchBounded(INBOX_API + '/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(job.payload) }).then(function (r) { return r.json(); }).then(function (data) {
                 if (!data || (!data.ok && !data.id)) throw new Error('inbox');
                 job.done = true;
                 if (job.timer) { clearInterval(job.timer); job.timer = 0; }
@@ -18292,12 +18307,20 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 finishLightning(saved, null);
             }).catch(function () {
                 job.tries++;
-                if (job.tries === 6 && status) status.textContent = 'Still trying to send \u2014 your draft is safe on this device, and it keeps trying while you watch.';
+                if (job.tries === 6) {
+                    /* The state lives on the card too, not only in
+                       this panel: the visitor is watching the card
+                       (2026-12-04 repair). */
+                    window.__jboSendState = 'stuck';
+                    if (window.__jboRefreshBuilds) window.__jboRefreshBuilds();
+                    if (status) status.textContent = 'Still trying to send \u2014 your draft is safe on this device, and it keeps trying while you watch.';
+                }
             });
         }
         function armSendRetry(rec, payload) {
             if (sendRetry.timer) clearInterval(sendRetry.timer);
             sendRetry = { payload: payload, rec: rec, timer: 0, tries: 0, done: false };
+            window.__jboSendState = 'trying';
             if (status) status.textContent = 'Sending your recipe\u2026';
             sendRetry.timer = setInterval(sendPayloadNow, 2500);
         }
@@ -18327,7 +18350,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         window.__jboDraftFinalized = function (rec) {
             if (rec && draftOfferId && rec.id === draftOfferId) {
                 clearDraftOffer();
-                status.textContent = 'Sent ✓ — it is at the top of the recipes below, marked Pending until Johnny approves it.';
+                status.textContent = 'Sent ✓ — it is in the recipes below under Mine, marked Pending until Johnny approves it.';
             }
         };
         window.__jboDraftGone = function (id) {
@@ -18335,7 +18358,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         };
         function finishLightning(saved, editingId) {
             sending = false;
-            if (saved && !saved.unsent) { sendRetry.confirmed = true; if (sendRetry.timer) { sendRetry.done = true; clearInterval(sendRetry.timer); sendRetry.timer = 0; } }
+            if (saved && !saved.unsent) { window.__jboSendState = 'sent'; sendRetry.confirmed = true; if (sendRetry.timer) { sendRetry.done = true; clearInterval(sendRetry.timer); sendRetry.timer = 0; } }
             if (saved) {
                 if (window.__jboLightningSaved) window.__jboLightningSaved(saved, !!editingId);
                 if (!editingId) travelToCard(saved.id);
@@ -18426,7 +18449,14 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         var doorLabel = fullDoor ? fullDoor.querySelector('span') : null;
         var doorLabelHome = doorLabel ? doorLabel.textContent : '';
         function showFormStep() {
-            
+            /* Words dictated on the photo step travel visibly into
+               the main box when the full form opens (2026-12-04
+               repair), so what sends is what the visitor sees. */
+            if (dishDescEl && textEl && !dishPhotoPicked
+                && (dishDescEl.value || '').trim() && !(textEl.value || '').trim()) {
+                textEl.value = dishDescEl.value;
+                try { refresh(); } catch (e) {}
+            }
             var em = document.getElementById('srEditMeta');
             if (em && window.__jboEditingId) em.hidden = false;
             var lf = document.getElementById('srLinksField');
@@ -18604,6 +18634,16 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             var editingId = window.__jboEditingId || null;
             var pairs = linkPairs().filter(function (p) { return p.link !== ''; }).map(function (p) { return { url: p.link, note: p.note }; });
             var text = (textEl.value || '').trim();
+            /* Words dictated into the photo step's description
+               field are a submission too (2026-12-04 repair): with
+               no photo picked and nothing in the main box, those
+               words ARE the text — a description-only submission.
+               Before this fold they never entered the payload at
+               all, so the send carried nothing the kitchen could
+               build and the card sat on a bare plate. */
+            if (!text && !pairs.length && !dishPhotoPicked && dishDescEl && (dishDescEl.value || '').trim()) {
+                text = (dishDescEl.value || '').trim();
+            }
             var name = (nameEl.value || '').trim();
             var editTitle = window.__jboEditTitle ? window.__jboEditTitle() : '';
             var rec = {
@@ -18732,7 +18772,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 if (!editingId && window.__jboDeviceKey) { try { rec.deviceKey = window.__jboDeviceKey(); } catch (e) {} }
                 var payload = editingId ? (mineToken ? { id: editingId, token: mineToken, patch: rec } : { id: editingId, patch: rec }) : rec;
                 if (editingId && mineToken === 'device' && window.__jboDeviceKey) { try { payload.deviceKey = window.__jboDeviceKey(); } catch (e) {} }
-                fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(payload) }).then(function (r) { return r.json(); }).then(function (data) {
+                fetchBounded(url, { method: 'POST', headers: headers, body: JSON.stringify(payload) }).then(function (r) { return r.json(); }).then(function (data) {
                     if (!data || (!data.ok && !data.id)) throw new Error('inbox');
                     var saved;
                     if (editingId && mineToken && data.recipe) {
@@ -19745,12 +19785,17 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (k) headers['X-Owner-Key'] = k;
         var opts = { headers: headers };
         if (body) { opts.method = 'POST'; opts.body = JSON.stringify(withDevice(body)); }
-        return fetch(API + path, opts).then(function (r) { return r.json(); });
+        /* Bounded like every send (2026-12-04 repair): a hung
+           request must become a failed one, or watches and
+           re-sends stall invisibly. */
+        var f = window.__jboFetchBounded || fetch;
+        return f(API + path, opts).then(function (r) { return r.json(); });
     }
     function apiStatus(path, body) {
         var opts = { headers: { 'Content-Type': 'application/json' } };
         if (body) { opts.method = 'POST'; opts.body = JSON.stringify(withDevice(body)); }
-        return fetch(API + path, opts).then(function (r) {
+        var f = window.__jboFetchBounded || fetch;
+        return f(API + path, opts).then(function (r) {
             return r.json().then(function (j) { return { status: r.status, data: j }; });
         });
     }
@@ -20411,7 +20456,13 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             forgetMine(rec.id);
             rememberMine(saved);
             maybeResolve(saved);
-        }).catch(function () {});
+        }).catch(function () {
+            /* A failed re-send on load is a state the card must
+               carry, not silence (2026-12-04 repair): the card's
+               line flips to the plain couldn't-send wording. */
+            window.__jboSendState = 'stuck';
+            if (window.__jboRefreshBuilds) window.__jboRefreshBuilds();
+        });
     });
     
     var buildWatch = {};
@@ -20422,15 +20473,24 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
     }
     function buildHasNutrition(rec) { return !!(rec && rec.nutrition); }
     function buildExpected(rec) {
+        /* A text record is build-expected on its words alone. The
+           old clause also demanded parsed card anatomy, which a
+           description-only submission does not have until the
+           build researches it — so the watch never started, no
+           build line or pill ever painted, and opening the card
+           showed a bare cover plate with no state at all
+           (2026-12-04, the frozen-plate defect). */
         return !!rec && !rec.unsent && (rec.status === 'draft' || rec.status === 'pending')
-            && ((rec.links && rec.links.length) || rec.sourceMode === 'photo' || (rec.text && rec.card && ((rec.card.groups && rec.card.groups.length) || (rec.card.stepSections && rec.card.stepSections.length))));
+            && ((rec.links && rec.links.length) || rec.sourceMode === 'photo' || (rec.text && String(rec.text).trim()));
     }
     
     function buildStageText(rec, id) {
+        if (rec && rec.workup && rec.workup.stage === 'stuck') return 'The build hit a problem — your draft is saved on this card';
         return (buildHasAnatomy(rec) && anatomyShown[id]) ? 'Building your scorecard\u2026' : 'Building your recipe\u2026';
     }
-    
+
     function buildStageName(rec, id) {
+        if (rec && rec.workup && rec.workup.stage === 'stuck') return 'Build hit a problem';
         return (buildHasAnatomy(rec) && anatomyShown[id]) ? 'Building your scorecard' : 'Building your recipe';
     }
     function buildWorkupSig(rec) {
@@ -21268,6 +21328,30 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (!rec || !w) return;
         var content = w.querySelector('.recipe-content');
         if (!content) return;
+        if (rec.unsent) {
+            /* An unsent record is not building — nothing has
+               reached the server yet. The card says so plainly
+               (2026-12-04 repair): before this, an unsent card
+               rendered as a bare cover plate while the send
+               retried silently inside a panel the visitor had
+               scrolled away from. */
+            w.classList.remove('live-building');
+            var uLine = content.querySelector('.live-build-line');
+            if (!uLine) {
+                uLine = document.createElement('p');
+                uLine.className = 'live-build-line';
+                var uStrip = content.querySelector('.live-review-strip');
+                if (uStrip) content.insertBefore(uLine, uStrip.nextSibling);
+                else content.insertBefore(uLine, content.firstChild);
+            }
+            uLine.style.display = '';
+            uLine.textContent = (window.__jboSendState === 'stuck')
+                ? 'Couldn’t send — check your connection. The draft is safe on this card and sends itself when it can.'
+                : 'Sending your recipe…';
+            var uFace = w.querySelector('.live-build-face');
+            if (uFace) uFace.remove();
+            return;
+        }
         var complete = buildHasAnatomy(rec) && buildHasNutrition(rec);
         w.classList.toggle('live-building', !complete);
         var line = content.querySelector('.live-build-line');
@@ -21553,9 +21637,41 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (!rec) { buildStop(id); return; }
         var tok = rec.editToken || mineToken(id);
         if (!tok) { buildStop(id); return; }
+        /* A watched build whose record keeps missing is
+           unreachable or gone, and the card must say so
+           (2026-12-04 repair): before this, the watch polled a
+           missing record silently for up to twenty minutes and
+           the card sat on a bare plate. Five misses (~10 s) and
+           the card carries the plain word; the watch stops. A
+           rejected poll counts as a miss like an empty one. */
+        function noteMiss() {
+            if (!buildWatch[id]) return;
+            var bw = buildWatch[id];
+            bw.misses = (bw.misses || 0) + 1;
+            if (bw.misses >= 5) {
+                buildStop(id);
+                var gw = rendered[id];
+                var gc = gw && gw.querySelector('.recipe-content');
+                if (gc) {
+                    var gl = gc.querySelector('.live-build-line');
+                    if (!gl) {
+                        gl = document.createElement('p');
+                        gl.className = 'live-build-line';
+                        var gs = gc.querySelector('.live-review-strip');
+                        if (gs) gc.insertBefore(gl, gs.nextSibling);
+                        else gc.insertBefore(gl, gc.firstChild);
+                    }
+                    gl.style.display = '';
+                    gl.textContent = 'This build can’t be reached — it may have been removed.';
+                }
+                var gf = gw && gw.querySelector('.live-build-face');
+                if (gf) gf.remove();
+            }
+        }
         apiStatus('/mine', { id: id, token: tok }).then(function (res) {
             if (!buildWatch[id]) return;
-            if (!(res.data && res.data.ok && res.data.recipe)) return;
+            if (!(res.data && res.data.ok && res.data.recipe)) { noteMiss(); return; }
+            if (buildWatch[id]) buildWatch[id].misses = 0;
             var got = Object.assign({}, records[id] || {}, res.data.recipe);
             
             return buildBirthStage(id, got, tok).then(function (fresh) {
@@ -21595,7 +21711,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             }
             buildPresent(id);
             });
-        }).catch(function () {});
+        }).catch(function () { noteMiss(); });
     }
     function watchBuild(rec, fresh) {
         if (!buildExpected(rec)) return;
@@ -21626,10 +21742,13 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
     window.__jboWatchBuild = function (saved) { watchBuild(saved, true); };
 
     
+    window.__jboRefreshBuilds = function () {
+        Object.keys(records).forEach(function (id) { if (records[id] && records[id].unsent) buildPresent(id); });
+    };
     var buildRenderBase = render;
     render = function (rec, opts) {
         var out = buildRenderBase(rec, opts);
-        if (rec && (buildWatch[rec.id] || buildExpected(rec))) buildPresent(rec.id);
+        if (rec && (buildWatch[rec.id] || buildExpected(rec) || rec.unsent)) buildPresent(rec.id);
         return out;
     };
 
@@ -24745,7 +24864,12 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
    the page's own theme variables in both themes; the card inside is the
    page's real card (same classes, same stylesheet). Chrome is one slim
    bar: a small percent, one plain-words status line, a quiet Take over. */
-.bs-stage { position: fixed; inset: 0; z-index: 4000; background: var(--bg-color); color: var(--text-color); display: flex; flex-direction: column; }
+/* The stage is a sheet on the page, never the whole screen
+   (Johnny's sizing ruling, 2026-12-04): bands of the page stay
+   visible above and below it, so a visitor can see at a glance
+   they are still on the page and can scroll away whenever they
+   like — never a full-screen field of nothing. */
+.bs-stage { position: fixed; inset: 6vh 0; z-index: 4000; background: var(--bg-color); color: var(--text-color); display: flex; flex-direction: column; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35), 0 -18px 60px rgba(0, 0, 0, 0.35); }
 .bs-stage[hidden] { display: none; }
 .bs-chrome { flex: none; display: flex; align-items: center; gap: 0.7rem; padding: calc(0.55rem + env(safe-area-inset-top, 0px)) 0.9rem 0.55rem; border-bottom: 1px solid var(--border-color); background: var(--bg-color); }
 .bs-pct { flex: none; font-size: 0.82rem; font-weight: 700; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.6em; }
@@ -24960,8 +25084,12 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         return { has: !!evs, stage: stage, ing: ing, steps: Math.max(stF, stS), past: past };
     }
     function buildExpected(rec) {
+        /* One law with the deck module's copy: a text record is
+           build-expected on its words alone — a description-only
+           submission has no parsed anatomy until the build
+           researches it (2026-12-04 frozen-plate repair). */
         return !!rec && !rec.unsent && (rec.status === 'draft' || rec.status === 'pending')
-            && ((rec.links && rec.links.length) || rec.sourceMode === 'photo' || (rec.text && rec.card && ((rec.card.groups && rec.card.groups.length) || (rec.card.stepSections && rec.card.stepSections.length))));
+            && ((rec.links && rec.links.length) || rec.sourceMode === 'photo' || (rec.text && String(rec.text).trim()));
     }
     function coreName(s) {
         return String(s || '').toLowerCase()
@@ -26093,7 +26221,22 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     /* ---------- open / close ---------- */
     function pollNow() {
         if (!S.open || !S.token) return;
-        apiMine(S.id, S.token).then(function (rec) { if (rec && S.open) applySnapshot(rec); });
+        apiMine(S.id, S.token).then(function (rec) {
+            if (!S.open) return;
+            if (rec) { S.missCount = 0; applySnapshot(rec); return; }
+            /* A show whose record is missing must end itself with
+               a plain message and free the deck (2026-12-04
+               repair): three silent misses (~3 s) and the stage
+               says the build is gone, then closes on its own.
+               Before this, a missing record left the stage polling
+               forever behind an empty status line. */
+            S.missCount = (S.missCount || 0) + 1;
+            if (S.missCount === 3) {
+                if (S.timer) { clearInterval(S.timer); S.timer = 0; }
+                setStatus('That build is gone — it never reached the kitchen, or it was removed. Nothing else was touched.');
+                S.goneTimer = setTimeout(function () { S.goneTimer = 0; if (S.open) takeOver(); }, 5000);
+            }
+        });
     }
     function openShow(id, opts) {
         opts = opts || {};
@@ -26114,11 +26257,22 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         S.openAt = Date.now();
         S.pageY = window.scrollY || 0;
         S.landWhenDone = false; S.skelSlug = ''; S.slots = []; S.scBuilt = false;
+        S.missCount = 0;
+        if (S.goneTimer) { clearTimeout(S.goneTimer); S.goneTimer = 0; }
         if (S.playTimer) { clearTimeout(S.playTimer); S.playTimer = 0; }
         cardHost.innerHTML = '';
         scEl.innerHTML = ''; scEl.hidden = true;
         scrollEl.scrollTop = 0;
         stageEl.hidden = false;
+        /* The stage carries its timer, status line and percentage
+           from the first second, in every state (2026-12-04
+           repair): before the first snapshot lands, the line
+           already says the build is in line — never a blank stage
+           that reads as stuck. With no token the show cannot
+           follow the build at all, and says so plainly instead of
+           sitting silent. */
+        setPct(S.rec || {});
+        setStatus(S.token ? statusFor(S.rec || {}) : 'This build is saved in your recipes below — open it there to watch it.');
         if (S.rec) applySnapshot(S.rec);
         else pollNow();
         if (S.token) S.timer = setInterval(pollNow, 1000);
@@ -26133,6 +26287,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (S.landTimer) { clearTimeout(S.landTimer); S.landTimer = 0; }
         if (S.settleTimer) { clearTimeout(S.settleTimer); S.settleTimer = 0; }
         if (S.playTimer) { clearTimeout(S.playTimer); S.playTimer = 0; }
+        if (S.goneTimer) { clearTimeout(S.goneTimer); S.goneTimer = 0; }
         if (S.clockTimer) { clearInterval(S.clockTimer); S.clockTimer = 0; }
         if (stageEl) stageEl.hidden = true;
         /* The page's scroll is the visitor's: closing the show never
@@ -26158,7 +26313,8 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         try {
             if (!isEdit && !isProvisional && saved && saved.id && String(saved.id).indexOf('local-') !== 0 &&
                 (saved.status === 'draft' || saved.status === 'pending') &&
-                ((saved.links && saved.links.length) || saved.sourceMode === 'photo')) {
+                ((saved.links && saved.links.length) || saved.sourceMode === 'photo'
+                    || (saved.text && String(saved.text).trim()))) {
                 var id = saved.id;
                 if (S.dismissed[id]) return;
                 setTimeout(function () { openShow(id); }, 350);
