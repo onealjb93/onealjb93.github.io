@@ -30713,5 +30713,280 @@ body.light-mode #scBubble .sc-controls, body.light-mode #scBubble .cm-lens-row {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.1) 46%, rgba(120, 90, 20, 0.045)), rgb(247, 242, 229);
 }
 </style>
+<style id="hb-live-css">
+/* ===== CARD HEALTH LANGUAGE — built live 2026-12-04 from the
+   approved card-health mock (Side B). The opened card states its
+   score once, in full; the face row stays the deck's settled form
+   while the card is closed. ===== */
+.hb-score{margin:10px 0 4px;padding:14px 16px;border:1px solid var(--border-color);border-radius:16px;background:var(--card-bg)}
+.hb-score-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.hb-standout{color:#d9a441;font-weight:700;font-size:.85rem;letter-spacing:.02em}
+.hb-score-name{font-size:.72rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--text-color);opacity:.65}
+.hb-score-main{display:flex;align-items:baseline;gap:12px;margin-top:6px}
+.hb-num{font-size:2.6rem;font-weight:800;line-height:1;color:var(--text-color)}
+.hb-verdict{font-size:1.05rem;font-weight:600;color:var(--text-color)}
+.hb-track{height:6px;border-radius:3px;background:rgba(127,127,127,.25);margin:10px 0}
+.hb-track span{display:block;height:100%;border-radius:3px;background:#2e7d4f}
+.hb-how{font-size:.85rem;line-height:1.45;color:var(--text-color);opacity:.85;margin:6px 0 8px}
+.hb-door{background:none;border:none;padding:0;font:inherit;font-size:.88rem;font-weight:600;color:var(--link-color);cursor:pointer}
+.hb{margin:12px 0}
+.hb-head{font-size:.78rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--text-color);opacity:.65;margin:14px 0 6px}
+.hb-list{list-style:none;margin:0;padding:0}
+.hb-list li{display:flex;gap:10px;align-items:flex-start;padding:5px 0;font-size:.95rem;line-height:1.45;color:var(--text-color)}
+.hb-mark{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:#2e7d4f;margin-top:7px}
+.hb-mark-tip{background:#d9a441}
+.hb-trade{margin:14px 0 0;padding:10px 14px;border:1px solid var(--border-color);border-radius:12px;background:var(--card-bg);font-size:.92rem;line-height:1.45;color:var(--text-color)}
+.hb-nums{margin:10px 0}
+.hb-nums-main{font-size:.95rem;line-height:1.5;color:var(--text-color);margin:0}
+.hb-nums-low{font-size:.85rem;color:var(--text-color);opacity:.7;margin:4px 0 0}
+/* the merge: while a transformed card is open, its full score block
+   is the one statement — the face row steps aside until it closes.
+   (The :has() is not child-scoped: the page's desktop layout moves
+   the block into a column when a card opens, and the row must step
+   aside there too — gate-proven at 1280.) */
+.recipe-grid .recipe-wrapper.expanded:has(.hb-score) > .cm-score-row{display:none}
+</style>
+<script id="hb-live-script">
+(function () {
+  'use strict';
+  /* CARD HEALTH LANGUAGE (live build of the approved mock, Side B).
+     Every line below is generated from the dish's own stored data:
+     grades via the page's own __jboStoredHeadline, tallies from the
+     page's own #nutrition-data, tips from the card's own list. No
+     number is invented and no claim is new. */
+  var nutEl = document.getElementById('nutrition-data');
+  var NUT = null;
+  try { NUT = JSON.parse(nutEl.textContent); } catch (e) { }
+  if (!NUT || !NUT.recipes) return;
+  var REC = NUT.recipes, DV = NUT.dailyValues || {};
+
+  function dataFor(id) {
+    if (REC[id]) return REC[id];
+    if (id === 'iceCreamRecipe') return REC['iceCreamRecipe-peach'] || REC['iceCreamRecipe-strawberry'] || null;
+    return null;
+  }
+  function ps(data, code) { return (data && data.perServing) ? data.perServing[code] : null; }
+  function fmtInt(v) { return Math.round(v).toLocaleString('en-US'); }
+  function fmtG(v) { return String(Math.round(v)); }
+  function fmtG1(v) { var r = Math.round(v * 10) / 10; return (r % 1 === 0) ? String(Math.round(r)) : r.toFixed(1); }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function firstSentence(t) {
+    t = String(t || '').replace(/\s+/g, ' ').trim();
+    var m = t.match(/^.*?[.!?](?=\s|$)/);
+    return m ? m[0] : t;
+  }
+  function capClause(s, n) {
+    if (s.length <= n) return s;
+    var cut = s.slice(0, n);
+    var marks = [', ', '; ', ': ', ' \u2014 '];
+    var best = -1;
+    marks.forEach(function (mk) { var i = cut.lastIndexOf(mk); if (i > best) best = i; });
+    if (best >= 60) return cut.slice(0, best) + '\u2026';
+    var sp = cut.lastIndexOf(' ');
+    if (sp > 60) return cut.slice(0, sp) + '\u2026';
+    return s;
+  }
+
+  var MICRO = ['401', '320', '324', '301', '303'];
+  function benefitLines(data) {
+    var lines = [];
+    var p = ps(data, '203');
+    if (p && p.value >= 15) {
+      var rest;
+      if (p.pct != null && p.pct >= 100) rest = ' in a serving \u2014 more than a full day\u2019s Daily Value (' + p.pct + '%).';
+      else if (p.pct != null && p.pct >= 40) rest = ' in a serving \u2014 ' + p.pct + '% of a day\u2019s Daily Value.';
+      else rest = ' in a serving.';
+      lines.push('<strong>' + fmtG(p.value) + ' g of protein</strong>' + rest);
+    }
+    var k = ps(data, '306'), na = ps(data, '307');
+    if (k && na && k.value > na.value && k.value >= 500) {
+      lines.push('<strong>Potassium ' + fmtInt(k.value) + ' mg</strong> \u2014 more than the sodium here.');
+    }
+    var micros = MICRO.map(function (c) { return { c: c, e: ps(data, c) }; })
+      .filter(function (x) { return x.e && x.e.pct != null && x.e.pct >= 50; })
+      .sort(function (a, b) { return b.e.pct - a.e.pct; });
+    micros.slice(0, 2).forEach(function (x) {
+      lines.push('<strong>' + esc(DV[x.c].label) + ': ' + x.e.pct + '% of a day\u2019s worth</strong>.');
+    });
+    var f = ps(data, '291');
+    if (f && f.value >= 4) {
+      lines.push('<strong>' + fmtG1(f.value) + ' g of fiber</strong> in a serving' +
+        (f.pct != null && f.pct >= 20 ? ' \u2014 ' + f.pct + '% of a day\u2019s Daily Value.' : '.'));
+    }
+    if (!lines.length && data.strong) {
+      var POS = { 'Protein': 1, 'Fiber': 1, 'Potassium': 1, 'Calcium': 1, 'Iron': 1, 'Vitamin C': 1, 'Vitamin A': 1, 'Vitamin D': 1 };
+      var good = data.strong.filter(function (s) { return POS[s]; }).slice(0, 3);
+      if (good.length) {
+        var joined = good.join(', ');
+        lines.push('<strong>High in</strong> ' + esc(joined.charAt(0).toLowerCase() + joined.slice(1)) + '.');
+      }
+    }
+    return lines.slice(0, 4);
+  }
+
+  function tradeLine(data, cluster) {
+    var parts = [];
+    var s = ps(data, '269');
+    if (s && s.value >= 8) parts.push(fmtG(s.value) + ' g of sugar');
+    var na = ps(data, '307');
+    if (na && (na.value >= 400 || (na.pct != null && na.pct >= 18))) {
+      var pct = na.pct != null ? na.pct : Math.round(na.value / 2300 * 100);
+      parts.push(fmtInt(na.value) + ' mg of sodium (' + pct + '% of a day\u2019s ceiling)');
+    }
+    var sf = ps(data, '606');
+    if (sf && sf.value >= 5) parts.push(fmtG1(sf.value) + ' g of saturated fat');
+    if (parts.length) return '<strong>The trade:</strong> ' + parts.join(', ') + '.';
+    if (cluster) {
+      var cost = cluster.querySelector('.honest-cost p:not(.honest-cost-head)');
+      if (cost) { var t = firstSentence(cost.textContent); if (t) return '<strong>The trade:</strong> ' + esc(t); }
+    }
+    return '';
+  }
+
+  function tipLines(cluster) {
+    if (!cluster) return [];
+    var list = null;
+    cluster.querySelectorAll('.honest-cost-head').forEach(function (h) {
+      if (!/keep it healthy/i.test(h.textContent)) return;
+      var n = h.nextElementSibling;
+      while (n && n.tagName !== 'UL') n = n.nextElementSibling;
+      if (n) list = n;
+    });
+    if (!list) return [];
+    var out = [];
+    list.querySelectorAll(':scope > li').forEach(function (li) {
+      if (out.length >= 4) return;
+      var clone = li.cloneNode(true);
+      clone.querySelectorAll('.deep-text, .deep-toggle').forEach(function (x) { x.remove(); });
+      var strong = clone.querySelector('strong');
+      var lead = strong ? strong.textContent.replace(/\s+/g, ' ').trim() : '';
+      var rest = clone.textContent.replace(/\s+/g, ' ').trim();
+      if (lead && rest.indexOf(lead) === 0) rest = rest.slice(lead.length).trim();
+      var line = '';
+      if (lead) line = '<strong>' + esc(lead) + '</strong>';
+      if (rest) line += (line ? ' ' : '') + esc(capClause(firstSentence(rest), 150));
+      if (line) out.push(line);
+    });
+    return out;
+  }
+
+  function scoreBlock(wrap, id) {
+    if (!window.__jboStoredHeadline) return null;
+    var h = null;
+    try { h = window.__jboStoredHeadline([id]); } catch (e) { }
+    if (!h || !h.scored) return null;
+    var row = wrap.querySelector(':scope > .cm-score-row');
+    var standout = (row && row.classList.contains('cm-standout')) ||
+      !!wrap.querySelector('.standout-badge') ||
+      (wrap.getAttribute('data-tags') || '').indexOf('standout') !== -1;
+    var tierVar = h.tier === 'good' ? 'var(--sc-good)' : h.tier === 'mid' ? 'var(--sc-mid)' : 'var(--sc-bad)';
+    var el = document.createElement('div');
+    el.className = 'hb-score';
+    el.setAttribute('data-hb', 'score');
+    el.innerHTML =
+      '<div class="hb-score-top">' + (standout ? '<span class="hb-standout">\u2605 Standout recipe</span>' : '<span></span>') +
+      '<span class="hb-score-name">Nutrition Score</span></div>' +
+      '<div class="hb-score-main"><span class="hb-num">' + esc(h.text) + '</span><span class="hb-verdict">' + esc(h.label) + '</span></div>' +
+      '<div class="hb-track" aria-hidden="true"><span style="width:' + Math.round(h.b * 100) + '%;background:' + tierVar + '"></span></div>' +
+      '<p class="hb-how">The score blends two lenses. <strong>Wholesomeness</strong> \u2014 how completely one serving nourishes you \u2014 counts twice. <strong>Nutrient density</strong> \u2014 how much nutrition each calorie carries \u2014 counts once.</p>' +
+      '<button type="button" class="hb-door">See the full scorecard \u203a</button>';
+    el.querySelector('.hb-door').addEventListener('click', function () {
+      var r = wrap.querySelector(':scope > .cm-score-row');
+      if (r) { r.click(); return; }
+      var g = wrap.querySelector('[data-sc-for="' + id + '"]');
+      if (g) g.click();
+    });
+    return el;
+  }
+
+  function healthGroup(cluster, data) {
+    var benefits = benefitLines(data);
+    var trade = tradeLine(data, cluster);
+    var tips = tipLines(cluster);
+    if (!benefits.length && !trade && !tips.length) return null;
+    var h = '';
+    if (benefits.length) {
+      h += '<div class="hb-group"><p class="hb-head">Good for you</p><ul class="hb-list">' +
+        benefits.map(function (l) { return '<li><span class="hb-mark" aria-hidden="true"></span><span>' + l + '</span></li>'; }).join('') + '</ul></div>';
+    }
+    if (trade) h += '<p class="hb-trade">' + trade + '</p>';
+    if (tips.length) {
+      h += '<div class="hb-group"><p class="hb-head">Worth doing</p><ul class="hb-list">' +
+        tips.map(function (l) { return '<li><span class="hb-mark hb-mark-tip" aria-hidden="true"></span><span>' + l + '</span></li>'; }).join('') + '</ul></div>';
+    }
+    var el = document.createElement('div');
+    el.className = 'hb';
+    el.setAttribute('data-hb', 'health');
+    el.innerHTML = h;
+    return el;
+  }
+
+  function numsHtml(data) {
+    var e208 = ps(data, '208'), e203 = ps(data, '203'), e291 = ps(data, '291'),
+        e269 = ps(data, '269'), e307 = ps(data, '307');
+    if (!e208 || !e203) return '';
+    var main = 'Per serving: <strong>' + fmtInt(e208.value) + ' kcal</strong>' +
+      ' \u00b7 Protein <strong>' + fmtG(e203.value) + ' g</strong>' +
+      (e291 ? ' \u00b7 Fiber <strong>' + fmtG1(e291.value) + ' g</strong>' : '') +
+      (e269 ? ' \u00b7 Sugar <strong>' + fmtG(e269.value) + ' g</strong>' : '') +
+      (e307 ? ' \u00b7 Sodium <strong>' + fmtInt(e307.value) + ' mg</strong>' : '');
+    var low = '';
+    if (data.low && data.low.length) {
+      var joined = data.low.join(', ');
+      low = '<p class="hb-nums-low">Light on: ' + esc(joined.charAt(0).toLowerCase() + joined.slice(1)) + '.</p>';
+    }
+    return '<div class="hb-nums" data-hb="nums"><p class="hb-nums-main">' + main + '</p>' + low + '</div>';
+  }
+
+  function stripPanel(wrap) {
+    var content = wrap.querySelector(':scope > .recipe-content') || wrap.querySelector('.recipe-content');
+    if (!content || !content.id) return;
+    var data = dataFor(content.id);
+    if (!data) return;
+    var panel = content.querySelector('.nutrition-panel');
+    if (!panel) return;
+    var title = panel.querySelector('.recipe-section-title');
+    if (title && !/per serving/i.test(title.textContent)) return; /* scaled/cook renders keep their own form */
+    var sum = panel.querySelector('.nutrition-summary');
+    if (!sum || sum.getAttribute('data-hb-nums')) return;
+    var nh = numsHtml(data);
+    if (nh) { sum.innerHTML = nh; sum.setAttribute('data-hb-nums', '1'); }
+  }
+
+  function transformCard(wrap) {
+    if (!wrap || wrap.getAttribute('data-hb-done')) { if (wrap) stripPanel(wrap); return; }
+    var content = wrap.querySelector(':scope > .recipe-content') || wrap.querySelector('.recipe-content');
+    if (!content || !content.id) return;
+    var id = content.id;
+    var data = dataFor(id);
+    if (!data) return;
+    var did = false;
+    var sb = scoreBlock(wrap, id);
+    if (sb) { content.insertBefore(sb, content.firstChild); did = true; }
+    var cluster = content.querySelector('.recipe-topcluster');
+    if (cluster) {
+      var hg = healthGroup(cluster, data);
+      if (hg) { cluster.replaceWith(hg); did = true; }
+    }
+    if (did) wrap.setAttribute('data-hb-done', '1');
+    stripPanel(wrap);
+  }
+
+  function sweep(root) {
+    var grid = document.querySelector('.recipe-grid');
+    if (!grid) return;
+    grid.querySelectorAll('.recipe-wrapper').forEach(transformCard);
+  }
+  sweep();
+  if (window.MutationObserver) {
+    var pending = false;
+    new MutationObserver(function () {
+      if (pending) return;
+      pending = true;
+      window.setTimeout(function () { pending = false; sweep(); }, 300);
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+})();
+</script>
 </body>
 </html>
