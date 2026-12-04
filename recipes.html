@@ -20484,13 +20484,43 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             && ((rec.links && rec.links.length) || rec.sourceMode === 'photo' || (rec.text && String(rec.text).trim()));
     }
     
+    /* Orphaned build (2026-12-04): a sent record whose build is
+       neither live nor finished must not present as building
+       forever — nothing is building it, and the card saying
+       "Building…" is a false live claim. The machinery's own
+       terminal verdict counts at once (stage 'stuck'). Otherwise
+       the line is drawn with the page's own freshness signal:
+       buildLanded already treats a build as past when its newest
+       build-state mark — workup.at, the last event, the now-line —
+       is ten minutes old (the stall valve the reveal pacing
+       uses). A live build moves those marks as it works, so a
+       slow-but-live build never trips this; a dead one states
+       its true state in plain words. */
+    function buildOrphaned(rec) {
+        if (!rec || rec.unsent) return false;
+        if (!buildExpected(rec)) return false;
+        if (buildHasAnatomy(rec) && buildHasNutrition(rec)) return false;
+        var wk = rec.workup || null;
+        if (wk && wk.stage === 'stuck') return true;
+        if (wk && wk.stage === 'done') return false;
+        var last = 0;
+        if (wk) {
+            if (wk.at) last = Math.max(last, wk.at || 0);
+            if (wk.now && wk.now.at) last = Math.max(last, wk.now.at || 0);
+            var evs = Object.prototype.toString.call(wk.events) === '[object Array]' ? wk.events : null;
+            if (evs) evs.forEach(function (ev) { if (ev && ev.t && ev.t > last) last = ev.t; });
+        }
+        if (!last) last = rec.updated || rec.ts || 0;
+        if (!last) return false;
+        return Date.now() - last > 10 * 60 * 1000;
+    }
     function buildStageText(rec, id) {
-        if (rec && rec.workup && rec.workup.stage === 'stuck') return 'The build hit a problem — your draft is saved on this card';
+        if (buildOrphaned(rec)) return 'The build hit a problem — your draft is saved on this card';
         return (buildHasAnatomy(rec) && anatomyShown[id]) ? 'Building your scorecard\u2026' : 'Building your recipe\u2026';
     }
 
     function buildStageName(rec, id) {
-        if (rec && rec.workup && rec.workup.stage === 'stuck') return 'Build hit a problem';
+        if (buildOrphaned(rec)) return 'Build hit a problem';
         return (buildHasAnatomy(rec) && anatomyShown[id]) ? 'Building your scorecard' : 'Building your recipe';
     }
     function buildWorkupSig(rec) {
@@ -20651,6 +20681,23 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (!w) return;
         var bar = w.querySelector('.live-review-strip');
         var dial = bar ? bar.querySelector('.live-dial') : null;
+        if (!complete && buildOrphaned(rec)) {
+            /* A dead build shows no progress dial (2026-12-04):
+               a percentage ring is a building claim, and nothing
+               is building. The finalize button leaves its cell
+               exactly as the completion path leaves it. */
+            if (dial) dial.remove();
+            delete dialShown[id];
+            if (dialTween[id]) { clearInterval(dialTween[id]); delete dialTween[id]; }
+            delete dialTarget[id];
+            var finX = bar ? bar.querySelector('.live-finalize') : null;
+            if (finX && finX.parentElement && finX.parentElement.classList.contains('live-fin-cell')) {
+                var cellX = finX.parentElement;
+                cellX.parentNode.insertBefore(finX, cellX);
+                cellX.remove();
+            }
+            return;
+        }
         if (complete || !bar) {
             if (complete && bar && dial && stageGrain(rec)) {
                 var stF = stageState[id];
@@ -21353,7 +21400,9 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             return;
         }
         var complete = buildHasAnatomy(rec) && buildHasNutrition(rec);
+        var orphaned = buildOrphaned(rec);
         w.classList.toggle('live-building', !complete);
+        w.classList.toggle('live-build-dead', orphaned);
         var line = content.querySelector('.live-build-line');
         if (!complete) {
             if (!line) {
@@ -21365,7 +21414,12 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 else content.insertBefore(line, content.firstChild);
             }
             line.textContent = buildStageText(rec, id);
-            line.style.display = (stageGrain(rec) || buildAwaiting(rec)) ? 'none' : '';
+            /* An orphaned build's line is its only truthful face,
+               so it shows even when the stage grain would carry a
+               live build's state (2026-12-04): a stuck record
+               with an event stream had its line hidden by that
+               rule and presented as building forever. */
+            line.style.display = orphaned ? '' : ((stageGrain(rec) || buildAwaiting(rec)) ? 'none' : '');
         } else if (line) line.remove();
         /* The face sign (item 5c): the dial and the build line live
            inside the collapsible content, so a fresh page would show
@@ -21381,11 +21435,11 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 faceSign.className = 'live-build-face';
                 toggleEl.appendChild(faceSign);
             }
-            if (faceSign) faceSign.textContent = 'Building · ' + buildProgress(rec) + '%';
+            if (faceSign) faceSign.textContent = orphaned ? buildStageName(rec, id) : ('Building · ' + buildProgress(rec) + '%');
         } else if (faceSign) faceSign.remove();
         var panel = content.querySelector('.nutrition-panel');
         var frame = content.querySelector('.live-score-frame');
-        if (!buildHasNutrition(rec) && !panel) {
+        if (!buildHasNutrition(rec) && !panel && !orphaned) {
             if (!frame) {
                 frame = document.createElement('div');
                 frame.className = 'live-score-frame';
@@ -28600,6 +28654,14 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         w.querySelectorAll('.recipe-card-tag').forEach(function (n) { n.remove(); });
         var badge = w.querySelector('.recipe-card-title .standout-badge');
         if (badge) badge.remove();
+        /* an orphaned build's card never wears the Building…
+           score row (2026-12-04): the build is dead, and the row
+           would be a false live claim — the card's own build line
+           carries the true state in plain words */
+        if (w.classList.contains('live-build-dead')) {
+            var browDead = w.querySelector(':scope > .cm-score-row.cm-building');
+            if (browDead) browDead.remove();
+        }
         var foot = w.querySelector('.recipe-card-foot');
         if (foot) {
             var g = CM[id];
@@ -28632,7 +28694,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
                         : 'Nutrition Score for ' + nameOf(w) + ' \u2014 ' + fmt(g.b) + '. Opens the scorecard.';
                     if (existing.getAttribute('aria-label') !== want) existing.setAttribute('aria-label', want);
                 }
-            } else if (!existing && w.classList.contains('live-recipe') && isBuilding(w)) {
+            } else if (!existing && w.classList.contains('live-recipe') && isBuilding(w) && !w.classList.contains('live-build-dead')) {
                 var brow = document.createElement('span');
                 brow.className = 'cm-score-row cm-static cm-building';
                 brow.innerHTML = '<span class="cm-score-label">Nutrition Score</span><span class="cm-score-none">Building\u2026</span>';
