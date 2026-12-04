@@ -93,6 +93,20 @@ Checks (each failure prints one plain line and fails the run):
              only over non-session days (see CALENDAR), and
              the intraday/rungs/cross-check anchors follow the
              session date on such a run.
+             IN-PROGRESS (Johnny, 2026-12-04): the mirror shape
+             on a session day — a run that verifies before the
+             run day's 16:00 ET close (a delayed schedule, a
+             morning re-dispatch) finds the intraday file and
+             the fine rungs carrying the run day itself, the
+             session still in progress, while the daily file
+             correctly ends at the last completed session. The
+             siblings may carry that one in-progress session —
+             exactly the next session after the daily through,
+             never any other date — while the daily file is
+             still judged against the last completed session
+             itself. A lag still fails, a lead past the run
+             day still fails, and a daily file behind the last
+             completed session still fails its calendar check.
   HELD       (2026-11-29, freshness Phase 3): a non-headline
              series that ends before the session is publishable
              only as a DECLARED hold — named in the daily file's
@@ -631,6 +645,20 @@ def _holiday_lead(day, through, run_day):
             and day == through + timedelta(days=1))
 
 
+def _inprogress_lead(day, through, run_day):
+    """True only for the approved in-progress shape (Johnny,
+    2026-12-04): the run date is an NYSE session day, `day` is
+    that run date itself, and the run date is exactly the next
+    session after the daily through — the intraday build and
+    the fine rungs legitimately carry today's live session
+    while the daily file correctly ends at the last completed
+    one. Any other date — a lag, a lead past the run day, a
+    run date more than one session past the through — is not
+    this shape and still fails."""
+    return (is_session(run_day) and day == run_day
+            and sessions_between(through, run_day) == 1)
+
+
 def check_intraday(suite, doc, through, run_day):
     f = "finance-intraday.json"
     iday = d(doc.get("through") or "1970-01-01")
@@ -640,6 +668,12 @@ def check_intraday(suite, doc, through, run_day):
                        "through %s — the accepted holiday lead "
                        "(non-session run day %s)"
                        % (f, iday, through, run_day))
+        elif _inprogress_lead(iday, through, run_day):
+            suite.note("%s: through %s is the in-progress "
+                       "session (run day %s) past daily through "
+                       "%s — accepted; the daily file ends at "
+                       "the last completed session"
+                       % (f, iday, run_day, through))
         else:
             suite.fail("%s: through is %s, daily through is %s"
                        % (f, doc.get("through"), through))
@@ -656,6 +690,12 @@ def check_intraday(suite, doc, through, run_day):
                            "%s is the accepted holiday lead "
                            "over daily through %s"
                            % (f, key, last, through))
+            elif _inprogress_lead(last, through, run_day):
+                suite.note("%s: headline series %s last session "
+                           "%s is the in-progress session (run "
+                           "day %s) past daily through %s — "
+                           "accepted"
+                           % (f, key, last, run_day, through))
             else:
                 suite.fail("%s: headline series %s last session is "
                            "%s, not %s" % (f, key, last, through))
@@ -720,6 +760,13 @@ def check_rungs(suite, base_dir, daily_keys, through, allow_partial,
                                    "the accepted holiday lead "
                                    "over daily through %s"
                                    % (rung, key, fday, through))
+                    elif _inprogress_lead(fday, through, run_day):
+                        suite.note("%s/%s.json: through_et %s is "
+                                   "the in-progress session (run "
+                                   "day %s) past daily through %s "
+                                   "— accepted"
+                                   % (rung, key, fday, run_day,
+                                      through))
                     else:
                         suite.fail("%s/%s.json: through_et is %s, "
                                    "daily through is %s — this rung "
