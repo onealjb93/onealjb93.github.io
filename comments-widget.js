@@ -35,6 +35,22 @@
 // and the widget re-checks /me whenever the tab comes back to the
 // front, so a finished sign-in is picked up without a reload.
 //
+// The one board + the sign-in bubble (2026-12-04, Johnny's
+// ruling): there is ONE message board — a single stream of every
+// post on the site, each carrying a tag naming its page (a tag is
+// a reader's lens, never a separate board and never a posting
+// requirement). The board page's container carries
+// data-stream="all": it renders the composer first (the front
+// door), then the tag filters, then the stream itself, read from
+// the Worker's /stream. Page sections keep their own thread view
+// of the same posts. And no surface narrates sign-in state: the
+// composer stands open in both states, and a signed-out visitor
+// who starts typing or presses Post gets the site's R1 sign-in
+// bubble — liquid glass, the real Google "G", one tap — while
+// their words stay in the box; a Post pressed signed-out completes
+// by itself once the sign-in settles, on the popup path and on
+// the redirect path alike (the intent is stashed with the draft).
+//
 // The header account chip (2026-12-03): account state has ONE home
 // on every page. Johnny picked Style D3 — Two Doors, One Chip:
 // the avatar lives inside the Explore pages chip itself, at its
@@ -86,6 +102,50 @@
       'color:var(--text-color,#e8e4da)}' +
       '.jbo-comments .jc-postrow{display:flex;justify-content:flex-end;' +
       'margin-top:.5rem}' +
+      // === ONE STREAM: filters, tag chips, composer tag choice ==
+      '.jbo-comments .jc-filters{display:flex;flex-wrap:wrap;gap:.4rem;' +
+      'margin:.9rem 0 .2rem}' +
+      '.jbo-comments .jc-fchip{padding:.3rem .8rem;font-size:.85rem;' +
+      'border-radius:999px}' +
+      '.jbo-comments .jc-fchip.on{border-color:var(--link-color,#7db4e8);' +
+      'color:var(--link-color,#7db4e8);font-weight:600}' +
+      '.jbo-comments .jc-tagchip{display:inline-block;font-size:.72rem;' +
+      'font-weight:600;letter-spacing:.02em;padding:.08rem .5rem;' +
+      'border-radius:999px;margin-left:.5rem;vertical-align:1px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jbo-comments .jc-tagrow{display:flex;flex-wrap:wrap;' +
+      'align-items:center;gap:.4rem;margin-top:.55rem}' +
+      '.jbo-comments .jc-tagrow .jc-taglead{font-size:.82rem;' +
+      'color:var(--subtext-color,#9a958a);margin-right:.1rem}' +
+      '.jbo-comments .jc-tchip{padding:.24rem .7rem;font-size:.82rem;' +
+      'border-radius:999px}' +
+      '.jbo-comments .jc-tchip.on{border-color:var(--link-color,#7db4e8);' +
+      'color:var(--link-color,#7db4e8);font-weight:600}' +
+      '.jbo-comments.jc-stream .jc-compose{margin-top:0}' +
+      // === THE R1 SIGN-IN BUBBLE ================================
+      // Liquid glass, centred, fully in view at any width; exits
+      // are structural — Esc or a press on the scrim — never a
+      // close button (the deletion principle).
+      '.jc-bubble-scrim{position:fixed;inset:0;z-index:1400;' +
+      'background:rgba(10,10,8,.45);display:flex;align-items:center;' +
+      'justify-content:center;padding:18px}' +
+      '.jc-bubble{max-width:340px;width:100%;border-radius:26px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:var(--glass-bg,rgba(46,44,38,.92));' +
+      'backdrop-filter:blur(14px) saturate(1.5);' +
+      '-webkit-backdrop-filter:blur(14px) saturate(1.5);' +
+      'box-shadow:0 18px 48px rgba(0,0,0,.4);padding:1.1rem 1.15rem;' +
+      'color:var(--text-color,#e8e4da);text-align:center;' +
+      'font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif}' +
+      '.jc-bubble p{margin:0 0 .85rem;font-size:.95rem;line-height:1.45}' +
+      '.jc-gbtn{display:inline-flex;align-items:center;gap:.55rem;' +
+      'font:inherit;font-weight:600;cursor:pointer;border-radius:999px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:var(--card-bg,#26241f);' +
+      'color:var(--text-color,#e8e4da);padding:.55rem 1.05rem}' +
+      '.jc-gbtn:hover{border-color:var(--link-color,#7db4e8)}' +
+      '.jc-gbtn svg{width:18px;height:18px;display:block;flex:none}' +
       // === HEADER ACCOUNT CHIP — STYLE D3 =====================
       // Johnny picked Style D3 — Two Doors, One Chip
       // (2026-12-03): the avatar sits inside the Explore pages
@@ -415,10 +475,128 @@
     }
   });
 
+  // --- the R1 sign-in bubble -----------------------------------
+  // One bubble per page, shared by every comment surface on it.
+  // It rises when a signed-out visitor starts typing or presses
+  // Post; its one button starts the shared sign-in flow. A press
+  // on the scrim or Esc puts it away and disarms the pending post
+  // it carried — the words stay in the box either way, and a
+  // sign-in finished later, anywhere, never fires a post the
+  // visitor walked away from.
+  var GOOGLE_G =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 20 20" ' +
+    'aria-hidden="true" focusable="false"><path d="M29.6 20.2273C29.6 ' +
+    '19.5182 29.5364 18.8364 29.4182 18.1818H20V22.05H25.3818C25.15 ' +
+    '23.3 24.4455 24.3591 23.3864 25.0682V27.5773H26.6182C28.5091 ' +
+    '25.8364 29.6 23.2727 29.6 20.2273Z" fill="#4285F4"/><path d="M20 ' +
+    '30C22.7 30 24.9636 29.1045 26.6181 27.5773L23.3863 25.0682C22.4909 ' +
+    '25.6682 21.3454 26.0227 20 26.0227C17.3954 26.0227 15.1909 24.2636 ' +
+    '14.4045 21.9H11.0636V24.4909C12.7091 27.7591 16.0909 30 20 30Z" ' +
+    'fill="#34A853"/><path d="M14.4045 21.9C14.2045 21.3 14.0909 20.6591 ' +
+    '14.0909 20C14.0909 19.3409 14.2045 18.7 14.4045 18.1V15.5091H11.0636' +
+    'C10.3864 16.8591 10 18.3864 10 20C10 21.6136 10.3864 23.1409 11.0636 ' +
+    '24.4909L14.4045 21.9Z" fill="#FBBC04"/><path d="M20 13.9773C21.4681 ' +
+    '13.9773 22.7863 14.4818 23.8227 15.4727L26.6909 12.6045C24.9591 ' +
+    '10.9909 22.6954 10 20 10C16.0909 10 12.7091 12.2409 11.0636 ' +
+    '15.5091L14.4045 18.1C15.1909 15.7364 17.3954 13.9773 20 13.9773Z" ' +
+    'fill="#E94235"/></svg>';
+
+  var bubbleScrim = null;
+  var bubbleOwner = null;
+
+  function closeSignInBubble(started) {
+    if (!bubbleScrim) return;
+    bubbleScrim.remove();
+    bubbleScrim = null;
+    if (!started && bubbleOwner) bubbleOwner.disarmPending();
+    bubbleOwner = null;
+  }
+
+  function raiseSignInBubble(owner) {
+    if (bubbleScrim) { bubbleOwner = owner || bubbleOwner; return; }
+    injectStyle();
+    bubbleOwner = owner || null;
+    var scrim = el('div', 'jc-bubble-scrim');
+    var bubble = el('div', 'jc-bubble');
+    bubble.setAttribute('role', 'dialog');
+    bubble.setAttribute('aria-modal', 'true');
+    bubble.setAttribute('aria-label', 'Sign in to post');
+    bubble.appendChild(el('p', null,
+      'Sign in with Google to post — your words stay in the box, ' +
+      'and your post goes up as soon as you are signed in.'));
+    var btn = el('button', 'jc-gbtn');
+    btn.type = 'button';
+    btn.innerHTML = GOOGLE_G; // a fixed asset string
+    btn.appendChild(el('span', null, 'Sign in with Google'));
+    btn.addEventListener('click', function () {
+      closeSignInBubble(true);
+      var providers = providerList();
+      Auth.signIn(providers[0] || 'google');
+    });
+    bubble.appendChild(btn);
+    scrim.appendChild(bubble);
+    scrim.addEventListener('pointerdown', function (ev) {
+      if (ev.target === scrim) closeSignInBubble(false);
+    });
+    document.body.appendChild(scrim);
+    bubbleScrim = scrim;
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' || ev.keyCode === 27) {
+      closeSignInBubble(false);
+    }
+  });
+
+  // The stream's tags (the Worker's TAGS, same order) and the
+  // board composer's optional posting contexts: choosing one files
+  // the post under that page's board thread; the default is the
+  // board itself. Cooking and Johnny's View are not offered here —
+  // their posts are made on their own surfaces.
+  var STREAM_TAGS = ['Finance', 'Health', 'Sustainability',
+    'Cooking', "Johnny's View", 'Message Board'];
+  var POST_CONTEXTS = [
+    { tag: 'Message Board', thread: 'board/general' },
+    { tag: 'Finance', thread: 'board/finance' },
+    { tag: 'Health', thread: 'board/health' },
+    { tag: 'Sustainability', thread: 'board/sustainability' },
+  ];
+
   function Widget(root) {
     this.root = root;
     this.thread = root.getAttribute('data-thread') || '';
+    this.stream = root.getAttribute('data-stream') === 'all';
+    this.tag = '';
+    this.postThread = 'board/general';
     this._refreshing = false;
+    this._pendingPost = false;
+    this._bubbleArmed = false;
+    if (this.stream) {
+      // A reader may land with a lens already chosen: ?tag=<name>,
+      // or the old board deep links (?category=finance and its
+      // aliases) carried forward onto the matching tag.
+      var q = '';
+      try { q = new URLSearchParams(window.location.search).get('tag') || ''; } catch (e) { /* no query: the whole stream */ }
+      if (!q) {
+        var cat = '';
+        try { cat = new URLSearchParams(window.location.search).get('category') || ''; } catch (e) { /* as above */ }
+        var alias = { finance: 'Finance', bitcoin: 'Finance',
+          health: 'Health', cooking: 'Cooking',
+          sustainability: 'Sustainability', general: 'Message Board' };
+        q = alias[cat] || '';
+      }
+      if (STREAM_TAGS.indexOf(q) !== -1) this.tag = q;
+    }
+    // A pending post survives the redirect sign-in round trip, on
+    // every surface: the intent was stashed with the draft when
+    // Post was pressed, and it completes when the return settles
+    // and this surface's box is rebuilt.
+    try {
+      var pend = window.sessionStorage.getItem(this.pendingKey());
+      if (pend && Date.now() - (+pend) < 30 * 60 * 1000) {
+        this._pendingPost = true;
+      }
+    } catch (e) { /* storage unavailable: no carried intent */ }
     this.render();
     var self = this;
     // The compose box follows the shared Auth state: it paints
@@ -428,6 +606,19 @@
     Auth.on(function () {
       self.renderCompose();
       self.loadComments();
+      // A Post pressed while signed out completes itself the
+      // moment the sign-in settles (the R1 promise): the words
+      // are the restored draft in the rebuilt box. A sign-out
+      // disarms any pending post instead.
+      if (Auth.user && self._pendingPost) {
+        self._pendingPost = false;
+        self.clearPending();
+        var ta = self.compose.querySelector('textarea');
+        if (ta && ta.value.trim()) self.post(ta);
+      } else if (!Auth.user) {
+        self._pendingPost = false;
+        self.clearPending();
+      }
     });
     // Whatever is in the box rides through a sign-in started
     // anywhere on the page, the header chip included.
@@ -436,6 +627,7 @@
       if (ta) self.saveDraft(ta);
     });
     Auth.ensure();
+    if (this.stream) return; // the stream has no thread to switch
     new MutationObserver(function () {
       var t = root.getAttribute('data-thread') || '';
       if (t !== self.thread) {
@@ -479,10 +671,18 @@
 
   Widget.prototype.loadComments = function () {
     var self = this;
+    if (this.stream) {
+      var path = '/stream' + (this.tag
+        ? '?tag=' + encodeURIComponent(this.tag) : '');
+      this.call(path).then(function (res) {
+        self.renderList(res.body.comments || [], true);
+      }).catch(function () { /* keep what is on screen */ });
+      return;
+    }
     if (!this.thread) return;
     this.call('/comments?thread=' + encodeURIComponent(this.thread))
       .then(function (res) {
-        self.renderList(res.body.comments || []);
+        self.renderList(res.body.comments || [], false);
       }).catch(function () { /* keep what is on screen */ });
   };
 
@@ -493,13 +693,51 @@
     this.note = el('p', 'jc-note');
     this.note.hidden = true;
     this.compose = el('div', 'jc-compose');
-    this.root.appendChild(this.list);
-    this.root.appendChild(this.note);
-    this.root.appendChild(this.compose);
+    if (this.stream) {
+      // The global square: the composer is the front door, the
+      // tag filters are the reader's lenses, and the stream
+      // itself — real posts, real names — is the invitation.
+      this.root.classList.add('jc-stream');
+      this.filters = el('div', 'jc-filters');
+      this.renderFilters();
+      this.root.appendChild(this.compose);
+      this.root.appendChild(this.filters);
+      this.root.appendChild(this.note);
+      this.root.appendChild(this.list);
+      this.loadComments();
+    } else {
+      this.root.appendChild(this.list);
+      this.root.appendChild(this.note);
+      this.root.appendChild(this.compose);
+    }
     // No sign-in bar any more: account state lives in the header
     // chip alone (Johnny's ruling, 2026-12-03). The compose box
     // stays unpainted until the shared Auth state settles, so a
     // signed-in visitor never sees the signed-out box flash.
+  };
+
+  // The reader's lenses on the one stream: All, then one chip per
+  // tag. Pressing one narrows the reading; it never changes what
+  // the board is, and posting never depends on it.
+  Widget.prototype.renderFilters = function () {
+    if (!this.filters) return;
+    var self = this;
+    this.filters.textContent = '';
+    [{ tag: '', label: 'All' }].concat(STREAM_TAGS.map(function (t) {
+      return { tag: t, label: t };
+    })).forEach(function (f) {
+      var b = el('button', 'jc-fchip' + (self.tag === f.tag ? ' on' : ''),
+        f.label);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', self.tag === f.tag ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        if (self.tag === f.tag) return;
+        self.tag = f.tag;
+        self.renderFilters();
+        self.loadComments();
+      });
+      self.filters.appendChild(b);
+    });
   };
 
   // --- drafts ------------------------------------------------------
@@ -512,7 +750,39 @@
   // box is rebuilt with the text already in it, ready to post.
   // A successful post clears the stored draft.
   Widget.prototype.draftKey = function () {
-    return 'jbo-draft:' + this.thread;
+    return 'jbo-draft:' + (this.stream ? '__stream' : this.thread);
+  };
+
+  // --- the pending post --------------------------------------------
+  // A Post pressed while signed out is an instruction, not a
+  // dead end (R1): it stays armed — in memory for the popup path,
+  // in sessionStorage beside the draft for the redirect path,
+  // where the page itself is rebuilt on return — until the
+  // sign-in settles and the Auth listener completes it. Dismissing
+  // the bubble without signing in disarms it; so does a sign-out.
+  // The stash carries a timestamp and goes stale after 30
+  // minutes, so an abandoned intent can never fire later.
+  Widget.prototype.pendingKey = function () {
+    return 'jbo-pending:' + (this.stream ? '__stream' : this.thread);
+  };
+
+  Widget.prototype.armPending = function () {
+    this._pendingPost = true;
+    try {
+      window.sessionStorage.setItem(this.pendingKey(),
+        String(Date.now()));
+    } catch (e) { /* the in-memory arm still covers the popup path */ }
+  };
+
+  Widget.prototype.clearPending = function () {
+    try {
+      window.sessionStorage.removeItem(this.pendingKey());
+    } catch (e) { /* already gone */ }
+  };
+
+  Widget.prototype.disarmPending = function () {
+    this._pendingPost = false;
+    this.clearPending();
   };
 
   Widget.prototype.saveDraft = function (ta) {
@@ -539,45 +809,76 @@
   };
 
   // The compose box, built the same whether the visitor is signed
-  // in or not. Signed out, Post keeps the words and starts the
-  // sign-in instead — the draft above is what carries them over.
-  Widget.prototype.composeBox = function (signInProvider) {
+  // in or not — it never narrates state. Signed out, the first
+  // typing raises the sign-in bubble once, and Post arms the
+  // pending post and raises it again: the words stay in the box
+  // (the draft above carries them through the round trip) and the
+  // post completes when the sign-in settles.
+  Widget.prototype.composeBox = function () {
     var self = this;
     var box = el('div');
     var ta = document.createElement('textarea');
     ta.maxLength = 2000;
     ta.placeholder = 'Join the conversation…';
     ta.setAttribute('aria-label', 'Write a comment');
-    ta.addEventListener('input', function () { self.saveDraft(ta); });
+    ta.addEventListener('input', function () {
+      self.saveDraft(ta);
+      if (!Auth.user && !self._bubbleArmed) {
+        self._bubbleArmed = true;
+        raiseSignInBubble(self);
+      }
+    });
     this.restoreDraft(ta);
+    box.appendChild(ta);
+    if (this.stream) box.appendChild(this.tagRow());
     var row = el('div', 'jc-postrow');
     var post = el('button', null, 'Post');
     post.type = 'button';
     post.addEventListener('click', function () {
       if (Auth.user) { self.post(ta); return; }
       self.saveDraft(ta);
-      if (signInProvider) Auth.signIn(signInProvider);
+      self.armPending();
+      raiseSignInBubble(self);
     });
     row.appendChild(post);
-    box.appendChild(ta);
     box.appendChild(row);
     return box;
   };
 
-  // The compose box is the only sign-in-adjacent surface left in
-  // the card, and it never narrates state: signed in it just
-  // posts; signed out, Post starts the shared sign-in flow (the
-  // draft rides through, per the draft rules above).
+  // The board composer's posting context — a choice, never a
+  // requirement. The post lands under the chosen page's tag; the
+  // default is the board itself. (Amendment, 2026-12-04: a post
+  // made on the board carries a tag only if the poster chooses
+  // one; the board's own context is the choice already made.)
+  Widget.prototype.tagRow = function () {
+    var self = this;
+    var row = el('div', 'jc-tagrow');
+    row.appendChild(el('span', 'jc-taglead', 'Posts under'));
+    POST_CONTEXTS.forEach(function (c) {
+      var b = el('button',
+        'jc-tchip' + (self.postThread === c.thread ? ' on' : ''), c.tag);
+      b.type = 'button';
+      b.setAttribute('aria-pressed',
+        self.postThread === c.thread ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        if (self.postThread === c.thread) return;
+        self.postThread = c.thread;
+        // Rebuild just the row's states.
+        row.querySelectorAll('.jc-tchip').forEach(function (x, i) {
+          var on = POST_CONTEXTS[i].thread === self.postThread;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      });
+      row.appendChild(b);
+    });
+    return row;
+  };
+
   Widget.prototype.renderCompose = function () {
     if (Auth.user === undefined) return; // not settled yet
     this.compose.textContent = '';
-    if (Auth.user) {
-      this.compose.appendChild(this.composeBox(null));
-    } else {
-      var providers = providerList();
-      this.compose.appendChild(
-        this.composeBox(providers[0] || 'google'));
-    }
+    this.compose.appendChild(this.composeBox());
   };
 
   Widget.prototype.post = function (ta) {
@@ -585,14 +886,25 @@
     var text = ta.value.trim();
     if (!text) return;
     this.note.hidden = true;
+    var thread = this.stream ? this.postThread : this.thread;
     this.call('/comments', {
       method: 'POST',
-      body: JSON.stringify({ thread: this.thread, body: text }),
+      body: JSON.stringify({ thread: thread, body: text }),
     }).then(function (res) {
       if (res.status === 201) {
         ta.value = '';
         self.clearDraft();
+        self.clearPending();
         self.loadComments();
+        // Under a reader's lens that excludes the new post's tag,
+        // the stream correctly does not show it — say where it
+        // landed instead of letting it look lost.
+        if (self.stream && self.tag && res.body.comment &&
+            res.body.comment.tag && res.body.comment.tag !== self.tag) {
+          self.note.textContent = 'Posted — it stands in the ' +
+            'stream under ' + res.body.comment.tag + '.';
+          self.note.hidden = false;
+        }
       } else {
         self.note.textContent = res.body.error ||
           'That did not post — try again in a moment.';
@@ -605,7 +917,7 @@
     });
   };
 
-  Widget.prototype.renderList = function (comments) {
+  Widget.prototype.renderList = function (comments, withTags) {
     this.list.textContent = '';
     var self = this;
     comments.forEach(function (c) {
@@ -620,6 +932,9 @@
       var head = el('div');
       head.appendChild(el('span', 'jc-name', c.name));
       head.appendChild(el('span', 'jc-when', when(c.created_at)));
+      if (withTags && c.tag) {
+        head.appendChild(el('span', 'jc-tagchip', c.tag));
+      }
       main.appendChild(head);
       main.appendChild(el('div', 'jc-body', c.body));
       li.appendChild(main);
