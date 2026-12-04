@@ -581,6 +581,7 @@
     .stock-dd-face { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; min-height: 44px; padding: 8px 0.8rem; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); font-size: 0.95rem; font-family: inherit; text-align: left; cursor: pointer; }
     .stock-dd-face:hover, .stock-dd-face:focus-visible { border-color: var(--accent-color); }
     .stock-dd-face-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+    .stock-dd-face-price { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--subtext-color); font-size: 0.9rem; font-weight: 600; }
     /* Picker value weight (2026-11-30): the face value rides at the
        stack's value weight — the band prices, readout values and
        section titles around it are all 700; at 400 the selected
@@ -4123,6 +4124,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                     <button type="button" class="stock-dd-face" id="chartStockFace" aria-haspopup="listbox" aria-expanded="false" aria-controls="chartStockPanel">
                         <span class="group-label" id="chartStockLabel">Stock</span>
                         <span class="stock-dd-face-text" id="chartStockFaceText">Choose a stock&hellip;</span>
+                        <span class="stock-dd-face-price" id="chartStockFacePrice"></span>
                         <span class="stock-dd-chev" aria-hidden="true">&#9662;</span>
                     </button>
                     <div class="stock-dd-panel glass-bubble" id="chartStockPanel" role="listbox" aria-labelledby="chartStockLabel" hidden>
@@ -14774,8 +14776,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (zoom && !view.intra && !view.fine) {
                 var zs = Math.max(rangeStart, Math.min(zoom.start, rangeEnd));
                 var ze = Math.max(rangeStart, Math.min(zoom.end, rangeEnd));
-                if (ze - zs + 1 >= rangeEnd - rangeStart + 1 || ze - zs + 1 < Math.min(5, rangeEnd - rangeStart + 1)) zoom = null;
-                else { zoom = { start: zs, end: ze }; view.start = zs; view.end = ze; }
+                if (ze - zs + 1 >= rangeEnd - rangeStart + 1) zoom = null;
+                else {
+                    // A selected window stands as selected
+                    // (2026-12-04): the old five-bar floor threw
+                    // any window of four bars or fewer away and
+                    // redrew the FULL range, so a 1D–1W span
+                    // routed to the daily bars (whenever the
+                    // intraday layer declined) showed the whole
+                    // history instead of the picked span. A
+                    // one-bar window widens by the single bar
+                    // before it — a line needs two points —
+                    // anchored on the window's own end.
+                    if (ze === zs) { if (zs > rangeStart) zs = zs - 1; else if (ze < rangeEnd) ze = ze + 1; }
+                    zoom = { start: zs, end: ze }; view.start = zs; view.end = ze;
+                }
             }
             applyBtnFit();
             if (hover < view.start || hover > view.end) hover = -1;
@@ -16696,6 +16711,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function syncStockFace() {
             var faceText = document.getElementById("chartStockFaceText");
             if (faceText) faceText.textContent = ddValue && stockLabels[ddValue] ? stockLabels[ddValue] : "Choose a stock\u2026";
+            if (typeof startFaceQuotePoll === "function") { startFaceQuotePoll(); paintFaceQuote(); }
             var root = document.getElementById("chartStock");
             if (root) root.querySelectorAll(".stock-dd-opt").forEach(function (o) {
                 o.setAttribute("aria-selected", o.getAttribute("data-key") === ddValue ? "true" : "false");
@@ -16955,6 +16971,54 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (quoteTimer === null) return;
             clearInterval(quoteTimer);
             quoteTimer = null;
+        }
+        // ---- the face price (2026-12-04, Johnny): the stock
+        // bar over the chart always carries the picked stock's
+        // live price, so the price and the chart sit on one
+        // screen. Same /quote route the rows use, refreshed
+        // every five seconds whether or not the panel is open;
+        // the move is figured against the latest completed
+        // close (ddDailyBase), exactly as the rows figure it.
+        // A failed fetch keeps the last good price standing;
+        // with the market closed the route answers the last
+        // real price and the bar simply stands on it —
+        // nothing dresses a closed market's price as live.
+        var faceQuoteTimer = null;
+        function paintFaceQuote() {
+            var el = document.getElementById("chartStockFacePrice");
+            if (!el) return;
+            var k = ddValue;
+            var q = k ? (ddLive[k] || ddPublishedQuote(k)) : null;
+            if (!q || typeof q.price !== "number") { if (el.textContent !== "") el.textContent = ""; return; }
+            var pct = q.pct;
+            if (q.fromQuote) {
+                var base = ddDailyBase(k);
+                if (base !== null) pct = (q.price / base - 1) * 100;
+            }
+            var priceText = ddFmtNum(q.price, typeof q.decimals === "number" ? q.decimals : 2) + (q.unit === "pct" ? "%" : "");
+            var pctText = (pct < 0 ? "-" : "+") + Math.abs(pct).toFixed(2) + "%";
+            var cur0 = el.childNodes[0], cur1 = el.childNodes[1];
+            if (!cur0 || cur0.textContent !== priceText || !cur1 || cur1.textContent !== pctText) {
+                el.innerHTML = "";
+                var ps = document.createElement("span");
+                ps.textContent = priceText;
+                var pc = document.createElement("span");
+                pc.className = "stock-dd-pct " + (pct > 0 ? "up" : (pct < 0 ? "down" : ""));
+                pc.textContent = pctText;
+                el.appendChild(ps);
+                el.appendChild(pc);
+            }
+        }
+        function faceQuoteTick() {
+            if (document.hidden) return;
+            var k = ddValue;
+            if (!k || BAND_KEYS.indexOf(k) >= 0) { paintFaceQuote(); return; }
+            fetchDdQuote(k).then(function () { paintFaceQuote(); });
+        }
+        function startFaceQuotePoll() {
+            if (faceQuoteTimer !== null) return;
+            faceQuoteTick();
+            faceQuoteTimer = setInterval(faceQuoteTick, 5000);
         }
         function probeDdQuotes() {
             if (quoteLive || quoteProbing) return;
@@ -20455,6 +20519,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (view && view.intra) {
                     var ic = Math.round(eF - sF + 1), irc = view.end - view.start + 1;
                     if (intraLatch) return;
+                    // A wheel tick never steps an intraday view
+                    // (2026-12-04): one scroll over the chart
+                    // threw a picked 1D span to the sessions view
+                    // and a picked 1W span to the full history
+                    // — the timeframe changed under the cursor
+                    // with no timeframe control touched. The
+                    // ladder below stays for the pinch, a
+                    // deliberate two-finger gesture; the wheel
+                    // is a clean stop here, and it still zooms
+                    // the fine and daily views at the cursor as
+                    // ruled on 2026-11-30.
+                    if (wheelTick) return;
                     var ds = (dailyData && dailyData.series) ? dailyData.series[cur.key] : null;
                     var nb = ds && ds.bars ? ds.bars.length : 0;
                     if (view.intra.kind === "1W" && (ic < irc * 0.45 || (wheelTick && ic < irc)) && nb >= 2) {
@@ -21156,8 +21232,34 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!intraData || !intraData.series) return null;
             var is = intraData.series[key];
             if (!is || !is.sessions || !is.sessions.length) return null;
-            if (!intraSessionCurrent(is)) return null;
-            var picked = kind === "1D" ? [is.sessions[is.sessions.length - 1]] : is.sessions;
+            // The sessions draw as themselves (2026-12-04):
+            // intraSessionCurrent still runs — its verdict
+            // rides in intraStaleRefusal, which keeps the fine
+            // layer from bridging a stale tail in
+            // computeViewFor — but it no longer suppresses
+            // this view. Suppressing it collapsed the 1W span
+            // to the week's daily closes whenever the live
+            // file ran behind, the opposite of the precision
+            // this layer exists for; the view names every
+            // session's own date (span indicator, axis, data
+            // note), so an older session never dresses as
+            // today, and the note below says plainly when the
+            // feed is behind.
+            intraSessionCurrent(is);
+            // The picked sessions are the SELECTED window's
+            // own (2026-12-04): "1D" is the newest session; a
+            // wider window takes the sessions on or after the
+            // window's first daily-bar date — never the
+            // file's whole store regardless of the span picked.
+            var picked;
+            if (kind === "1D") picked = [is.sessions[is.sessions.length - 1]];
+            else {
+                var startDate = null;
+                var dsForWin = dailyData && dailyData.series ? dailyData.series[key] : null;
+                if (zoom && dsForWin && dsForWin.bars && dsForWin.bars[zoom.start]) startDate = dsForWin.bars[zoom.start][0];
+                picked = startDate ? is.sessions.filter(function (sn) { return sn.date >= startDate; }) : is.sessions;
+                if (!picked.length) picked = [is.sessions[is.sessions.length - 1]];
+            }
             var bars = [], shade = [], sessInfo = [];
             picked.forEach(function (sn) {
                 var a = bars.length;
@@ -21276,10 +21378,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (v.intra.kind === "1D") {
                 var dstr = v.intra.sessions[0].date, dp = dstr.split("-");
                 var wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(Date.UTC(Number(dp[0]), Number(dp[1]) - 1, Number(dp[2]))).getUTCDay()];
-                return "Intraday data from Yahoo Finance — the session of " + wd + " " + fmtDate(dstr) + ", 1-minute bars from " + etClock(bars[0][0]).label + " to " + etClock(bars[bars.length - 1][0]).label + " ET — " + (intraLive ? "refreshed every five minutes, 4:00 AM–8:00 PM ET." : "refreshed weekday evenings with the rest of this page’s data.");
+                return "Intraday data from Yahoo Finance — the session of " + wd + " " + fmtDate(dstr) + ", 1-minute bars from " + etClock(bars[0][0]).label + " to " + etClock(bars[bars.length - 1][0]).label + " ET — " + (intraLive && !intraStaleRefusal ? "refreshed every five minutes, 4:00 AM–8:00 PM ET." : (intraLive ? "the live feed has not refreshed in the last half hour; these are its newest bars." : "refreshed weekday evenings with the rest of this page’s data."));
             }
             var ns = v.intra.sessions.length;
-            return "Intraday data from Yahoo Finance — the " + (ns === 5 ? "five" : ns) + " sessions through " + fmtDate(v.intra.sessions[ns - 1].date) + ", 1-minute bars, 4:00 AM–8:00 PM ET each session — " + (intraLive ? "refreshed every five minutes, 4:00 AM–8:00 PM ET." : "refreshed weekday evenings with the rest of this page’s data.");
+            return "Intraday data from Yahoo Finance — the " + (ns === 5 ? "five" : ns) + " sessions through " + fmtDate(v.intra.sessions[ns - 1].date) + ", 1-minute bars, 4:00 AM–8:00 PM ET each session — " + (intraLive && !intraStaleRefusal ? "refreshed every five minutes, 4:00 AM–8:00 PM ET." : (intraLive ? "the live feed has not refreshed in the last half hour; these are its newest bars." : "refreshed weekday evenings with the rest of this page’s data."));
         }
         // ---- fine layers: fine5/ + fine15/ + fine30/ + fine60/ ----
         // (Phase B, 2026-11-24; the 5- and 15-minute rungs added
