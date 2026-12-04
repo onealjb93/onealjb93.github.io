@@ -25,12 +25,33 @@ function themeSave(value) {
     }
 }
 
-function applyTheme() {
-    var light = themeGetStored() === 'light';
+function themeApply(light) {
+    // One atomic flip (2026-12-03): the .theme-flip guard in
+    // style.css disables every transition for this style pass, so
+    // the canvas, the page column and every component change theme
+    // in the same frame — never a cross-faded patchwork of the two
+    // themes while some surfaces lag on their own transition clock.
+    var root = document.documentElement;
+    var changed = document.body.classList.contains('light-mode') !== light;
+    if (changed) root.classList.add('theme-flip');
     document.body.classList.toggle('light-mode', light);
     try {
-        document.documentElement.style.colorScheme = light ? 'light' : 'dark';
+        root.style.colorScheme = light ? 'light' : 'dark';
     } catch (e) {}
+    if (changed) {
+        void root.offsetHeight; // settle this pass with the guard on
+        var release = function () { root.classList.remove('theme-flip'); };
+        if (window.requestAnimationFrame) {
+            requestAnimationFrame(function () { requestAnimationFrame(release); });
+        } else {
+            setTimeout(release, 60);
+        }
+    }
+}
+
+function applyTheme() {
+    var light = themeGetStored() === 'light';
+    themeApply(light);
     var toggle = document.getElementById('theme-toggle');
     if (toggle) toggle.checked = !light; // checked = dark (site convention)
 }
@@ -41,10 +62,7 @@ function initThemeToggle() {
     if (toggle) {
         toggle.addEventListener('change', function (e) {
             var light = !e.target.checked;
-            document.body.classList.toggle('light-mode', light);
-            try {
-                document.documentElement.style.colorScheme = light ? 'light' : 'dark';
-            } catch (e) {}
+            themeApply(light);
             themeSave(light ? 'light' : 'dark');
         });
     }
