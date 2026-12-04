@@ -2955,13 +2955,22 @@
     // start only when the button in that email is clicked, which
     // is also when the address is added to the list. The Worker
     // answers {status: pending_sent}, {status: already} for an
-    // address already on the list, or {status: resubscribe_sent}
+    // address already on the list with these picks, {status: added}
+    // for an address on the list that lacked them \u2014 the Worker
+    // adds the picks to the record and the answer names the full
+    // set (2026-12-04) \u2014 or {status: resubscribe_sent}
     // for an address that was unsubscribed before — it takes
     // the same confirmation path and the click reactivates it
     // (2026-12-02); a 400 means the address itself was rejected.
     (function () {
         var form = document.querySelector('.btc-golden-sub-form');
         if (!form || !window.fetch) return;
+        var NAMES = {
+            bitcoin: 'Bitcoin alerts',
+            finance: 'Johnny\u2019s indicator alerts',
+            politicians: 'Politicians\u2019 trades alerts',
+            insiders: 'Insiders\u2019 trades alerts'
+        };
         var email = form.querySelector('input[type="email"]');
         var button = form.querySelector('button[type="submit"]');
         if (!email || !button) return;
@@ -3018,6 +3027,8 @@
                             done('One email is coming \u2014 click the button in it and you\u2019re in.', 'It\u2019s on its way to ' + addr + ' \u2014 the first alert lands on the next buy-zone or sell-zone day after you click.');
                         } else if (res.ok && data.status === 'already') {
                             done('You\u2019re already in.', addr + ' is already subscribed \u2014 nothing more to do.');
+                        } else if (res.ok && data.status === 'added') {
+                            done('Bitcoin alerts added.', addr + ' is subscribed, and Bitcoin alerts are on the list now. This address now gets: ' + (data.picks || ['bitcoin']).map(function (t) { return NAMES[t] || t; }).join(' \u00b7 ') + '.');
                         } else if (res.ok && data.status === 'resubscribe_sent') {
                             done('Welcome back \u2014 one email is coming.', 'It\u2019s on its way to ' + addr + ' \u2014 click the button in it and your Bitcoin alerts restart, starting with the next buy-zone or sell-zone day.');
                         } else if (res.status === 400) {
