@@ -4525,7 +4525,10 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
     // email never goes out); the alerts start only when the button
     // in that email is clicked, which is also when the address is
     // added to the list. The Worker answers {status: pending_sent},
-    // {status: already} for an address already on the list, or
+    // {status: already} for an address already on the list with
+    // these picks, {status: added} for an address on the list that
+    // lacked them \u2014 the Worker adds the picks to the record and
+    // the answer names what changed (2026-12-04) \u2014 or
     // {status: resubscribe_sent} for an address that was unsubscribed
     // before — it takes the same confirmation path and the click
     // reactivates it with these picks (2026-12-02); a 400 means the
@@ -4542,6 +4545,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         var opts = block.querySelector('.fin-alert-sub-opts');
         var foot = block.querySelector('.fin-alert-sub-foot');
         var NAMES = {
+            bitcoin: 'Bitcoin alerts',
             finance: 'Johnny\u2019s indicator alerts',
             politicians: 'Politicians\u2019 trades alerts',
             insiders: 'Insiders\u2019 trades alerts'
@@ -4619,6 +4623,12 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                             done('One email is coming \u2014 click the button in it and you\u2019re in.', 'It\u2019s on its way to ' + addr + ' with your picks: ' + chosen + '. The alerts start the moment you click.');
                         } else if (res.ok && data.status === 'already') {
                             done('You\u2019re already in.', addr + ' is already subscribed \u2014 nothing more to do.');
+                        } else if (res.ok && data.status === 'added') {
+                            var addedNames = (data.added || []).map(function (v) { return NAMES[v] || v; });
+                            var addedChosen = addedNames.length === 1 ? addedNames[0]
+                                : addedNames.slice(0, -1).join(', ') + ' and ' + addedNames[addedNames.length - 1];
+                            var allNames = (data.picks || []).map(function (v) { return NAMES[v] || v; }).join(' \u00b7 ');
+                            done('Added \u2014 you\u2019re in.', addr + ' was already subscribed. Added: ' + addedChosen + '. This address now gets: ' + allNames + '.');
                         } else if (res.ok && data.status === 'resubscribe_sent') {
                             done('Welcome back \u2014 one email is coming.', 'It\u2019s on its way to ' + addr + ' with your picks: ' + chosen + '. Click the button in it and your alerts restart.');
                         } else if (res.status === 400 && data.error === 'no_picks') {
