@@ -22553,6 +22553,35 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (tBubble && !tBubble.hidden) closeTargets();
         else openTargets(fromEl);
     }
+    /* Sign-in recognition at the targets doors (2026-12-04): the
+       doors below read only this device's stored profile, while the
+       account's profile arrives solely through the Google bridge —
+       which runs once when the sign-in settles and, when that one
+       attempt fails or is refused, is never retried and never
+       announced here. A signed-in visitor whose link did not land
+       therefore met a blank editor that acted signed out. When a
+       press would open the editor with no profile on this device
+       while the page core is signed in but not bound, the press
+       drives the bridge once more: a landed profile (or a bound
+       account holding no profile yet) opens the editor, and a
+       refused or failed link opens the binding sheet, where that
+       state is explained and can be acted on. Every other press —
+       signed out, bound, a profile already here, a link already in
+       flight — keeps its exact current behavior. */
+    function targetsLinkGate(fromEl, proceed) {
+        var A = window.__jboAuth;
+        if (!A || !A.user) { proceed(); return; }
+        if (targetsState().hasProfile) { proceed(); return; }
+        var ls = window.__jboLinkState ? window.__jboLinkState() : { state: 'idle' };
+        if (ls.state === 'bound' || ls.state === 'working') { proceed(); return; }
+        if (!window.__jboLinkAccount) { proceed(); return; }
+        window.__jboLinkAccount(true).then(function () {
+            var now = window.__jboLinkState ? window.__jboLinkState() : { state: 'idle' };
+            if (now.state === 'bound' || targetsState().hasProfile) { openTargets(fromEl); return; }
+            if (window.__jboOpenBindSheet) { window.__jboOpenBindSheet(); return; }
+            openTargets(fromEl);
+        });
+    }
     /* The bar's editor doors (basis line, Edit chip, Custom before a
        profile exists or when already custom) open the bubble INSTEAD
        of the page's in-flow panel — capture phase, so the page's own
@@ -22567,7 +22596,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var editHit = t.closest('[data-targets-edit]');
         if (bar && bar.contains(t) && (basisHit || editHit)) {
             e.preventDefault(); e.stopPropagation();
-            toggleTargets(basisHit || editHit);
+            var doorEl = basisHit || editHit;
+            if (tBubble && !tBubble.hidden) closeTargets();
+            else targetsLinkGate(doorEl, function () { openTargets(doorEl); });
             return;
         }
         var seg = t.closest('[data-targets-value="custom"]');
@@ -22575,14 +22606,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             var st = targetsState();
             if (st.mode === 'custom' || !st.hasProfile) {
                 e.preventDefault(); e.stopPropagation();
-                openTargets(seg);
+                targetsLinkGate(seg, function () { openTargets(seg); });
             }
             return;
         }
         var chip = t.closest('[data-profile-edit]');
         if (chip) {
             e.preventDefault(); e.stopPropagation();
-            openTargets(chip);
+            targetsLinkGate(chip, function () { openTargets(chip); });
         }
     }, true);
 
