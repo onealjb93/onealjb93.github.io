@@ -72,31 +72,26 @@
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){try{navigator.serviceWorker.register('/sw.js')}catch(e){}})}</script>
     <script>
         // Theme stamp — decided here in the head, before first paint
-        // (2026-11-30; canvas colour stamped 2026-12-03). The stored
-        // choice is read once and stamped on <html> — the class, the
-        // colour scheme, and the canvas background colour itself as an
-        // inline style — so every surface, including the bare canvas
-        // before the stylesheet arrives, paints in the stored theme
-        // from the very first frame; the first body script still
-        // applies body.light-mode for the component rules. A small
-        // observer keeps this stamp in step with the body class
-        // whenever the toggle flips it, so it can never go stale.
-        // Dark is the default; the OS setting is never followed;
-        // storage failure falls back to dark.
+        // (2026-11-30). The stored choice is read once and stamped on
+        // <html>, so the canvas and every root-token surface paint in the
+        // stored theme from the very first frame; the first body script
+        // still applies body.light-mode for the component rules. A small
+        // observer keeps this stamp in step with the body class whenever
+        // the toggle flips it, so it can never go stale. Dark is the
+        // default; the OS setting is never followed; storage failure
+        // falls back to dark.
         (function () {
-            var root = document.documentElement;
-            function stamp(light) {
-                root.classList.toggle('light-mode', light);
-                root.style.colorScheme = light ? 'light' : 'dark';
-                root.style.backgroundColor = light ? '#F7F1E3' : '#07090e';
-            }
-            var stored = null;
-            try { stored = localStorage.getItem('theme'); } catch (e) { /* storage blocked: stay on the dark default */ }
-            stamp(stored === 'light');
+            try {
+                if (localStorage.getItem('theme') === 'light') {
+                    document.documentElement.classList.add('light-mode');
+                    document.documentElement.style.colorScheme = 'light';
+                }
+            } catch (e) { /* storage blocked: stay on the dark default */ }
             document.addEventListener('DOMContentLoaded', function () {
                 if (!window.MutationObserver || !document.body) return;
                 new MutationObserver(function () {
-                    stamp(document.body.classList.contains('light-mode'));
+                    document.documentElement.classList.toggle('light-mode',
+                        document.body.classList.contains('light-mode'));
                 }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
             });
         })();
@@ -329,6 +324,25 @@
         .btc-header-price { display: inline-block; flex-shrink: 0; width: 9.4ch; padding: 6px 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; font-size: 0.85rem; font-weight: 600; font-variant-numeric: tabular-nums; color: #f7931a; text-decoration: none; white-space: nowrap; line-height: 1; opacity: 0; pointer-events: none; }
         body.light-mode .btc-header-price { color: #a35c06; }
         .btc-header-price:hover { text-decoration: none; }
+
+        /* The live-price standard (2026-12-04, Johnny): a price
+           that is actually live breathes — a soft pulse in the
+           Wave's register, never a ring — and a price that is not
+           live does not. The chart readings pulse on opacity.
+           The header price pulses on brightness instead: its
+           opacity belongs to the scroll fade (2026-11-22), and
+           the two never fight. Neither moves or resizes
+           anything. The classes are driven by the poller's own
+           freshness stamp (see the driver script at the
+           end of the body).
+           Reduced motion stands steady. */
+        @keyframes jboLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.78; } }
+        .jbo-live-pulse { animation: jboLivePulse 2.4s ease-in-out infinite; }
+        @keyframes jboLiveGlow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.45); } }
+        .jbo-live-glow { animation: jboLiveGlow 2.4s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) {
+            .jbo-live-pulse, .jbo-live-glow { animation: none; }
+        }
         @media (max-width: 480px) {
             .btc-header-price { font-size: 0.82rem; }
         }
@@ -13804,5 +13818,33 @@ window.BTC_FINE = (function () {
             }
         })();
     </script>
+<script>
+    /* Live-pulse driver (2026-12-04): the chart views' Spot
+       readings and the header price carry
+       their pulse only while the page's one live price is
+       fresh — the poller stamps BTC_LIVE.lastOkAt on every
+       successful Coinbase poll (five-second cadence); fifteen
+       seconds of silence means the feed has stalled, the
+       pulse stops, and the last real price stands steady.
+       The header price takes the glow class, never the
+       opacity class — its opacity belongs to the scroll fade.
+       Nothing here writes a price; the poller remains the
+       only writer. */
+    (function () {
+        var pulseIds = ['pl-spot', 'pc-spot', 'mm-spot'];
+        function tick() {
+            var fresh = !!(window.BTC_LIVE && window.BTC_LIVE.lastOkAt && (Date.now() - window.BTC_LIVE.lastOkAt) <= 15000);
+            for (var i = 0; i < pulseIds.length; i++) {
+                var el = document.getElementById(pulseIds[i]);
+                if (el) el.classList.toggle('jbo-live-pulse', fresh);
+            }
+            var hp = document.getElementById('btcHeaderPrice');
+            if (hp) hp.classList.toggle('jbo-live-glow', fresh);
+        }
+        tick();
+        setInterval(tick, 1000);
+    })();
+    </script>
+
 </body>
 </html>
