@@ -15530,7 +15530,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // the nightly fallback when the live read failed.
             if (view.intra) dnText = (modeNote ? modeNote + " " : "") + intraNoteText(view);
             else if (view.fine) dnText = (modeNote ? modeNote + " " : "") + fineNoteText(view);
-            else dnText = (modeNote ? modeNote + " " : "") + "Daily data from Yahoo Finance through " + fmtDate(view.s.bars[view.end][0]) + " — refreshed weekday evenings with the rest of this page’s data.";
+            else {
+                dnText = (modeNote ? modeNote + " " : "") + "Daily data from Yahoo Finance through " + fmtDate(view.s.bars[view.end][0]) + " — refreshed weekday evenings with the rest of this page’s data.";
+                // A short window the fine ladder declined for
+                // reach (2026-12-05): the note says so, so the
+                // daily resolution reads as the finest data
+                // that exists for the stretch. The horizons are
+                // the pipeline's own (fetch_fine.py's keep_days:
+                // ~732 days hourly, ~62 the sub-hourly rungs).
+                if (fineReachNote && fineReachNote.key === cur.key
+                    && view.s.bars[view.start] && view.s.bars[view.end]
+                    && fineReachNote.aDate === view.s.bars[view.start][0]
+                    && fineReachNote.bDate === view.s.bars[view.end][0])
+                    dnText += " The finer files don’t reach this far — hourly bars reach back about two years, 5-minute bars about two months — so daily bars are the finest data that exists for this stretch.";
+            }
             if (note) {
                 var noteAll = nt ? (dnText ? nt + " " + dnText : nt) : dnText;
                 note.textContent = noteAll;
@@ -23208,10 +23221,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var manualY = null;     // {lo, hi}: the manual price range a vertical pinch sets; null = the price axis auto-fits the visible data
         var autoSpanY = 0;      // the auto-fit price span of the view last drawn — the manual range's bounds are measured against it, so repeated pinches cannot walk past them
         var fineLastRung = null; // {key, rung}: the hysteresis memory
+        var fineReachNote = null; // {key, aDate, bDate}: a short window the ladder declined for reach — the data note names it (2026-12-05)
         // The ladder, finest first; each rung holds visible
         // windows up to its seam, in days.
         var FINE_RUNGS = ["5", "15", "30", "60"];
         var FINE_SEAMS = { "5": 3, "15": 14, "30": 62, "60": 732 };
+        // How far back each rung's file reaches, in days from
+        // the newest data — the pipeline's own horizons
+        // (fetch_fine.py keeps ~62 days of the sub-hourly
+        // rungs, ~732 of the hourly). Coverage, not the span
+        // seams, picks the rung since 2026-12-05 (see
+        // fineViewFor): the seams survive as the ladder's
+        // outer horizon and the gesture layer's routing hint.
+        var FINE_REACH = { "5": 62, "15": 62, "30": 62, "60": 732 };
+        function fineReachDays(rung) { return FINE_REACH[rung] || 0; }
         function fineRawRung(spanDays) {
             for (var fi = 0; fi < FINE_RUNGS.length; fi++) if (spanDays <= FINE_SEAMS[FINE_RUNGS[fi]]) return FINE_RUNGS[fi];
             return null;
@@ -23303,39 +23326,66 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             else {
                 var wd = fineWindowDates();
                 if (!wd) return null;
-                var rung0 = fineSpanRung(wd.spanDays, key);
-                if (!rung0) return null;
-                win = { key: key, aDate: wd.aDate, bDate: wd.bDate, rung: rung0 };
+                if (!fineRawRung(wd.spanDays)) return null;
+                win = { key: key, aDate: wd.aDate, bDate: wd.bDate, rung: null };
             }
-            // The wanted rung is re-derived from the window's
-            // own span on every pass, so a finer file landing
-            // later upgrades the view in place — a stand-in
-            // never sticks. The candidates walk from the wanted
-            // rung coarser: the first rung whose file is in hand
-            // AND covers the window's dates draws. (Coverage
-            // matters: the sub-hourly files reach back ~60 days,
-            // the hourly file ~730, so a narrow window panned
-            // deep into the past is served by the hourly rung —
-            // the finest data that exists for it.)
             var spanDays = (Date.parse(win.bDate) - Date.parse(win.aDate)) / 86400000;
-            var want = fineSpanRung(spanDays, key);
-            if (!want) return null;
+            if (!fineRawRung(spanDays)) return null;
+            // Coverage, not span (2026-12-05, Johnny's ruling:
+            // the highest detail possible at every timeframe).
+            // The seam table used to name the rung from the
+            // window's span alone, so a 1M window drew 30-minute
+            // bars while the 5-minute file covered it whole, and
+            // a 3M window drew hourly bars across stretches the
+            // 30-minute file covers. The chain below merges
+            // every fine file in hand, finest first, so each
+            // date in the window draws at the finest rung that
+            // covers it; daily points remain only where no fine
+            // file reaches (a window panned past the hourly
+            // file's first day is the daily bars' own — the
+            // finest data that exists for it).
+            var ageDays = (Date.parse(s.bars[s.bars.length - 1][0]) - Date.parse(win.aDate)) / 86400000;
             var byKey = fineDocs[key];
-            var order = FINE_RUNGS.slice(FINE_RUNGS.indexOf(want));
-            var anyDoc = false;
-            for (var oi = 0; oi < order.length; oi++) {
-                var doc = byKey ? byKey[order[oi]] : null;
-                if (!doc) continue;
-                anyDoc = true;
-                var built = buildFineView(key, order[oi], doc, win);
+            var chain = [];
+            for (var ci = 0; ci < FINE_RUNGS.length; ci++) {
+                var doc = byKey ? byKey[FINE_RUNGS[ci]] : null;
+                if (doc) chain.push({ rung: FINE_RUNGS[ci], doc: doc });
+            }
+            if (chain.length) {
+                var built = buildFineView(key, chain, win);
                 if (built) {
-                    if (order[oi] !== want) ensureFine(key, want);
-                    fineWin = { key: key, aDate: win.aDate, bDate: win.bDate, rung: order[oi], t0: (win.t0 != null ? win.t0 : null), t1: (win.t1 != null ? win.t1 : null) };
-                    fineLastRung = { key: key, rung: order[oi] };
+                    // A rung not yet in hand whose reach covers
+                    // the window's first date can still sharpen
+                    // the view: fetch it, and the render its
+                    // arrival triggers rebuilds the chain with
+                    // it in — a stand-in never sticks.
+                    for (var ei = 0; ei < FINE_RUNGS.length; ei++) {
+                        if (byKey && byKey[FINE_RUNGS[ei]]) continue;
+                        if (fineReachDays(FINE_RUNGS[ei]) >= ageDays) ensureFine(key, FINE_RUNGS[ei]);
+                    }
+                    fineWin = { key: key, aDate: win.aDate, bDate: win.bDate, rung: built.fine.rung, t0: (win.t0 != null ? win.t0 : null), t1: (win.t1 != null ? win.t1 : null) };
+                    fineLastRung = { key: key, rung: built.fine.rung };
+                    fineReachNote = null;
                     return built;
                 }
             }
-            if (!anyDoc) { ensureFine(key, want); fineSyncZoom(win); }
+            // Nothing in hand reaches this window: fetch the
+            // finest rung whose reach covers its first date; the
+            // daily view stands meanwhile, on the window's own
+            // dates. A window older than every rung's reach
+            // fetches nothing — the daily bars are its finest.
+            for (var fi2 = 0; fi2 < FINE_RUNGS.length; fi2++) {
+                if (fineReachDays(FINE_RUNGS[fi2]) >= ageDays) { ensureFine(key, FINE_RUNGS[fi2]); break; }
+            }
+            // A short window sitting past the sub-hourly
+            // files' reach is the deep-past case (a 1W window
+            // panned to 2014): the daily bars are the finest
+            // data that exists for it, and the data note says
+            // so — the resolution is legible, never a silent
+            // downgrade. Recorded here; render's note checks
+            // the window's own dates before it speaks.
+            if (spanDays <= 62 && ageDays > 62) fineReachNote = { key: key, aDate: win.aDate, bDate: win.bDate };
+            if (!chain.length) fineSyncZoom(win);
             return null;
         }
         function fineIs247(key, s) {
@@ -23347,7 +23397,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var sym = (s && s.symbol) || key;
             return /=F$/.test(sym) || /=X$/.test(sym);
         }
-        function buildFineView(key, rung, doc, win) {
+        function buildFineView(key, chain, win) {
             var aDate = win.aDate, bDate = win.bDate;
             var s = dailyData.series[key];
             var dbars = s.bars, n = dbars.length;
@@ -23356,21 +23406,53 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var peArr = (s.pe && s.pe.length === n) ? s.pe : null;
             var dIdx = {};
             for (var di = 0; di < n; di++) dIdx[dbars[di][0]] = di;
-            // Fine bars inside the window (by their ET date), and
-            // the set of dates they cover.
-            var covered = {}, picked = [];
-            var fb = doc.bars || [];
-            for (var i = 0; i < fb.length; i++) {
-                var d = etClock(fb[i][0]).date;
-                if (d < aDate || d > bDate) continue;
-                // A window set by the free pinch or a range button
-                // carries exact millisecond edges: the rung's bars
-                // inside those edges are the window, so a pan
-                // inside one day still moves it. A window derived
-                // from the daily bars (the wheel's path) carries
-                // no edges and keeps the whole-date filter.
-                if (win.t0 != null && (fb[i][0] * 1000 < win.t0 || fb[i][0] * 1000 > win.t1)) continue;
-                picked.push(fb[i]); covered[d] = true;
+            // Fine bars inside the window (by their ET date),
+            // merged across the chain finest first: a date is
+            // served by the finest rung that covers it, and a
+            // coarser rung's bars join only for dates no finer
+            // rung in hand covers. (2026-12-05: the chain
+            // replaces the single seam-named rung.)
+            var covered = {}, picked = [], mix = [], primDoc = null;
+            var aTs = Date.parse(aDate) / 1000 - 172800, bTs = Date.parse(bDate) / 1000 + 172800;
+            var doneRanges = [];
+            for (var ci2 = 0; ci2 < chain.length; ci2++) {
+                var cdoc = chain[ci2].doc, fb = cdoc.bars || [];
+                if (!fb.length) continue;
+                var before = picked.length;
+                var docDates = {};
+                for (var i = 0; i < fb.length; i++) {
+                    var ts = fb[i][0];
+                    if (ts < aTs || ts > bTs) continue;
+                    // A coarser file's bars inside a finer file's
+                    // own time range are the finer file's dates:
+                    // skip them on the clock alone, without a
+                    // date lookup per bar. A rare gap day inside
+                    // that range falls through to the daily
+                    // fallback below — filled, never a hole.
+                    var inside = false;
+                    for (var ri2 = 0; ri2 < doneRanges.length; ri2++) if (ts >= doneRanges[ri2][0] && ts <= doneRanges[ri2][1]) { inside = true; break; }
+                    if (inside) continue;
+                    var d = etClock(ts).date;
+                    if (d < aDate || d > bDate) continue;
+                    if (covered[d]) continue;
+                    // A window set by the free pinch or a range
+                    // button carries exact millisecond edges: the
+                    // bars inside those edges are the window, so
+                    // a pan inside one day still moves it. A
+                    // window derived from the daily bars (the
+                    // wheel's path) carries no edges and keeps
+                    // the whole-date filter.
+                    if (win.t0 != null && (ts * 1000 < win.t0 || ts * 1000 > win.t1)) continue;
+                    picked.push(fb[i]); docDates[d] = true;
+                }
+                // The doc's dates join the covered set only
+                // once the whole doc has had its pass: within
+                // one file every bar of a date belongs (the
+                // per-date rule decides BETWEEN files, never
+                // inside one).
+                for (var dk in docDates) covered[dk] = true;
+                if (picked.length > before) { mix.push(chain[ci2].rung); if (!primDoc) primDoc = cdoc; }
+                doneRanges.push([fb[0][0], fb[fb.length - 1][0]]);
             }
             if (!picked.length) return null;
             // Dates the fine file doesn't cover — a stale tail, a
@@ -23460,7 +23542,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 isBench: PICK_KEYS.indexOf(key) >= 0,
                 start: 0, end: merged.length - 1,
                 hasVolume: merged.some(function (b) { return b[5] > 0; }),
-                fine: { rung: rung, through: doc.through_et || null, shade: shade, aDate: aDate, bDate: bDate, fb: fbSet }
+                fine: { rung: mix[0], mix: mix, through: primDoc ? (primDoc.through_et || null) : null, shade: shade, aDate: aDate, bDate: bDate, fb: fbSet }
             };
         }
         function fineTicks(v, start, end) {
@@ -23477,8 +23559,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             return out;
         }
         var FINE_RUNG_WHAT = { "5": "Prices in 5-minute bars", "15": "Prices in 15-minute bars", "30": "Prices in 30-minute bars", "60": "Prices in hourly bars" };
+        var FINE_RUNG_NAME = { "5": "5-minute", "15": "15-minute", "30": "30-minute", "60": "hourly" };
         function fineNoteText(v) {
-            var what = FINE_RUNG_WHAT[v.fine.rung] || "Prices in hourly bars";
+            var what;
+            if (v.fine.mix && v.fine.mix.length > 1) what = "Prices in the finest bars that exist for each stretch — " + FINE_RUNG_NAME[v.fine.mix[0]] + " where they reach, " + FINE_RUNG_NAME[v.fine.mix[v.fine.mix.length - 1]] + " before that";
+            else what = FINE_RUNG_WHAT[v.fine.rung] || "Prices in hourly bars";
             return what + " (Yahoo Finance) through " + (v.fine.through ? fmtDate(v.fine.through) : "the latest session") + " — the averages and signals still run on daily closes.";
         }
         // A gesture inside a fine view: the fractional window
