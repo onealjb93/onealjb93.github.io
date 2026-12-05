@@ -4600,7 +4600,142 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         </div>
         </div>
         </div>
-        <div class="jbo-chart-frame" id="jboChartFrame"><div class="fin-frame-head"><div class="fin-readout" id="finReadout" aria-live="polite" hidden></div><button type="button" class="filter-pill" id="chartToolsBtn" aria-expanded="false" aria-controls="chartTools" aria-label="Chart tools" title="Chart tools"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="3" y1="6" x2="21" y2="6"/><circle cx="9" cy="6" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="12" x2="21" y2="12"/><circle cx="15" cy="12" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="18" x2="21" y2="18"/><circle cx="7" cy="18" r="2.3" fill="var(--badge-bg)"/></svg></button></div><div id="chartTools" class="glass-bubble" hidden>
+        <style>
+    /* Valuation sentence (2026-12-05): the chart's lede — one verified
+       sentence per stock, computed with the daily build and carried in
+       the series' own `sentence` field, rendered verbatim. In flow at
+       the head of the chart, directly above the chart frame, below the
+       futures band; plain text on the page's ground — no card, no
+       border, no label. It is NOT pinned: it scrolls away with the
+       page, and the pinned strip is untouched. The space of the
+       longest form is reserved (measured from the data at runtime;
+       the CSS value below is the pre-data floor) so a stock switch
+       never moves the chart; a series with no sentence (the VIX) renders nothing
+       and the space collapses. In full screen the sentence travels in
+       under the stock bar (flex order in the fullscreen body) and the
+       chart flexes to fit — one screen, no scrolling. */
+    .fin-val-sentence { margin: 0; font-size: 1.06rem; line-height: 1.5; color: var(--text-color); min-height: 4.5em; transition: opacity 140ms ease; }
+    .fin-val-sentence[hidden] { display: none; }
+    .fin-val-sentence.vs-fading { opacity: 0; }
+    @media (prefers-reduced-motion: reduce) { .fin-val-sentence { transition: none; } }
+    #chart:fullscreen .chart-controls, #chart:-webkit-full-screen .chart-controls, #chart.chart-fs .chart-controls { order: 1; }
+    #chart:fullscreen .fin-val-sentence, #chart:-webkit-full-screen .fin-val-sentence, #chart.chart-fs .fin-val-sentence { order: 2; }
+    #chart:fullscreen #srcBarWrap, #chart:-webkit-full-screen #srcBarWrap, #chart.chart-fs #srcBarWrap { order: 3; }
+    #chart:fullscreen .jbo-chart-frame, #chart:-webkit-full-screen .jbo-chart-frame, #chart.chart-fs .jbo-chart-frame { order: 5; }
+</style>
+<p class="fin-val-sentence" id="finValSentence" hidden></p>
+<script>
+    /* Valuation sentence render (2026-12-05): reads the `sentence`
+       field from the same shared loaders the chart uses (the
+       first-paint file carries SPX; the daily file carries every
+       series) and prints it verbatim — never re-worded here. The
+       sentence belongs to the stock, not the span: only a
+       jbo:chart-key event (the chart module's single funnel for a
+       stock change) replaces it, cross-fading inside the reserved
+       space; range changes and scrubbing never touch it. A key with
+       no sentence hides the element and collapses the space. */
+    (function () {
+        function init() {
+            var el = document.getElementById("finValSentence");
+            if (!el) return;
+            var sentences = {};
+            var curKey = "SPX"; // the chart's opening key
+            var shownKey = null;
+            var fadeTimer = null, token = 0;
+            function absorb(d) {
+                if (!d || !d.series) return false;
+                var changed = false;
+                Object.keys(d.series).forEach(function (k) {
+                    var s = d.series[k] && d.series[k].sentence;
+                    if (typeof s === "string" && s && sentences[k] !== s) { sentences[k] = s; changed = true; }
+                });
+                return changed;
+            }
+            function render(animate) {
+                var s = sentences[curKey];
+                if (!s) {
+                    if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; }
+                    token++;
+                    el.classList.remove("vs-fading");
+                    el.hidden = true;
+                    el.textContent = "";
+                    shownKey = null;
+                    return;
+                }
+                if (shownKey === curKey && el.textContent === s) return;
+                if (!animate || el.hidden) {
+                    el.textContent = s;
+                    el.hidden = false;
+                    shownKey = curKey;
+                    return;
+                }
+                var my = ++token;
+                el.classList.add("vs-fading");
+                if (fadeTimer) clearTimeout(fadeTimer);
+                fadeTimer = setTimeout(function () {
+                    fadeTimer = null;
+                    if (my !== token) return;
+                    el.textContent = s;
+                    shownKey = curKey;
+                    el.classList.remove("vs-fading");
+                }, 150);
+            }
+            // Reserve the height of the longest form in the data, at
+            // this width, so a short sentence following a long one
+            // never moves the chart. Measured with an off-screen clone
+            // wearing the same class (same type, same measure), sized
+            // to the chart frame's width — the column the sentence
+            // spans. Re-measured when data lands and on resize.
+            var measurer = null, resizeTimer = null;
+            function fitReserve() {
+                var keys = Object.keys(sentences);
+                if (!keys.length) return;
+                var frame = document.getElementById("jboChartFrame");
+                var w = frame ? frame.clientWidth : 0;
+                if (!w) return;
+                if (!measurer) {
+                    measurer = document.createElement("div");
+                    measurer.className = "fin-val-sentence";
+                    measurer.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden;min-height:0;pointer-events:none;";
+                    document.body.appendChild(measurer);
+                }
+                measurer.style.width = w + "px";
+                var max = 0;
+                keys.forEach(function (k) {
+                    measurer.textContent = sentences[k];
+                    if (measurer.offsetHeight > max) max = measurer.offsetHeight;
+                });
+                if (max) el.style.minHeight = max + "px";
+            }
+            window.addEventListener("resize", function () {
+                if (resizeTimer) clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(fitReserve, 200);
+            });
+            function onData(p) {
+                if (!p || typeof p.then !== "function") return;
+                p.then(function (d) { if (absorb(d)) { render(false); fitReserve(); } }, function () { /* a failed file simply leaves nothing to say */ });
+            }
+            try { if (typeof window.jboLoadFirstData === "function") onData(window.jboLoadFirstData()); } catch (e) { /* loader absent: nothing to say */ }
+            try { if (typeof window.jboLoadDailyData === "function") onData(window.jboLoadDailyData()); } catch (e) { /* loader absent: nothing to say */ }
+            document.addEventListener("jbo:chart-key", function (e) {
+                var k = e && e.detail && e.detail.key;
+                if (!k) return;
+                curKey = k;
+                render(true);
+            });
+            // Adopt the picker's standing value if a switch beat this
+            // init to the punch (the chart opens on SPX by construction).
+            try {
+                var sel = document.getElementById("chartStock");
+                if (sel && sel.value) curKey = sel.value;
+            } catch (e) { /* the face shim is best-effort */ }
+            render(false);
+        }
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+        else init();
+    })();
+</script>
+<div class="jbo-chart-frame" id="jboChartFrame"><div class="fin-frame-head"><div class="fin-readout" id="finReadout" aria-live="polite" hidden></div><button type="button" class="filter-pill" id="chartToolsBtn" aria-expanded="false" aria-controls="chartTools" aria-label="Chart tools" title="Chart tools"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="3" y1="6" x2="21" y2="6"/><circle cx="9" cy="6" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="12" x2="21" y2="12"/><circle cx="15" cy="12" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="18" x2="21" y2="18"/><circle cx="7" cy="18" r="2.3" fill="var(--badge-bg)"/></svg></button></div><div id="chartTools" class="glass-bubble" hidden>
             <div class="fin-dots-head" id="chartToolsHead"><span>Chart tools</span><button type="button" class="sb-panel-close" id="chartToolsClose" aria-label="Close chart tools">&times;</button></div>
             <div class="chip-row" id="chartStyles" role="group" aria-label="Chart style">
                 <button type="button" class="filter-pill active" data-style="line">Line</button>
