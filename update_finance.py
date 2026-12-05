@@ -1969,25 +1969,25 @@ def _gh_event_dates(extracted):
 _GH_REV_TAGS = [
     ("us-gaap", "Revenues"),
     ("us-gaap", "RevenueFromContractWithCustomerExcludingAssessedTax"),
-    ("ifrs-full", "Revenue"),
-]
-
-# The revenue tags the Baker leg's PEG inputs read: the record list
-# above plus SalesRevenueNet, the total-revenue tag filers used
-# before ASC 606 — AAOI filed its revenue under it through the
-# FY2017 10-K (filed 2018-02-28), and the durability block's
-# _DUR_REV_TAGS already reads it. The record list above never sees
-# such a filer's growth until its post-606 filings arrive, which is
-# why AAOI's reconstructed PEG — and with it the benchmark for
-# Baker's whole row — never existed in any week. Scoped to the PEG
-# series, which only the Baker fill consumes, so no other
-# investor's inputs change.
-_GH_PEG_REV_TAGS = [
-    ("us-gaap", "Revenues"),
-    ("us-gaap", "RevenueFromContractWithCustomerExcludingAssessedTax"),
     ("us-gaap", "SalesRevenueNet"),
     ("ifrs-full", "Revenue"),
 ]
+
+# SalesRevenueNet, the total-revenue tag filers used before ASC 606
+# — AAOI filed its revenue under it through the FY2017 10-K (filed
+# 2018-02-28), and the durability block's _DUR_REV_TAGS already
+# reads it. A record list without it never sees such a filer's
+# growth until its post-606 filings arrive, which is why AAOI's
+# reconstructed PEG — and with it the benchmark for Baker's whole
+# row — never existed in any week. The Baker fix first read the tag
+# for the PEG series only (_GH_PEG_REV_TAGS); the sweep then
+# extended the same read to the shared record above, restoring
+# AAOI's early Tepper, Alden and Lynch inputs from the same tag.
+# fact_entries picks ONE winning tag per filer (preference order +
+# the staleness rule), so the wider list changes a filer's read only
+# where the unread tag was its best one — the two lists are one list
+# now and must not drift apart again.
+_GH_PEG_REV_TAGS = list(_GH_REV_TAGS)
 
 
 def gh_record_fields_asof(facts_f, rev_tags=None):
