@@ -742,15 +742,6 @@
        The moment any list opens, this rule stops matching and
        the sticky stack returns exactly as it was. */
     #chartStockPanel:not(:has(.stock-dd-list:not([hidden]))) .stock-dd-head { position: static; }
-    /* While a search stands (2026-12-05): the filtered list is
-       flat. A group folded away by the filter leaves its slot
-       in the sticky stack empty, and the next group's head
-       would stick at its stack offset (2.75rem per slot) rather
-       than its natural place — painting over that group's
-       first row and leaving a dark band above itself. Heads
-       ride static for exactly the search's lifetime, as they
-       already do in the expanded sheet. */
-    #chartStockPanel.dd-searching .stock-dd-head { position: static; }
     .stock-dd-opt[hidden] { display: none; }
     .stock-dd-empty { color: var(--subtext-color); font-size: 0.92rem; margin: 0; padding: 0.7rem 0.8rem; }
     .stock-dd-empty[hidden] { display: none; }
@@ -4619,9 +4610,11 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
        page, and the pinned strip is untouched. The space of the
        longest form is reserved (measured from the data at runtime;
        the CSS value below is the pre-data floor) so a stock switch
-       never moves the chart; a series with no sentence (the VIX) renders nothing
-       and the space collapses. In full screen the sentence travels in
-       under the stock bar (flex order in the fullscreen body) and the
+       never moves the chart; every series carries a sentence, the
+       VIX included — the element hides and the space collapses
+       only when a series genuinely carries none. In full screen
+       the sentence travels in under the stock bar (flex order in
+       the fullscreen body) and the
        chart flexes to fit — one screen, no scrolling. */
     .fin-val-sentence { margin: 0; font-size: 1.06rem; line-height: 1.5; color: var(--text-color); min-height: 4.5em; transition: opacity 140ms ease; }
     .fin-val-sentence[hidden] { display: none; }
@@ -4641,8 +4634,11 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
        sentence belongs to the stock, not the span: only a
        jbo:chart-key event (the chart module's single funnel for a
        stock change) replaces it, cross-fading inside the reserved
-       space; range changes and scrubbing never touch it. A key with
-       no sentence hides the element and collapses the space. */
+       space; range changes and scrubbing never touch it. Every
+       series is treated alike, the VIX included: a key whose
+       series carries a sentence renders it, and only a key
+       genuinely without one hides the element and collapses the
+       space. */
     (function () {
         function init() {
             var el = document.getElementById("finValSentence");
@@ -15546,6 +15542,41 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (s && s.textContent !== r[1]) s.textContent = r[1];
             });
         }
+        // ---- the shared /quote beat (2026-12-05) ----
+        // Every /quote poll in this module — the chart tail's
+        // below, the face price's and the picker's — runs on the
+        // futures band's proven beat: 30 seconds while any
+        // session is live, 5 minutes while the market is fully
+        // closed, on the band's own closed rule (Friday 17:00 ET
+        // through Sunday 18:00 ET, by the New York clock). At
+        // five seconds the three burned ~34,560 requests a day
+        // per visible tab — plus ~1,800 a minute from an open
+        // picker — out of the account's shared 100,000-a-day
+        // free pool, the burn that darkened every Worker on the
+        // account on 2026-12-05. Each poll self-schedules on
+        // this beat, so the cadence follows the clock on its
+        // own; each poll keeps its own visibility gate.
+        var QUOTE_LIVE_MS = 30 * 1000;
+        var QUOTE_CLOSED_MS = 5 * 60 * 1000;
+        function quoteMarketClosed() {
+            var parts = new Intl.DateTimeFormat("en-US", {
+                timeZone: "America/New_York",
+                weekday: "short", hour: "numeric", hourCycle: "h23"
+            }).formatToParts(new Date());
+            var day = "", hour = 0;
+            parts.forEach(function (p) {
+                if (p.type === "weekday") day = p.value;
+                if (p.type === "hour") hour = parseInt(p.value, 10);
+            });
+            if (day === "Sat") return true;
+            if (day === "Sun") return hour < 18;
+            if (day === "Fri") return hour >= 17;
+            return false;
+        }
+        function quoteBeatMs() {
+            return quoteMarketClosed() ? QUOTE_CLOSED_MS : QUOTE_LIVE_MS;
+        }
+
         // ---- the live tail (2026-11-29) ----
         // The published record never moves: every bar, dot and
         // gauge on this chart comes from the nightly files alone.
@@ -15561,12 +15592,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // its Coinbase feed — so a band tail can never disagree
         // with its strip cell. Every other series rides the
         // futures Worker's /quote route, asked for by the series'
-        // own symbol from the daily file, on the same 5-second
+        // own symbol from the daily file, on the shared /quote
         // beat, only while that series is on the chart, the tab
         // is visible and the chart is on or near the screen.
         // Freshness is judged at read time, on the quote's own
-        // trading day: a feed that has not spoken in 25 seconds,
-        // or a quote whose day is not today, leaves NO tail —
+        // trading day: a feed that has not spoken in 40 seconds
+        // (one full live beat plus slack, so a healthy feed's
+        // forming bar never blinks between polls), or a quote
+        // whose day is not today, leaves NO tail —
         // a closed market's standing price never dresses as a
         // forming bar, and a failed feed leaves the chart simply
         // resting on its record.
@@ -15575,7 +15608,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var tailFitMem = null;   // the price fit's expand-only memory, per view
         var tailVisible = false; // the chart frame is on or near the screen
         var tailAbort = null, tailQuoteKey = null;
-        var TAIL_FRESH_MS = 25000;
+        var TAIL_FRESH_MS = 40000;
         function tailEtParts(ms) {
             var p = null;
             try {
@@ -15739,11 +15772,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 }, { rootMargin: "100%" }).observe(tailFrameEl);
             } else tailVisible = true;
         } else tailVisible = true;
-        setInterval(function () {
-            if (document.hidden) return;
-            if (BAND_KEYS.indexOf(cur.key) < 0) tailQuoteSync();
-            else if (tailForm && tailForm.key === cur.key) tailKick();
-        }, 5000);
+        function tailPollTick() {
+            if (!document.hidden) {
+                if (BAND_KEYS.indexOf(cur.key) < 0) tailQuoteSync();
+                else if (tailForm && tailForm.key === cur.key) tailKick();
+            }
+            setTimeout(tailPollTick, quoteBeatMs());
+        }
+        setTimeout(tailPollTick, quoteBeatMs());
 
         // ---- the dot bubble (2026-11-27) ----
         // Johnny's liquid-glass bubble for the dot words: the
@@ -17574,7 +17610,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // once per open — a visit that began before the route
         // existed can still turn live. Probing never shows an
         // error; the published closes stand meanwhile. While
-        // the panel is open, a five-second tick fetches every
+        // the panel is open, a tick on the shared /quote beat
+        // (30 seconds live, 5 minutes closed) fetches every
         // stock key, so each row can repaint on every tick;
         // closing the panel stops the tick — nothing polls
         // while nothing is visible. The tick pauses while the
@@ -17626,21 +17663,26 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!quoteLive || !ddOpen || document.hidden) return;
             ddQuoteKeys().forEach(fetchDdQuote);
         }
+        function ddQuoteBeat() {
+            ddQuoteTick();
+            quoteTimer = setTimeout(ddQuoteBeat, quoteBeatMs());
+        }
         function startDdQuotePoll() {
             if (quoteTimer !== null || !ddOpen) return;
             ddQuoteTick();
-            quoteTimer = setInterval(ddQuoteTick, 5000);
+            quoteTimer = setTimeout(ddQuoteBeat, quoteBeatMs());
         }
         function stopDdQuotePoll() {
             if (quoteTimer === null) return;
-            clearInterval(quoteTimer);
+            clearTimeout(quoteTimer);
             quoteTimer = null;
         }
         // ---- the face price (2026-12-04, Johnny): the stock
         // bar over the chart always carries the picked stock's
         // live price, so the price and the chart sit on one
         // screen. Same /quote route the rows use, refreshed
-        // every five seconds whether or not the panel is open;
+        // on the shared /quote beat (30 seconds live, 5 minutes
+        // closed) whether or not the panel is open;
         // the move is figured against the latest completed
         // close (ddDailyBase), exactly as the rows figure it.
         // A failed fetch keeps the last good price standing;
@@ -17656,10 +17698,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // state: one value, one freshness, never two. Fresh means
         // all three: the quote came from the live route, its own
         // exchange timestamp is within 45 seconds of now, the
-        // last successful poll is within 11 seconds, and no poll
-        // has failed since that success — so a cut feed stills
-        // the dot at its first failed poll (one 5-second cycle),
-        // a hung feed at the 11-second bound, and a closed
+        // last successful poll is within 65 seconds (two cycles
+        // of the shared /quote beat plus slack — the same
+        // two-cycle grace the old 5-second beat kept at 11
+        // seconds), and no poll has failed since that success —
+        // so a cut feed stills the dot at its first failed poll
+        // (one 30-second cycle), a hung feed at the 65-second
+        // bound, and a closed
         // market's last print (its timestamp aged out) stands
         // still from the start.
         function liveFaceState() {
@@ -17670,7 +17715,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var okAt = h ? h.ok : 0, failAt = h ? h.fail : 0;
             var hasLive = !!(q && q.fromQuote && typeof q.price === "number");
             var fresh = !!(hasLive && typeof q.quoteTime === "number" && (now / 1000 - q.quoteTime) <= 45
-                && okAt && (now - okAt) <= 11000 && !(failAt > okAt));
+                && okAt && (now - okAt) <= 65000 && !(failAt > okAt));
             var priceText = "", pctText = "";
             if (q && typeof q.price === "number") {
                 var pct = q.pct;
@@ -17694,7 +17739,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             dot.classList.toggle("is-live", st.fresh);
         }
         // The dot's stillness must land on the freshness bound,
-        // not on the next five-second paint: a one-second beat
+        // not on the next poll's paint: a one-second beat
         // re-sets the face dot alone.
         setInterval(syncFaceDot, 1000);
         function paintFaceQuote() {
@@ -17734,10 +17779,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!k || BAND_KEYS.indexOf(k) >= 0) { paintFaceQuote(); return; }
             fetchDdQuote(k).then(function () { paintFaceQuote(); });
         }
+        function faceQuoteBeat() {
+            faceQuoteTick();
+            faceQuoteTimer = setTimeout(faceQuoteBeat, quoteBeatMs());
+        }
         function startFaceQuotePoll() {
             if (faceQuoteTimer !== null) return;
             faceQuoteTick();
-            faceQuoteTimer = setInterval(faceQuoteTick, 5000);
+            faceQuoteTimer = setTimeout(faceQuoteBeat, quoteBeatMs());
         }
         function probeDdQuotes() {
             if (quoteLive || quoteProbing) return;
@@ -17753,7 +17802,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             });
         }
         // The panel's open and close drive the layer (setDdOpen
-        // below calls these): opening starts the five-second
+        // below calls these): opening starts the shared-beat
         // tick when the layer is live, and retries the probe
         // once when it is not; closing stops the tick.
         function ddQuotesOpened() {
@@ -17951,7 +18000,6 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var q = ddSearchInput ? ddSearchInput.value.trim().toLowerCase() : "";
             if (ddSearchClear) ddSearchClear.hidden = !q;
             if (!q) { resetDdSearch(true); return; }
-            if (ddPanel) ddPanel.classList.add("dd-searching");
             if (!ddSearchOn) {
                 ddSearchOn = true;
                 ddSavedLists = { mine: listsOpen.mine, band: listsOpen.band, ndx: listsOpen.ndx, pol: listsOpen.pol, pers: listsOpen.pers, all: listsOpen.all };
@@ -17975,15 +18023,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 list.hidden = !shown;
             });
             if (ddEmptyEl) ddEmptyEl.hidden = total !== 0;
-            // Filtering presents from the top (2026-12-05): a
-            // list left scrolled deep — All Stocks at its last
-            // row — would otherwise keep that scroll under the
-            // shorter filtered content, and the first match would
-            // sit hidden under its sticky group head.
-            if (ddScrollEl) ddScrollEl.scrollTop = 0;
         }
         function resetDdSearch(restore) {
-            if (ddPanel) ddPanel.classList.remove("dd-searching");
             if (ddSearchInput) ddSearchInput.value = "";
             if (ddSearchClear) ddSearchClear.hidden = true;
             if (ddEmptyEl) ddEmptyEl.hidden = true;
@@ -18004,9 +18045,6 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }
             ddSavedLists = null;
             applyLists();
-            // Clearing presents from the top too (2026-12-05):
-            // the restored groups read from their heads down.
-            if (ddScrollEl) ddScrollEl.scrollTop = 0;
         }
         function clearDdSearch() {
             resetDdSearch(true);
