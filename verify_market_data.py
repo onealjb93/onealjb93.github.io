@@ -122,6 +122,29 @@ Checks (each failure prints one plain line and fails the run):
              must recompute from their own closes. The map is
              copied verbatim into verification-report.json as
              "held_series".
+  RUNG HOLD  (Johnny's ruling, 2026-12-05): the mirror of
+             HELD one layer down. A non-headline, non-Johnny
+             series whose DAILY series is current through the
+             session but whose fine rungs lag — its intraday
+             source served no bars past an earlier date, so
+             the fine builder's anti-regression guard kept the
+             previously published rung files untouched — is
+             publishable as a DECLARED RUNG HOLD. The gate
+             proves the keep: the rung file on disk must be
+             byte-identical to the previously committed file
+             (a fresh write ending early is a wrong rung, not
+             a hold, and still fails). The hold is named
+             loudly in the log and copied into
+             verification-report.json as "held_rungs" (series,
+             rungs, the rungs' through date, the daily
+             through, the reason). Only the lag itself and the
+             kept file's generated_at age are excused; every
+             other rung check (schema, key mapping, bar order,
+             internal through agreement) still runs on the
+             held file and still fails it. A series already
+             held at the DAILY layer is not this shape — its
+             daily data is not current — and its rung lag
+             still fails.
 
 Usage (workflow):  python verify_market_data.py
 Local/tests:       --dir DIR (artifact directory; default cwd)
@@ -222,6 +245,24 @@ class Suite:
 def load_json(path):
     with open(path, "rb") as fh:
         return json.load(fh)
+
+
+def _prev_committed_bytes(base_dir, relpath):
+    """The previously committed bytes of a file (git show
+    HEAD:<path> in the artifact dir), or None when git cannot
+    supply them — not a checkout, or the path is untracked.
+    The declared rung hold (2026-12-05) uses this to prove a
+    lagging rung file is the previous publish kept untouched,
+    not a fresh write."""
+    try:
+        raw = subprocess.run(["git", "show", "HEAD:" + relpath],
+                             cwd=base_dir, capture_output=True,
+                             timeout=60)
+        if raw.returncode == 0:
+            return raw.stdout
+    except Exception:
+        pass
+    return None
 
 
 def fetch_text(url, tries=3, timeout=90):
@@ -705,8 +746,17 @@ def check_intraday(suite, doc, through, run_day):
                        % (f, key, last, through))
 
 
+# Declared rung holds (Johnny's ruling, 2026-12-05): series
+# whose daily data is current but whose fine rungs are the
+# previously published files, kept untouched because the
+# intraday source served nothing newer. check_rungs fills
+# this; main() copies it into verification-report.json as
+# "held_rungs" so the hold is part of the published record.
+RUNG_HOLDS = {}
+
+
 def check_rungs(suite, base_dir, daily_keys, through, allow_partial,
-                now_utc, run_day):
+                now_utc, run_day, daily_held=frozenset()):
     for rung in ("fine5", "fine15", "fine30", "fine60"):
         rdir = os.path.join(base_dir, rung)
         if not os.path.isdir(rdir):
@@ -752,6 +802,7 @@ def check_rungs(suite, base_dir, daily_keys, through, allow_partial,
                 suite.fail("%s/%s.json: no through_et" % (rung, key))
                 continue
             fday = d(fthrough)
+            rung_hold = False
             if key in HEADLINE_KEYS or key in _JOHNNY19:
                 if fday != through:
                     if key in _ALWAYS_ON_KEYS and _holiday_lead(
@@ -773,9 +824,62 @@ def check_rungs(suite, base_dir, daily_keys, through, allow_partial,
                                    "did not refresh tonight"
                                    % (rung, key, fday, through))
             elif sessions_between(fday, through) > 1:
-                suite.fail("%s/%s.json: through_et %s lags daily "
-                           "through %s by more than one session"
-                           % (rung, key, fday, through))
+                # Declared rung hold (Johnny's ruling,
+                # 2026-12-05): this series' DAILY data is
+                # current — check_daily judged it above, and a
+                # daily lag on this same series fails there and
+                # fails the run regardless — but its intraday
+                # source served no bars past fday, so the fine
+                # builder kept the previously published rung
+                # file untouched. Publishable only when the
+                # keep is PROVEN: the file on disk is
+                # byte-identical to the previously committed
+                # one. A lagging file that differs from the
+                # previous publish is a fresh write ending
+                # early — a wrong rung, not a hold — and fails
+                # below as it always has. A series already
+                # held at the daily layer (daily_held) is not
+                # this shape and is excluded.
+                prev = None
+                if key not in daily_held:
+                    prev = _prev_committed_bytes(
+                        base_dir, "%s/%s.json" % (rung, key))
+                cur = None
+                if prev is not None:
+                    try:
+                        with open(path, "rb") as fh:
+                            cur = fh.read()
+                    except Exception:
+                        cur = None
+                if prev is not None and prev == cur:
+                    rung_hold = True
+                    hold = RUNG_HOLDS.setdefault(key, {
+                        "rungs": [],
+                        "through": fday.isoformat(),
+                        "daily_through": through.isoformat(),
+                        "reason": "intraday source served no "
+                                  "bars past %s; the previously "
+                                  "published rung file is kept "
+                                  "untouched"
+                                  % fday.isoformat()})
+                    if rung not in hold["rungs"]:
+                        hold["rungs"].append(rung)
+                    suite.note("DECLARED RUNG HOLD: %s/%s.json "
+                               "through_et %s lags daily through "
+                               "%s — %s's daily series is current "
+                               "but its intraday source served no "
+                               "newer bars, and this rung file is "
+                               "byte-identical to the previous "
+                               "publish (kept untouched). The "
+                               "publish proceeds; the hold is "
+                               "named in verification-report.json "
+                               "as held_rungs."
+                               % (rung, key, fday, through, key))
+                else:
+                    suite.fail("%s/%s.json: through_et %s lags "
+                               "daily through %s by more than "
+                               "one session"
+                               % (rung, key, fday, through))
             gen = doc.get("generated_at")
             if gen:
                 stamp = datetime.strptime(
@@ -783,10 +887,21 @@ def check_rungs(suite, base_dir, daily_keys, through, allow_partial,
                     tzinfo=timezone.utc)
                 age_h = (now_utc - stamp).total_seconds() / 3600.0
                 if age_h > 26:
-                    suite.fail("%s/%s.json: generated_at %s is "
-                               "%.0f hours old — this rung did "
-                               "not rebuild tonight"
-                               % (rung, key, gen, age_h))
+                    if rung_hold:
+                        # The kept previous file is old by
+                        # construction — that age IS the hold
+                        # (declared above), not a stale build.
+                        suite.note("%s/%s.json: generated_at "
+                                   "%s is %.0f hours old — the "
+                                   "kept previous file, as "
+                                   "expected under its declared "
+                                   "rung hold"
+                                   % (rung, key, gen, age_h))
+                    else:
+                        suite.fail("%s/%s.json: generated_at %s "
+                                   "is %.0f hours old — this "
+                                   "rung did not rebuild tonight"
+                                   % (rung, key, gen, age_h))
                 last_et = datetime.fromtimestamp(
                     ts[-1], tz=timezone.utc).astimezone(ET).date()
                 if last_et < fday:
@@ -1167,7 +1282,8 @@ def main():
 
     if series:
         check_rungs(suite, base_dir, set(series.keys()), through,
-                    allow_partial, now_utc, run_day)
+                    allow_partial, now_utc, run_day,
+                    daily_held=set((daily.get("held") or {}).keys()))
         if not skip_cross:
             check_crosscheck(suite, series, through)
 
@@ -1190,6 +1306,12 @@ def main():
     if daily is not None and isinstance(daily.get("held"), dict) \
             and daily["held"]:
         report["held_series"] = daily["held"]
+    # Declared rung holds (Johnny's ruling, 2026-12-05) are
+    # part of the published record the same way: which series,
+    # which rungs, the rungs' through date, the daily through,
+    # and the reason.
+    if RUNG_HOLDS:
+        report["held_rungs"] = RUNG_HOLDS
     hist_path = os.path.join(base_dir, "finance-history.json")
     if os.path.exists(hist_path):
         try:
