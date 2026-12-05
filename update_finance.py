@@ -1084,40 +1084,6 @@ def fact_rows(facts, tag_candidates, unit_preference=None):
     return [], None
 
 
-def freshest_share_rows(facts):
-    """Share-count rows for the scoreboard block, arbitrated across
-    SHARE_TAGS_BLOCK by freshness.
-
-    fact_rows returns the first listed tag that has ANY rows, with no
-    check on whether that series is still alive. The main row's share
-    pull (fact_entries) arbitrates exactly this: a series whose latest
-    period end is more than STALE_DAYS behind a sibling's is a retired
-    series, not a live alternative. The block must apply the same rule
-    or the two disagree — for ASST (Strive) they did: its dei cover
-    shares are tagged only per class (dimensioned, so absent from
-    companyfacts) and its undimensioned CommonStockSharesOutstanding
-    series ends at 2023-12-31 (pre-merger Asset Entities, 1,677,056
-    shares), so first-tag-wins published that count beside 2026
-    financials while the main row, arbitrating by freshness, used the
-    diluted weighted series (90,534,798). A later tag replaces an
-    earlier one here only when fresher by the same STALE_DAYS margin
-    fact_entries uses, so preference order still governs live series.
-    Only a series actually denominated in shares counts: the ifrs
-    IssuedCapital fallback is share CAPITAL in money, and reading it
-    as a count is the error the main pull already removed it for.
-    """
-    best_rows = None
-    best_end = ""
-    for tag in SHARE_TAGS_BLOCK:
-        rows, unit = fact_rows(facts, [tag], ["shares"])
-        if not rows or unit != "shares":
-            continue
-        end = max(e["end"] for e in rows)
-        if best_rows is None or _fresher_by_margin(end, best_end):
-            best_rows, best_end = rows, end
-    return best_rows or []
-
-
 def _full_year_frame(frame):
     return bool(frame) and bool(_FULL_YEAR_FRAME.match(frame))
 
@@ -1291,7 +1257,7 @@ def compute_piotroski(facts, money_units):
     lt_debt = instant(LT_DEBT_TAGS)
     ca = instant(CURRENT_ASSET_TAGS)
     cl = instant(CURRENT_LIAB_TAGS)
-    share_rows = freshest_share_rows(facts)
+    share_rows, _su = fact_rows(facts, SHARE_TAGS_BLOCK, ["shares"])
     shares_s = annual_series_instant(share_rows)
 
     def last2(series):
@@ -1411,19 +1377,12 @@ def build_scoreboard_block(facts, price, fallback_shares, mcap_billions,
     if lt_debt is not None or cur_debt is not None:
         total_debt = (lt_debt or 0.0) + (cur_debt or 0.0)
 
-    # Shares: the block's own pull across SHARE_TAGS_BLOCK,
-    # arbitrated by freshness like the main row's (see
-    # freshest_share_rows) — first-tag-with-rows keeps a dead series
-    # (ASST's ended in 2023) beside current financials. The sort's
-    # final val key mirrors the main row's latest_value pick: at one
-    # period end the diluted series carries several durations, and
-    # row and block must land on the same row.
+    # Shares: the block's own dei-first pull (see SHARE_TAGS_BLOCK).
     shares = None
-    share_rows = freshest_share_rows(facts)
+    share_rows, _su = fact_rows(facts, SHARE_TAGS_BLOCK, ["shares"])
     if share_rows:
         share_rows_sorted = sorted(
-            share_rows,
-            key=lambda e: (e["end"], e.get("filed", ""), e["val"]))
+            share_rows, key=lambda e: (e["end"], e.get("filed", "")))
         shares = share_rows_sorted[-1]["val"]
     if not shares:
         shares = fallback_shares
@@ -1933,6 +1892,10 @@ for _gh_lst in _GH_TAG_LISTS:
     for _gh_pair in _gh_lst:
         _GH_RELEVANT_TAGS.add(_gh_pair)
 _GH_SHARE_TAGS = set(SHARE_TAGS_BLOCK)
+# The Baker leg's PEG inputs also read the pre-ASC-606 revenue tag
+# (see _GH_PEG_REV_TAGS at gh_record_fields_asof): extraction must
+# keep those rows or the as-of payload cannot contain them.
+_GH_RELEVANT_TAGS.add(("us-gaap", "SalesRevenueNet"))
 
 
 def gh_extract_relevant(facts):
@@ -2003,15 +1966,35 @@ def _gh_event_dates(extracted):
     return sorted(dates)
 
 
-def gh_record_fields_asof(facts_f):
+_GH_REV_TAGS = [
+    ("us-gaap", "Revenues"),
+    ("us-gaap", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    ("ifrs-full", "Revenue"),
+]
+
+# The revenue tags the Baker leg's PEG inputs read: the record list
+# above plus SalesRevenueNet, the total-revenue tag filers used
+# before ASC 606 — AAOI filed its revenue under it through the
+# FY2017 10-K (filed 2018-02-28), and the durability block's
+# _DUR_REV_TAGS already reads it. The record list above never sees
+# such a filer's growth until its post-606 filings arrive, which is
+# why AAOI's reconstructed PEG — and with it the benchmark for
+# Baker's whole row — never existed in any week. Scoped to the PEG
+# series, which only the Baker fill consumes, so no other
+# investor's inputs change.
+_GH_PEG_REV_TAGS = [
+    ("us-gaap", "Revenues"),
+    ("us-gaap", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    ("us-gaap", "SalesRevenueNet"),
+    ("ifrs-full", "Revenue"),
+]
+
+
+def gh_record_fields_asof(facts_f, rev_tags=None):
     """The record-level fields the rules read (ROE, margin, growth,
     and the raw TTM EPS behind PEG), computed with main()'s own
     refresh math on the as-of facts. EDGAR only (see the banner)."""
-    rev_entries = fact_entries(facts_f, [
-        ("us-gaap", "Revenues"),
-        ("us-gaap", "RevenueFromContractWithCustomerExcludingAssessedTax"),
-        ("ifrs-full", "Revenue"),
-    ])
+    rev_entries = fact_entries(facts_f, rev_tags or _GH_REV_TAGS)
     ni_entries = fact_entries(facts_f, [
         ("us-gaap", "NetIncomeLoss"),
         ("ifrs-full", "ProfitLoss"),
@@ -2269,7 +2252,9 @@ def gh_build_ticker_series(ticker, extracted, splits, bars):
                 fact_entries, ttm_value, latest_value, sd)
         except Exception:
             block = None
-        states.append((sd, block, gh_record_fields_asof(f_asof)))
+        states.append((sd, block, gh_record_fields_asof(f_asof),
+                       gh_record_fields_asof(f_asof,
+                                              _GH_PEG_REV_TAGS)))
     adj = [b[2] for b in bars]
     inv = {k: [] for k in GRADES_FORMULA_IDS}
     momentum = []
@@ -2278,13 +2263,13 @@ def gh_build_ticker_series(ticker, extracted, splits, bars):
     for i, wk in enumerate(weeks):
         while si + 1 < len(states) and states[si + 1][0] <= wk:
             si += 1
-        _sd, block, rec = states[si]
+        _sd, block, rec, peg_rec = states[si]
         price = bars[i][1]
         mom = None
         if i >= 13 and adj[i - 13]:
             mom = round((adj[i] / adj[i - 13] - 1.0) * 10000) / 100.0
         momentum.append(mom)
-        pegs.append(_gh_peg(rec, price))
+        pegs.append(_gh_peg(peg_rec, price))
         inv["druckenmiller"].append(
             (0, 0) if mom is None else (1 if mom > 0 else 0, 1))
         inv["buffett"].append(
@@ -2311,11 +2296,34 @@ def gh_build_ticker_series(ticker, extracted, splits, bars):
     return {"weeks": weeks, "inv": inv, "momentum": momentum, "peg": pegs}
 
 
+# The page's expensive-AI set (finance.html's EXPENSIVE_AI),
+# mirrored so the history's Baker benchmark is the page's own: the
+# median PEG of the set's members that have a PEG that week. If the
+# page's set changes, change this with it — the two must not drift.
+GH_EXPENSIVE_AI = ("AAOI",)
+
+
+def _gh_median(values):
+    """The page's bakerBenchmark median: the middle value, or the
+    mean of the two middle values on an even count; None when the
+    set has no PEG to take a median of."""
+    s = sorted(values)
+    if not s:
+        return None
+    n = len(s)
+    if n % 2:
+        return s[(n - 1) // 2]
+    return (s[n // 2 - 1] + s[n // 2]) / 2.0
+
+
 def _gh_apply_cross_sectional(per_ticker):
     """O'Shaughnessy (a top-5 momentum rank across the table that
     week — the page's rule, ties sharing the first index) and Baker
-    (PEG under 1 and under half the expensive-AI benchmark, which on
-    this table is AAOI's PEG — the page's EXPENSIVE_AI set)."""
+    (the page's test exactly: PEG under 1.0 and under half the
+    benchmark, the benchmark being bakerBenchmark — the median PEG
+    of the expensive-AI set's members that have a PEG that week; a
+    week no set member has a PEG is a week Baker cannot grade, the
+    page's own answer)."""
     week_index = {t: {wk: i for i, wk in enumerate(res["weeks"])}
                   for t, res in per_ticker.items()}
     for t, res in per_ticker.items():
@@ -2331,12 +2339,15 @@ def _gh_apply_cross_sectional(per_ticker):
                 res["inv"]["oshaughnessy"][i] = (
                     1 if ranked.index(mom) < 5 else 0, 1)
             peg = res["peg"][i]
-            med = None
-            aaoi = per_ticker.get("AAOI")
-            if aaoi is not None:
-                j = week_index["AAOI"].get(wk)
-                if j is not None:
-                    med = aaoi["peg"][j]
+            bench = []
+            for member in GH_EXPENSIVE_AI:
+                mres = per_ticker.get(member)
+                if mres is None:
+                    continue
+                j = week_index[member].get(wk)
+                if j is not None and mres["peg"][j] is not None:
+                    bench.append(mres["peg"][j])
+            med = _gh_median(bench)
             if peg is not None and med is not None:
                 res["inv"]["baker"][i] = (
                     1 if (peg < 1.0 and peg < med / 2.0) else 0, 1)
