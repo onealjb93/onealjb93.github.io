@@ -7972,6 +7972,39 @@ html.jv-framed body { padding-top: 0 !important; }
             });
         }
 
+        /* ---------- transport: the account store while signed
+           in, the device-key store exactly as before while
+           signed out (2026-12-05). One shape both ways: get
+           resolves {status, data:{ok, version, data}}; put
+           resolves {status, data:{ok, version}}. ---------- */
+        function acct() { return window.__jboAccountSync || null; }
+        function storeGet() {
+            var S = acct();
+            if (S && S.signedIn()) {
+                return S.get(NS).then(function (r) {
+                    if (r.state === 'ok') return { status: 200, data: { ok: true, version: r.version, data: r.data } };
+                    if (r.state === 'empty') return { status: 200, data: { ok: true, version: 0, data: null } };
+                    return { status: 0, data: {} };
+                });
+            }
+            var dk = deviceKey();
+            if (!dk) return Promise.resolve({ status: 0, data: {} });
+            return profApi('/profile-get', { deviceKey: dk, ns: NS });
+        }
+        function storePut() {
+            var S = acct();
+            if (S && S.signedIn()) {
+                return S.put(NS, { v: 1, loved: window.lovedList.slice() }, version)
+                    .then(function (res) { return { status: res.status, data: res.body || {} }; });
+            }
+            var dk = deviceKey();
+            if (!dk) return Promise.resolve({ status: 0, data: {} });
+            return profApi('/profile-put', {
+                deviceKey: dk, ns: NS, baseVersion: version,
+                data: { v: 1, loved: window.lovedList.slice() }
+            });
+        }
+
         /* ---------- the set: union, apply, repaint ---------- */
         function unionWith(remote) {
             var seen = {}, out = [];
@@ -8013,10 +8046,9 @@ html.jv-framed body { padding-top: 0 !important; }
 
         /* ---------- profile pull / push (recipes' contract) ---- */
         function pull(retry) {
-            var dk = deviceKey();
-            if (!dk || !coreReady()) { return Promise.resolve(false); }
+            if (!coreReady()) { return Promise.resolve(false); }
             if (pulling) { return pulling; }
-            pulling = profApi('/profile-get', { deviceKey: dk, ns: NS }).then(function (res) {
+            pulling = storeGet().then(function (res) {
                 pulling = null;
                 if (!res.data || !res.data.ok) { return false; }
                 version = res.data.version || 0;
@@ -8046,13 +8078,9 @@ html.jv-framed body { padding-top: 0 !important; }
             return pulling;
         }
         function pushNow() {
-            var dk = deviceKey();
-            if (!dk || !pulled || pushing || !coreReady()) { return; }
+            if (!pulled || pushing || !coreReady()) { return; }
             pushing = true;
-            profApi('/profile-put', {
-                deviceKey: dk, ns: NS, baseVersion: version,
-                data: { v: 1, loved: window.lovedList.slice() }
-            }).then(function (res) {
+            storePut().then(function (res) {
                 pushing = false;
                 if (res.status === 200 && res.data && res.data.ok) {
                     version = res.data.version;
@@ -8222,6 +8250,41 @@ html.jv-framed body { padding-top: 0 !important; }
             }
             return false;
         };
+
+        /* ---------- the account store (2026-12-05) ----------
+           The sync engine in comments-widget.js (which loads
+           after this block) defers the jv namespace to this
+           block — registered here as its driver, retrying until
+           the engine exists — because this block owns the union
+           and the un-heart rule. On a real sign-out the engine
+           clears the device keys; the in-memory set follows, so
+           no heart paints back. */
+        (function regDriver(tries) {
+            var S = window.__jboAccountSync;
+            if (S && S.registerDriver) { S.registerDriver('jv', { pull: function () { return pull(); } }); return; }
+            if (tries < 40) setTimeout(function () { regDriver(tries + 1); }, 250);
+        })(0);
+        var lastAuthUser;
+        (function watchHeartsAuth(tries) {
+            var A = window.__jboAuth;
+            if (A && A.on) {
+                A.on(function (u) {
+                    var was = lastAuthUser;
+                    lastAuthUser = u;
+                    if (!u && was) {
+                        if (Array.isArray(window.lovedList)) window.lovedList = [];
+                        if (window.lovedMap) Object.keys(window.lovedMap).forEach(function (k) { delete window.lovedMap[k]; });
+                        version = 0;
+                        pulled = false;
+                        repaintHearts();
+                    }
+                });
+                if (A.user) lastAuthUser = A.user;
+                return;
+            }
+            if (tries < 50) setTimeout(function () { watchHeartsAuth(tries + 1); }, 200);
+        })(0);
+
 
         /* ---------- boot --------------------------------------- */
         function boot() {
