@@ -704,7 +704,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
             <p class="feel-kicker">My Health Committee</p>
             <h2 class="feel-hero-title">Living long and well</h2>
             <p class="feel-lines">Work the body. Build the mind.<br>Feed the spirit. Keep finance stable.</p>
-            <p class="feel-one"><span id="feelExpertCount">41</span> experts in four tiers — physical, mental, spiritual, and financial health — and Johnny himself a member of every committee.</p>
+            <p class="feel-one"><span id="feelExpertCount">40</span> experts in four tiers — physical, mental, spiritual, and financial health — and Johnny himself a member of every committee.</p>
         </div>
     </div>
         </div>
@@ -3429,27 +3429,40 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
 </script>
 
 <script>
-    // Headline expert count, derived from the member cards on this page
-    // (live-count rule, 2026-11-30): unique expert names across every
-    // committee card, excluding the member cards — the ones whose line
-    // reads "Member of Every Committee" (Johnny himself, a member of
-    // every committee, not one of the experts it counts). The number
-    // printed in the headline is only the no-JS fallback.
+    // Headline expert count (live-count rule, 2026-11-30; reconciled
+    // with the tier doors 2026-12-05): the face number is the sum of
+    // the expert counts on the tier doors, computed from the same
+    // roster cards the doors count. A door enters this total when
+    // its unit is experts (the Physical and Mental tiers); its number
+    // is recomputed here from that tier's member cards, excluding
+    // Johnny's card (his line reads "Member of Every Committee" —
+    // he is a member of every committee, not one of the experts it
+    // counts). The Spiritual door counts traditions and the Financial
+    // door agreements, so neither enters the expert total. An expert
+    // serving on two tiers counts on both doors, and so twice here:
+    // the face is the doors' sum, exactly. The number printed in the
+    // headline is only the no-JS fallback.
     (function () {
         var el = document.getElementById('feelExpertCount');
         if (!el) return;
-        var experts = {}, self = {};
-        document.querySelectorAll('.feel-mcard').forEach(function (card) {
-            var n = card.querySelector('.feel-mcard-name');
-            if (!n) return;
-            var name = n.textContent.trim();
-            var line = card.querySelector('.feel-mcard-line');
-            if (line && line.textContent.trim() === 'Member of Every Committee') { self[name] = 1; }
-            else { experts[name] = 1; }
+        var total = 0;
+        document.querySelectorAll('[data-tier-btn]').forEach(function (door) {
+            var dc = door.querySelector('.door-card-count');
+            if (!dc || !/\bexperts\b/.test(dc.textContent)) return;
+            var body = document.getElementById('tier-' + door.getAttribute('data-tier-btn'));
+            if (!body) return;
+            var n = 0;
+            body.querySelectorAll('.feel-mcard').forEach(function (card) {
+                var nm = card.querySelector('.feel-mcard-name');
+                if (!nm || !nm.textContent.trim()) return;
+                var line = card.querySelector('.feel-mcard-line');
+                if (line && line.textContent.trim() === 'Member of Every Committee') return;
+                n++;
+            });
+            dc.textContent = n + ' experts';
+            total += n;
         });
-        Object.keys(self).forEach(function (name) { delete experts[name]; });
-        var count = Object.keys(experts).length;
-        if (count) { el.textContent = String(count); }
+        if (total) { el.textContent = String(total); }
     })();
 </script>
     
@@ -3837,6 +3850,11 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         }
         function closeBubble() {
             stack = [];
+            // A closed search leaves no state behind: the shell is
+            // shared by every view, so the next bubble — search or
+            // not — opens with an empty field and no stale count.
+            if (searchInput) searchInput.value = '';
+            if (countEl) countEl.textContent = '';
             scrim.hidden = true;
             bubble.hidden = true;
             document.documentElement.classList.remove('hb-lock');
