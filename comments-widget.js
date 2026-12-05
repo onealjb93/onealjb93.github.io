@@ -708,6 +708,13 @@
     },
   };
 
+  // The one Auth core, published under the name the Cooking
+  // page's machinery has always read it by (2026-12-05): that
+  // page's own inline copy is retired, so every surface on
+  // every page now runs on this single core — one exchange,
+  // one /me, one stored session.
+  window.__jboAuth = Auth;
+
   // A sign-in finished in the popup posts its exchange token back
   // here; one listener serves every surface on the page.
   window.addEventListener('message', function (ev) {
@@ -781,7 +788,7 @@
     bubbleOwner = null;
   }
 
-  function raiseSignInBubble(owner) {
+  function raiseSignInBubble(owner, copy) {
     if (bubbleScrim) { bubbleOwner = owner || bubbleOwner; return; }
     injectStyle();
     bubbleOwner = owner || null;
@@ -789,10 +796,10 @@
     var bubble = el('div', 'jc-bubble');
     bubble.setAttribute('role', 'dialog');
     bubble.setAttribute('aria-modal', 'true');
-    bubble.setAttribute('aria-label', 'Sign in to post');
-    bubble.appendChild(el('p', null,
-      'Sign in with Google to post — your words stay in the box, ' +
-      'and your post goes up as soon as you are signed in.'));
+    bubble.setAttribute('aria-label', (copy && copy.label) || 'Sign in to post');
+    bubble.appendChild(el('p', null, (copy && copy.text) ||
+      ('Sign in with Google to post — your words stay in the box, ' +
+       'and your post goes up as soon as you are signed in.')));
     var btn = el('button', 'jc-gbtn');
     btn.type = 'button';
     btn.innerHTML = GOOGLE_G; // a fixed asset string
@@ -1564,9 +1571,12 @@
   // exclusivity — opening either menu closes the other. The
   // account menu is the visitor's profile hub (Johnny,
   // 2026-12-03): name with photo, Manage profile (added by his
-  // word, 2026-12-04), Manage subscriptions, Manage nutrition
-  // targets, a divider, Sign out — nothing else without his
-  // word. Exits are structural only: press the
+  // word, 2026-12-04), a divider, Sign out — nothing else
+  // without his word. The Subscriptions and Nutrition targets
+  // doors that once sat here moved into the profile sheet
+  // itself (his consolidation ruling, 2026-12-05): the sheet
+  // carries both, so the menu stays three lines and sign-out
+  // keeps its one home here. Exits are structural only: press the
   // avatar again, press outside, or Esc — there is no close
   // button (the deletion principle).
   var PORTRAIT_SVG =
@@ -1722,41 +1732,6 @@
         window.__jboOpenProfileSheet();
       });
       menu.appendChild(profile);
-      // Subscriptions are keyed by email in the alert-preferences
-      // system while this account is Google-keyed, and /me never
-      // exposes the email — so this door lands on the manage
-      // page's normal entry (its email confirm), never on a link
-      // guessed at client-side. The matched-email direct landing
-      // needs a server-side resolver; see header-avatar/REPORT.md.
-      var subs = el('a', 'jbo-acct-door', 'Manage subscriptions');
-      subs.href = 'alert-preferences.html';
-      subs.setAttribute('role', 'menuitem');
-      menu.appendChild(subs);
-      var targets = el('a', 'jbo-acct-door',
-        'Manage nutrition targets');
-      targets.href = 'recipes.html#targets';
-      targets.setAttribute('role', 'menuitem');
-      targets.addEventListener('click', function (ev) {
-        // From any other page the link's own navigation carries
-        // the visitor to recipes.html#targets, where the deep-
-        // link receiver above opens the targets on arrival; the
-        // menu closes behind them either way. On the Cooking
-        // page itself the door works in place: close the menu,
-        // bring the targets bar into view if it is off screen,
-        // and open the targets through the page's own door.
-        closeChipMenu();
-        if (!document.getElementById('targetsBasis')) return;
-        ev.preventDefault();
-        var bar = document.getElementById('targetsBar');
-        if (bar && bar.scrollIntoView) {
-          var r = bar.getBoundingClientRect();
-          if (r.bottom < 0 || r.top > window.innerHeight) {
-            bar.scrollIntoView({ block: 'start' });
-          }
-        }
-        openTargetsHere();
-      });
-      menu.appendChild(targets);
       menu.appendChild(el('div', 'jbo-acct-div'));
       var out = el('button', 'jbo-acct-out', 'Sign out');
       out.type = 'button';
@@ -1808,8 +1783,17 @@
     btn.addEventListener('click', function () {
       if (Auth.user === undefined) return;
       if (!Auth.user) {
-        var providers = providerList();
-        Auth.signIn(providers[0] || 'google');
+        // The sign-in rule (Johnny, 2026-12-04) holds inside
+        // the header too: the press raises the liquid-glass
+        // bubble with the real Google G, and the flow starts
+        // from the bubble's own button — the same bubble the
+        // comment surfaces raise, with the account's own words.
+        raiseSignInBubble(null, {
+          label: 'Sign in',
+          text: 'Sign in with Google — your account holds your ' +
+            'subscriptions, your saved recipes, and your ' +
+            'nutrition targets, on every device.'
+        });
         return;
       }
       if (menu.hidden) {
