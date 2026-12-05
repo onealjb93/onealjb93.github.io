@@ -31512,5 +31512,905 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     })();
 </script>
 
+<!-- Submit a ticker (2026-12-05, Johnny's approval): the Finance
+     page's mirror of Submit a recipe. One separable ts- block: a
+     door in the stock picker's head and a second in its
+     empty-search state, one liquid-glass bubble (the site's own
+     --glass-bg material, blur(20px) saturate(1.5)) carrying the
+     form, the sign-in ask, Johnny's queue, and the submitted
+     answer. Symbols resolve live against the comments Worker's
+     /tickers/resolve (Yahoo's search, proxied); the Worker
+     re-resolves on submit, so nothing unresolvable, already
+     carried, or already queued can enter the queue from here.
+     The sign-in rule is the site-wide one: a signed-out press
+     raises the glass bubble with the real Google G, and the
+     press completes after sign-in with the typed symbol intact
+     (the stash rides localStorage across the whole-tab return).
+     A submitted ticker stands in the submitter's My Watchlist at
+     once as a quiet pending row in the picker's own list; the
+     page's own row takes over when the series publishes, and a
+     rejection takes the row out. Johnny's queue door renders
+     only when /tickers/pending answers his session — the gate
+     is the endpoint's server-side answer, never hidden UI. -->
+<style id="ts-style">
+    .ts-door {
+        flex: none; align-self: center; height: 30px; padding: 0 10px;
+        border-radius: 999px; border: 1px solid var(--border-color);
+        background: var(--glass-bg); color: var(--text-color);
+        font: inherit; font-size: 12px; font-weight: 600;
+        white-space: nowrap; cursor: pointer;
+        -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    /* The door shares the closebar with the search; the search —
+       the flexible element in that row — gives the room (the
+       picker's own search only; the class is shared with other
+       pickers, so the rule is scoped to this panel). */
+    #chartStockPanel .stock-dd-closebar .ch-search { min-width: 0; }
+    /* Johnny's queue door: a slim row under the closebar, present
+       only when the queue endpoint answers his session. */
+    .ts-queue-door {
+        display: flex; align-items: center; justify-content: space-between;
+        width: 100%; box-sizing: border-box; margin-top: 8px;
+        padding: 9px 14px; border-radius: 14px; cursor: pointer;
+        border: 1px solid var(--border-color); background: var(--glass-bg);
+        color: var(--text-color); font: inherit; font-size: 13px; font-weight: 600;
+        -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    .ts-queue-door:hover { border-color: var(--link-color); }
+    .ts-queue-door:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+    .ts-queue-door[hidden] { display: none; }
+    .ts-door:hover { border-color: var(--link-color); color: var(--link-color); }
+    .ts-door:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+    .ts-door[hidden] { display: none; }
+    .ts-empty-door {
+        margin-top: 8px; height: 36px; padding: 0 16px; font-size: 13px;
+    }
+    .ts-scrim { position: fixed; inset: 0; z-index: 1290; background: rgba(0,0,0,0.32); }
+    .ts-scrim[hidden] { display: none; }
+    .ts-bubble {
+        position: fixed; z-index: 1300; box-sizing: border-box;
+        left: 50%; top: 50%; transform: translate(-50%, -50%);
+        width: min(420px, calc(100vw - 24px));
+        max-height: calc(100dvh - 32px);
+        display: flex; flex-direction: column; overflow: hidden;
+        background: var(--glass-bg);
+        -webkit-backdrop-filter: blur(20px) saturate(1.5);
+        backdrop-filter: blur(20px) saturate(1.5);
+        border: 1px solid var(--border-color); border-radius: 26px;
+        box-shadow: var(--glass-shadow); color: var(--text-color);
+    }
+    .ts-bubble[hidden] { display: none; }
+    .ts-head {
+        flex: none; display: flex; align-items: center; justify-content: space-between;
+        gap: 8px; padding: 12px 6px 4px 18px;
+        font-size: 15px; font-weight: 700;
+    }
+    .ts-x {
+        flex: none; width: 36px; height: 36px; display: grid; place-items: center;
+        background: none; border: none; border-radius: 50%; padding: 0;
+        color: var(--subtext-color); font-size: 15px; line-height: 1; cursor: pointer;
+        -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    .ts-x:hover { color: var(--text-color); }
+    .ts-x:focus-visible { outline: 2px solid var(--link-color); outline-offset: -2px; }
+    .ts-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px 16px; }
+    .ts-view[hidden] { display: none; }
+    .ts-lede { font-size: 13px; line-height: 1.45; color: var(--subtext-color); margin: 2px 0 12px; }
+    .ts-label { display: block; font-size: 12px; font-weight: 600; color: var(--subtext-color); margin: 12px 0 5px; }
+    .ts-label:first-of-type { margin-top: 0; }
+    .ts-input {
+        width: 100%; box-sizing: border-box; height: 44px; padding: 0 14px;
+        border-radius: 14px; border: 1px solid var(--border-color);
+        background: var(--glass-bg-solid); color: var(--text-color);
+        font: inherit; font-size: 16px;
+    }
+    .ts-input:focus { outline: 2px solid var(--link-color); outline-offset: 1px; }
+    #tsSymbol { text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
+    .ts-resolve { min-height: 20px; font-size: 13px; line-height: 1.4; margin-top: 7px; color: var(--subtext-color); }
+    .ts-resolve.good { color: var(--text-color); }
+    .ts-resolve.bad { color: #e5534b; }
+    body.light-mode .ts-resolve.bad { color: #b3261e; }
+    .ts-resolve .ts-exch { color: var(--subtext-color); }
+    .ts-submit {
+        width: 100%; height: 46px; margin-top: 16px; border: none; border-radius: 999px;
+        background: var(--link-color); color: #fff; font: inherit; font-size: 14.5px; font-weight: 700;
+        cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    .ts-submit:disabled { opacity: 0.45; cursor: default; }
+    .ts-submit:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+    .ts-open-it {
+        margin-top: 10px; height: 38px; padding: 0 16px; border-radius: 999px;
+        border: 1px solid var(--border-color); background: none; color: var(--link-color);
+        font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+        -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    .ts-open-it[hidden] { display: none; }
+    .ts-gbtn {
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        width: 100%; height: 46px; border-radius: 999px; cursor: pointer;
+        border: 1px solid var(--border-color); background: var(--glass-bg-solid);
+        color: var(--text-color); font: inherit; font-size: 14.5px; font-weight: 600;
+        -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    .ts-gbtn:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+    .ts-done-mark { font-size: 15px; font-weight: 700; margin: 4px 0 6px; }
+    .ts-queue-row {
+        display: flex; align-items: center; gap: 10px; padding: 10px 0;
+        border-top: 1px solid var(--border-color);
+    }
+    .ts-queue-row:first-of-type { border-top: none; }
+    .ts-queue-main { flex: 1 1 auto; min-width: 0; }
+    .ts-queue-sym { font-size: 14px; font-weight: 700; }
+    .ts-queue-name { font-size: 12.5px; color: var(--subtext-color); line-height: 1.35; }
+    .ts-queue-note { font-size: 12.5px; line-height: 1.35; margin-top: 2px; }
+    .ts-queue-by { font-size: 11.5px; color: var(--subtext-color); margin-top: 2px; }
+    .ts-decide {
+        flex: none; height: 34px; padding: 0 13px; border-radius: 999px;
+        font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+        -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    .ts-approve { border: none; background: var(--link-color); color: #fff; }
+    .ts-reject { border: 1px solid var(--border-color); background: none; color: var(--text-color); }
+    .ts-decide:disabled { opacity: 0.45; cursor: default; }
+    .ts-pend-row {
+        display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+        padding: 9px 14px; font-size: 13.5px; color: var(--subtext-color);
+    }
+    .ts-pend-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ts-pend-tag {
+        flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em;
+        text-transform: uppercase; padding: 2.5px 8px; border-radius: 999px;
+        border: 1px solid var(--border-color); color: var(--subtext-color);
+    }
+</style>
+<div class="ts-scrim" id="tsScrim" hidden></div>
+<div class="ts-bubble" id="tsBubble" hidden role="dialog" aria-modal="true" aria-labelledby="tsTitle">
+    <div class="ts-head"><span id="tsTitle">Submit a ticker</span><button type="button" class="ts-x" id="tsClose" aria-label="Close">&#10005;</button></div>
+    <div class="ts-body">
+        <div class="ts-view" id="tsViewForm">
+            <p class="ts-lede">A ticker that isn&rsquo;t on the page yet. It goes to Johnny; when he approves it, it&rsquo;s added with its full history.</p>
+            <label class="ts-label" for="tsSymbol">Ticker symbol</label>
+            <input class="ts-input" id="tsSymbol" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="e.g. SCHD" maxlength="12">
+            <div class="ts-resolve" id="tsResolve" aria-live="polite"></div>
+            <button type="button" class="ts-open-it" id="tsOpenIt" hidden>Open it</button>
+            <label class="ts-label" for="tsName">Company name <span style="font-weight:400">(only if the name above looks wrong)</span></label>
+            <input class="ts-input" id="tsName" type="text" autocomplete="off" spellcheck="false" maxlength="120">
+            <label class="ts-label" for="tsNote">Why this one? <span style="font-weight:400">(optional, one line)</span></label>
+            <input class="ts-input" id="tsNote" type="text" autocomplete="off" maxlength="200">
+            <button type="button" class="ts-submit" id="tsSubmit" disabled>Submit</button>
+        </div>
+        <div class="ts-view" id="tsViewSignin" hidden>
+            <p class="ts-lede">Sign in so the submission carries your name — and so the ticker can stand in your watchlist while it waits.</p>
+            <button type="button" class="ts-gbtn" id="tsGoogle">
+                <svg width="18" height="18" viewBox="10 10 20 20" aria-hidden="true" focusable="false"><path d="M29.6 20.2273C29.6 19.5182 29.5364 18.8364 29.4182 18.1818H20V22.05H25.3818C25.15 23.3 24.4455 24.3591 23.3864 25.0682V27.5773H26.6182C28.5091 25.8364 29.6 23.2727 29.6 20.2273Z" fill="#4285F4"/><path d="M20 30C22.7 30 24.9636 29.1045 26.6181 27.5773L23.3863 25.0682C22.4909 25.6682 21.3454 26.0227 20 26.0227C17.3954 26.0227 15.1909 24.2636 14.4045 21.9H11.0636V24.4909C12.7091 27.7591 16.0909 30 20 30Z" fill="#34A853"/><path d="M14.4045 21.9C14.2045 21.3 14.0909 20.6591 14.0909 20C14.0909 19.3409 14.2045 18.7 14.4045 18.1V15.5091H11.0636C10.3864 16.8591 10 18.3864 10 20C10 21.6136 10.3864 23.1409 11.0636 24.4909L14.4045 21.9Z" fill="#FBBC04"/><path d="M20 13.9773C21.4681 13.9773 22.7863 14.4818 23.8227 15.4727L26.6909 12.6045C24.9591 10.9909 22.6954 10 20 10C16.0909 10 12.7091 12.2409 11.0636 15.5091L14.4045 18.1C15.1909 15.7364 17.3954 13.9773 20 13.9773Z" fill="#E94235"/></svg>
+                <span>Sign in with Google</span>
+            </button>
+        </div>
+        <div class="ts-view" id="tsViewQueue" hidden>
+            <p class="ts-lede">Tickers visitors have submitted, waiting on your call. Approve adds the ticker end to end; Reject is final.</p>
+            <div id="tsQueueList"></div>
+        </div>
+        <div class="ts-view" id="tsViewDone" hidden>
+            <p class="ts-done-mark" id="tsDoneMark">Submitted</p>
+            <p class="ts-lede" id="tsDoneText"></p>
+            <button type="button" class="ts-submit" id="tsDoneClose">Done</button>
+        </div>
+    </div>
+</div>
+<script id="ts-script">
+(function () {
+    'use strict';
+    var tag = document.querySelector('script[data-api]');
+    var API = (tag && tag.getAttribute('data-api')) ||
+        'https://comments.johnbryantoneal.workers.dev';
+    var INBOX = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var LS_LISTS = 'jbo-finance-lists-v1';
+    var LS_STASH = 'jbo-ts-pending';
+    var LS_MARKS = 'jbo-ts-watch';
+
+    function $(id) { return document.getElementById(id); }
+    var scrim = $('tsScrim'), bubble = $('tsBubble'), titleEl = $('tsTitle');
+    var views = { form: $('tsViewForm'), signin: $('tsViewSignin'),
+                  queue: $('tsViewQueue'), done: $('tsViewDone') };
+    var symInput = $('tsSymbol'), nameInput = $('tsName'),
+        noteInput = $('tsNote'), resolveEl = $('tsResolve'),
+        openItBtn = $('tsOpenIt'), submitBtn = $('tsSubmit');
+
+    var openView = null;        // which view the bubble shows, or null
+    var savedScrollY = 0;       // the page's place when the bubble opened
+    var savedOverflow = '';
+    var resolved = null;        // {symbol, name, exchange} when resolved
+    var resolveSeq = 0;
+    var carried = null;         // Set of series keys the page carries
+    var mineSubs = [];          // the signed-in visitor's submissions
+    var queueRows = [];         // Johnny's pending rows (owner only)
+
+    // --- small plumbing ------------------------------------------------
+    function token() {
+        try { return window.localStorage.getItem('jbo-session') || ''; }
+        catch (e) { return ''; }
+    }
+    function call(path, opts) {
+        opts = opts || {};
+        var headers = { 'X-Comments-Request': '1' };
+        var t = token();
+        if (t) headers['Authorization'] = 'Bearer ' + t;
+        if (opts.body) headers['Content-Type'] = 'application/json';
+        return fetch(API + path, {
+            method: opts.method || 'GET', credentials: 'include',
+            headers: headers,
+            body: opts.body ? JSON.stringify(opts.body) : undefined,
+        }).then(function (r) {
+            return r.json().catch(function () { return {}; })
+                .then(function (body) { return { status: r.status, body: body }; });
+        });
+    }
+    function auth() { return window.__jboAuth || null; }
+    // The widget's auth reads are promises (me() and ensure() both
+    // settle with the user or null), so this module keeps the
+    // settled user as state, refreshed by ensure() at boot and by
+    // every auth change after. currentUser starts undefined —
+    // unknown is not signed-out.
+    var currentUser;
+    function settleUser(u) {
+        currentUser = u || null;
+        return currentUser;
+    }
+    function ensureUser() {
+        var a = auth();
+        if (!a) return Promise.resolve(null);
+        if (currentUser !== undefined) return Promise.resolve(currentUser);
+        var attempt = a.ensure ? a.ensure()
+            : (a.me ? a.me() : Promise.resolve(null));
+        var raced = Promise.race([
+            Promise.resolve(attempt),
+            new Promise(function (res) {
+                window.setTimeout(function () { res(null); }, 4000);
+            }),
+        ]);
+        return raced.then(settleUser).catch(function () {
+            return settleUser(null);
+        });
+    }
+    function waitAuth(cb) {
+        var tries = 0;
+        (function poll() {
+            var a = auth();
+            if (a) { cb(a); return; }
+            if (++tries > 60) { cb(null); return; }
+            window.setTimeout(poll, 100);
+        })();
+    }
+    function loadCarried() {
+        if (carried) return Promise.resolve(carried);
+        return fetch('finance-chart-daily.json', { credentials: 'omit' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                carried = new Set(Object.keys((d && d.series) || {}));
+                return carried;
+            })
+            .catch(function () {
+                carried = new Set();   // unknown here; the Worker guards
+                return carried;
+            });
+    }
+
+    // --- the bubble ------------------------------------------------------
+    var TITLES = { form: 'Submit a ticker', signin: 'Sign in to submit',
+                   queue: 'Ticker queue', done: 'Submitted' };
+    function showView(name) {
+        openView = name;
+        Object.keys(views).forEach(function (k) {
+            views[k].hidden = k !== name;
+        });
+        titleEl.textContent = TITLES[name];
+    }
+    function openBubble(name) {
+        if (bubble.hidden) {
+            savedScrollY = window.scrollY || 0;
+            savedOverflow = document.body.style.overflow || '';
+            document.body.style.overflow = 'hidden';
+            scrim.hidden = false;
+            bubble.hidden = false;
+        }
+        showView(name);
+    }
+    function closeBubble() {
+        if (bubble.hidden) return;
+        bubble.hidden = true;
+        scrim.hidden = true;
+        openView = null;
+        document.body.style.overflow = savedOverflow;
+        if ((window.scrollY || 0) !== savedScrollY) {
+            window.scrollTo(0, savedScrollY);
+        }
+    }
+    $('tsClose').addEventListener('click', closeBubble);
+    scrim.addEventListener('click', closeBubble);
+    // Capture phase, and stop the event when it acts — the page's
+    // own bubble convention: several of the page's layers hold
+    // capture-phase Escape handlers that stop the event on its
+    // way down, so a bubble-phase listener would never see the
+    // keypress. When this bubble is closed the event passes
+    // through untouched.
+    document.addEventListener('keydown', function (ev) {
+        if ((ev.key === 'Escape' || ev.key === 'Esc') && !bubble.hidden) {
+            ev.stopPropagation();
+            closeBubble();
+        }
+    }, true);
+    $('tsDoneClose').addEventListener('click', closeBubble);
+
+    // --- the stash (the press completes after sign-in) -------------------
+    function setStash(data) {
+        try {
+            window.localStorage.setItem(LS_STASH,
+                JSON.stringify({ symbol: data.symbol || '',
+                                 name: data.name || '',
+                                 note: data.note || '',
+                                 ts: Date.now() }));
+        } catch (e) { /* storage blocked: the press restarts clean */ }
+    }
+    function takeStash() {
+        try {
+            var raw = window.localStorage.getItem(LS_STASH);
+            window.localStorage.removeItem(LS_STASH);
+            if (!raw) return null;
+            var d = JSON.parse(raw);
+            if (!d || Date.now() - (d.ts || 0) > 30 * 60 * 1000) return null;
+            return d;
+        } catch (e) { return null; }
+    }
+    function peekStash() {
+        try {
+            var raw = window.localStorage.getItem(LS_STASH);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) { return null; }
+    }
+
+    // --- the form ---------------------------------------------------------
+    function setResolve(kind, text) {
+        resolveEl.className = 'ts-resolve' + (kind ? ' ' + kind : '');
+        resolveEl.textContent = text || '';
+    }
+    function runResolve() {
+        var seq = ++resolveSeq;
+        var sym = symInput.value.trim().toUpperCase();
+        resolved = null;
+        openItBtn.hidden = true;
+        submitBtn.disabled = true;
+        if (!sym) { setResolve('', ''); return; }
+        if (!/^[A-Z0-9.\-]{1,12}$/.test(sym)) {
+            setResolve('bad', 'Enter a ticker symbol, like VTI.');
+            return;
+        }
+        setResolve('', 'Looking it up\u2026');
+        Promise.all([
+            call('/tickers/resolve?symbol=' + encodeURIComponent(sym)),
+            loadCarried(),
+        ]).then(function (rs) {
+            if (seq !== resolveSeq) return;
+            var r = rs[0];
+            if (r.status !== 200 || !r.body.resolved) {
+                setResolve('bad', 'That symbol doesn\u2019t match a ' +
+                    'listed stock or ETF we can find.');
+                return;
+            }
+            resolved = r.body.resolved;
+            if (carried && carried.has(resolved.symbol)) {
+                setResolve('', resolved.name + ' (' + resolved.symbol +
+                    ') \u2014 Already on the page.');
+                openItBtn.textContent = 'Open ' + resolved.symbol;
+                openItBtn.hidden = false;
+                return;
+            }
+            setResolve('good', resolved.name + ' \u00b7 ' +
+                (resolved.exchange || 'listed') + ' \u00b7 ' +
+                resolved.symbol);
+            submitBtn.disabled = false;
+        }).catch(function () {
+            if (seq !== resolveSeq) return;
+            setResolve('bad', 'The lookup didn\u2019t answer \u2014 try again.');
+        });
+    }
+    var resolveTimer = null;
+    symInput.addEventListener('input', function () {
+        if (resolveTimer) window.clearTimeout(resolveTimer);
+        resolveTimer = window.setTimeout(runResolve, 300);
+    });
+    openItBtn.addEventListener('click', function () {
+        if (!resolved) return;
+        var sym = resolved.symbol;
+        closeBubble();
+        var input = $('chartStockSearch');
+        if (input) {
+            input.value = sym;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        window.setTimeout(function () {
+            var row = document.querySelector(
+                '#chartStockPanel .stock-dd-opt[data-key="' + sym + '"]');
+            if (row) row.click();
+        }, 400);
+    });
+    submitBtn.addEventListener('click', function () {
+        if (!resolved || submitBtn.disabled) return;
+        var payload = { symbol: resolved.symbol };
+        var nm = nameInput.value.trim();
+        var nt = noteInput.value.trim();
+        if (nm) payload.name = nm;
+        if (nt) payload.note = nt;
+        submitBtn.disabled = true;
+        setResolve('', 'Submitting\u2026');
+        call('/tickers/submit', { method: 'POST', body: payload })
+            .then(function (r) {
+                if (r.status === 201 && r.body.submission) {
+                    var sub = r.body.submission;
+                    sub.status = 'pending';
+                    sub.note = nt;
+                    mineSubs.unshift(sub);
+                    markWatch(sub);
+                    ensureWatchEntry(sub.symbol);
+                    renderPending();
+                    try { window.localStorage.removeItem(LS_STASH); }
+                    catch (e) { /* nothing to clear */ }
+                    $('tsDoneMark').textContent =
+                        'Submitted \u2014 ' + sub.symbol;
+                    $('tsDoneText').textContent = sub.name +
+                        ' now stands in your watchlist as pending. ' +
+                        'Johnny sees it in his queue; when he approves ' +
+                        'it, the ticker is added with its full history.';
+                    showView('done');
+                    return;
+                }
+                if (r.status === 401) {
+                    setStash({ symbol: symInput.value.trim().toUpperCase(),
+                               name: nm, note: nt });
+                    showView('signin');
+                    return;
+                }
+                if (r.status === 409 && r.body.error === 'already') {
+                    setResolve('', (resolved.name || payload.symbol) +
+                        ' (' + payload.symbol + ') \u2014 Already on the page.');
+                    openItBtn.textContent = 'Open ' + payload.symbol;
+                    openItBtn.hidden = false;
+                    return;
+                }
+                if (r.status === 409 || r.status === 422) {
+                    setResolve('bad', r.body.message ||
+                        'That submission didn\u2019t go through.');
+                    return;
+                }
+                setResolve('bad', 'Something went wrong \u2014 try again.');
+                submitBtn.disabled = false;
+            })
+            .catch(function () {
+                setResolve('bad', 'Something went wrong \u2014 try again.');
+                submitBtn.disabled = false;
+            });
+    });
+    function openForm(seed) {
+        seed = seed || {};
+        symInput.value = seed.symbol || '';
+        nameInput.value = seed.name || '';
+        noteInput.value = seed.note || '';
+        setResolve('', '');
+        openItBtn.hidden = true;
+        submitBtn.disabled = true;
+        openBubble('form');
+        if (symInput.value) runResolve();
+        window.setTimeout(function () {
+            try { symInput.focus({ preventScroll: true }); }
+            catch (e) { symInput.focus(); }
+        }, 60);
+    }
+
+    // --- sign-in ------------------------------------------------------------
+    $('tsGoogle').addEventListener('click', function () {
+        var a = auth();
+        if (!a) return;
+        var st = peekStash();
+        if (!st) {
+            setStash({ symbol: symInput.value.trim().toUpperCase(),
+                       name: nameInput.value.trim(),
+                       note: noteInput.value.trim() });
+        }
+        a.signIn('google');
+    });
+    function pressDoor(seedSymbol) {
+        ensureUser().then(function (user) {
+            if (user) { openForm({ symbol: seedSymbol || '' }); return; }
+            setStash({ symbol: seedSymbol || '' });
+            openBubble('signin');
+        });
+    }
+
+    // --- the doors ------------------------------------------------------------
+    function buildDoors() {
+        var closebar = document.querySelector('#chartStockPanel .stock-dd-closebar');
+        var btns = closebar ? closebar.querySelector('.dd-bar-btns') : null;
+        if (closebar && btns && !$('tsDoor')) {
+            var door = document.createElement('button');
+            door.type = 'button';
+            door.className = 'ts-door';
+            door.id = 'tsDoor';
+            door.textContent = 'Submit a ticker';
+            door.addEventListener('click', function () { pressDoor(''); });
+            closebar.insertBefore(door, btns);
+            var q = document.createElement('button');
+            q.type = 'button';
+            q.className = 'ts-queue-door';
+            q.id = 'tsQueueDoor';
+            q.textContent = 'Ticker queue';
+            q.hidden = true;
+            q.addEventListener('click', function () { openQueue(); });
+            closebar.parentNode.insertBefore(q, closebar.nextSibling);
+        }
+        var empty = $('chartStockEmpty');
+        if (empty && !$('tsEmptyDoor')) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'ts-door ts-empty-door';
+            b.id = 'tsEmptyDoor';
+            b.textContent = 'Not here yet \u2014 submit this ticker';
+            b.addEventListener('click', function () {
+                var input = $('chartStockSearch');
+                pressDoor(input ? input.value.trim().toUpperCase() : '');
+            });
+            empty.appendChild(b);
+        }
+    }
+
+    // --- Johnny's queue -------------------------------------------------------
+    function openQueue() {
+        openBubble('queue');
+        renderQueue();
+        refreshQueue().then(renderQueue);
+    }
+    function refreshQueue() {
+        return call('/tickers/pending').then(function (r) {
+            var door = $('tsQueueDoor');
+            if (r.status === 200 && r.body.pending) {
+                queueRows = r.body.pending;
+                if (door) {
+                    door.hidden = false;
+                    door.textContent = 'Ticker queue \u00b7 ' + queueRows.length + ' waiting';
+                }
+            } else {
+                queueRows = [];
+                if (door) door.hidden = true;
+            }
+        }).catch(function () { /* the door simply stays as it was */ });
+    }
+    function renderQueue() {
+        var list = $('tsQueueList');
+        if (!list) return;
+        list.textContent = '';
+        if (!queueRows.length) {
+            var p = document.createElement('p');
+            p.className = 'ts-lede';
+            p.textContent = 'Nothing waiting.';
+            list.appendChild(p);
+            return;
+        }
+        queueRows.forEach(function (row) { list.appendChild(queueRowEl(row)); });
+    }
+    function queueRowEl(row) {
+        var wrap = document.createElement('div');
+        wrap.className = 'ts-queue-row';
+        var main = document.createElement('div');
+        main.className = 'ts-queue-main';
+        var sym = document.createElement('div');
+        sym.className = 'ts-queue-sym';
+        sym.textContent = row.symbol;
+        var name = document.createElement('div');
+        name.className = 'ts-queue-name';
+        name.textContent = row.name +
+            (row.exchange ? ' \u00b7 ' + row.exchange : '');
+        main.appendChild(sym);
+        main.appendChild(name);
+        if (row.note) {
+            var note = document.createElement('div');
+            note.className = 'ts-queue-note';
+            note.textContent = '\u201c' + row.note + '\u201d';
+            main.appendChild(note);
+        }
+        var by = document.createElement('div');
+        by.className = 'ts-queue-by';
+        by.textContent = 'from ' + (row.submitter || 'a visitor');
+        main.appendChild(by);
+        var approve = document.createElement('button');
+        approve.type = 'button';
+        approve.className = 'ts-decide ts-approve';
+        approve.textContent = 'Approve';
+        var reject = document.createElement('button');
+        reject.type = 'button';
+        reject.className = 'ts-decide ts-reject';
+        reject.textContent = 'Reject';
+        function decide(approveIt) {
+            approve.disabled = true;
+            reject.disabled = true;
+            call(approveIt ? '/tickers/approve' : '/tickers/reject',
+                 { method: 'POST', body: { id: row.id } })
+                .then(function (r) {
+                    if (r.status === 200) {
+                        queueRows = queueRows.filter(function (x) {
+                            return x.id !== row.id;
+                        });
+                        var door = $('tsQueueDoor');
+                        if (door) door.textContent =
+                            'Ticker queue \u00b7 ' + queueRows.length + ' waiting';
+                        renderQueue();
+                    } else {
+                        approve.disabled = false;
+                        reject.disabled = false;
+                    }
+                })
+                .catch(function () {
+                    approve.disabled = false;
+                    reject.disabled = false;
+                });
+        }
+        approve.addEventListener('click', function () { decide(true); });
+        reject.addEventListener('click', function () { decide(false); });
+        wrap.appendChild(main);
+        wrap.appendChild(approve);
+        wrap.appendChild(reject);
+        return wrap;
+    }
+
+    // --- the submitter's watchlist (the shared profile store) ----------------
+    function readMarks() {
+        try { return JSON.parse(window.localStorage.getItem(LS_MARKS) || '{}') || {}; }
+        catch (e) { return {}; }
+    }
+    function writeMarks(m) {
+        try { window.localStorage.setItem(LS_MARKS, JSON.stringify(m)); }
+        catch (e) { /* storage blocked */ }
+    }
+    function markWatch(sub) {
+        var m = readMarks();
+        m[sub.symbol] = sub.id;
+        writeMarks(m);
+    }
+    function readLists() {
+        try {
+            var d = JSON.parse(window.localStorage.getItem(LS_LISTS) || 'null');
+            if (d && Array.isArray(d.own) && Array.isArray(d.watch)) {
+                return { own: d.own.slice(), watch: d.watch.slice(),
+                         ver: typeof d.ver === 'number' ? d.ver : 0 };
+            }
+        } catch (e) { /* an unreadable copy is no copy */ }
+        return { own: [], watch: [], ver: 0 };
+    }
+    function writeLists(l) {
+        try {
+            window.localStorage.setItem(LS_LISTS, JSON.stringify(
+                { own: l.own, watch: l.watch, ver: l.ver }));
+        } catch (e) { /* storage blocked */ }
+    }
+    function deviceKey() {
+        try { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ''; }
+        catch (e) { return ''; }
+    }
+    function inbox(path, body) {
+        return fetch(INBOX + path, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body || {}),
+        }).then(function (r) {
+            return r.json().catch(function () { return {}; })
+                .then(function (d) { return { status: r.status, data: d }; });
+        });
+    }
+    // One write to the shared store, the watchlist build's own
+    // discipline: write the mirror first, then the version-checked
+    // put; a 409 pulls, union-merges, and retries once — Finance's
+    // own lists are carried untouched, `own` included.
+    function pushLists(lists, retry) {
+        var dk = deviceKey();
+        var remove = lists._remove || null;
+        delete lists._remove;
+        writeLists(lists);
+        if (!dk) return Promise.resolve();
+        return inbox('/profile-put', {
+            deviceKey: dk, ns: 'finance', baseVersion: lists.ver,
+            data: { v: 1, own: lists.own, watch: lists.watch },
+        }).then(function (res) {
+            if (res.status === 200 && res.data && res.data.ok) {
+                lists.ver = res.data.version;
+                writeLists(lists);
+                return;
+            }
+            if (res.status === 409 && !retry) {
+                return inbox('/profile-get', { deviceKey: dk, ns: 'finance' })
+                    .then(function (got) {
+                        if (!got.data || !got.data.ok) return;
+                        var remote = got.data.data || { own: [], watch: [] };
+                        var merged = {
+                            own: lists.own.slice(),
+                            watch: lists.watch.slice(),
+                            ver: got.data.version || 0,
+                        };
+                        (remote.own || []).forEach(function (k) {
+                            if (merged.own.indexOf(k) < 0) merged.own.push(k);
+                        });
+                        (remote.watch || []).forEach(function (k) {
+                            if (merged.watch.indexOf(k) < 0) merged.watch.push(k);
+                        });
+                        // A removal the caller asked for wins over
+                        // the union for its own symbol only.
+                        if (remove) {
+                            merged.watch = merged.watch.filter(function (k) {
+                                return remove.indexOf(k) < 0;
+                            });
+                        }
+                        return pushLists(merged, true);
+                    });
+            }
+        }).catch(function () { /* the mirror carries the visit */ });
+    }
+    function ensureWatchEntry(sym) {
+        var lists = readLists();
+        if (lists.watch.indexOf(sym) >= 0) { writeLists(lists); return; }
+        lists.watch.push(sym);
+        pushLists(lists, false);
+    }
+    function removeWatchEntry(sym) {
+        var lists = readLists();
+        if (lists.watch.indexOf(sym) < 0) return;
+        lists.watch = lists.watch.filter(function (k) { return k !== sym; });
+        lists._remove = [sym];
+        pushLists(lists, false);
+    }
+
+    // --- the pending rows in My Watchlist --------------------------------------
+    var renderingPend = false;
+    function subPendingVisible(sub) {
+        if (sub.status === 'pending') return true;
+        if (sub.status === 'approved') {
+            if (sub.add_state === 'published') return false;
+            if (carried && carried.has(sub.symbol)) return false;
+            return true;
+        }
+        return false;
+    }
+    function renderPending() {
+        var list = $('chartStockPers');
+        if (!list || renderingPend) return;
+        renderingPend = true;
+        try {
+            list.querySelectorAll('.ts-pend-row').forEach(function (el) {
+                el.remove();
+            });
+            var visible = mineSubs.filter(subPendingVisible);
+            visible.forEach(function (sub) {
+                var row = document.createElement('div');
+                row.className = 'ts-pend-row';
+                row.setAttribute('data-ts-sym', sub.symbol);
+                var name = document.createElement('span');
+                name.className = 'ts-pend-name';
+                name.textContent = sub.name + ' (' + sub.symbol + ')';
+                var tagEl = document.createElement('span');
+                tagEl.className = 'ts-pend-tag';
+                tagEl.textContent = sub.status === 'approved'
+                    ? 'Adding' : 'Pending';
+                row.appendChild(name);
+                row.appendChild(tagEl);
+                list.appendChild(row);
+            });
+            if (visible.length) {
+                var head = $('chartStockPersHead');
+                var panel = $('chartStockPanel');
+                if (head) head.classList.remove('ms-absent');
+                list.classList.remove('ms-absent');
+                if (panel) panel.classList.add('has-pers');
+            }
+        } finally {
+            renderingPend = false;
+        }
+    }
+    function watchPersList() {
+        var list = $('chartStockPers');
+        if (!list || !window.MutationObserver) return;
+        var mo = new MutationObserver(function () {
+            if (renderingPend) return;
+            if (!list.querySelector('.ts-pend-row') &&
+                mineSubs.some(subPendingVisible)) renderPending();
+            else if (mineSubs.some(subPendingVisible)) {
+                var head = $('chartStockPersHead');
+                if (head && head.classList.contains('ms-absent')) {
+                    renderPending();
+                }
+            }
+        });
+        mo.observe(list, { childList: true });
+        var head = $('chartStockPersHead');
+        if (head) mo.observe(head, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    // --- mine: reconcile the queue's answers with the watchlist -----------------
+    function refreshMine() {
+        if (!currentUser) {
+            mineSubs = [];
+            renderPending();
+            return Promise.resolve();
+        }
+        return Promise.all([call('/tickers/mine'), loadCarried()])
+            .then(function (rs) {
+                var r = rs[0];
+                if (r.status !== 200 || !r.body.submissions) return;
+                mineSubs = r.body.submissions;
+                var marks = readMarks();
+                var changed = false;
+                mineSubs.forEach(function (sub) {
+                    if (sub.status === 'pending' ||
+                        (sub.status === 'approved' &&
+                         sub.add_state !== 'published')) {
+                        if (!marks[sub.symbol]) {
+                            marks[sub.symbol] = sub.id;
+                            changed = true;
+                        }
+                        ensureWatchEntry(sub.symbol);
+                    } else if (sub.status === 'rejected' && marks[sub.symbol]) {
+                        delete marks[sub.symbol];
+                        changed = true;
+                        removeWatchEntry(sub.symbol);
+                    } else if (sub.status === 'approved' &&
+                               sub.add_state === 'published' &&
+                               marks[sub.symbol]) {
+                        delete marks[sub.symbol];
+                        changed = true;
+                    }
+                });
+                if (changed) writeMarks(marks);
+                renderPending();
+            })
+            .catch(function () { /* the rows simply wait for a later pass */ });
+    }
+
+    // --- boot ---------------------------------------------------------------------
+    buildDoors();
+    watchPersList();
+    window.__jboTickers = {
+        open: function (sym) { pressDoor(sym || ''); },
+        close: closeBubble,
+        refresh: function () { refreshMine(); refreshQueue(); },
+    };
+    waitAuth(function (a) {
+        if (!a) return;
+        var settled = function () {
+            refreshMine();
+            refreshQueue();
+            var stash = peekStash();
+            if (stash && currentUser) {
+                takeStash();
+                openForm(stash);
+            }
+        };
+        if (a.ensure) {
+            a.ensure().then(function (u) { settleUser(u); settled(); })
+                .catch(settled);
+        } else settled();
+        if (a.on) {
+            a.on(function (user) {
+                settleUser(user);
+                if (user) {
+                    refreshMine();
+                    refreshQueue();
+                    var stash = takeStash();
+                    if (stash) openForm(stash);
+                } else {
+                    mineSubs = [];
+                    queueRows = [];
+                    var door = $('tsQueueDoor');
+                    if (door) door.hidden = true;
+                    renderPending();
+                }
+            });
+        }
+    });
+})();
+</script>
+
 </body>
 </html>
