@@ -209,7 +209,7 @@ def match_member(legis_all, last, first, statedst):
         fi = (first or "").strip().lower()[:1]
         sub = [c for c in cands if (c[0].get("name", {}).get("first") or "").strip().lower()[:1] == fi]
         if len(sub) == 1:
-            pick = sub
+            pick = sub[0]
         else:
             try:
                 dist = int(statedst[2:])
@@ -217,7 +217,7 @@ def match_member(legis_all, last, first, statedst):
                 dist = None
             sub2 = [c for c in (sub or cands) if c[1].get("district") == dist]
             if len(sub2) == 1:
-                pick = sub2
+                pick = sub2[0]
             elif sub:
                 pick = sub[0]
     leg, t = pick
