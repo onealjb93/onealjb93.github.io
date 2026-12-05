@@ -3095,22 +3095,49 @@
     #chartStockFace .stock-dd-face-text { flex: 0 1 auto; min-width: 0; }
     #chartStockFace .stock-dd-chev { margin-left: auto; }
     #chartStockFacePrice .stock-dd-pct { margin-left: 0; margin-right: 0.45rem; }
-    /* The live-price standard (2026-12-04, Johnny): a price that
-       is actually live breathes — a soft pulse in the Wave's
-       register, never a ring — and a price that is not live does
-       not. The pulse is opacity only, so nothing moves or
-       resizes; the price group is flex-none, so the name
-       ellipsizes before the price can ever be squeezed.
-       Freshness is the quote's own clock (see paintFaceQuote):
-       the class is present only while the painted quote's
-       exchange timestamp is fresh. Reduced motion stands
-       steady. */
+    /* The live-price pulse (2026-12-04, Johnny — item 2; it
+       replaces the same-day first pass that breathed the price
+       numerals themselves): a dot rides beside the live price —
+       in the stock bar and at the chart line's live endpoint —
+       and the dot is the pulse. It is present whenever the price
+       it rides is on screen. While the feed is live the dot
+       carries the page's ink colour, a soft glow, and a halo
+       that swells and fades on the Wave's 2.4s cadence; when the
+       feed stalls the dot stands still — muted, no halo, no
+       glow — so a stalled feed reads as stalled, and the last
+       real price stands steady beside it. The dot's box is
+       fixed-size, so nothing moves or resizes; the price group
+       is flex-none, so the name ellipsizes before the price can
+       ever be squeezed. The dot is pressable: its bubble states
+       the exact price and its freshness from the same quote
+       record the price paints from (see __jboLiveFace) — one
+       value, never two. Reduced motion: no halo motion; live
+       still reads by colour and glow. */
     #chartStockFacePrice { flex: none; }
-    #chartStockFacePrice.jbo-live-pulse { animation: jboLivePulse 2.4s ease-in-out infinite; }
-    @keyframes jboLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.78; } }
+    .jbo-live-dot { position: relative; flex: none; width: 22px; height: 22px; margin: 0 -2px; padding: 0; border: none; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .jbo-live-dot[hidden] { display: none !important; }
+    .jbo-live-dot::before { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--text-color); opacity: 0; pointer-events: none; }
+    .jbo-live-dot .jbo-dot-core { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--subtext-color); opacity: 0.55; pointer-events: none; }
+    .jbo-live-dot.is-live .jbo-dot-core { background: var(--text-color); opacity: 1; box-shadow: 0 0 7px 0 var(--text-color); }
+    .jbo-live-dot.is-live::before { animation: jboLiveHalo 2.4s ease-out infinite; }
+    @keyframes jboLiveHalo { 0% { transform: scale(1); opacity: 0.45; } 70% { opacity: 0; } 100% { transform: scale(2.6); opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
-        #chartStockFacePrice.jbo-live-pulse { animation: none; }
+        .jbo-live-dot.is-live::before { animation: none; opacity: 0.22; transform: scale(1.9); }
     }
+    /* The chart's endpoint dot: an overlay button in the frame,
+       placed by draw() at the live tail point's own pixels. */
+    #finLiveDot { position: absolute; width: 26px; height: 26px; margin: 0; transform: translate(-50%, -50%); z-index: 6; }
+    #finLiveDot .jbo-dot-core { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; }
+    #finLiveDot::before { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; }
+    /* The freshness bubble the dots open: the site's liquid
+       glass, fixed to the viewport and clamped inside it; the
+       module re-parents it into the fullscreen element when a
+       surface is fullscreen, so it renders there too. */
+    .jbo-live-bubble { position: fixed; z-index: 4000; max-width: 262px; padding: 10px 13px; font-size: 0.82rem; line-height: 1.4; color: var(--text-color); }
+    .jbo-live-bubble .jlb-title { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 0.94rem; white-space: nowrap; }
+    .jbo-live-bubble .jlb-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--subtext-color); opacity: 0.55; }
+    .jbo-live-bubble.is-live .jlb-dot { background: var(--text-color); opacity: 1; box-shadow: 0 0 6px 0 var(--text-color); }
+    .jbo-live-bubble .jlb-sub { color: var(--subtext-color); margin-top: 2px; }
     /* The span slider (2026-11-30, Johnny — it replaces the
        range buttons in their slot): #chartRanges is the slider's
        enclosure, wearing the stock bar's exact frame and height
@@ -4286,7 +4313,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                     <button type="button" class="stock-dd-face" id="chartStockFace" aria-haspopup="listbox" aria-expanded="false" aria-controls="chartStockPanel">
                         <span class="group-label" id="chartStockLabel">Stock</span>
                         <span class="stock-dd-face-text" id="chartStockFaceText">Choose a stock&hellip;</span>
-                        <span class="stock-dd-face-price" id="chartStockFacePrice"></span>
+                        <span class="jbo-live-dot" id="chartFaceLiveDot" role="button" tabindex="0" aria-label="Live price — press for the exact price and how fresh it is" hidden><span class="jbo-dot-core" aria-hidden="true"></span></span><span class="stock-dd-face-price" id="chartStockFacePrice"></span>
                         <span class="sa-info-chip" id="saInfoChip" role="button" aria-label="About" title="About" hidden>i</span><span class="stock-dd-chev" aria-hidden="true">&#9662;</span>
                     </button>
                     <div class="stock-dd-panel glass-bubble" id="chartStockPanel" role="listbox" aria-labelledby="chartStockLabel" hidden>
@@ -4474,7 +4501,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
             <div class="chip-row" id="chartColorRow" role="group" aria-label="Readings color">
                 <button type="button" class="filter-pill" id="finColorPill" aria-pressed="false">Color the readings<span class="fin-color-dots" aria-hidden="true"><span class="fin-dot o"></span><span class="fin-dot b"></span><span class="fin-dot p"></span></span></button>
             </div>
-            </div><p class="fin-chart-status" id="finChartStatus" hidden></p><div class="pol-curve-bar" id="polCurveBar" hidden><span class="pol-curve-bar-text" id="polCurveBarText"></span><button type="button" class="filter-pill" id="polCurveExit">Back to <span id="polCurveBackName">the chart</span></button></div><div class="fin-span-ind" id="finSpanInd" aria-hidden="true"></div><div class="fin-dot-bubble glass-bubble" id="finDotBubble" hidden></div><div class="fin-strip-bubble" id="finStripBubble" hidden role="dialog" aria-label=""><canvas id="finStripBubbleCanvas" aria-hidden="true"></canvas></div><button type="button" class="fin-strip-chip" id="finChipVol" aria-label="Expand Volume" aria-expanded="false" hidden><span class="g" aria-hidden="true">+</span></button><button type="button" class="fin-strip-chip" id="finChipRsi" aria-label="Expand RSI" aria-expanded="false" hidden><span class="g" aria-hidden="true">+</span></button><button type="button" class="fin-strip-chip" id="finChipPe" aria-label="Expand P/E" aria-expanded="false" hidden><span class="g" aria-hidden="true">+</span></button><canvas id="jboChartCanvas" aria-label="Daily price chart with 200-day and 50-day moving averages, volume, daily RSI and an optional P/E pane"></canvas></div>
+            </div><p class="fin-chart-status" id="finChartStatus" hidden></p><div class="pol-curve-bar" id="polCurveBar" hidden><span class="pol-curve-bar-text" id="polCurveBarText"></span><button type="button" class="filter-pill" id="polCurveExit">Back to <span id="polCurveBackName">the chart</span></button></div><div class="fin-span-ind" id="finSpanInd" aria-hidden="true"></div><div class="fin-dot-bubble glass-bubble" id="finDotBubble" hidden></div><div class="fin-strip-bubble" id="finStripBubble" hidden role="dialog" aria-label=""><canvas id="finStripBubbleCanvas" aria-hidden="true"></canvas></div><button type="button" class="fin-strip-chip" id="finChipVol" aria-label="Expand Volume" aria-expanded="false" hidden><span class="g" aria-hidden="true">+</span></button><button type="button" class="fin-strip-chip" id="finChipRsi" aria-label="Expand RSI" aria-expanded="false" hidden><span class="g" aria-hidden="true">+</span></button><button type="button" class="fin-strip-chip" id="finChipPe" aria-label="Expand P/E" aria-expanded="false" hidden><span class="g" aria-hidden="true">+</span></button><canvas id="jboChartCanvas" aria-label="Daily price chart with 200-day and 50-day moving averages, volume, daily RSI and an optional P/E pane"></canvas><button type="button" class="jbo-live-dot" id="finLiveDot" aria-label="Live price — press for the exact price and how fresh it is" hidden><span class="jbo-dot-core" aria-hidden="true"></span></button></div>
         <p class="jbo-chart-note" id="jboChartNote" hidden></p>
         <p class="jbo-chart-note fin-ind-btcnote" id="finIndBtcNote" hidden>A deeper Bitcoin indicator lives on the <a href="bitcoin.html">Bitcoin page</a>.</p>
         </div>
@@ -16277,6 +16304,23 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             function X(idx) { return 6 + (nX <= 1 ? plotW / 2 : (idx - v.start) / (nX - 1) * plotW); }
             function YP(p) { return priceY + (hi - p) / (hi - lo) * priceH; }
             function YR(r) { return rsiY + (100 - r) / 100 * rsiH; }
+            // The live endpoint dot (2026-12-04): an HTML button
+            // riding the tail point — the line's live endpoint —
+            // placed here, where the point's own pixels are
+            // known. It hides while the visitor scrubs (the
+            // readout likewise rests on the inspected bar) and
+            // whenever this view carries no live tail. Its pulse
+            // state and its press belong to the live-pulse
+            // module; draw() only places it.
+            var liveDotEl = document.getElementById("finLiveDot");
+            if (liveDotEl) {
+                var tailShown = !!tailPt && !(hover >= v.start && hover <= v.end);
+                if (tailShown) {
+                    liveDotEl.hidden = false;
+                    liveDotEl.style.left = ((cv.offsetLeft || 0) + X(v.end + 1)) + "px";
+                    liveDotEl.style.top = ((cv.offsetTop || 0) + YP(tailPt.price)) + "px";
+                } else liveDotEl.hidden = true;
+            }
             // P/E scale: the visible non-null values, padded; stays
             // null when the pane is off, the series has no array, or
             // this stretch has no positive-earnings week in it.
@@ -17056,6 +17100,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // once below. Text-only swaps into spans whose line
         // height is fixed: no row ever changes height.
         var ddLive = {}; // key -> {price, pct, decimals, unit}
+        // The quote layer's own health record (2026-12-04, the live-pulse
+        // freshness rule): per key, the last successful /quote answer and
+        // the last failed one, stamped by fetchDdQuote itself. The live
+        // dot's freshness is computed from this record plus the quote's
+        // own exchange timestamp — see liveFaceState.
+        var ddQuoteHealth = {}; // key -> {ok: ms, fail: ms}
         function ddQuoteFromBars(bars) {
             if (!bars || bars.length < 2) return null;
             var last = bars[bars.length - 1], prev = bars[bars.length - 2];
@@ -17173,7 +17223,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             return fetch(QUOTE_API_URL + "?symbol=" + encodeURIComponent(ddSymbolFor(k)), { cache: "no-store" })
                 .then(function (r) { if (!r.ok) throw new Error("quote " + r.status); return r.json(); })
                 .then(function (j) {
-                    if (!j || typeof j.price !== "number" || typeof j.change_pct !== "number") return false;
+                    if (!j || typeof j.price !== "number" || typeof j.change_pct !== "number") {
+                        var hb = ddQuoteHealth[k] || (ddQuoteHealth[k] = { ok: 0, fail: 0 });
+                        hb.fail = Date.now();
+                        return false;
+                    }
+                    var hs = ddQuoteHealth[k] || (ddQuoteHealth[k] = { ok: 0, fail: 0 });
+                    hs.ok = Date.now();
                     // fromQuote: paintDdRow recomputes the move from
                     // this price against the daily series' latest
                     // completed close (ddDailyBase); j.change_pct
@@ -17182,7 +17238,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     paintDdKey(k);
                     return true;
                 })
-                .catch(function () { return false; });
+                .catch(function () {
+                    var hc = ddQuoteHealth[k] || (ddQuoteHealth[k] = { ok: 0, fail: 0 });
+                    hc.fail = Date.now();
+                    return false;
+                });
         }
         function ddQuoteTick() {
             if (!quoteLive || !ddOpen || document.hidden) return;
@@ -17210,20 +17270,66 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // real price and the bar simply stands on it —
         // nothing dresses a closed market's price as live.
         var faceQuoteTimer = null;
+        // The live dot's one state (2026-12-04): computed from the
+        // same record the face paints — the current key's quote,
+        // live-route or published — plus the quote layer's health
+        // stamps. Published on window.__jboLiveFace so the chart's
+        // endpoint dot and the freshness bubble read the identical
+        // state: one value, one freshness, never two. Fresh means
+        // all three: the quote came from the live route, its own
+        // exchange timestamp is within 45 seconds of now, the
+        // last successful poll is within 11 seconds, and no poll
+        // has failed since that success — so a cut feed stills
+        // the dot at its first failed poll (one 5-second cycle),
+        // a hung feed at the 11-second bound, and a closed
+        // market's last print (its timestamp aged out) stands
+        // still from the start.
+        function liveFaceState() {
+            var k = ddValue;
+            var q = k ? (ddLive[k] || ddPublishedQuote(k)) : null;
+            var h = k ? ddQuoteHealth[k] : null;
+            var now = Date.now();
+            var okAt = h ? h.ok : 0, failAt = h ? h.fail : 0;
+            var hasLive = !!(q && q.fromQuote && typeof q.price === "number");
+            var fresh = !!(hasLive && typeof q.quoteTime === "number" && (now / 1000 - q.quoteTime) <= 45
+                && okAt && (now - okAt) <= 11000 && !(failAt > okAt));
+            var priceText = "", pctText = "";
+            if (q && typeof q.price === "number") {
+                var pct = q.pct;
+                if (q.fromQuote) {
+                    var base = ddDailyBase(k);
+                    if (base !== null && typeof pct === "number") pct = (q.price / base - 1) * 100;
+                }
+                priceText = ddFmtNum(q.price, typeof q.decimals === "number" ? q.decimals : 2) + (q.unit === "pct" ? "%" : "");
+                if (typeof pct === "number" && isFinite(pct)) pctText = (pct < 0 ? "-" : "+") + Math.abs(pct).toFixed(2) + "%";
+            }
+            return { key: k, hasQuote: !!(q && typeof q.price === "number"), hasLive: hasLive, fresh: fresh,
+                     price: q ? q.price : null, priceText: priceText, pctText: pctText,
+                     quoteTime: hasLive ? q.quoteTime : null, okAt: okAt, failAt: failAt };
+        }
+        window.__jboLiveFace = liveFaceState;
+        function syncFaceDot() {
+            var dot = document.getElementById("chartFaceLiveDot");
+            if (!dot) return;
+            var st = liveFaceState();
+            dot.hidden = !st.hasQuote;
+            dot.classList.toggle("is-live", st.fresh);
+        }
+        // The dot's stillness must land on the freshness bound,
+        // not on the next five-second paint: a one-second beat
+        // re-sets the face dot alone.
+        setInterval(syncFaceDot, 1000);
         function paintFaceQuote() {
             var el = document.getElementById("chartStockFacePrice");
             if (!el) return;
             var k = ddValue;
             var q = k ? (ddLive[k] || ddPublishedQuote(k)) : null;
-            // The pulse tells the truth (2026-12-04): it stands
-            // only while the painted quote is a live-route quote
-            // whose own exchange timestamp is within 45 seconds
-            // of now. A stalled feed, a failed poll, the
-            // published fallback, or a closed market (whose last
-            // print ages past the bound) all stand steady — the
-            // last good price holds, unpulled and unblanked.
-            var fresh = !!(q && q.fromQuote && typeof q.quoteTime === "number" && (Date.now() / 1000 - q.quoteTime) <= 45);
-            el.classList.toggle("jbo-live-pulse", fresh);
+            // The dot tells the truth (2026-12-04): it pulses
+            // only on the live state computed above; on every
+            // other state — a stalled feed, the published
+            // fallback, a closed market — it stands still beside
+            // the last good price, which holds, unblanked.
+            syncFaceDot();
             if (!q || typeof q.price !== "number") { if (el.textContent !== "") el.textContent = ""; return; }
             var pct = q.pct;
             if (q.fromQuote) {
@@ -30319,6 +30425,141 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();
+</script>
+<script>
+    /* Live-pulse module (2026-12-04, item 2): the presses on the
+       two live dots — the stock bar's face dot and the chart's
+       endpoint dot — and their shared freshness bubble. The face
+       dot's pulse state is set by the quote layer; the endpoint
+       dot's is set here, on the same one-second beat, from the
+       same published state (window.__jboLiveFace) — so the dot,
+       the price on the bar, and the bubble's figures are one
+       value with one freshness, never two. The bubble states the
+       exact price the bar shows and how fresh it is; while it is
+       open its freshness line re-reads the state every second,
+       so what it says stays true while it is being read. */
+    (function () {
+        "use strict";
+        var faceDot = document.getElementById("chartFaceLiveDot");
+        var endDot = document.getElementById("finLiveDot");
+        var bubble = null, openDot = null, ageTimer = null;
+        function state() {
+            return (typeof window.__jboLiveFace === "function") ? window.__jboLiveFace() : null;
+        }
+        function ageText(ms) {
+            var s = Math.max(0, Math.round(ms / 1000));
+            if (s < 5) return "just now";
+            if (s < 60) return s + " seconds ago";
+            var m = Math.floor(s / 60);
+            if (m < 60) return m + (m === 1 ? " minute ago" : " minutes ago");
+            var h = Math.floor(m / 60);
+            return h + (h === 1 ? " hour ago" : " hours ago");
+        }
+        function clockText(epochMs) {
+            try {
+                return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(epochMs)) + " ET";
+            } catch (e) { return ""; }
+        }
+        function ensureBubble() {
+            if (bubble) return bubble;
+            bubble = document.createElement("div");
+            bubble.className = "jbo-live-bubble glass-bubble";
+            bubble.setAttribute("role", "dialog");
+            bubble.setAttribute("aria-label", "Live price and freshness");
+            bubble.hidden = true;
+            bubble.innerHTML = '<div class="jlb-title"><span class="jlb-dot" aria-hidden="true"></span><span class="jlb-price"></span></div><div class="jlb-sub"></div>';
+            document.body.appendChild(bubble);
+            return bubble;
+        }
+        function fill() {
+            if (!bubble || bubble.hidden) return;
+            var st = state();
+            if (!st || !st.hasQuote) { close(); return; }
+            var priceEl = bubble.querySelector(".jlb-price");
+            var subEl = bubble.querySelector(".jlb-sub");
+            priceEl.textContent = (st.key ? st.key + " · " : "") + st.priceText + (st.pctText ? " · " + st.pctText : "");
+            bubble.classList.toggle("is-live", st.fresh);
+            var now = Date.now();
+            if (st.fresh && st.quoteTime) {
+                subEl.textContent = "Live — updated " + ageText(now - st.quoteTime * 1000) + " · " + clockText(st.quoteTime * 1000);
+            } else if (st.hasLive && st.quoteTime) {
+                subEl.textContent = "Feed paused — last update " + ageText(now - st.quoteTime * 1000) + " · " + clockText(st.quoteTime * 1000);
+            } else if (st.hasLive) {
+                subEl.textContent = "Feed paused — the last live price stands.";
+            } else {
+                subEl.textContent = "Latest close — the live feed has not answered yet.";
+            }
+        }
+        function place(dot) {
+            var r = dot.getBoundingClientRect();
+            var bw = bubble.offsetWidth, bh = bubble.offsetHeight;
+            var vw = window.innerWidth || 800, vh = window.innerHeight || 600;
+            var left = Math.max(8, Math.min(r.left + r.width / 2 - bw / 2, vw - bw - 8));
+            var top = r.bottom + 8;
+            if (top + bh > vh - 8) top = Math.max(8, r.top - bh - 8);
+            bubble.style.left = left + "px";
+            bubble.style.top = top + "px";
+        }
+        function open(dot) {
+            ensureBubble();
+            var fs = document.fullscreenElement || document.webkitFullscreenElement;
+            if (fs && !fs.contains(bubble)) fs.appendChild(bubble);
+            else if (!fs && bubble.parentNode !== document.body) document.body.appendChild(bubble);
+            openDot = dot;
+            bubble.hidden = false;
+            fill();
+            place(dot);
+            if (ageTimer) clearInterval(ageTimer);
+            ageTimer = setInterval(function () { fill(); if (openDot) place(openDot); }, 1000);
+            dot.setAttribute("aria-expanded", "true");
+        }
+        function close() {
+            if (!bubble || bubble.hidden) return;
+            bubble.hidden = true;
+            if (ageTimer) { clearInterval(ageTimer); ageTimer = null; }
+            if (openDot) {
+                openDot.setAttribute("aria-expanded", "false");
+                var d = openDot; openDot = null;
+                if (d && d.focus) { try { d.focus({ preventScroll: true }); } catch (e) {} }
+            }
+        }
+        function toggle(dot) {
+            if (openDot === dot && bubble && !bubble.hidden) close();
+            else open(dot);
+        }
+        function wire(dot, inFace) {
+            if (!dot) return;
+            dot.addEventListener("click", function (e) {
+                // The face dot rides inside the stock face button:
+                // its press belongs to this bubble, never to the
+                // dropdown the face opens (the About chip's rule).
+                if (inFace) { e.stopPropagation(); e.preventDefault(); }
+                toggle(dot);
+            });
+            if (inFace) {
+                dot.addEventListener("keydown", function (e) {
+                    if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); e.preventDefault(); toggle(dot); }
+                });
+            }
+        }
+        wire(faceDot, true);
+        wire(endDot, false);
+        document.addEventListener("pointerdown", function (e) {
+            if (!bubble || bubble.hidden) return;
+            if (bubble.contains(e.target) || e.target === faceDot || e.target === endDot
+                || (faceDot && faceDot.contains(e.target)) || (endDot && endDot.contains(e.target))) return;
+            close();
+        }, true);
+        document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+        // The endpoint dot's pulse state, on the same beat: it
+        // follows the face's published freshness exactly — the
+        // chart and the bar stall together, and recover together.
+        setInterval(function () {
+            if (!endDot || endDot.hidden) return;
+            var st = state();
+            endDot.classList.toggle("is-live", !!(st && st.fresh));
+        }, 1000);
+    })();
 </script>
 
 </body>
