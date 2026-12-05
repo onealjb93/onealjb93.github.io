@@ -35,6 +35,24 @@
 // and the widget re-checks /me whenever the tab comes back to the
 // front, so a finished sign-in is picked up without a reload.
 //
+// The session repair (2026-12-04): that jar still failed two ways
+// on Johnny's phone — the first /me after the exchange could
+// answer null until a refresh (his photo lagged the sign-in), and
+// the cookie sometimes vanished days later. Three changes: the
+// exchange now also returns the session token in its body and
+// /me echoes the current one, and the token is kept in THIS
+// site's first-party storage and presented as a Bearer — a
+// credential whose home no third-party purge can reach, which
+// the Worker accepts as the same session and answers by
+// re-setting the cookie, so the jar heals itself. /me and the
+// other session answers are no-store, so no cached {user:null}
+// can answer a live read. And a failed read never settles the
+// state signed-out any more: ensure() stays unsettled and
+// retries until a read answers, and a tab returning to the front
+// re-verifies whenever the state is unsettled or a stored token
+// says a session exists. Sign-out — the menu's explicit press,
+// the only way out — clears the stored copy first.
+//
 // The one board + the sign-in bubble (2026-12-04, Johnny's
 // ruling): there is ONE message board — a single stream of every
 // post on the site, each carrying a tag naming its page (a tag is
@@ -381,6 +399,35 @@
     }
   }
 
+  // --- the stored session --------------------------------------
+  // The session token's second home (2026-12-04, session repair).
+  // The cookie lives in the Worker origin's jar: partitioned per
+  // browser context, set through a cross-site handoff that can
+  // lag a full page view (the photo that painted only after a
+  // refresh), and purgeable by ITP after days away (the sign-outs
+  // nobody asked for). The token the exchange hands back in its
+  // body is kept HERE instead — this site's own first-party
+  // storage, which no third-party purge touches — and presented
+  // as an Authorization Bearer on every call; the Worker accepts
+  // it as the same credential and re-sets the cookie whenever a
+  // Bearer read succeeds, so the jar heals itself. Explicit
+  // sign-out clears this copy first, before its POST, so a local
+  // sign-out always takes effect locally.
+  var SESSION_KEY = 'jbo-session';
+  function storedSession() {
+    try { return window.localStorage.getItem(SESSION_KEY) || ''; }
+    catch (e) { return ''; }
+  }
+  function saveSession(token) {
+    if (!token) return;
+    try { window.localStorage.setItem(SESSION_KEY, token); }
+    catch (e) { /* storage unavailable: the cookie carries on alone */ }
+  }
+  function clearSession() {
+    try { window.localStorage.removeItem(SESSION_KEY); }
+    catch (e) { /* nothing to clear */ }
+  }
+
   // --- the Auth core ---------------------------------------------
   // ONE sign-in implementation for the whole page. The comments
   // surfaces and the header chip read and drive this state and
@@ -423,6 +470,10 @@
       opts = opts || {};
       opts.credentials = 'include';
       opts.headers = opts.headers || {};
+      var stored = storedSession();
+      if (stored && !opts.headers['Authorization']) {
+        opts.headers['Authorization'] = 'Bearer ' + stored;
+      }
       if (opts.body) {
         opts.headers['Content-Type'] = 'application/json';
         opts.headers['X-Comments-Request'] = '1';
@@ -437,13 +488,29 @@
       return this.call('/auth/exchange', {
         method: 'POST',
         body: JSON.stringify({ token: token }),
-      }).then(function (res) { return res.status === 200; })
+      }).then(function (res) {
+        // The body carries the session token itself: keeping it
+        // is what frees the /me below from cookie-jar timing.
+        if (res.status === 200 && res.body && res.body.session) {
+          saveSession(res.body.session);
+        }
+        return res.status === 200;
+      })
         .catch(function () { return false; });
     },
 
     me: function () {
+      var had = !!storedSession();
       return this.call('/me').then(function (res) {
-        return res.body.user || null;
+        // /me echoes the current token on a user answer (the
+        // renewed one when renewal minted): the stored copy
+        // tracks it. An ANSWERED null while a token was presented
+        // means that token is dead — stop presenting it. A failed
+        // or errored read clears nothing: it proves nothing.
+        if (res.body && res.body.session) saveSession(res.body.session);
+        else if (had && res.status === 200 &&
+                 !(res.body && res.body.user)) clearSession();
+        return (res.body && res.body.user) || null;
       });
     },
 
@@ -494,12 +561,33 @@
           self._setUser(u);
           if (exchanged) restoreReturnScroll();
           return u;
-        }).catch(function () {
-          self._setUser(null);
+        }, function () {
+          // A failed read is NOT a sign-out (2026-12-04, session
+          // repair): the old code settled null here, branding a
+          // signed-in visitor signed out for the whole page view
+          // whenever the return landing's read dropped — the
+          // phone's post-Google network handover is exactly when
+          // that happens. The state now stays unsettled (the
+          // pending face, never the portrait) and the settle is
+          // retried until a read ANSWERS; only an answered /me
+          // may settle the state, either way.
+          self._retrySettle();
           return null;
         });
       });
       return this._ready;
+    },
+
+    _settleTries: 0,
+    _retrySettle: function () {
+      if (this.user !== undefined || this._settleTries >= 5) return;
+      this._settleTries++;
+      var self = this;
+      window.setTimeout(function () {
+        if (self.user !== undefined) return;
+        self.meSettled().then(function (u) { self._setUser(u); },
+          function () { self._retrySettle(); });
+      }, 2500);
     },
 
     refresh: function () {
@@ -552,9 +640,25 @@
 
     signOut: function () {
       var self = this;
-      return this.call('/auth/signout', { method: 'POST', body: '{}' })
+      // The stored copy goes FIRST, before the POST: a local
+      // sign-out must take effect locally even if the request
+      // that clears the cookie never lands. The face settles
+      // signed-out on the press either way; if the clearing POST
+      // failed, one delayed retry lands it when the network
+      // returns — unless a fresh sign-in has superseded it.
+      clearSession();
+      var clear = function () {
+        return self.call('/auth/signout', { method: 'POST', body: '{}' });
+      };
+      return clear()
         .then(function () { self._setUser(null); })
-        .catch(function () { self.refresh(); });
+        .catch(function () {
+          self._setUser(null);
+          window.setTimeout(function () {
+            if (self.user === null && !storedSession()) clear()
+              .catch(function () { /* best effort, as the cookie is */ });
+          }, 4000);
+        });
     },
   };
 
@@ -573,6 +677,26 @@
       Auth.refresh();
     }
   });
+
+  // The session heals itself when the tab comes back to the
+  // front (2026-12-04, session repair). The chip has no re-check
+  // of its own and comment surfaces exist only on some pages, so
+  // this one registration serves the whole page: when the state
+  // never settled (a failed first read), or settled signed-out
+  // while a stored session token exists (the read missed the
+  // session the browser is holding), a fresh /me decides. A
+  // signed-out visitor with no stored token costs no traffic,
+  // and verify() invents nothing on a network failure.
+  function healSession() {
+    if (Auth.user === undefined ||
+        (Auth.user === null && storedSession())) {
+      Auth.verify();
+    }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') healSession();
+  });
+  window.addEventListener('focus', healSession);
 
   // --- the R1 sign-in bubble -----------------------------------
   // One bubble per page, shared by every comment surface on it.
