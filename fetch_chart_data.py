@@ -360,6 +360,16 @@ INSTRUMENTS = [
     # earnings events build honestly empty until its filings
     # land — attempted, never required, never estimated.
     ("ANT", "ANT", "Anthropic"),
+    # Schwab U.S. Dividend Equity ETF (added via Submit a ticker, approved by Johnny).
+    # A covered instrument like any other — full weekly and
+    # daily history, signals and score computed — but not
+    # one of Johnny's stocks: EARNINGS_KEYS, the backtest
+    # set, the scoreboard list and the alert watch list keep
+    # their own definitions and do not gain it. In the
+    # page's dropdown its home is the All stocks group
+    # (every built name, A-Z).
+    ("SCHD", "SCHD", "Schwab U.S. Dividend Equity ETF"),
+
 ]
 
 # The Nasdaq-100 constituents (ticker, display name) — Wikipedia's
