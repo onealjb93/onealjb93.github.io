@@ -304,6 +304,21 @@ INSTRUMENTS = [
     # does not join NASDAQ100 below; in the page's dropdown its
     # home is the All stocks group (every built name, A-Z).
     ("ILMN", "ILMN", "Illumina"),
+    # Vanguard Total Stock Market ETF (added 2026-12-05,
+    # Johnny's direct instruction: "I need to add VTI stock
+    # ticker to the finance page"). A covered instrument like
+    # any other — full weekly and daily history, signals and
+    # score computed — but not one of Johnny's stocks:
+    # EARNINGS_KEYS, the backtest set, the scoreboard list and
+    # the alert watch list keep their own definitions and do
+    # not gain it. VTI is an ETF, not a company: it files no
+    # EDGAR earnings-per-share record, so its P/E builds
+    # honestly empty (the CNSWF/ANT rule — attempted, never
+    # required, never estimated), and it is not a Nasdaq-100
+    # constituent, so it does not join NASDAQ100 below; in the
+    # page's dropdown its home is the All stocks group (every
+    # built name, A-Z).
+    ("VTI", "VTI", "Vanguard Total Stock Market ETF"),
     # Constellation Software (added 2026-12-02, Johnny's direct
     # instruction; membership in Johnny's stocks added the same
     # day, Johnny's ruling: "this one is in Johnny's stock" —
