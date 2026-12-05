@@ -93,7 +93,7 @@ function initNavDropdown() {
         if (!menu.contains(e.target)) closeMenu();
     });
     document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') { closeMenu(); toggle.focus(); }
+        if (e.key === 'Escape') { closeMenu(); toggle.focus({ preventScroll: true }); }
     });
 }
 
