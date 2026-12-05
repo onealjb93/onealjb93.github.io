@@ -629,6 +629,12 @@
     #chartStockPanel.has-pers #chartStockPolHead { top: 9rem; }
     #chartStockPanel.has-pers #chartStockNdxHead { top: 11.75rem; }
     #chartStockPanel.has-pers #chartStockBandHead { top: 14.5rem; }
+    /* All stocks (2026-12-05): the complete catalogue rides
+       last in the same sticky stack, one stop below Markets
+       & futures — and one lower again while My Watchlist
+       stands at the stack's head. */
+    #chartStockAllHead { top: 14.5rem; }
+    #chartStockPanel.has-pers #chartStockAllHead { top: 17.25rem; }
     .stock-dd-head.ms-absent, .stock-dd-list.ms-absent { display: none; }
     /* The heart beside the ⓘ chip: the chip's own geometry
        (21px circle, 1.5px border) in the face's language.
@@ -4373,6 +4379,8 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                         <div class="stock-dd-list" id="chartStockNdx" role="group" aria-label="Nasdaq-100" hidden></div>
                         <button type="button" class="stock-dd-head" id="chartStockBandHead" aria-expanded="false" aria-controls="chartStockBand">Markets &amp; futures<span class="stock-dd-chev" aria-hidden="true">&#9654;</span></button>
                         <div class="stock-dd-list" id="chartStockBand" role="group" aria-label="Markets and futures" hidden></div>
+                        <button type="button" class="stock-dd-head" id="chartStockAllHead" aria-expanded="false" aria-controls="chartStockAll">All stocks<span class="stock-dd-chev" aria-hidden="true">&#9654;</span></button>
+                        <div class="stock-dd-list" id="chartStockAll" role="group" aria-label="All stocks" hidden></div>
                         <p class="stock-dd-empty" id="chartStockEmpty" hidden>No stocks match. Clear the search to bring them all back.</p>
                     </div>
                 </div>
@@ -17011,7 +17019,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // three group headers — Johnny's stocks, Nasdaq-100,
         // Markets & futures — and opens the one they need. No
         // list state is carried across opens or visits.
-        var listsOpen = { mine: false, band: false, ndx: false, pol: false, pers: false };
+        var listsOpen = { mine: false, band: false, ndx: false, pol: false, pers: false, all: false };
         // A row's body (dropdown build, 2026-11-23): the full
         // name on line one, the price · day move on line two.
         // The row registers itself for the quote paints and takes
@@ -17082,6 +17090,32 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!grp || !chartData) return;
             ndxKeys().forEach(function (k) { grp.appendChild(stockOption(k)); });
             syncStockFace();
+        }
+        // The All stocks list (approved by Johnny 2026-12-02;
+        // landed 2026-12-05): every stock the data files build,
+        // A-Z by company name — the complete catalogue of the
+        // chart's universe. A name stands here whatever other
+        // group it also belongs to (Johnny's stocks, Nasdaq-100,
+        // Politicians' stocks); this group is the whole list,
+        // not a remainder bin. The benchmarks (the pick keys)
+        // and the Markets & futures band's instruments are not
+        // stocks and stay out — they keep their own groups.
+        // Illumina's home is here: a covered stock in no other
+        // group's definition (not one of Johnny's stocks, and
+        // not a Nasdaq-100 constituent — Nasdaq removed it from
+        // that index in the December 2024 reconstitution).
+        function allStockKeys() {
+            if (!chartData || !chartData.series) return [];
+            return Object.keys(chartData.series).filter(function (k) {
+                return PICK_KEYS.indexOf(k) < 0 && !chartData.series[k].band;
+            }).sort(function (a, b) { return chartData.series[a].name.localeCompare(chartData.series[b].name); });
+        }
+        function populateAllSelect() {
+            var grp = document.getElementById("chartStockAll");
+            if (!grp || !chartData) return;
+            allStockKeys().forEach(function (k) { grp.appendChild(stockOption(k)); });
+            syncStockFace();
+            probeDdQuotes();
         }
         // The Markets & futures list (2026-11-23): every
         // instrument the futures strip carries, as options in
@@ -17484,6 +17518,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (polHead) polHead.setAttribute("aria-expanded", listsOpen.pol ? "true" : "false");
             if (persList) persList.hidden = !listsOpen.pers;
             if (persHead) persHead.setAttribute("aria-expanded", listsOpen.pers ? "true" : "false");
+            var allList = document.getElementById("chartStockAll");
+            var allHead = document.getElementById("chartStockAllHead");
+            if (allList) allList.hidden = !listsOpen.all;
+            if (allHead) allHead.setAttribute("aria-expanded", listsOpen.all ? "true" : "false");
         }
         function setDdOpen(open) {
             if (!open && ddExpanded) setDdExpanded(false);
@@ -17492,7 +17530,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 // the listsOpen note above): applyLists re-syncs
                 // the lists and their headers in place, so the
                 // face and the page do not move.
-                listsOpen.mine = false; listsOpen.band = false; listsOpen.ndx = false; listsOpen.pol = false; listsOpen.pers = false;
+                listsOpen.mine = false; listsOpen.band = false; listsOpen.ndx = false; listsOpen.pol = false; listsOpen.pers = false; listsOpen.all = false;
                 applyLists();
                 resetDdSearch(false); // a fresh panel carries no search, like no open groups
             }
@@ -17515,7 +17553,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         if (ddFace) ddFace.addEventListener("click", function () { setDdOpen(!ddOpen); });
         var ddClose = document.getElementById("chartStockClose");
         if (ddClose) ddClose.addEventListener("click", function () { setDdOpen(false); if (ddFace) ddFace.focus(); });
-        [["chartStockPersHead", "pers"], ["chartStockMineHead", "mine"], ["chartStockBandHead", "band"], ["chartStockNdxHead", "ndx"], ["chartStockPolHead", "pol"]].forEach(function (pair) {
+        [["chartStockPersHead", "pers"], ["chartStockMineHead", "mine"], ["chartStockBandHead", "band"], ["chartStockNdxHead", "ndx"], ["chartStockPolHead", "pol"], ["chartStockAllHead", "all"]].forEach(function (pair) {
             var head = document.getElementById(pair[0]);
             if (head) head.addEventListener("click", function () {
                 if (ddSearchOn) return; // the search owns the lists while it stands
@@ -17599,7 +17637,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var ddSearchInput = document.getElementById("chartStockSearch");
         var ddSearchClear = document.getElementById("chartStockSearchClear");
         var ddEmptyEl = document.getElementById("chartStockEmpty");
-        var DD_GROUPS = [["chartStockPersHead", "chartStockPers"], ["chartStockMineHead", "chartStockMine"], ["chartStockPolHead", "chartStockPol"], ["chartStockNdxHead", "chartStockNdx"], ["chartStockBandHead", "chartStockBand"]];
+        var DD_GROUPS = [["chartStockPersHead", "chartStockPers"], ["chartStockMineHead", "chartStockMine"], ["chartStockPolHead", "chartStockPol"], ["chartStockNdxHead", "chartStockNdx"], ["chartStockBandHead", "chartStockBand"], ["chartStockAllHead", "chartStockAll"]];
         function ddRowRank(opt, q) {
             var k = (opt.getAttribute("data-key") || "").toLowerCase();
             var label = (stockLabels[opt.getAttribute("data-key")] || "").toLowerCase();
@@ -17614,7 +17652,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!q) { resetDdSearch(true); return; }
             if (!ddSearchOn) {
                 ddSearchOn = true;
-                ddSavedLists = { mine: listsOpen.mine, band: listsOpen.band, ndx: listsOpen.ndx, pol: listsOpen.pol, pers: listsOpen.pers };
+                ddSavedLists = { mine: listsOpen.mine, band: listsOpen.band, ndx: listsOpen.ndx, pol: listsOpen.pol, pers: listsOpen.pers, all: listsOpen.all };
             }
             var total = 0, bestRank = 99;
             ddBest = null;
@@ -17653,6 +17691,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 listsOpen.mine = ddSavedLists.mine; listsOpen.band = ddSavedLists.band;
                 listsOpen.ndx = ddSavedLists.ndx; listsOpen.pol = ddSavedLists.pol;
                 listsOpen.pers = !!ddSavedLists.pers;
+                listsOpen.all = !!ddSavedLists.all;
             }
             ddSavedLists = null;
             applyLists();
@@ -22854,6 +22893,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     populateStockSelect();
                     populateBandSelect();
                     populateNdxSelect();
+                    populateAllSelect();
                     renderPersGroup();
                     if (pendingKey && chartData.series[pendingKey]) { cur.key = pendingKey; pickerKey = pendingKey; document.dispatchEvent(new CustomEvent("jbo:chart-key", { detail: { key: pendingKey, band: false } })); pendingKey = null; zoom = null; manualY = null; }
                     syncControls();
