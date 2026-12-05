@@ -1998,10 +1998,16 @@
     function mergeFinance(local, remote) {
         local = local || { own: [], watch: [] };
         remote = remote || { own: [], watch: [] };
+        /* The per-signal switches' state (2026-12-05) rides the
+           same record: the newer change wins whole, so two
+           devices never blend halves of two switch settings. */
+        var ls = local.sig, rs = remote.sig;
+        var sig = !ls ? (rs || null) : !rs ? ls : (((rs.t || 0) > (ls.t || 0)) ? rs : ls);
         return {
             v: 1,
             own: unionArr(remote.own, local.own),
             watch: unionArr(remote.watch, local.watch),
+            sig: sig,
         };
     }
     function entryName(e) { return ((e && e.name) || '').trim(); }
@@ -2038,11 +2044,12 @@
     /* ---------- local reads + applies ---------- */
     function finLocal() {
         var m = lsGet(FIN_LS) || {};
-        return { v: 1, own: m.own || [], watch: m.watch || [] };
+        return { v: 1, own: m.own || [], watch: m.watch || [], sig: (m.sig && typeof m.sig === "object") ? m.sig : null };
     }
     function applyFinance(p) {
         var m = lsGet(FIN_LS) || {};
         m.own = p.own || []; m.watch = p.watch || [];
+        if (p.sig) m.sig = p.sig;
         lsSet(FIN_LS, m);
     }
     function cookingLocal() {
@@ -2064,7 +2071,7 @@
         return !!((p.roster && p.roster.list && p.roster.list.length) || (p.saved && p.saved.length));
     }
     function financeHasContent(p) {
-        return !!((p.own && p.own.length) || (p.watch && p.watch.length));
+        return !!((p.own && p.own.length) || (p.watch && p.watch.length) || p.sig);
     }
 
     /* ---------- the pull–merge–apply–write-back cycle ---------- */
@@ -2477,7 +2484,7 @@
     function finMirror() {
         if (finState) return finState;
         var m = lsGet(FIN_LS);
-        finState = { own: (m && m.own) || [], watch: (m && m.watch) || [] };
+        finState = { own: (m && m.own) || [], watch: (m && m.watch) || [], sig: (m && m.sig) || null };
         return finState;
     }
     function finPersistMirror() { lsSet(FIN_LS, finMirror()); }
@@ -2510,7 +2517,8 @@
         return finApi('/profile-get', { deviceKey: dk, ns: FIN_NS }).then(function (r) {
             if (r && r.status === 200 && r.data && r.data.data) {
                 var d = r.data.data;
-                finState = { own: d.own || [], watch: d.watch || [] };
+                var keepSig = finMirror().sig;
+                finState = { own: d.own || [], watch: d.watch || [], sig: (d.sig && (!keepSig || (d.sig.t || 0) > (keepSig.t || 0))) ? d.sig : keepSig };
                 finVersion = r.data.version || 0;
                 finPersistMirror();
                 return true;
@@ -2523,7 +2531,7 @@
         if (!dk && !finSignedIn()) return Promise.resolve(false);
         var st = finMirror();
         var wantWatch = st.watch.slice();
-        return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: st.own, watch: st.watch } }).then(function (r) {
+        return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: st.own, watch: st.watch, sig: st.sig || null } }).then(function (r) {
             if (r && r.status === 200 && r.data && r.data.ok) { finVersion = r.data.version || finVersion; return true; }
             if (r && r.status === 409) {
                 /* Someone else wrote first: pull their state, keep
@@ -2532,7 +2540,7 @@
                     if (!ok) return false;
                     finState.watch = wantWatch;
                     finPersistMirror();
-                    return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: finState.own, watch: finState.watch } }).then(function (r2) {
+                    return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: finState.own, watch: finState.watch, sig: finState.sig || null } }).then(function (r2) {
                         if (r2 && r2.status === 200 && r2.data && r2.data.ok) { finVersion = r2.data.version || finVersion; return true; }
                         return false;
                     });
