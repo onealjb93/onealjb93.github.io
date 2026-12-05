@@ -3705,8 +3705,8 @@
        one line at phone widths by size discipline. */
     .ff-viewrow { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 0.5rem 0.7rem 0; }
     .ff-vl { flex: none; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--subtext-color); }
-    .ff-sortbtn, .ff-chip, .ff-sidebtn { flex: none; font: inherit; font-size: 0.68rem; background: var(--badge-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 999px; padding: 4px 7px; cursor: pointer; white-space: nowrap; }
-    .ff-sortbtn.on, .ff-chip.on, .ff-sidebtn.on { background: var(--badge-bg); background: color-mix(in srgb, var(--accent-color) 10%, var(--badge-bg)); color: var(--accent-color); font-weight: 600; }
+    .ff-sortbtn, .ff-chip { flex: none; font: inherit; font-size: 0.68rem; background: var(--badge-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 999px; padding: 4px 7px; cursor: pointer; white-space: nowrap; }
+    .ff-sortbtn.on, .ff-chip.on { background: var(--badge-bg); background: color-mix(in srgb, var(--accent-color) 10%, var(--badge-bg)); color: var(--accent-color); font-weight: 600; }
     .ff-count { font-size: 0.82rem; color: var(--subtext-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ff-list-tools .ff-push { margin-left: auto; }
     #polWinNote, #insWinNote { border-top: 1px solid var(--border-color); padding-top: 0.55rem; margin-top: 0.35rem; }
@@ -4015,6 +4015,122 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
 .pf-door-chev{color:var(--subtext-color);font-size:15px}
 .pf-full{margin-top:12px}
 </style>
+<style>
+    /* ===== Consolidated sources bar + pinned strip (2026-12-04,
+       Johnny's build GO 21:07): the mock at
+       finance-consolidated-bar/ is the contract for these rules.
+       Colours, radius and type follow the page. */
+    #srcBarWrap { margin-top: 0.5rem; }
+    #srcBar { display: flex; align-items: center; gap: 14px; width: 100%; height: 48px; padding: 0 14px; box-sizing: border-box; background: var(--badge-bg); border: 1px solid var(--border-color); border-radius: 12px; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+    #srcBar:hover { border-color: var(--accent-color); }
+    #srcBar:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+    .sb-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .sb-name { font-size: 15px; font-weight: 600; color: var(--text-color); white-space: nowrap; }
+    .sb-glyphs { display: flex; align-items: center; gap: 2px; flex: none; }
+    .sb-glyph { width: 26px; height: 26px; border-radius: 8px; background: var(--badge-bg); box-shadow: inset 0 0 0 1px var(--border-color); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+    .sb-glyph svg { display: block; }
+    .sb-state { font-size: 13px; color: var(--subtext-color); white-space: nowrap; }
+    .sb-alerts { font-size: 12.5px; color: var(--link-color); white-space: nowrap; cursor: pointer; padding: 4px 1px; }
+    .sb-alerts:hover { text-decoration: underline; }
+    .sb-div { width: 1px; align-self: stretch; margin: 9px 0; background: var(--border-color); flex: none; }
+    .sb-chev { margin-left: auto; flex: none; color: var(--subtext-color); font-size: 13px; transition: transform .18s ease; }
+    #srcBar[aria-expanded="true"] .sb-chev { transform: rotate(180deg); }
+    #srcPanel { margin-top: 8px; background: var(--badge-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    #srcPanel[hidden] { display: none; }
+    .sp-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--subtext-color); }
+    .sp-close { flex: none; width: 28px; height: 28px; padding: 0; background: transparent; border: none; border-radius: 8px; color: var(--subtext-color); font-size: 19px; line-height: 1; cursor: pointer; }
+    .sp-close:hover { color: var(--text-color); }
+    .sp-sec { min-width: 0; }
+    .sp-sec:empty { display: none; }
+    /* The panel's rows keep their own anatomy; the glyph sets sit on
+       the row's midline (the centring Johnny asked for today). */
+    #srcPanel .fin-crow-mainw { align-items: center; }
+    #srcPanel .glyph-set { align-self: center; }
+    /* Stock face: the About chip in its new home. */
+    .sa-info-chip { flex: none; width: 21px; height: 21px; margin-left: 2px; border: 1.5px solid var(--subtext-color); border-radius: 50%; color: var(--subtext-color); font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: 700; font-size: 12.5px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
+    .sa-info-chip:hover { border-color: var(--accent-color); color: var(--accent-color); }
+    /* Pinned strip: the real controls, moved. Solid backing, always. */
+    #pinStrip { position: fixed; top: 55px; z-index: 950; display: none; box-sizing: border-box; background-color: var(--bg-color); background-image: linear-gradient(var(--card-bg), var(--card-bg)); border-bottom: 1px solid var(--border-color); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30); padding: 8px 0 9px; }
+    #pinStrip.on { display: block; }
+    #pinInner { display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; }
+    #pinInner .chart-controls { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 6px; overflow: visible; width: 100%; }
+    #pinInner .chart-controls .selector-group { width: 100%; flex: none; }
+    #pinInner .chart-controls .stock-dd { width: 100%; }
+    #pinInner #chartRanges { width: 100%; flex: none; }
+    #pinInner #srcBarWrap { margin-top: 0; }
+    .pin-spacer { box-sizing: border-box; }
+    /* The readout rides in the strip as a complete row: all seven
+       fields, spread evenly, nothing clipped, nothing dropped. */
+    #pinStrip #finReadout { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 12px; width: 100%; height: 38px; margin: 0; padding: 2px 2px 0; border-bottom: none; overflow: visible; }
+    #pinStrip #finReadout[hidden] { display: none; }
+    #pinStrip #finReadout .fin-stat { flex: none; min-width: 0; }
+    #pinStrip #finReadout .fin-stat-value { white-space: nowrap; }
+    @media (max-width: 860px) {
+        /* In place on the phone: the bar stacks its three sources. */
+        #srcBar { position: relative; height: auto; flex-direction: column; align-items: stretch; gap: 0; padding: 3px 34px 3px 12px; }
+        .sb-group { height: 34px; }
+        .sb-div { width: auto; height: 1px; margin: 0; align-self: auto; }
+        .sb-chev { position: absolute; right: 12px; top: 50%; margin-left: 0; transform: translateY(-50%); }
+        #srcBar[aria-expanded="true"] .sb-chev { transform: translateY(-50%) rotate(180deg); }
+        .sb-glyph { width: 24px; height: 24px; }
+        /* In the pinned strip on the phone: one compact line per
+           source — Johnny's ruling, 2026-12-04: each glyph
+           group carries its name directly above it, in the bar's own
+           voice (same words, semibold, text colour), the way the
+           desktop bar carries them. Only Latest alerts stays in the
+           panel at this size. */
+        #pinStrip #srcBar { height: auto; flex-direction: row; align-items: center; padding: 5px 7px 6px; gap: 5px; }
+        #pinStrip .sb-alerts { display: none; }
+        /* Grid, not flex-wrap: a 100% flex basis on the name feeds
+           back into the group's shrink-to-fit width and inflates it;
+           a spanning grid row sizes to the name's own text. */
+        #pinStrip .sb-group { display: grid; grid-template-columns: auto 1fr; height: auto; flex-shrink: 0; align-items: center; column-gap: 4px; row-gap: 2px; }
+        #pinStrip .sb-name { display: block; grid-column: 1 / -1; font-size: 10.5px; line-height: 1.15; }
+        #pinStrip .sb-div { width: 1px; height: auto; align-self: stretch; margin: 8px 0; }
+        #pinStrip .sb-chev { position: static; transform: none; margin-left: auto; }
+        #pinStrip #srcBar[aria-expanded="true"] .sb-chev { transform: rotate(180deg); }
+        #pinStrip .sb-glyph { width: 20px; height: 20px; border-radius: 7px; }
+        #pinStrip #chartStockFace { height: 40px; min-height: 40px; }
+        #pinStrip #finReadout { gap: 0 7px; height: 36px; padding-top: 1px; }
+        #pinStrip #finReadout .fin-stat-label { font-size: 0.58rem; letter-spacing: 0.06em; }
+        #pinStrip #finReadout .fin-stat-value { font-size: 0.78rem; }
+    }
+    /* The people panels hang from their filter door (top: calc(100% + 6px)
+       of the door). On the live page the door is position:relative via a
+       marks-row-scoped rule; inside the consolidated panel that scope no
+       longer matches, so re-assert it here or the panels would anchor to
+       the whole section and open off-screen. */
+    #srcPanel #polFilter, #srcPanel #insFilter { position: relative; }
+    /* ===== Boxes (Johnny, 2026-12-04): in the PINNED strip each
+       source group is its own BOX — hairline-quiet: a 1px border in the
+       bar's own frame language and NO fill of its own (the bar's surface
+       shows through), so the three read as one bar with three balanced
+       compartments, never three cards. The boxes are equidistant: equal
+       widths (flex 1 1 0), one uniform gap, equal outer padding. Each
+       group's label centres over its glyphs inside its box; glyphs and
+       state centre as one unit. Scoped to #pinStrip only — the in-flow
+       bar keeps its settled form at every width. The old hairline
+       dividers retire inside the strip: the box borders do that work. */
+    #pinStrip #srcBar { gap: 8px; padding: 0 10px; }
+    #pinStrip .sb-group { flex: 1 1 0; min-width: 0; justify-content: center; padding: 4px 8px; border: 1px solid var(--border-color); border-radius: 12px; background: transparent; box-sizing: border-box; }
+    #pinStrip .sb-div { display: none; }
+    #pinStrip .sb-chev { margin-left: 0; }
+    @media (max-width: 860px) {
+        /* Pinned phone/fullscreen strip: the box is a centred stack —
+           label on its own line, centred; glyphs + state on the line
+           below, centred as one unit (two content columns, the grid
+           centred in the box). Vertical padding is trimmed so the
+           labelled strip holds its 206 px: the box border + padding
+           replaces the slack the unboxed group carried. */
+        #pinStrip #srcBar { padding: 3px 8px; gap: 6px; }
+        #pinStrip .sb-group { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; justify-items: center; column-gap: 4px; row-gap: 2px; padding: 2px; height: auto; }
+        #pinStrip .sb-name { text-align: center; }
+        #pinStrip .sb-chev { margin-left: 0; }
+    }
+    /* The About chip stands down for instruments with no About
+       sheet (the picker's Markets & futures lineup). */
+    .sa-info-chip[hidden] { display: none; }
+</style>
 </head>
 <body>
     <script>
@@ -4155,7 +4271,8 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
          their own titles pin as you scroll. -->
 <!-- Chart: the page's own weekly chart over the 24 instruments its data
      pipeline carries — one fixed set of long-term gauges -->
-    <div class="chart-section collapsible-section" id="chart">
+    <div id="pinStrip" role="region" aria-label="Pinned chart controls"><div id="pinInner"></div></div>
+        <div class="chart-section collapsible-section" id="chart">
         <h2 class="section-title"><button type="button" class="section-toggle" data-section="chart" aria-expanded="true" aria-controls="chart-body"><span class="section-chevron" aria-hidden="true">&#9660;</span><span class="section-toggle-text">The Chart</span></button><button type="button" class="filter-pill chart-share-btn" id="chartShare" aria-label="Share this chart" title="Share this chart"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#jboShareIcon"></use></svg></button><button type="button" class="filter-pill chart-fs-btn" id="chartFsTitleBtn" aria-label="Full screen" aria-pressed="false"><svg class="chart-fs-icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg class="chart-fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M20 9h-4a1 1 0 0 1-1-1V4"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M4 15h4a1 1 0 0 1 1 1v4"/></svg></button></h2>
         <div class="section-body" id="chart-body">
         <div class="chart-line-row"><button type="button" class="chart-verdict-chip" id="chartVerdictChip" hidden></button></div>
@@ -4170,7 +4287,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                         <span class="group-label" id="chartStockLabel">Stock</span>
                         <span class="stock-dd-face-text" id="chartStockFaceText">Choose a stock&hellip;</span>
                         <span class="stock-dd-face-price" id="chartStockFacePrice"></span>
-                        <span class="stock-dd-chev" aria-hidden="true">&#9662;</span>
+                        <span class="sa-info-chip" id="saInfoChip" role="button" aria-label="About" title="About" hidden>i</span><span class="stock-dd-chev" aria-hidden="true">&#9662;</span>
                     </button>
                     <div class="stock-dd-panel glass-bubble" id="chartStockPanel" role="listbox" aria-labelledby="chartStockLabel" hidden>
                         <div class="stock-dd-closebar"><span>Stock</span><div class="ch-search"><input type="search" id="chartStockSearch" placeholder="Search ticker or company" aria-label="Search the stock list" autocomplete="off"><button type="button" class="ch-search-clear" id="chartStockSearchClear" aria-label="Clear the search" hidden>&#10005;</button></div><span class="dd-bar-btns"><button type="button" class="dd-expand-btn" id="chartStockExpand" aria-label="Expand the stock list" aria-pressed="false"><svg class="dd-ico-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg class="dd-ico-exit" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M20 9h-4a1 1 0 0 1-1-1V4"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M4 15h4a1 1 0 0 1 1 1v4"/></svg></button><button type="button" class="stock-dd-close" id="chartStockClose" aria-label="Close stock list">&#10005;</button></span></div>
@@ -4201,7 +4318,26 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                 <div class="ss-ticks" id="ssTicks"></div>
             </div>
         </div>
-        <div class="fin-dots-row chart-dots-row fin-marks-row fin-cluster3">
+                <!-- Consolidated sources bar (2026-12-04): one bar where
+             the three source rows stand; its panel below holds the
+             three real rows, moved there by the build script. -->
+        <div id="srcBarWrap">
+            <div id="srcBar" role="button" tabindex="0" aria-expanded="false" aria-controls="srcPanel" aria-label="Chart sources — Johnny’s indicator, Politicians, Insiders">
+                <span class="sb-group" data-src="ind"><span class="sb-name">Johnny&rsquo;s indicator</span><span class="sb-glyphs" aria-hidden="true"><span class="sb-glyph"><svg viewBox="0 0 10 10" width="10" height="10"><circle cx="5" cy="5" r="4.4" fill="var(--buy)"/></svg></span><span class="sb-glyph"><svg viewBox="0 0 10 10" width="10" height="10"><circle cx="5" cy="5" r="4.4" fill="var(--sell)"/></svg></span><span class="sb-glyph"><svg viewBox="0 0 10 10" width="10" height="10"><circle cx="5" cy="5" r="3.4" fill="none" stroke="var(--buy)" stroke-width="2"/></svg></span></span><span class="sb-state" id="sbStateInd">Off</span><span class="sb-alerts" role="button" data-alerts="ind">Latest alerts</span></span>
+                <span class="sb-div" aria-hidden="true"></span>
+                <span class="sb-group" data-src="pol"><span class="sb-name">Politicians</span><span class="sb-glyphs" aria-hidden="true"><span class="sb-glyph"><svg viewBox="0 0 16 16" width="15" height="15"><circle cx="8" cy="8" r="6" fill="var(--buy)" fill-opacity="0.15" stroke="var(--buy)" stroke-width="2"/><circle cx="8" cy="8" r="2.9" fill="var(--buy)"/></svg></span><span class="sb-glyph"><svg viewBox="0 0 16 16" width="15" height="15"><circle cx="8" cy="8" r="6" fill="var(--sell)" fill-opacity="0.15" stroke="var(--sell)" stroke-width="2"/><circle cx="8" cy="8" r="2.9" fill="var(--sell)"/></svg></span></span><span class="sb-state" id="sbStatePol">Off</span><span class="sb-alerts" role="button" data-alerts="pol">Latest alerts</span></span>
+                <span class="sb-div" aria-hidden="true"></span>
+                <span class="sb-group" data-src="ins"><span class="sb-name">Insiders</span><span class="sb-glyphs" aria-hidden="true"><span class="sb-glyph"><svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 1.6 L14.4 8 L8 14.4 L1.6 8 Z" fill="var(--buy)" fill-opacity="0.85" stroke="var(--buy)" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span class="sb-glyph"><svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 1.6 L14.4 8 L8 14.4 L1.6 8 Z" fill="var(--sell)" fill-opacity="0.85" stroke="var(--sell)" stroke-width="1.5" stroke-linejoin="round"/></svg></span></span><span class="sb-state" id="sbStateIns">Off</span><span class="sb-alerts" role="button" data-alerts="ins">Latest alerts</span></span>
+                <span class="sb-chev" aria-hidden="true">&#9662;</span>
+            </div>
+            <div id="srcPanel" hidden>
+                <div class="sp-head"><span>Chart sources</span><button type="button" class="sp-close" id="srcPanelClose" aria-label="Close chart sources">&times;</button></div>
+                <div class="sp-sec" data-sec="ind"></div>
+                <div class="sp-sec" data-sec="pol"></div>
+                <div class="sp-sec" data-sec="ins"></div>
+            </div>
+        </div>
+<div class="fin-dots-row chart-dots-row fin-marks-row fin-cluster3">
         <div class="fin-crow" data-crow="ind">
         <div class="fin-crow-mainw glyph-mainw" data-glyph-mainw="ind"><button type="button" class="filter-pill fin-mark-pill fin-crow-main" id="finIndBtn" role="switch" aria-checked="false" aria-label="Johnny’s indicator" title="Turn Johnny’s indicator on or off"><span class="ind-nm"><span class="ind-nm-a">Johnny’s</span> <span class="ind-nm-b">indicator</span></span><span class="fin-cue" aria-hidden="true"></span></button><div class="glyph-set"><button type="button" class="glyph-btn" data-glyph="buy" data-glyph-src="ind" aria-haspopup="true" aria-expanded="false" aria-label="Green dot — press for what it means"><span class="glyph-cue" style="--cue-delay:0ms" aria-hidden="true"></span><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4.4" fill="var(--buy)"/></svg></button><button type="button" class="glyph-btn" data-glyph="sell" data-glyph-src="ind" aria-haspopup="true" aria-expanded="false" aria-label="Red dot — press for what it means"><span class="glyph-cue" style="--cue-delay:130ms" aria-hidden="true"></span><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4.4" fill="var(--sell)"/></svg></button><button type="button" class="glyph-btn" data-glyph="score" data-glyph-src="ind" aria-haspopup="true" aria-expanded="false" aria-label="Ringed green dot — press for what it means"><span class="glyph-cue" style="--cue-delay:260ms" aria-hidden="true"></span><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.4" fill="none" stroke="var(--buy)" stroke-width="2"/></svg></button></div></div>
         <div class="fin-dots fin-crow-segw" id="finDots">
@@ -4232,17 +4368,17 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                     <button type="button" class="ff-sortbtn" data-sort="selling">Most selling</button>
                     <button type="button" class="ff-sortbtn" data-sort="az">A&ndash;Z</button>
                 </div>
-                <div class="ff-viewrow" role="group" aria-label="Side politicians">
-                    <span class="ff-vl" aria-hidden="true">Side</span>
-                    <button type="button" class="ff-sidebtn on" data-side="all">All</button>
-                    <button type="button" class="ff-sidebtn" data-side="buying">Buying</button>
-                    <button type="button" class="ff-sidebtn" data-side="selling">Selling</button>
-                </div>
                 <div class="ff-viewrow" role="group" aria-label="Filter politicians">
                     <span class="ff-vl" aria-hidden="true">Filter</span>
                     <button type="button" class="ff-chip on" data-chip="all">All</button>
                     <button type="button" class="ff-chip" data-chip="senate">Senators</button>
                     <button type="button" class="ff-chip" data-chip="house">Representatives</button>
+                </div>
+                <div class="ff-viewrow" role="group" aria-label="Filter politicians by side">
+                    <span class="ff-vl" aria-hidden="true">Side</span>
+                    <button type="button" class="ff-chip ff-sidebtn on" data-side="all">All</button>
+                    <button type="button" class="ff-chip ff-sidebtn" data-side="buy">Buying</button>
+                    <button type="button" class="ff-chip ff-sidebtn" data-side="sell">Selling</button>
                 </div>
                 <div class="ff-list-tools">
                     <span class="ff-count" id="polCount"></span>
@@ -4287,18 +4423,18 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                     <button type="button" class="ff-sortbtn" data-sort="selling">Most selling</button>
                     <button type="button" class="ff-sortbtn" data-sort="az">A&ndash;Z</button>
                 </div>
-                <div class="ff-viewrow" role="group" aria-label="Side insiders">
-                    <span class="ff-vl" aria-hidden="true">Side</span>
-                    <button type="button" class="ff-sidebtn on" data-side="all">All</button>
-                    <button type="button" class="ff-sidebtn" data-side="buying">Buying</button>
-                    <button type="button" class="ff-sidebtn" data-side="selling">Selling</button>
-                </div>
                 <div class="ff-viewrow" role="group" aria-label="Filter insiders">
                     <span class="ff-vl" aria-hidden="true">Filter</span>
                     <button type="button" class="ff-chip on" data-chip="all">All</button>
                     <button type="button" class="ff-chip" data-chip="officer">Officers</button>
                     <button type="button" class="ff-chip" data-chip="director">Directors</button>
                     <button type="button" class="ff-chip" data-chip="owner">10% owners</button>
+                </div>
+                <div class="ff-viewrow" role="group" aria-label="Filter insiders by side">
+                    <span class="ff-vl" aria-hidden="true">Side</span>
+                    <button type="button" class="ff-chip ff-sidebtn on" data-side="all">All</button>
+                    <button type="button" class="ff-chip ff-sidebtn" data-side="buy">Buying</button>
+                    <button type="button" class="ff-chip ff-sidebtn" data-side="sell">Selling</button>
                 </div>
                 <div class="ff-list-tools">
                     <span class="ff-count" id="insCount"></span>
@@ -4323,13 +4459,6 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
             </div>
         </div>
         </div>
-        </div>
-        <div class="stock-about-bar" id="stockAboutBar" hidden>
-            <div class="sa-head">
-                <button type="button" class="sa-name-door" id="saNameDoor" aria-haspopup="dialog" aria-expanded="false" aria-controls="saSheet"><span class="sa-name" id="saName"></span><span class="sa-chev" aria-hidden="true">&#8250;</span></button>
-                <button type="button" class="sa-about-pill" id="saAboutPill" aria-haspopup="dialog" aria-expanded="false" aria-controls="saSheet">About</button>
-            </div>
-            <p class="sa-qual" id="saQual" hidden></p>
         </div>
         <div class="jbo-chart-frame" id="jboChartFrame"><div class="fin-frame-head"><div class="fin-readout" id="finReadout" aria-live="polite" hidden></div><button type="button" class="filter-pill" id="chartToolsBtn" aria-expanded="false" aria-controls="chartTools" aria-label="Chart tools" title="Chart tools"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="3" y1="6" x2="21" y2="6"/><circle cx="9" cy="6" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="12" x2="21" y2="12"/><circle cx="15" cy="12" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="18" x2="21" y2="18"/><circle cx="7" cy="18" r="2.3" fill="var(--badge-bg)"/></svg></button></div><div id="chartTools" class="glass-bubble" hidden>
             <div class="fin-dots-head" id="chartToolsHead"><span>Chart tools</span><button type="button" class="sb-panel-close" id="chartToolsClose" aria-label="Close chart tools">&times;</button></div>
@@ -18516,14 +18645,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function ffAriaText(e) {
             var t = e.name + ", " + e.meta + ". " + ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + ", " +
                 e.total + " trades: " + fmtMoney(e.buy) + " bought, " + fmtMoney(e.sell) + " sold.";
-            if (e.inN > 0) t += " " + e.inN + " trades in " + cur.key + ", " + ffFmt0(e.inMoney) + ".";
+            if (e.inN > 0) t += " " + e.inN + " trades in " + cur.key + ": " + fmtMoney(e.inBuy) + " bought, " + fmtMoney(e.inSell) + " sold.";
             return t;
         }
         function ffDetailText(e) {
             var t = "<b>" + ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + "</b> \u00B7 " +
                 e.total + (e.total === 1 ? " trade" : " trades") +
                 " \u00B7 buys " + ffFmt0(e.buy) + " \u00B7 sells " + ffFmt0(e.sell);
-            if (e.inN > 0) t += " \u00B7 in " + cur.key + ": " + e.inN + (e.inN === 1 ? " trade" : " trades") + " \u00B7 " + ffFmt0(e.inMoney);
+            if (e.inN > 0) t += " \u00B7 in " + cur.key + ": " + e.inN + (e.inN === 1 ? " trade" : " trades") + " \u00B7 buys " + ffFmt0(e.inBuy) + " \u00B7 sells " + ffFmt0(e.inSell);
             return t;
         }
         function ffRow(kind, key, name, kindLabel, sub, rank, e) {
@@ -18634,8 +18763,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var t = ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + " \u00B7 " +
                 e.total + (e.total === 1 ? " trade" : " trades") +
                 " \u00B7 buys " + ffFmt0(e.buy) + " \u00B7 sells " + ffFmt0(e.sell);
-            if (e.inN > 0) t += " \u00B7 in " + cur.key + ": " + e.inN + (e.inN === 1 ? " trade" : " trades") + " \u00B7 " + ffFmt0(e.inMoney);
             return t;
+        }
+        // The bubble's second line (2026-12-04): the same
+        // figures inside the charted stock, under the stock's
+        // own name — the quantity the money sorts rank by,
+        // stated where the visitor reads the ranking.
+        function ffCountFiguresIn(e) {
+            if (!(e.inN > 0)) return "";
+            return "In " + cur.key + ": " + e.inN + (e.inN === 1 ? " trade" : " trades") +
+                " \u00B7 buys " + ffFmt0(e.inBuy) + " \u00B7 sells " + ffFmt0(e.inSell);
         }
         function ffCountBubbleEl(panel) {
             var b = panel.querySelector(".ff-count-bubble");
@@ -18674,6 +18811,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             p.className = "gb-text";
             p.textContent = ffCountFigures(e);
             main.appendChild(p);
+            var inLine = ffCountFiguresIn(e);
+            if (inLine) {
+                var p2 = document.createElement("p");
+                p2.className = "gb-text";
+                p2.textContent = inLine;
+                main.appendChild(p2);
+            }
             b.appendChild(main);
             b.style.visibility = "hidden"; b.hidden = false;
             var pr = panel.getBoundingClientRect(), cr = cnt.getBoundingClientRect();
@@ -18755,25 +18899,113 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }
             syncInsStatus(); syncFinderChecks(); ffSyncCounts();
         }
+        // The picks a panel is effectively showing as picked
+        // (2026-12-04): an explicit list stands as itself; the
+        // settled "everyone" state (the layer on with no list)
+        // reads as the whole roster; off with no list is empty.
+        function ffEffectivePicks(kind) {
+            if (kind === "pol") {
+                if (polMembersSel) return polMembersSel.slice();
+                if (polOn || polMode) return (window.__polMembers ? window.__polMembers() : []).map(function (m) { return m.i; });
+                return [];
+            }
+            if (insSel) return insSel.slice();
+            if (insOn) { var st = insStats(); return st ? Object.keys(st.persons) : []; }
+            return [];
+        }
         function ffAllPol() {
+            if (ffFiltering("pol") && ffLists.pol) {
+                // Scoped (2026-12-04): Select all under a
+                // filter picks exactly the people the filter
+                // shows, added to any picks already standing.
+                var picks = ffEffectivePicks("pol");
+                ffLists.pol.rows.forEach(function (e) { if (picks.indexOf(e.key) === -1) picks.push(e.key); });
+                var all = (window.__polMembers ? window.__polMembers() : []).map(function (m) { return m.i; });
+                if (all.length && picks.length >= all.length) {
+                    polMembersSel = null;
+                    if (window.__polSetChartMembers) window.__polSetChartMembers(null);
+                } else {
+                    polMembersSel = picks;
+                    if (window.__polSetChartMembers) window.__polSetChartMembers(picks);
+                }
+                if (!polOn && !polMode) polSetOn(true);
+                syncPolModeUi(); syncFinderChecks(); ffSyncCounts(); render();
+                return;
+            }
             polMembersSel = null;
             if (window.__polSetChartMembers) window.__polSetChartMembers(null);
             if (!polOn && !polMode) polSetOn(true);
             syncPolModeUi(); syncFinderChecks(); ffSyncCounts(); render();
         }
         function ffAllIns() {
+            if (ffFiltering("ins") && ffLists.ins) {
+                var picks = ffEffectivePicks("ins");
+                ffLists.ins.rows.forEach(function (e) { if (picks.indexOf(e.key) === -1) picks.push(e.key); });
+                var st = insStats();
+                var all = st ? Object.keys(st.persons) : [];
+                if (all.length && picks.length >= all.length) insSetSel(null);
+                else insSetSel(picks);
+                if (!insOn) insSetOn(true);
+                else { syncIns(); render(); }
+                syncInsStatus(); syncFinderChecks(); ffSyncCounts();
+                return;
+            }
             insSetSel(null);
             if (!insOn) insSetOn(true);
             else { syncIns(); render(); }
             syncInsStatus(); syncFinderChecks(); ffSyncCounts();
         }
         function ffNonePol() {
+            if (ffFiltering("pol") && ffLists.pol) {
+                // Scoped (2026-12-04): Select none under a
+                // filter removes exactly the people the
+                // filter shows from the pick; picks outside
+                // the filter stand untouched.
+                var shown = ffLists.pol.rows.map(function (e) { return e.key; });
+                var picks = ffEffectivePicks("pol").filter(function (k) { return shown.indexOf(k) === -1; });
+                var all = (window.__polMembers ? window.__polMembers() : []).map(function (m) { return m.i; });
+                if (!picks.length) {
+                    polMembersSel = null;
+                    if (window.__polSetChartMembers) window.__polSetChartMembers(null);
+                    if (!polMode) polSetOn(false); else syncPolModeUi();
+                } else if (all.length && picks.length >= all.length) {
+                    polMembersSel = null;
+                    if (window.__polSetChartMembers) window.__polSetChartMembers(null);
+                    if (!polOn && !polMode) polSetOn(true); else syncPolModeUi();
+                } else {
+                    polMembersSel = picks;
+                    if (window.__polSetChartMembers) window.__polSetChartMembers(picks);
+                    if (!polOn && !polMode) polSetOn(true); else syncPolModeUi();
+                }
+                syncFinderChecks(); ffSyncCounts(); render();
+                return;
+            }
             polMembersSel = null;
             if (window.__polSetChartMembers) window.__polSetChartMembers(null);
             if (!polMode) polSetOn(false); else syncPolModeUi();
             syncFinderChecks(); ffSyncCounts(); render();
         }
         function ffNoneIns() {
+            if (ffFiltering("ins") && ffLists.ins) {
+                var shown = ffLists.ins.rows.map(function (e) { return e.key; });
+                var picks = ffEffectivePicks("ins").filter(function (k) { return shown.indexOf(k) === -1; });
+                var st = insStats();
+                var all = st ? Object.keys(st.persons) : [];
+                if (!picks.length) {
+                    insSetSel(null);
+                    insSetOn(false);
+                } else if (all.length && picks.length >= all.length) {
+                    insSetSel(null);
+                    if (!insOn) insSetOn(true);
+                    else { syncIns(); render(); }
+                } else {
+                    insSetSel(picks);
+                    if (!insOn) insSetOn(true);
+                    else { syncIns(); render(); }
+                }
+                syncInsStatus(); syncFinderChecks(); ffSyncCounts();
+                return;
+            }
             insSetSel(null);
             insSetOn(false);
             syncInsStatus(); syncFinderChecks(); ffSyncCounts();
@@ -18858,11 +19090,27 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             for (var i = 0; i < btns.length; i++) btns[i].classList.toggle("on", btns[i].getAttribute("data-sort") === ffSortState[kind]);
         }
         var ffView = { pol: { q: "", chip: "all", side: "all" }, ins: { q: "", chip: "all", side: "all" } };
+        // Any filter at all standing on a panel — search, role
+        // chip, or side (2026-12-04, the consolidated build):
+        // the count line, the empty state, and Select all /
+        // none all read this one test, so they can never
+        // disagree about whether the list is filtered.
+        function ffFiltering(kind) {
+            var v = ffView[kind];
+            return !!(v.q || v.chip !== "all" || v.side !== "all");
+        }
         function ffRowMatch(kind, e) {
             var v = ffView[kind];
             if (v.chip !== "all" && e.cat !== v.chip) return false;
-            if (v.side === "buying" && !(e.inBuy > 0)) return false;
-            if (v.side === "selling" && !(e.inSell > 0)) return false;
+            // The side filter (2026-12-04): Buying keeps only
+            // people who bought the charted stock in the
+            // window, Selling only people who sold it — the
+            // same in-stock figures the money sorts rank by,
+            // so a filtered list can never present a $0 buyer
+            // as a buyer. No match is an empty list with its
+            // own plain message, never the unfiltered list.
+            if (v.side === "buy" && !(e.inBuy > 0)) return false;
+            if (v.side === "sell" && !(e.inSell > 0)) return false;
             if (v.q) {
                 var toks = v.q.toLowerCase().split(/\s+/).filter(Boolean);
                 for (var i = 0; i < toks.length; i++) if (e.blob.indexOf(toks[i]) === -1) return false;
@@ -18884,28 +19132,45 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (!el || !L) return;
                 var v = ffView[cfg[0]];
                 var sel = cfg[3]();
-                if (v.q || v.chip !== "all" || v.side !== "all") el.textContent = L.rows.length + " of " + L.all.length + " shown";
-                else if (sel && sel.length) el.textContent = sel.length + (sel.length === 1 ? " person picked" : " people picked");
-                else el.textContent = L.all.length + " " + cfg[2];
+                // One rule in every state (2026-12-04): the
+                // line first states the view — the roster, or
+                // how much of it the filters show — and then,
+                // when people are picked, the pick count under
+                // its own noun. It never switches what it
+                // counts.
+                var txt = ffFiltering(cfg[0])
+                    ? L.rows.length + " of " + L.all.length + " shown"
+                    : L.all.length + " " + cfg[2];
+                if (sel && sel.length) txt += " \u00B7 " + sel.length + (sel.length === 1 ? " person picked" : " people picked");
+                el.textContent = txt;
             });
         }
-        // What each sort ranks (2026-12-01): "In this stock"
-        // ranks by the person's trade count in the charted
-        // stock; "Most trades" by their total trades everywhere;
-        // the three money sorts rank by the charted stock —
-        // Most money by its total dollars there, Most buying by
-        // its buy dollars, Most selling by its sell dollars —
-        // and anyone with nothing in the charted stock sinks
-        // below everyone in it, ordered there by their totals.
+        // What each sort ranks (2026-12-01; tie-breaks
+        // corrected 2026-12-04): "In this stock" ranks by the
+        // person's trade count in the charted stock; "Most
+        // trades" by their total trades everywhere; the three
+        // money sorts rank by the charted stock — Most money
+        // by its total dollars there, Most buying by its buy
+        // dollars, Most selling by its sell dollars. The
+        // tie-breaks never reward the opposite side: buying
+        // falls through to the person's total buys, selling
+        // to their total sells, money to their in-stock count
+        // then their total money. The 2026-12-01 form fell
+        // through to total money everywhere, which put the
+        // window's biggest seller at the top of a "Most
+        // buying" list on a stock he never bought; ranking
+        // the buying ties by in-stock money did the same,
+        // because on that stock his in-stock money IS his
+        // sells.
         function ffSortRows(rows, mode) {
             function nm(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); }
             var sorted = rows.slice();
             if (mode === "trades") sorted.sort(function (a, b) { return (b.total - a.total) || (b.money - a.money) || nm(a, b); });
-            else if (mode === "money") sorted.sort(function (a, b) { return (b.inMoney - a.inMoney) || ((b.inN > 0) - (a.inN > 0)) || (b.money - a.money) || (b.total - a.total) || nm(a, b); });
-            else if (mode === "buying") sorted.sort(function (a, b) { return (b.inBuy - a.inBuy) || ((b.inN > 0) - (a.inN > 0)) || (b.money - a.money) || nm(a, b); });
-            else if (mode === "selling") sorted.sort(function (a, b) { return (b.inSell - a.inSell) || ((b.inN > 0) - (a.inN > 0)) || (b.money - a.money) || nm(a, b); });
+            else if (mode === "money") sorted.sort(function (a, b) { return (b.inMoney - a.inMoney) || (b.inN - a.inN) || (b.money - a.money) || nm(a, b); });
+            else if (mode === "buying") sorted.sort(function (a, b) { return (b.inBuy - a.inBuy) || (b.buy - a.buy) || nm(a, b); });
+            else if (mode === "selling") sorted.sort(function (a, b) { return (b.inSell - a.inSell) || (b.sell - a.sell) || nm(a, b); });
             else if (mode === "az") sorted.sort(nm);
-            else sorted.sort(function (a, b) { return (b.inN - a.inN) || (b.money - a.money) || nm(a, b); });
+            else sorted.sort(function (a, b) { return (b.inN - a.inN) || (b.inMoney - a.inMoney) || nm(a, b); });
             return sorted;
         }
         function ffSub(e) {
@@ -18915,6 +19180,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             parts.push(fmtMoney(e.money) + (e.kind === "pol" ? " disclosed" : ""));
             return (e.meta ? e.meta + " \u00B7 " : "") + parts.join(" \u00B7 ");
         }
+        // The empty list's own words (2026-12-04): a side
+        // filter standing alone names what it looked for —
+        // nobody bought or sold the charted stock — in plain
+        // words; any other filter keeps the matches message.
+        // An empty filtered list is shown as empty, never
+        // swapped for the unfiltered roster.
+        function ffEmptyText(kind, v, filtering) {
+            if (filtering && v.side !== "all" && !v.q && v.chip === "all") {
+                var who = kind === "pol" ? "politicians" : "insiders";
+                return "No " + who + " " + (v.side === "buy" ? "bought" : "sold") + " " + cur.key + " in the data.";
+            }
+            if (filtering) return kind === "pol" ? "No politician matches \u2014 try a name, title, state, or ticker." : "No insider matches \u2014 try a name, title, or ticker.";
+            return kind === "pol" ? "No politicians in the data." : "No insiders in the data.";
+        }
         function ffRenderList(kind) {
             var L = ffLists[kind];
             var box = document.getElementById(kind === "pol" ? "ffPolList" : "ffInsList");
@@ -18923,16 +19202,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             box.textContent = "";
             L.shown = 0;
             var v = ffView[kind];
-            var filtering = !!(v.q || v.chip !== "all" || v.side !== "all");
+            var filtering = ffFiltering(kind);
             if (L.note && !filtering) box.appendChild(ffPlain(L.note));
-            if (!L.rows.length) {
-                var sideOnly = v.side !== "all" && !v.q && v.chip === "all";
-                box.appendChild(ffPlain(sideOnly
-                    ? (kind === "pol" ? "No politician " : "No insider ") + (v.side === "buying" ? "buying" : "selling") + " in " + cur.key + "."
-                    : filtering
-                        ? (kind === "pol" ? "No politician matches \u2014 try a name, title, state, or ticker." : "No insider matches \u2014 try a name, title, or ticker.")
-                        : (kind === "pol" ? "No politicians in the data." : "No insiders in the data.")));
-            }
+            if (!L.rows.length) box.appendChild(ffPlain(ffEmptyText(kind, v, filtering)));
             ffAppendChunk(kind);
         }
         function ffAppendChunk(kind) {
@@ -19036,11 +19308,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     ffSaveSorts(); ffSyncSortBtns(kind); ffApplyView(kind);
                 });
             })(sb[i]);
-            var ch = panel.querySelectorAll(".ff-chip");
+            var ch = panel.querySelectorAll(".ff-chip[data-chip]");
             for (var j = 0; j < ch.length; j++) (function (b) {
                 b.addEventListener("click", function () {
                     ffView[kind].chip = b.getAttribute("data-chip");
-                    var all = panel.querySelectorAll(".ff-chip");
+                    var all = panel.querySelectorAll(".ff-chip[data-chip]");
                     for (var x = 0; x < all.length; x++) all[x].classList.toggle("on", all[x] === b);
                     ffApplyView(kind);
                 });
@@ -22185,9 +22457,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             anchorFloat(bubble, btn);
             setGlow(type);
         }
-        cluster.addEventListener("click", function (e) {
-            var g = e.target.closest ? e.target.closest(".glyph-btn") : null;
-            if (g) openBubbleA(g.getAttribute("data-glyph"), g);
+        [cluster, document.getElementById("srcPanel")].forEach(function (cl) {
+            if (cl) cl.addEventListener("click", function (e) {
+                var g = e.target.closest ? e.target.closest(".glyph-btn") : null;
+                if (g) openBubbleA(g.getAttribute("data-glyph"), g);
+            });
         });
         document.addEventListener("pointerdown", function (e) {
             if (!openGlyph) return;
@@ -29452,9 +29726,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     </div>
 </section>
 <script>
-    /* Per-stock About sheet (2026-12-01): the chart section's
-       stock header (name + › door, About pill, qualify line) and
-       the glass sheet both doors open. Sheet content follows the
+    /* Per-stock About sheet (2026-12-01; the door moved to the
+       stock face's About chip 2026-12-04, the band retired):
+       the glass sheet the chip opens. Sheet content follows the
        honesty bar: a fact appears only when it is filing-sourced
        or already carried by this page's own data. MU and ASST
        carry the approved mock's verified content verbatim; MSTR's
@@ -29466,19 +29740,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
        sheet with the honest What's Ahead empty state. */
     (function () {
         "use strict";
-        var bar = document.getElementById("stockAboutBar");
         var scrim = document.getElementById("saScrim");
         var sheet = document.getElementById("saSheet");
-        if (!bar || !scrim || !sheet) return;
+        if (!scrim || !sheet) return;
         // The sheet and scrim live inside the chart section, so
         // they still render when the section is fullscreen (a
         // body-level fixed layer would not).
         var chartSec = document.getElementById("chart");
         if (chartSec) { chartSec.appendChild(scrim); chartSec.appendChild(sheet); }
-        var nameDoor = document.getElementById("saNameDoor");
-        var pill = document.getElementById("saAboutPill");
-        var nameEl = document.getElementById("saName");
-        var qualEl = document.getElementById("saQual");
+        // The door is the stock face's About chip (2026-12-04):
+        // the About band that carried the name door, the pill,
+        // and the qualify line is gone — the chip at the far
+        // right of the stock bar opens this sheet, and the
+        // qualify line lives on inside it as its lead.
+        var chip = document.getElementById("saInfoChip");
         var titleEl = document.getElementById("saTitle");
         var qualLeadEl = document.getElementById("saQualLead");
         var factsEl = document.getElementById("saFacts");
@@ -29719,8 +29994,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         var openKey = null;
         function setDoors(expanded) {
-            nameDoor.setAttribute("aria-expanded", expanded ? "true" : "false");
-            pill.setAttribute("aria-expanded", expanded ? "true" : "false");
+            if (chip) chip.setAttribute("aria-expanded", expanded ? "true" : "false");
         }
         function openSheet() {
             var key = currentKey();
@@ -29753,8 +30027,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (openKey && openKey === currentKey()) closeSheet();
             else openSheet();
         }
-        nameDoor.addEventListener("click", toggleSheet);
-        pill.addEventListener("click", toggleSheet);
+        if (chip) chip.addEventListener("click", function (e) {
+            // The chip rides inside the stock face button: its
+            // press belongs to this sheet, never to the
+            // dropdown the face opens.
+            e.stopPropagation();
+            e.preventDefault();
+            toggleSheet();
+        });
         scrim.addEventListener("click", function () { closeSheet(); });
         document.addEventListener("keydown", function (e) { if (e.key === "Escape" && openKey) closeSheet(); });
         // Swipe-down on the grabber dismisses (phone layout).
@@ -29773,15 +30053,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function refresh() {
             var key = currentKey();
             if (!isCompany(key)) {
-                bar.hidden = true;
+                // Instruments are not companies: no chip, no
+                // sheet (the picker's Markets & futures rule).
+                if (chip) chip.hidden = true;
                 if (openKey) closeSheet(true);
                 return;
             }
-            nameEl.textContent = nameFor(key);
-            var a = ABOUT[key] || null;
-            if (a && a.qual) { qualEl.textContent = a.qual; qualEl.hidden = false; }
-            else { qualEl.hidden = true; }
-            bar.hidden = false;
+            if (chip) chip.hidden = false;
             if (openKey && openKey !== key) fill(key);
             if (openKey) openKey = key;
         }
@@ -29820,5 +30098,228 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
   });
 });
 </script>
+
+<script>
+/* ===== Consolidated sources bar + pinned strip (2026-12-04,
+   Johnny's build GO 21:07; the mock at finance-consolidated-bar/
+   is the contract). The three real source rows are MOVED into
+   the consolidated panel (same nodes, same wiring); the pinned
+   strip MOVES the real controls (stock bar + slider, sources
+   bar, readout) into itself while the chart section is scrolled
+   through — nothing is duplicated, so state can never
+   disagree. */
+(function () {
+    function $(id) { return document.getElementById(id); }
+    var bar, panel, strip, inner, cc, readout, frameHead;
+    var pinned = false, spacers = [], navH = 55;
+    var homes = {};
+
+    function rememberHome(el, key) {
+        homes[key] = { parent: el.parentNode, next: el.nextSibling };
+    }
+    function sendHome(el, key) {
+        var h = homes[key];
+        if (h && h.parent) h.parent.insertBefore(el, h.next);
+    }
+    function makeSpacer(el) {
+        var s = document.createElement('div');
+        s.className = 'pin-spacer';
+        s.style.height = el.offsetHeight + 'px';
+        s.style.width = '100%';
+        el.parentNode.insertBefore(s, el);
+        spacers.push(s);
+        return s;
+    }
+    function clearSpacers() {
+        spacers.forEach(function (s) { if (s.parentNode) s.parentNode.removeChild(s); });
+        spacers = [];
+    }
+
+    /* ---- the sources bar face: state at a glance ---- */
+    function stateFor(btn) {
+        if (!btn) return 'Off';
+        if (btn.getAttribute('aria-checked') !== 'true') return 'Off';
+        var txtEl = btn.querySelector('.pol-dd-text, .ins-dd-text');
+        var t = txtEl ? txtEl.textContent.replace(/\s+/g, ' ').trim() : '';
+        var suffix = t.indexOf('·') >= 0 ? t.split('·').pop().trim() : '';
+        return suffix || 'On';
+    }
+    function syncFace() {
+        var a = $('sbStateInd'), b = $('sbStatePol'), c = $('sbStateIns');
+        if (a) a.textContent = stateFor($('finIndBtn'));
+        if (b) b.textContent = stateFor($('polFilterBtn'));
+        if (c) c.textContent = stateFor($('insIndBtn'));
+    }
+    var syncQueued = false;
+    function queueSync() {
+        if (syncQueued) return;
+        syncQueued = true;
+        requestAnimationFrame(function () { syncQueued = false; syncFace(); });
+    }
+
+    function setPanel(open) {
+        panel.hidden = !open;
+        bar.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    function togglePanel() { setPanel(panel.hidden); }
+
+    /* ---- the stock face: ticker only, plus the About chip ---- */
+    function tickerize() {
+        var ft = $('chartStockFaceText');
+        if (!ft) return;
+        var t = ft.textContent.replace(/\s+/g, ' ').trim();
+        var m = t.match(/\(([^()]+)\)\s*$/);
+        if (m) {
+            ft.setAttribute('data-full-name', t);
+            ft.title = t;
+            ft.textContent = m[1];
+        }
+    }
+
+    /* ---- the pinned strip ---- */
+    function stripRect() {
+        var body = $('chart-body');
+        if (!body) return;
+        var r = body.getBoundingClientRect();
+        strip.style.left = r.left + 'px';
+        strip.style.width = r.width + 'px';
+        var cs = window.getComputedStyle(body);
+        inner.style.paddingLeft = cs.paddingLeft;
+        inner.style.paddingRight = cs.paddingRight;
+    }
+    function fsActive() {
+        var sec = document.getElementById('chart');
+        return !!(document.fullscreenElement || (sec && sec.classList.contains('chart-fs')));
+    }
+    function pin() {
+        if (pinned || fsActive()) return;
+        pinned = true;
+        makeSpacer(cc);
+        makeSpacer(bar);
+        /* No spacer for the readout: its home is the chart frame's
+           absolutely-positioned head, whose height is fixed — the
+           page cannot jump when it leaves or returns. */
+        inner.appendChild(cc);
+        inner.appendChild(bar);
+        inner.appendChild(readout);
+        strip.classList.add('on');
+        stripRect();
+        window.dispatchEvent(new Event('resize'));
+    }
+    function unpin() {
+        if (!pinned) return;
+        pinned = false;
+        sendHome(cc, 'cc');
+        sendHome(bar, 'bar');
+        sendHome(readout, 'readout');
+        clearSpacers();
+        strip.classList.remove('on');
+        window.dispatchEvent(new Event('resize'));
+    }
+    var ticking = false;
+    function onScroll() {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(function () {
+            ticking = false;
+            var anchor = $('ccAnchor');
+            var frame = $('jboChartFrame');
+            if (!anchor || !frame) return;
+            if (fsActive()) { if (pinned) unpin(); return; }
+            var stripH = (strip.classList.contains('on') ? strip.offsetHeight : (window.innerWidth <= 860 ? 208 : 210)) + navH;
+            var frameRect = frame.getBoundingClientRect();
+            if (!pinned) {
+                if (anchor.getBoundingClientRect().top < -4 && frameRect.bottom > stripH + 60) pin();
+            } else {
+                var home = spacers[0] ? spacers[0].getBoundingClientRect().top : 0;
+                if (home >= -4 || frameRect.bottom <= stripH + 60) unpin();
+            }
+            if (pinned) stripRect();
+        });
+    }
+
+    function init() {
+        bar = $('srcBar'); panel = $('srcPanel'); strip = $('pinStrip'); inner = $('pinInner');
+        cc = document.querySelector('.chart-controls');
+        readout = $('finReadout');
+        frameHead = readout ? readout.parentNode : null;
+        if (!bar || !panel || !strip || !cc || !readout) return;
+        var nav = document.querySelector('.site-nav');
+        navH = nav ? nav.offsetHeight : 0;
+        strip.style.top = navH + 'px';
+
+        /* Move the three real rows into the panel's sections. */
+        var marks = document.querySelector('.fin-marks-row');
+        ['ind', 'pol', 'ins'].forEach(function (k) {
+            var crow = document.querySelector('.fin-crow[data-crow="' + k + '"]');
+            var sec = panel.querySelector('.sp-sec[data-sec="' + k + '"]');
+            if (crow && sec) sec.appendChild(crow);
+        });
+        if (marks) marks.style.display = 'none';
+
+        /* Anchors + homes for the pin hand-off. */
+        var anchor = document.createElement('div');
+        anchor.id = 'ccAnchor';
+        anchor.style.height = '0';
+        cc.parentNode.insertBefore(anchor, cc);
+        rememberHome(cc, 'cc');
+        rememberHome(bar, 'bar');
+        rememberHome(readout, 'readout');
+
+        /* Face state sync. */
+        syncFace();
+        ['finIndBtn', 'polFilterBtn', 'insIndBtn'].forEach(function (id) {
+            var b = $(id);
+            if (b && window.MutationObserver) {
+                new MutationObserver(queueSync).observe(b, { attributes: true, childList: true, subtree: true, characterData: true });
+            }
+        });
+
+        /* Bar open/close — the opener stays visible; the panel also
+           carries its own labelled close. */
+        bar.addEventListener('click', function (e) {
+            if (e.target.closest && e.target.closest('.sb-alerts')) return;
+            togglePanel();
+        });
+        bar.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePanel(); }
+        });
+        $('srcPanelClose').addEventListener('click', function () { setPanel(false); bar.focus(); });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && !panel.hidden) { setPanel(false); }
+        });
+        document.querySelectorAll('#srcBar .sb-alerts').forEach(function (link) {
+            link.addEventListener('click', function (e) {
+                e.stopPropagation();
+                var src = link.getAttribute('data-alerts');
+                var btn = src === 'ind' ? $('finDotsBtn') : (src === 'pol' ? $('polLatestBtn') : $('insLatestBtn'));
+                setPanel(true);
+                if (btn) setTimeout(function () { btn.click(); }, 80);
+            });
+        });
+
+        /* Stock face: ticker-only. (The About chip's press is
+           wired by the About sheet's own script, which owns the
+           sheet; it is not duplicated here.) */
+        tickerize();
+        var ft = $('chartStockFaceText');
+        if (ft && window.MutationObserver) {
+            new MutationObserver(tickerize).observe(ft, { childList: true, characterData: true, subtree: true });
+        }
+
+        document.addEventListener('fullscreenchange', function () { if (fsActive()) unpin(); });
+        if (window.MutationObserver) {
+            var secEl = document.getElementById('chart');
+            if (secEl) new MutationObserver(function () { if (fsActive()) unpin(); }).observe(secEl, { attributes: true, attributeFilter: ['class'] });
+        }
+        window.addEventListener('scroll', onScroll, { passive: true });
+        window.addEventListener('resize', function () { if (pinned) stripRect(); });
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+})();
+</script>
+
 </body>
 </html>
