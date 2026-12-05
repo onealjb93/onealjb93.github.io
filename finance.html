@@ -19653,23 +19653,62 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             b.appendChild(main);
             b.style.visibility = "hidden"; b.hidden = false;
             var pr = panel.getBoundingClientRect(), cr = cnt.getBoundingClientRect();
-            var bw = b.offsetWidth, bh = b.offsetHeight;
             // Seated in the panel's own coordinates (2026-12-05
             // fix): the panel scrolls, and getBoundingClientRect
             // reads the visible box — the scroll offsets belong
             // in the math, or a press made after scrolling seats
             // the pop-up a full scroll away from its count, cut
             // off where the bubble's scroll cannot reveal it.
-            // The seat is then clamped inside the panel's
-            // visible window, so every line shows at once.
+            // The seat is then clamped inside the VISIBLE window
+            // (REPAIR-B, 2026-12-05): the panel's own box is not
+            // the window. Hosted in the chip bubble, the panel is
+            // a guest inside the bubble body's scroller and the
+            // bubble's overflow:hidden shell, and its own height
+            // cap (min(76vh, 42rem)) is set without regard to the
+            // room the bubble leaves it — the legend, divider and
+            // Latest-alerts block stand above it — so at shorter
+            // viewport heights the panel's box runs past the
+            // bubble's bottom edge, and a seat clamped only to
+            // the panel landed outside the bubble, clipped where
+            // no scroll could reveal it. The window is therefore
+            // the panel's box intersected with every clipping
+            // ancestor's box and with the viewport itself.
             var sx = panel.scrollLeft, sy = panel.scrollTop;
+            var vwT = pr.top, vwB = pr.top + panel.clientHeight,
+                vwL = pr.left, vwR = pr.left + panel.clientWidth;
+            for (var anc = panel.parentElement; anc && anc !== document.documentElement; anc = anc.parentElement) {
+                var acs = window.getComputedStyle(anc);
+                if (acs.overflowY !== "visible" || acs.overflowX !== "visible") {
+                    var ar = anc.getBoundingClientRect();
+                    vwT = Math.max(vwT, ar.top + (parseFloat(acs.borderTopWidth) || 0));
+                    vwB = Math.min(vwB, ar.bottom - (parseFloat(acs.borderBottomWidth) || 0));
+                    vwL = Math.max(vwL, ar.left + (parseFloat(acs.borderLeftWidth) || 0));
+                    vwR = Math.min(vwR, ar.right - (parseFloat(acs.borderRightWidth) || 0));
+                }
+            }
+            vwT = Math.max(vwT, 0); vwB = Math.min(vwB, window.innerHeight);
+            vwL = Math.max(vwL, 0); vwR = Math.min(vwR, window.innerWidth);
+            var winTop = vwT - pr.top + sy, winBot = vwB - pr.top + sy;
+            var winLeft = vwL - pr.left + sx, winRight = vwR - pr.left + sx;
+            // The pop-up must also FIT the window across: its
+            // CSS width (320px) is wider than the whole panel at
+            // phone insets (a 356px viewport leaves the panel
+            // 298px), so an uncapped box overhangs the panel's
+            // right clip no matter where it seats. Cap the width
+            // to the window; the lines wrap inside it.
+            b.style.width = "";
+            var bw = b.offsetWidth;
+            if (bw > winRight - winLeft - 16) {
+                b.style.width = Math.max(120, winRight - winLeft - 16) + "px";
+                bw = b.offsetWidth;
+            }
+            var bh = b.offsetHeight;
             var left = cr.left - pr.left + sx + cr.width / 2 - bw / 2;
-            left = Math.min(Math.max(left, sx + 8), Math.max(sx + 8, sx + panel.clientWidth - bw - 8));
+            left = Math.min(Math.max(left, winLeft + 8), Math.max(winLeft + 8, winRight - bw - 8));
             var top = cr.bottom - pr.top + sy + 8;
-            var viewBot = sy + panel.clientHeight - 8;
-            if (top + bh > viewBot) top = cr.top - pr.top + sy - bh - 8;
-            if (top + bh > viewBot) top = viewBot - bh;
-            if (top < sy + 8) top = sy + 8;
+            if (top + bh > winBot - 8) top = cr.top - pr.top + sy - bh - 8;
+            if (top + bh > winBot - 8) top = winBot - 8 - bh;
+            if (top < winTop + 8) top = winTop + 8;
             b.style.left = left + "px"; b.style.top = top + "px";
             b.style.visibility = "";
             ffBubble = { panel: panel, cnt: cnt };
