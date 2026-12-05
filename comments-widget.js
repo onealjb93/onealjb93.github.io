@@ -73,10 +73,27 @@
 // composer's tag choice and the reader's filters are ONE tag set
 // — the same six page tags, in the same order, in the same chips
 // (an earlier cut offered only four posting contexts beside six
-// filters: two taxonomies, and the redundancy Johnny named). The
-// stream carries a presence line computed from the real /stream
-// payload — the recent voices, the post count in the record
-// served, the latest poster and when — never a faked crowd; and
+// filters: two taxonomies, and the redundancy Johnny named).
+//
+// The front door, redesigned (2026-12-04, Johnny's verdict on the
+// town square: the tag set still RENDERED twice — the composer's
+// row and the filter row stacked above the stream, two cards of
+// furniture before the first post; his benchmark is X: the
+// stream is the front door). Now: the tag set is rendered ONCE,
+// as the filter lens at the head of the stream, and the composer
+// carries no tag row at all — a post takes the lens's selected
+// tag, or the board itself (General) when the lens is on All.
+// The composer is one line — avatar, field, Post — and the
+// stream is the page's body from the first screen. The same
+// verdict brought post deletion: a Delete control on the
+// reader's own posts (and on every post for the owner, user 1),
+// rendered only when the Worker's read flags say canDelete; one
+// press raises a glass-bubble confirm naming the post, and the
+// Worker enforces authorship server-side on /comments/delete.
+// The stream carries a presence line computed from the real
+// /stream payload — the recent voices, the post count in the
+// record served, the latest poster and when — never a faked
+// crowd; and
 // the square stays in motion: posts settle in on arrival, and a
 // visible tab re-reads the stream on a slow poll, merging new
 // posts live when the reader is at the square and offering them
@@ -132,14 +149,33 @@
       '.jbo-comments .jc-note{color:var(--subtext-color,#9a958a);' +
       'font-size:.85rem;margin:.5rem 0}' +
       '.jbo-comments .jc-compose{margin-top:.8rem}' +
-      '.jbo-comments textarea{width:100%;box-sizing:border-box;min-height:64px;' +
+      '.jbo-comments textarea{width:100%;box-sizing:border-box;min-height:40px;' +
       'font:inherit;padding:.55rem .7rem;border-radius:12px;' +
       'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
       'background:var(--glass-bg,rgba(60,58,50,.35));' +
       'color:var(--text-color,#e8e4da)}' +
-      '.jbo-comments .jc-postrow{display:flex;justify-content:flex-end;' +
-      'margin-top:.5rem}' +
-      // === ONE STREAM: filters, tag chips, composer tag choice ==
+      // === THE COMPOSER IS ONE LINE (2026-12-04, front-door
+      // redesign): avatar, field, Post in a single quiet row —
+      // the X shape. The field grows as the words do, to a cap;
+      // nothing else stands in the row, and no tag row hangs
+      // under it: the one tag set lives at the head of the
+      // stream, and a post takes the lens's tag.
+      '.jbo-comments .jc-composerow{display:flex;gap:.55rem;' +
+      'align-items:flex-end}' +
+      '.jbo-comments .jc-composerow textarea{flex:1;min-width:0;' +
+      'resize:none;overflow:hidden;line-height:1.35}' +
+      '.jbo-comments .jc-cavatar{width:34px;height:34px;' +
+      'border-radius:50%;flex:none;object-fit:cover;' +
+      'margin-bottom:3px}' +
+      '.jbo-comments .jc-cavatar-fallback{display:flex;' +
+      'align-items:center;justify-content:center;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:var(--glass-bg,rgba(60,58,50,.35));' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jbo-comments .jc-cavatar-fallback svg{width:20px;height:20px}' +
+      '.jbo-comments .jc-postbtn{flex:none;margin-bottom:2px;' +
+      'font-weight:600}' +
+      // === ONE STREAM: the one tag set, at the head ==============
       '.jbo-comments .jc-filters{display:flex;flex-wrap:wrap;gap:.4rem;' +
       'margin:.9rem 0 .2rem}' +
       '.jbo-comments .jc-fchip{padding:.3rem .8rem;font-size:.85rem;' +
@@ -151,15 +187,25 @@
       'border-radius:999px;margin-left:.5rem;vertical-align:1px;' +
       'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
       'color:var(--subtext-color,#9a958a)}' +
-      '.jbo-comments .jc-tagrow{display:flex;flex-wrap:wrap;' +
-      'align-items:center;gap:.4rem;margin-top:.55rem}' +
-      '.jbo-comments .jc-tagrow .jc-taglead{font-size:.82rem;' +
-      'color:var(--subtext-color,#9a958a);margin-right:.1rem}' +
-      '.jbo-comments .jc-tchip{padding:.24rem .7rem;font-size:.82rem;' +
-      'border-radius:999px}' +
-      '.jbo-comments .jc-tchip.on{border-color:var(--link-color,#7db4e8);' +
-      'color:var(--link-color,#7db4e8);font-weight:600}' +
       '.jbo-comments.jc-stream .jc-compose{margin-top:0}' +
+      '.jbo-comments.jc-stream .jc-filters{margin-top:.65rem}' +
+      // === DELETING A POST (2026-12-04) ==========================
+      // A quiet Delete at the head of the reader's own posts (and
+      // of every post for the owner); the confirm is the glass
+      // bubble, the site's one language for a question.
+      '.jbo-comments .jc-head{display:flex;align-items:center}' +
+      '.jbo-comments .jc-del{margin-left:auto;flex:none;' +
+      'padding:.14rem .6rem;font-size:.78rem;' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jbo-comments .jc-del:hover{color:#e0685a;' +
+      'border-color:#e0685a}' +
+      '.jc-bubble .jc-excerpt{color:var(--subtext-color,#9a958a);' +
+      'font-size:.9rem;white-space:pre-wrap;word-break:break-word}' +
+      '.jc-bubble .jc-btnrow{display:flex;gap:.5rem;' +
+      'justify-content:center}' +
+      '.jc-bubble .jc-delbtn{background:#9c3226;border-color:#9c3226;' +
+      'color:#fff;font-weight:600}' +
+      '.jc-bubble .jc-delbtn:hover{border-color:#c0452f}' +
       // === THE SQUARE: presence, the new-posts pill, motion ====
       // Presence is a quiet line, not a banner: the recent
       // voices' faces and one true sentence about the record.
@@ -780,13 +826,87 @@
     if (u) closeSignInBubble(true);
   });
 
-  // ONE tag set for the whole square (2026-12-04, completion
-  // pass): the stream's tags — the Worker's TAGS, in its order —
-  // are the reader's filter lenses AND the board composer's tag
-  // choices, the same six chips in both rows. Choosing one in
-  // the composer files the post under that page's tag, through
-  // the thread the Worker derives that tag from; the default is
-  // the board itself, and no choice is ever required.
+  // --- the delete confirm ---------------------------------------
+  // One press on a post's Delete raises the glass bubble naming
+  // the post — its author's name and its own opening words — and
+  // only the bubble's Delete button sends the call. Esc, the
+  // scrim, or Keep it put the bubble away and nothing is sent.
+  // The Worker enforces authorship server-side; a refusal (the
+  // session changed under the reader, say) surfaces as the
+  // surface's note, and the post stays.
+  var deleteScrim = null;
+
+  function closeDeleteConfirm() {
+    if (!deleteScrim) return;
+    deleteScrim.remove();
+    deleteScrim = null;
+  }
+
+  function raiseDeleteConfirm(owner, c, li) {
+    if (deleteScrim) return;
+    injectStyle();
+    var scrim = el('div', 'jc-bubble-scrim');
+    var bubble = el('div', 'jc-bubble');
+    bubble.setAttribute('role', 'dialog');
+    bubble.setAttribute('aria-modal', 'true');
+    bubble.setAttribute('aria-label', 'Delete this post?');
+    bubble.appendChild(el('p', null,
+      'Delete this post by ' + c.name +
+      '? It comes down for everyone.'));
+    var words = String(c.body || '');
+    if (words.length > 140) words = words.slice(0, 140) + '…';
+    if (words) bubble.appendChild(el('p', 'jc-excerpt', words));
+    var btnrow = el('div', 'jc-btnrow');
+    var del = el('button', 'jc-gbtn jc-delbtn', 'Delete');
+    del.type = 'button';
+    del.addEventListener('click', function () {
+      closeDeleteConfirm();
+      owner.call('/comments/delete', {
+        method: 'POST',
+        body: JSON.stringify({ id: c.id }),
+      }).then(function (res) {
+        if (res.status === 200) {
+          if (li && li.parentNode) li.parentNode.removeChild(li);
+          owner.loadComments();
+        } else {
+          owner.note.textContent = (res.body && res.body.error) ||
+            'That post could not be deleted — try again in a moment.';
+          owner.note.hidden = false;
+        }
+      }).catch(function () {
+        owner.note.textContent =
+          'The comments store could not be reached — try again in a moment.';
+        owner.note.hidden = false;
+      });
+    });
+    btnrow.appendChild(del);
+    var keep = el('button', 'jc-gbtn', 'Keep it');
+    keep.type = 'button';
+    keep.addEventListener('click', closeDeleteConfirm);
+    btnrow.appendChild(keep);
+    bubble.appendChild(btnrow);
+    scrim.appendChild(bubble);
+    scrim.addEventListener('pointerdown', function (ev) {
+      if (ev.target === scrim) closeDeleteConfirm();
+    });
+    document.body.appendChild(scrim);
+    deleteScrim = scrim;
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' || ev.keyCode === 27) {
+      closeDeleteConfirm();
+    }
+  });
+
+  // ONE tag set for the whole square, rendered ONCE (2026-12-04,
+  // front-door redesign): the stream's tags — the Worker's TAGS,
+  // in its order — are the reader's filter lenses at the head of
+  // the stream, and that row is the only place they appear. The
+  // composer carries no tag row: a post takes the lens's
+  // currently selected tag, through the thread the Worker
+  // derives that tag from, or the board itself (General) when
+  // the lens is on All. No choice is ever required.
   var STREAM_TAGS = ['Finance', 'Health', 'Sustainability',
     'Cooking', "Johnny's View", 'Message Board'];
   var TAG_THREADS = {
@@ -833,6 +953,12 @@
         q = alias[cat] || '';
       }
       if (STREAM_TAGS.indexOf(q) !== -1) this.tag = q;
+      // A post takes the lens the reader landed under: the
+      // composer's standing tag starts as the lens's tag.
+      if (this.tag) {
+        this.postTag = this.tag;
+        this.postThread = TAG_THREADS[this.tag] || 'board/general';
+      }
     }
     // A pending post survives the redirect sign-in round trip, on
     // every surface: the intent was stashed with the draft when
@@ -1132,10 +1258,10 @@
         if (self.tag === f.tag) return;
         self.tag = f.tag;
         self.renderFilters();
-        // One instrument, not two: reading under a lens files
-        // the composer's next post under that lens's tag (the
-        // picker still lets the poster choose otherwise). The
-        // All lens returns the composer to the board itself.
+        // One instrument: the lens IS the composer's tag —
+        // reading under a lens files the next post under that
+        // lens's tag. The All lens returns the composer to the
+        // board itself. There is no second picker anywhere.
         self.setPostTag(f.tag || 'Message Board');
         self.loadComments();
       });
@@ -1217,14 +1343,39 @@
   // pending post and raises it again: the words stay in the box
   // (the draft above carries them through the round trip) and the
   // post completes when the sign-in settles.
+  // ONE LINE (2026-12-04, front-door redesign): avatar, field,
+  // Post in a single row — the X shape. The field starts at one
+  // line and grows with the words, to a cap. The avatar is the
+  // signed-in visitor's own photo, or the empty portrait signed
+  // out — a face, never a sign-in line. No tag row: the post
+  // takes the lens's tag (setPostTag, driven by the filters).
   Widget.prototype.composeBox = function () {
     var self = this;
     var box = el('div');
+    var row = el('div', 'jc-composerow');
+    var av;
+    if (Auth.user && Auth.user.avatar) {
+      av = document.createElement('img');
+      av.className = 'jc-cavatar';
+      av.src = Auth.user.avatar;
+      av.alt = '';
+    } else {
+      av = el('span', 'jc-cavatar jc-cavatar-fallback');
+      av.innerHTML = PORTRAIT_SVG; // a fixed asset string
+      av.setAttribute('aria-hidden', 'true');
+    }
+    row.appendChild(av);
     var ta = document.createElement('textarea');
+    ta.rows = 1;
     ta.maxLength = 2000;
     ta.placeholder = 'Join the conversation…';
     ta.setAttribute('aria-label', 'Write a comment');
+    var grow = function () {
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
+    };
     ta.addEventListener('input', function () {
+      grow();
       self.saveDraft(ta);
       if (!Auth.user && !self._bubbleArmed) {
         self._bubbleArmed = true;
@@ -1240,10 +1391,8 @@
       }
     });
     this.restoreDraft(ta);
-    box.appendChild(ta);
-    if (this.stream) box.appendChild(this.tagRow());
-    var row = el('div', 'jc-postrow');
-    var post = el('button', null, 'Post');
+    row.appendChild(ta);
+    var post = el('button', 'jc-postbtn', 'Post');
     post.type = 'button';
     post.addEventListener('click', function () {
       if (Auth.user) { self.post(ta); return; }
@@ -1261,37 +1410,13 @@
     return box;
   };
 
-  // The board composer's tag — a choice, never a requirement,
-  // from the square's ONE tag set: the same six chips, in the
-  // same order, as the reader's filters below. The board itself
-  // is the standing default; choosing another page's tag files
-  // the post under that page's name, through its thread.
-  Widget.prototype.tagRow = function () {
-    var self = this;
-    var row = el('div', 'jc-tagrow');
-    row.appendChild(el('span', 'jc-taglead', 'Tag — optional'));
-    STREAM_TAGS.forEach(function (tag) {
-      var b = el('button',
-        'jc-tchip' + (self.postTag === tag ? ' on' : ''), tag);
-      b.type = 'button';
-      b.setAttribute('data-tag', tag);
-      b.setAttribute('aria-pressed',
-        self.postTag === tag ? 'true' : 'false');
-      b.addEventListener('click', function () { self.setPostTag(tag); });
-      row.appendChild(b);
-    });
-    return row;
-  };
-
+  // The composer's standing tag: the lens's tag, nothing else.
+  // The filters drive it (renderFilters); the constructor seeds
+  // it from the landing lens. General — the board itself — is
+  // the standing default under the All lens.
   Widget.prototype.setPostTag = function (tag) {
     this.postTag = tag;
     this.postThread = TAG_THREADS[tag] || 'board/general';
-    if (!this.compose) return;
-    this.compose.querySelectorAll('.jc-tchip').forEach(function (x) {
-      var on = x.getAttribute('data-tag') === tag;
-      x.classList.toggle('on', on);
-      x.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
   };
 
   Widget.prototype.renderCompose = function () {
@@ -1308,6 +1433,15 @@
     if (!Auth.user) this._bubbleArmed = false;
     this.compose.textContent = '';
     this.compose.appendChild(this.composeBox());
+    // A restored draft of several lines opens at its full height,
+    // not at one line with the rest hidden (the box is attached
+    // now, so the field's scrollHeight is real).
+    var built = this.compose.querySelector('textarea');
+    if (built && built.value) {
+      built.style.height = 'auto';
+      built.style.height =
+        Math.min(built.scrollHeight, 140) + 'px';
+    }
     if (hadFocus) {
       var ta = this.compose.querySelector('textarea');
       if (ta) {
@@ -1383,11 +1517,25 @@
         li.appendChild(img);
       }
       var main = el('div');
-      var head = el('div');
+      var head = el('div', 'jc-head');
       head.appendChild(el('span', 'jc-name', c.name));
       head.appendChild(el('span', 'jc-when', when(c.created_at)));
       if (withTags && c.tag) {
         head.appendChild(el('span', 'jc-tagchip', c.tag));
+      }
+      // Deleting: the control stands only where the Worker's
+      // read said this reader may delete (the author, or the
+      // owner on any post). The Worker checks again on the
+      // delete call itself — this button is a door, not the lock.
+      if (c.canDelete) {
+        var del = el('button', 'jc-del', 'Delete');
+        del.type = 'button';
+        del.setAttribute('aria-label',
+          'Delete the post by ' + c.name);
+        del.addEventListener('click', function () {
+          raiseDeleteConfirm(self, c, li);
+        });
+        head.appendChild(del);
       }
       main.appendChild(head);
       main.appendChild(el('div', 'jc-body', c.body));
