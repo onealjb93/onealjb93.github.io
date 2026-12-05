@@ -382,7 +382,7 @@ function skinVista(o) {
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   if (o.name === 'Vista') { t.repeat.set(0.544, 0.58); t.offset.set(0.022, 0.42); }
   else { t.repeat.set(0.573, 0.623); t.offset.set(0.412, 0.231); }
-  o.material = new THREE.MeshBasicMaterial({ map: t, fog: true });
+  o.material = new THREE.MeshBasicMaterial({ map: t, fog: false });
 }
 new THREE.TextureLoader().load(new URL('./valley-vista.jpg', import.meta.url).href, base => {
   base.colorSpace = THREE.SRGBColorSpace;
@@ -422,7 +422,20 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
          trees."). The meshes are collected and re-skinned with HIS
          valley (valley-vista.jpg, from his own house photograph) once
          it loads; until then the GLB map stays — never blank. */
-      o.material = new THREE.MeshBasicMaterial({ map: m.map, fog: true });
+      o.material = new THREE.MeshBasicMaterial({ map: m.map, fog: false });
+      /* REPAIR 2026-12-04 — Johnny's recording: the Disc's fly-out
+         crossed this backdrop (a flat card at x=17.5, 30 m wide) and
+         the camera ended up BEHIND it, staring at its edges in the
+         pale scene void; its top edge also cut the porch view. The
+         backdrop is grown 3x about the entry eye, so its angular
+         size from the room is unchanged, no legal camera position
+         (room, porch, or the flight corridor) can reach or edge it,
+         and its material is fog-exempt so the move costs it none of
+         its colour — a photograph carries its own haze. */
+      const VISTA_EYE = new THREE.Vector3(4.00, 1.56, -0.20);
+      const vistaOff = o.position.clone().sub(VISTA_EYE).multiplyScalar(3);
+      o.position.copy(VISTA_EYE).add(vistaOff);
+      o.scale.multiplyScalar(3);
       vistaMeshes.push(o);
       skinVista(o);   /* no-op unless the valley image beat the GLB here */
     } else if (n === 'ScrIPad') {
@@ -634,14 +647,22 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
         }
       }
     }
-    const soffit = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 9.3),
+    /* REPAIR 2026-12-04: the soffit is fitted to the deck's own
+       footprint (x 3.87..11.93, z -8.93..-0.87). As built it ran
+       7.2 x 9.3 m centred (9.0, -4.05): its north edge reached
+       z +0.6, a beige slab floating over the room's own north-east
+       corner instead of over the porch — the beige plane cutting
+       across the porch view in Johnny's recording — and the flight
+       camera climbed straight through it. The header beam is
+       centred on the same span. */
+    const soffit = new THREE.Mesh(new THREE.PlaneGeometry(8.06, 8.06),
       new THREE.MeshBasicMaterial({ color: 0xd8c9a8, side: THREE.DoubleSide }));
     soffit.rotation.x = Math.PI / 2;
-    soffit.position.set(9.0, 4.27, -4.05);
+    soffit.position.set(7.90, 4.27, -4.90);
     scene.add(soffit);
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.30, 7.8),
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.30, 8.06),
       new THREE.MeshBasicMaterial({ color: 0x6e5233, fog: true }));
-    beam.position.set(5.42, 4.12, -3.45);
+    beam.position.set(5.42, 4.12, -4.90);
     scene.add(beam);
   }
   setParked(parkedCraft);
@@ -649,6 +670,18 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
   /* signal from the load path, not from tick (see THE HOST HANDSHAKE
      above): render the first frame here so the host's veil lifts off
      the finished room, exactly as the host's boot comment promises */
+  /* REPAIR 2026-12-04 (found by this repair's own return-leg gate):
+     a return from a game seats the room at its station the moment
+     the module loads — before this model arrives — so the station's
+     focus (an anchor) is still the origin and the returned view
+     stares at the floor. Now the anchors exist: re-seat the centred
+     station before the first frame is rendered. */
+  if (centred && STATIONS[centred] && view.state === 'room' && !view.glide && !flight) {
+    view.pos.copy(stCamPos(centred));
+    view.focus.copy(stFocus(centred));
+    fovMode = 'station';
+    fitFov();
+  }
   applyLook();
   renderer.render(scene, camera);
   signalReady();
@@ -930,7 +963,7 @@ function startFlight(id) {
     setTimeout(() => { openGame(id); if (fadeEl) fadeEl.style.opacity = '0'; }, 420);
     return;
   }
-  flight = { id, craft, t: 0, dir: 1, ...P, base: P.group.position.clone(), camFrom: null };
+  flight = { id, craft, t: 0, dir: 1, ...P, base: P.group.position.clone(), camFrom: view.pos.clone() };
   view.state = 'flight';
   fovMode = 'home';   /* the flight camera is the room camera (tick eases the fov) */
   refreshChrome();
@@ -948,9 +981,37 @@ function applyFlightPose() {
   F.group.rotation.y = F.spin * outK;
   if (F.shadow) F.shadow.material.opacity = 0.42 * (1 - lift * 0.9);
   const camHome = 1 - sstep(0, 0.22, t);
-  const chasePos = pos.clone().add(F.chase);
-  view.pos.lerpVectors(chasePos, HOME.pos, camHome);
-  view.focus.lerpVectors(pos.clone().add(new THREE.Vector3(1.5, 0.2, 0)), HOME.focus, camHome);
+  /* REPAIR 2026-12-04 — the flight corridor. The old chase offset
+     (-4.6, +2.1, +3.4) put the camera over the room's north-east
+     corner and climbing from the first frame: it threaded the porch
+     posts at point-blank (the solid brown frames in Johnny's
+     recording), punched through the porch soffit at t~0.28, and
+     crossed the valley backdrop at t~0.80, ending behind it. Now:
+     the camera leaves from where it actually sits (camFrom, not a
+     snap to HOME), rides low over the deck (offset +1.15 up, +1.15
+     south of the craft) until the craft is past the deck's east
+     edge, then eases to the full chase offset for the climb; and a
+     hard ceiling keeps it under the soffit (y 4.27) while it is
+     over the deck. The return flight runs the same pose backwards,
+     so the corridor holds in both directions. */
+  let chaseOff = F.chase;
+  if (F.id === 'universe') {
+    const climb = sstep(0.35, 0.80, t);
+    chaseOff = F.chase.clone();
+    chaseOff.y = 1.15 + (F.chase.y - 1.15) * climb;
+    chaseOff.z = 1.15 + (F.chase.z - 1.15) * climb;
+    /* the camera also closes up mid-flight (a 1.9 m bump, in and
+       back out) so it slips past the porch roof's east edge while
+       the craft climbs, instead of trailing underneath it staring
+       at its underside; both ends of the flight keep the settled
+       chase framing exactly. */
+    const bump = sstep(0.30, 0.50, t) * (1 - sstep(0.70, 0.90, t));
+    chaseOff.x = F.chase.x + 1.9 * bump;
+  }
+  const chasePos = pos.clone().add(chaseOff);
+  view.pos.lerpVectors(chasePos, F.id === 'universe' && F.camFrom ? F.camFrom : HOME.pos, camHome);
+  if (F.id === 'universe' && view.pos.x < 12.2 && view.pos.y > 3.0) view.pos.y = 3.0;
+  view.focus.lerpVectors(pos.clone().add(new THREE.Vector3(1.5, 0.2, 0)), F.id === 'universe' && F.camFrom ? stFocus(F.id) : HOME.focus, camHome);
   if (fadeEl) fadeEl.style.opacity = String(F.id === 'universe' ? sstep(0.74, 0.97, t) : sstep(0.55, 0.85, t));
 }
 function stepFlight(dt) {
@@ -985,7 +1046,7 @@ function startFlightBack() {
   const P = flightPath(id, craft);
   atStation = null;
   if (REDUCED) { view.state = 'room'; centred = id; fovMode = 'station'; fitFov(); refreshChrome(); return; }
-  flight = { id, craft, t: 0, dir: -1, ...P, base: (id === 'universe' ? A.AnchorDisc : A.AnchorKart).clone() };
+  flight = { id, craft, t: 0, dir: -1, ...P, base: (id === 'universe' ? A.AnchorDisc : A.AnchorKart).clone(), camFrom: view.pos.clone() };
   applyFlightPose();   /* dir -1 at t 0 poses the craft at the far end */
   view.state = 'flightback';
   refreshChrome();

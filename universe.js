@@ -974,7 +974,15 @@ export function initUniverse(stage) {
     var SPIN_TAU = 0.28;       /* momentum decay time constant, seconds */
     var SPIN_MAX = 7;          /* rad/s — a hard flick's ceiling */
     var SPIN_MIN = 0.15;       /* rad/s — a slower release is just a stop */
-    var dprCap = Math.min(window.devicePixelRatio || 1, 4);
+    /* MEMORY (2026-12-04): the render density is capped at 2, the
+       Games Room's own cap. At a phone's native 3 the HDR bloom
+       chain and the default framebuffer together held ~60 MB of
+       render targets alone, inside a scene whose texture residency
+       is budgeted below — memory the phone's renderer does not
+       have to spare (its death mid-flight is the defect this
+       repair answers). The adaptive ladder below still sheds
+       density under load exactly as before. */
+    var dprCap = Math.min(window.devicePixelRatio || 1, 2);
     var dprLevel = 0;          /* index into DPR_STEPS */
     var frameAcc = 0, frameN = 0;
     var DPR_STEPS = [1, 0.92, 0.84, 0.76, 0.7];   /* fidelity pass, 2026-11-25: floor raised from 0.4 — see the ladder comment in frame() */
@@ -1006,6 +1014,32 @@ export function initUniverse(stage) {
        (prefetch applications, beauty layers), which spends only
        when the previous frame cost < 50 ms, so refinement can
        never hitch the flight it refines. */
+    /* TEXTURE SIZE CAP (2026-12-04): no image larger than
+       UV_TEX_MAX on a side is ever handed to the GPU. A single
+       8192x4096 map is 134 MB decoded and ~179 MB on the GPU with
+       its mip chain; this scene once carried six of them plus a
+       6000px panorama (~1.5 GB of texture residency in all), which
+       is what killed the phone's renderer — once as the Universe
+       loaded, once near the Sun. The served planet maps are now
+       baked at or under this cap, so today this is a no-op safety
+       net: it redraws any oversize image (a future re-bake, a
+       full-resolution galaxy photograph) through a canvas at the
+       cap before upload, so residency can never regrow past it. */
+    var UV_TEX_MAX = 4096;
+    function capTexImage(tex) {
+        var img = tex && tex.image;
+        if (!img || !img.width || !img.height) return tex;
+        var w = img.width, h = img.height, m = Math.max(w, h);
+        if (m <= UV_TEX_MAX) return tex;
+        var k = UV_TEX_MAX / m;
+        var cv = document.createElement('canvas');
+        cv.width = Math.max(2, Math.round(w * k));
+        cv.height = Math.max(2, Math.round(h * k));
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        tex.image = cv;
+        tex.needsUpdate = true;
+        return tex;
+    }
     var upLanes = [[], [], []], upKeys = {}, upApplied = 0;
     var readyAt = 0;         /* when ctrl.ready flipped — paces the background planet prefetch */
     var lastFrameMs = 16;    /* previous frame's real cost — background uploads yield to it */
@@ -1690,6 +1724,7 @@ export function initUniverse(stage) {
         panoTex = new THREE.TextureLoader().load(
             new URL('./milkyway-pano.jpg', import.meta.url).href,
             function () {
+                capTexImage(panoTex);
                 enqueueUpload('pano', 2, 2, function () {
                     if (panoMat) { panoMat.map = panoTex; panoMat.needsUpdate = true; }
                 });
@@ -2520,6 +2555,7 @@ export function initUniverse(stage) {
         function grab(file, srgb, isDay, flag, cost, uniforms, uniform) {
             var t = loader.load(new URL('./planets/' + file, import.meta.url).href,
                 function () {
+                    capTexImage(t);
                     enqueueUpload('es:' + file, cost, 1, function () {
                         uniforms[uniform].value = t;
                         if (flag) earthSys.uniforms[flag].value = 1;
@@ -2684,6 +2720,7 @@ export function initUniverse(stage) {
         var maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
         bodyTexLoader.load(new URL('./planets/' + sb.texFile, import.meta.url).href,
             function (tex) {
+                capTexImage(tex);
                 tex.colorSpace = THREE.SRGBColorSpace;
                 tex.anisotropy = maxAniso;
                 enqueueUpload('body:' + sb.n, 2, urgent ? 1 : 2, function () {
@@ -6460,6 +6497,7 @@ export function initUniverse(stage) {
                 var tStart = performance.now();
                 new THREE.TextureLoader().load(new URL('./' + file, import.meta.url).href,
                     function (tex) {
+                        capTexImage(tex);
                         tex.colorSpace = THREE.SRGBColorSpace;
                         tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
                         if (lod.photoFor !== pt.name) { tex.dispose(); return; }
