@@ -3524,10 +3524,12 @@ def attach_indicator_signals(d_series, d_previous, earn_states=None,
 # exclusion is retired. The VIX has its own form
 # (compute_vix_sentence): the week's volatility move read
 # against the index, the share of five years' closes that were
-# higher than today, the cash thermostat's word (the framework
-# the VIX itself drives, computed by _thermostat_cash — the
-# page's own mapping), and the nearer end of the dial as its
-# watch-point. verify_market_data.py enforces the law: a series
+# higher than today, the word of Johnny's investment
+# framework — the week's direction sets it to building or
+# deploying cash (computed by _thermostat_cash — the
+# page's own mapping) — and the end of the dial the VIX is
+# travelling toward as its watch-point. verify_market_data.py
+# enforces the law: a series
 # with no sentence fails the publish.
 
 _SENT_MONTHS = ["January", "February", "March", "April", "May",
@@ -3631,9 +3633,12 @@ def _sent_month_year(iso, current_year):
 # on which the VIX closed HIGHER than today — higher is the
 # direction that reads naturally for a level whose meaning is
 # its own height: a small share means today stands high. Its
-# system's word is the cash thermostat, the framework the VIX
-# itself drives; its watch-point is the nearer ruled end of the
-# dial, the levels where the thermostat's mapping itself stops.
+# system's word is Johnny's investment framework, which the
+# VIX itself drives: the clause states what the framework is
+# doing — building cash as the VIX falls toward the 30% cap,
+# deploying it as the VIX rises toward the 5% floor — and
+# its watch-point is the ruled end of the dial in the
+# direction of travel.
 
 def _thermostat_shape(v):
     """The page thermostat's S-curve: finance.html's cashShape,
@@ -3733,25 +3738,61 @@ def compute_vix_sentence(entry, bench):
                 % (span, pct))
     parts.append(freq)
 
-    # ---- 3. the thermostat's word ----
-    parts.append("At this level, the thermostat holds %d%% cash."
-                 % _sent_thermostat_pct(today))
-
-    # ---- 4. watch-point: the nearer end of the dial ----
-    if today <= 5.0:
-        parts.append("The dial is at its maximum: the cash share "
-                     "stays at 30% until the VIX rises above 5.")
-    elif today >= 35.0:
-        parts.append("The dial is at its floor: the cash share "
-                     "stays at 5% until the VIX falls below 35.")
-    elif (35.0 - today) < (today - 5.0):
-        parts.append("If the VIX rises to 35, the thermostat "
-                     "reaches its 5% cash floor and goes no "
-                     "lower.")
+    # ---- 3 + 4. the framework's word, with its watch-point ----
+    # The clause reads the week's DIRECTION (Johnny, 2026-12-05):
+    # the framework is Johnny's investment framework, and what
+    # it is doing follows the dial's travel — a falling VIX
+    # moves the cash share up toward its 30% cap at a VIX of 5
+    # (building cash); a rising VIX moves it down toward its
+    # 5% floor at a VIX of 35 (deploying cash). The watch-point
+    # is the end the dial is travelling toward. The level word
+    # (high / low) keys off the same higher-share the frequency
+    # clause states: at most a quarter of closes higher reads
+    # high; at least 70% higher reads low. A week whose move
+    # rounds to 0.0% at the sentence's own precision is flat
+    # and degrades to the level statement. At the end the dial
+    # already rests on, the clause says so instead of pointing
+    # at the end it cannot pass.
+    cash = _sent_thermostat_pct(today)
+    if abs(ret5) < 0.0005:
+        parts.append("At this level, Johnny's investment "
+                     "framework holds %d%% cash." % cash)
+    elif ret5 < 0:
+        if today <= 5.0:
+            parts.append("The VIX is at the bottom of its "
+                         "dial, so Johnny's investment framework "
+                         "holds its most cash \u2014 %d%% \u2014 "
+                         "and can build no more until the VIX "
+                         "rises." % cash)
+        else:
+            if pct <= 25:
+                lead = "The VIX is high and coming down"
+            elif pct >= 70:
+                lead = "The VIX is low and coming down"
+            else:
+                lead = "The VIX is coming down"
+            parts.append("%s, so Johnny's investment framework "
+                         "is building cash \u2014 %d%% now, "
+                         "rising toward 30%% if the VIX falls "
+                         "to 5." % (lead, cash))
     else:
-        parts.append("If the VIX falls to 5, the thermostat "
-                     "reaches its 30% cash maximum and goes no "
-                     "higher.")
+        if today >= 35.0:
+            parts.append("The VIX is at the top of its dial, "
+                         "so Johnny's investment framework "
+                         "holds its least cash \u2014 %d%% \u2014 "
+                         "and can deploy no more until the VIX "
+                         "falls." % cash)
+        else:
+            if pct <= 25:
+                lead = "The VIX is high and rising"
+            elif pct >= 70:
+                lead = "The VIX is low and rising"
+            else:
+                lead = "The VIX is rising"
+            parts.append("%s, so Johnny's investment framework "
+                         "is deploying cash \u2014 %d%% now, "
+                         "falling toward 5%% if the VIX rises "
+                         "to 35." % (lead, cash))
     return " ".join(parts)
 
 
