@@ -8865,6 +8865,11 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
     .pol-buy { color: #2f9e44; font-weight: 700; }
     .pol-sell { color: #e03131; font-weight: 700; }
     .pol-panel { border: 1px solid var(--border-color); border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
+    /* The profile panel's scroll landing: its top comes to rest
+       below the pinned stack (the site nav plus the section's own
+       pinned title, the page's two measured pin heights), never
+       underneath it. */
+    #polProfile { scroll-margin-top: calc(var(--fin-nav-h, 55px) + var(--fin-title-h, 44px) + 10px); }
     .pol-panel-head { display: flex; align-items: flex-start; gap: 10px; }
     .pol-panel-head h4 { margin: 0; font-size: 1.05rem; flex: 1 1 auto; }
     .pol-panel .pol-meta { color: var(--subtext-color); font-size: 0.88rem; }
@@ -30554,7 +30559,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (filt.member !== null) setMode("latest");
         }
         // ---- profile ------------------------------------------------
+        // The profile lives in the Most Watched view, so opening one
+        // switches the machinery to that view; the reader's place —
+        // the view they were in and the window's scroll — is saved
+        // on entry and restored whole on close (S180), so the round
+        // trip leaves the machinery exactly as it was found.
+        var profileReturn = null;
         function openProfile(mi) {
+            var p0 = $("polProfile");
+            if (!p0 || p0.hidden || !p0.getClientRects().length) profileReturn = { mode: mode, y: window.scrollY };
             setMode("watched");
             var m = mem(mi);
             var rows = (byMember[mi] || []).slice().sort(function (a, b) { return b[8] - a[8] || b[7] - a[7]; });
@@ -30591,7 +30604,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 + '</tbody></table></div>'
                 + (rows.length > 60 ? '<p class="pol-meta">The 60 most recent filings are shown; Latest can be filtered to this member for the rest.</p>' : "");
             p.hidden = false;
-            p.scrollIntoView({ block: "nearest" });
+            p.scrollIntoView({ block: "start" });
+        }
+        function closeProfile() {
+            var p = $("polProfile");
+            if (!p) return;
+            p.hidden = true;
+            var ret = profileReturn;
+            profileReturn = null;
+            if (ret) {
+                if (ret.mode !== mode) setMode(ret.mode);
+                window.scrollTo(0, ret.y);
+            }
         }
         // ---- modes: one list region, swapped in place --------------
         function setMode(m) {
@@ -30979,11 +31003,26 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 else loadTicker(tk.getAttribute("data-ticker"), null);
                 return;
             }
-            if (t.closest("#polProfileClose")) { $("polProfile").hidden = true; return; }
+            if (t.closest("#polProfileClose")) { closeProfile(); return; }
             if (t.closest("#polCopyClose")) { $("polCopyDetail").hidden = true; return; }
             var card = t.closest(".pol-card");
             if (card) setMemberFilter(+card.getAttribute("data-card"));
         });
+        // The profile's own Escape (S180): it closes from any focus
+        // state and returns the reader to where they opened it.
+        // Capture phase with stopImmediatePropagation — the Health
+        // bubble's pattern — so no other Escape handler (the shared
+        // nav's bare focus() among them) answers the same press;
+        // with the profile closed this listener stands down and
+        // every other Escape on the page behaves as before.
+        document.addEventListener("keydown", function (e) {
+            if (e.key !== "Escape" && e.key !== "Esc") return;
+            var p = $("polProfile");
+            if (!p || p.hidden || !p.getClientRects().length) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            closeProfile();
+        }, true);
         // Lazy load: first open of the section, or a restored-open body.
         var tog = document.querySelector('.section-toggle[data-section="politicians"]');
         if (tog) tog.addEventListener("click", function () { window.__polEnsure(); });
