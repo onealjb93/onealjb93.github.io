@@ -1834,3 +1834,1364 @@
   // a recipe's expander) call this after inserting the container.
   window.JBOComments = { mount: boot };
 })();
+
+/* =====================================================================
+   ACCOUNT PROFILE SYNC + THE PROFILE SHEET (2026-12-05) — appended
+   to the comments widget: the sync engine, the sheet's styles, and
+   the sheet itself, so the account follows the person and Manage
+   profile opens in place on every page. The widget above is
+   byte-for-byte the served build; everything below is this build.
+   ===================================================================== */
+
+/* =====================================================================
+   ACCOUNT PROFILE SYNC (2026-12-05) — the account follows the person.
+   Johnny's ruling: once a visitor is signed in with Google, their
+   account — watchlist, nutrition targets, saved recipes, Johnny's
+   View hearts — is present, current, and usable on ANY device.
+   The shared profile store's namespaces (cooking · finance · jv)
+   live in the comments Worker's D1 keyed by the ACCOUNT
+   (/profile/account); this engine is the client half:
+
+   - on sign-in settle it pulls every namespace, unions the device
+     copy with the account copy (the store's settled merge rules —
+     sets union; the targets roster merges by name, nothing
+     silently dropped), applies the union to the device copy, and
+     writes it back when it grew: a device's first signed-in pull
+     seeds the account with everything it holds;
+   - while signed in, writes go to the account (version-checked;
+     a 409 pulls, merges, retries) and the device copy is a cache;
+   - signed out, nothing here runs: device-local behaviour is
+     exactly what it was, through the device-key store;
+   - on sign-out it clears the account-bound namespaces from the
+     device, so the next person on the machine sees none of it.
+
+   Consumers register as drivers when they own a namespace's merge
+   (the Cooking personal layer, the Johnny's View hearts block);
+   the engine drives the rest itself (finance everywhere, cooking
+   on pages without the personal layer — for the profile sheet).
+   The profile sheet itself lives in the next block of this file.
+   ===================================================================== */
+(function () {
+    'use strict';
+    var FIN_LS = 'jbo-finance-lists-v1';
+    var ROSTER_KEY = 'jbo-nutrition-profiles-v1';
+    var MIRROR_KEY = 'jbo-nutrition-profile-v1';
+    var SAVED_LS = 'jbo-saved-recipes-v1';
+    var UI_LS = 'jbo-profile-ui-v1';
+    var CLEAR_KEYS = [FIN_LS, ROSTER_KEY, MIRROR_KEY, SAVED_LS, UI_LS,
+        'jbo-my-recipes-v1', 'rg-loved-v1'];
+
+    function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+    function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+    function Auth() { return window.__jboAuth || null; }
+    function signedIn() { var A = Auth(); return !!(A && A.user); }
+
+    /* ---------- transport: the account endpoints, on the Auth
+       core's own call (cookie + stored Bearer, the session
+       repair's two presentations of the one credential) ---------- */
+    function fetchAll() {
+        var A = Auth();
+        if (!A || !A.user) return Promise.resolve(null);
+        return A.call('/profile/account').then(function (res) {
+            if (res.status === 200 && res.body && res.body.ok) return res.body.namespaces || {};
+            return null;
+        }).catch(function () { return null; });
+    }
+    function syncGet(ns) {
+        return fetchAll().then(function (all) {
+            if (all === null) return { state: 'fail', version: 0, data: null };
+            var row = all[ns];
+            if (!row) return { state: 'empty', version: 0, data: null };
+            return { state: 'ok', version: row.version || 0, data: row.data || null };
+        });
+    }
+    function syncPut(ns, data, baseVersion) {
+        var A = Auth();
+        if (!A || !A.user) return Promise.resolve({ status: 0, body: {} });
+        return A.call('/profile/account/' + encodeURIComponent(ns), {
+            method: 'POST',
+            body: JSON.stringify({ baseVersion: baseVersion, data: data }),
+        }).catch(function () { return { status: 0, body: {} }; });
+    }
+
+    /* ---------- merges: the store's settled rules ---------- */
+    function unionArr(a, b) {
+        var out = [], seen = {};
+        (a || []).concat(b || []).forEach(function (x) {
+            if (!seen[x]) { seen[x] = true; out.push(x); }
+        });
+        return out;
+    }
+    function mergeFinance(local, remote) {
+        local = local || { own: [], watch: [] };
+        remote = remote || { own: [], watch: [] };
+        return {
+            v: 1,
+            own: unionArr(remote.own, local.own),
+            watch: unionArr(remote.watch, local.watch),
+        };
+    }
+    function entryName(e) { return ((e && e.name) || '').trim(); }
+    function entrySig(e) { return [e && e.age, e && e.sex, e && e.weightLb, e && e.heightFt, e && e.heightIn, e && e.activity].join('|'); }
+    /* The personal layer's roster merge, carried here for pages
+       that have no personal layer: named entries union by name,
+       unnamed by signature; the account's active name wins the
+       active slot when both sides name one. */
+    function mergeRosters(local, remote) {
+        if (!remote) return local || null;
+        if (!local || !local.list || !local.list.length) return remote;
+        var list = (remote.list || []).slice();
+        var names = {}, sigs = {};
+        list.forEach(function (e) { var n = entryName(e); if (n) names[n] = true; sigs[entrySig(e)] = true; });
+        var activeIdx = Math.min(remote.active || 0, Math.max(0, list.length - 1));
+        (local.list || []).forEach(function (e) {
+            var n = entryName(e);
+            if (n) { if (!names[n]) { list.push(e); names[n] = true; sigs[entrySig(e)] = true; } }
+            else if (!sigs[entrySig(e)]) { list.push(e); sigs[entrySig(e)] = true; }
+        });
+        return { list: list, active: activeIdx };
+    }
+    function mergeCooking(local, remote) {
+        local = local || { v: 1, tint: null, roster: null, saved: [] };
+        if (!remote) return local;
+        return {
+            v: 1,
+            tint: remote.tint || local.tint || null,
+            roster: mergeRosters(local.roster, remote.roster),
+            saved: unionArr(remote.saved, local.saved),
+        };
+    }
+
+    /* ---------- local reads + applies ---------- */
+    function finLocal() {
+        var m = lsGet(FIN_LS) || {};
+        return { v: 1, own: m.own || [], watch: m.watch || [] };
+    }
+    function applyFinance(p) {
+        var m = lsGet(FIN_LS) || {};
+        m.own = p.own || []; m.watch = p.watch || [];
+        lsSet(FIN_LS, m);
+    }
+    function cookingLocal() {
+        var ui = lsGet(UI_LS) || {};
+        return { v: 1, tint: ui.tint || null, roster: lsGet(ROSTER_KEY), saved: lsGet(SAVED_LS) || [] };
+    }
+    function writeMirrorFor(roster) {
+        var e = roster && roster.list && roster.list[Math.min(roster.active || 0, roster.list.length - 1)];
+        if (!e) { lsDel(MIRROR_KEY); return; }
+        lsSet(MIRROR_KEY, { age: e.age, sex: e.sex, weightLb: e.weightLb, heightFt: e.heightFt, heightIn: e.heightIn, activity: e.activity });
+    }
+    function applyCooking(p) {
+        if (p.roster) { lsSet(ROSTER_KEY, p.roster); writeMirrorFor(p.roster); }
+        if (p.saved) lsSet(SAVED_LS, p.saved);
+        if (p.tint) { var ui = lsGet(UI_LS) || {}; if (ui.tint !== p.tint) { ui.tint = p.tint; lsSet(UI_LS, ui); } }
+        document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'account-sync' } }));
+    }
+    function cookingHasContent(p) {
+        return !!((p.roster && p.roster.list && p.roster.list.length) || (p.saved && p.saved.length));
+    }
+    function financeHasContent(p) {
+        return !!((p.own && p.own.length) || (p.watch && p.watch.length));
+    }
+
+    /* ---------- the pull–merge–apply–write-back cycle ---------- */
+    var ADAPTERS = {
+        finance: { local: finLocal, merge: mergeFinance, apply: applyFinance, has: financeHasContent },
+        cooking: { local: cookingLocal, merge: mergeCooking, apply: applyCooking, has: cookingHasContent },
+    };
+    var drivers = {};   // ns -> { pull: () -> Promise<boolean> }
+    var settled = {};   // ns -> Promise<boolean> of the last cycle
+    function layerPresent() { return !!document.getElementById('jboProfileLayer'); }
+
+    var lastSynced = {};   // ns -> JSON of the payload last reconciled with the account
+    function cycle(ns) {
+        var ad = ADAPTERS[ns];
+        if (!ad) return Promise.resolve(true);
+        return syncGet(ns).then(function (r) {
+            if (r.state === 'fail') return false;
+            var local = ad.local();
+            if (r.state === 'empty') {
+                if (!ad.has(local)) { lastSynced[ns] = JSON.stringify(local); return true; }
+                /* Migration: the account holds nothing yet — the
+                   device's copy seeds it, whole. */
+                return syncPut(ns, local, 0).then(function (res) {
+                    if (res.status === 200) lastSynced[ns] = JSON.stringify(local);
+                    return res.status === 200;
+                });
+            }
+            var merged = ad.merge(local, r.data);
+            ad.apply(merged);
+            lastSynced[ns] = JSON.stringify(merged);
+            if (JSON.stringify(merged) === JSON.stringify(r.data)) return true;
+            return syncPut(ns, merged, r.version).then(function (res) {
+                if (res.status === 200) return true;
+                if (res.status === 409) {
+                    /* Someone wrote between read and write: one
+                       more cycle against the fresh row. */
+                    return syncGet(ns).then(function (r2) {
+                        if (r2.state !== 'ok') return false;
+                        var m2 = ad.merge(ad.local(), r2.data);
+                        ad.apply(m2);
+                        lastSynced[ns] = JSON.stringify(m2);
+                        return syncPut(ns, m2, r2.version).then(function (res2) { return res2.status === 200; });
+                    });
+                }
+                return false;
+            });
+        }).catch(function () { return false; });
+    }
+
+    function pullNamespace(ns) {
+        if (!signedIn()) return Promise.resolve(true);
+        if (drivers[ns]) return drivers[ns].pull();
+        if (ns === 'cooking' && layerPresent()) {
+            if (typeof window.__jboLayerAccountPull === 'function') return window.__jboLayerAccountPull();
+            return Promise.resolve(true);
+        }
+        if (!ADAPTERS[ns]) return Promise.resolve(true);
+        if (!settled[ns]) settled[ns] = cycle(ns);
+        return settled[ns];
+    }
+    function kickPulls() {
+        settled = {};
+        var ps = ['finance', 'jv'].map(pullNamespace);
+        ps.push(pullNamespace('cooking'));
+        return Promise.all(ps);
+    }
+    var changeTimers = {};
+    function changed(ns) {
+        if (!signedIn()) return;
+        if (drivers[ns] || (ns === 'cooking' && layerPresent())) return;
+        if (!ADAPTERS[ns]) return;
+        if (changeTimers[ns]) clearTimeout(changeTimers[ns]);
+        changeTimers[ns] = setTimeout(function () {
+            settled[ns] = cycle(ns);
+        }, 600);
+    }
+
+    /* ---------- sign-out: the device keeps nothing account-bound -- */
+    var prevUser; // undefined until the first settle
+    function clearDevice() {
+        CLEAR_KEYS.forEach(lsDel);
+        try { sessionStorage.removeItem('jbo-psr-resume-v1'); } catch (e) {}
+        settled = {};
+        document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'account-signout' } }));
+    }
+    function watchAuth(tries) {
+        var A = Auth();
+        if (A && A.on) {
+            A.on(function (u) {
+                var was = prevUser;
+                prevUser = u;
+                if (u) {
+                    kickPulls().then(function () {
+                        document.dispatchEvent(new CustomEvent('jbo-identity'));
+                    });
+                } else if (was) {
+                    /* A real sign-out (a settled user became no
+                       user) — not a signed-out page load. */
+                    clearDevice();
+                }
+            });
+            if (A.user) { prevUser = A.user; kickPulls(); }
+            return;
+        }
+        if (tries < 50) setTimeout(function () { watchAuth(tries + 1); }, 200);
+    }
+    watchAuth(0);
+
+    /* ---------- the finance mirror watcher: any surface's write
+       (the Finance page's own store block included) converges to
+       the account while signed in. The comparison is against the
+       payload this engine last reconciled with the account, not
+       against the previous raw read: the page's own boot can
+       persist its device-store state AFTER the settle pull has
+       applied the account union (a race a raw-transition watch
+       misses once its first tick has passed), and a local copy
+       that differs from the reconciled payload — in either
+       direction — is exactly what a new cycle exists to merge. */
+    var lastFinRaw = null;
+    setInterval(function () {
+        if (!signedIn()) return;
+        var raw = null;
+        try { raw = localStorage.getItem(FIN_LS); } catch (e) {}
+        if (lastSynced.finance) {
+            if (JSON.stringify(finLocal()) !== lastSynced.finance) changed('finance');
+            return;
+        }
+        if (lastFinRaw === null) { lastFinRaw = raw; return; }
+        if (raw !== lastFinRaw) { lastFinRaw = raw; changed('finance'); }
+    }, 1500);
+
+    window.__jboAccountSync = {
+        get: syncGet,
+        put: syncPut,
+        pullNamespace: pullNamespace,
+        kick: kickPulls,
+        changed: changed,
+        signedIn: signedIn,
+        registerDriver: function (ns, drv) { if (ns && drv && typeof drv.pull === 'function') drivers[ns] = drv; },
+    };
+    window.__jboAccountPull = function (ns) { return pullNamespace(ns || 'cooking'); };
+})();
+
+/* =====================================================================
+   PROFILE SHEET — shared core styles (2026-12-05). The sheet's CSS
+   rides the widget so the sheet renders identically on every page.
+   ===================================================================== */
+(function () {
+    var el = document.createElement('style');
+    el.setAttribute('data-jbo-psr', '1');
+    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-sheet{width:min(600px,100%);border-radius:28px;padding:26px 26px 20px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.30)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;align-items:center;gap:14px}.psr-head>span{display:inline-flex;flex:none}\n.psr-ava{width:58px;height:58px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:58px;height:58px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:1.28rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-name{font-size:1.02rem;font-weight:650;margin-top:2px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{margin-left:auto;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:34px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:15px 18px 12px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:12px 18px 14px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:10px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:.5rem .95rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:14px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:16px;padding:14px 16px;margin-top:10px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:42px;height:42px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.45rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:10px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.42rem .8rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:12px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .8rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px}\n    .psr-bindnote{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 10px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:14px;padding:10px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:10px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:20px 16px 14px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n";
+    document.head.appendChild(el);
+})();
+
+(function () {
+    'use strict';
+    var INBOX = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var UI_LS = 'jbo-profile-ui-v1';
+    var ROSTER_KEY = 'jbo-nutrition-profiles-v1';
+    var SAVED_LS = 'jbo-saved-recipes-v1';
+    var TINTS = {
+        forest: { name: 'Forest', hex: '#2E7D4F' },
+        ocean:  { name: 'Ocean',  hex: '#3E7CB1' },
+        clay:   { name: 'Clay',   hex: '#AE5F38' },
+        plum:   { name: 'Plum',   hex: '#77598F' },
+        wine:   { name: 'Wine',   hex: '#96506B' }
+    };
+    var ACT = {
+        sedentary: 'Sedentary — little or no exercise',
+        light: 'Lightly active — 1–3 days/week',
+        moderate: 'Moderately active — 3–5 days/week',
+        very: 'Very active — 6–7 days/week',
+        extra: 'Extra active — very hard exercise / physical job'
+    };
+
+    function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+    function ui() { return lsGet(UI_LS) || {}; }
+    function setUi(patch) { var u = ui(); Object.keys(patch).forEach(function (k) { u[k] = patch[k]; }); lsSet(UI_LS, u); }
+    function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function rgba(hex, a) {
+        var n = parseInt(hex.slice(1), 16);
+        return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+    }
+    function deviceKey() { try { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ''; } catch (e) { return ''; } }
+    function api(path, body) {
+        var opts = { headers: { 'Content-Type': 'application/json' } };
+        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(body); }
+        return fetch(INBOX + path, opts).then(function (r) {
+            return r.json().then(function (j) { return { status: r.status, data: j }; }).catch(function () { return { status: r.status, data: {} }; });
+        });
+    }
+
+    /* ---------- live state ---------- */
+    var bound = false;
+    function signedOut() { return !!ui().signedOut; }
+    function roster() { return lsGet(ROSTER_KEY); }
+    function activeEntry() {
+        var r = roster();
+        if (r && r.list && r.list.length) return r.list[Math.min(r.active || 0, r.list.length - 1)];
+        return null;
+    }
+    function profileName() {
+        if (signedOut()) return '';
+        var e = activeEntry();
+        if (e && e.name && String(e.name).trim()) return String(e.name).trim();
+        return (ui().name || '');
+    }
+    function savedCount() {
+        try { if (window.__jboSavedCount) return window.__jboSavedCount(); } catch (e) {}
+        try { if (window.__jboProfileState) return window.__jboProfileState.savedCount; } catch (e) {}
+        var s = lsGet(SAVED_LS);
+        return Array.isArray(s) ? s.length : 0;
+    }
+    function hasPresence() {
+        if (signedOut()) return false;
+        var r = roster();
+        if (r && r.list && r.list.length) return true;
+        if (savedCount() > 0) return true;
+        if (ui().name) return true;
+        return false;
+    }
+    function state() {
+        if (signedOut()) return 'out';
+        if (bound && profileName()) return 'in';
+        if (hasPresence() || bound) return 'local';
+        return 'out';
+    }
+    function figures() {
+        var p = activeEntry();
+        if (p && p.age) {
+            var parts = [p.age, p.sex, p.weightLb + ' lb'];
+            if (p.heightFt) parts.push(p.heightFt + ' ft ' + (p.heightIn || 0) + ' in');
+            if (ACT[p.activity]) parts.push(ACT[p.activity]);
+            return parts.join(' · ');
+        }
+        return null;
+    }
+    function refreshBound() {
+        /* The account IS the bind now (2026-12-05): signed in,
+           the profile follows the account to any device, and
+           "bound" is simply the settled sign-in — no device call.
+           A confirmed sign-in still outranks a stale local
+           signed-out flag (the FIX 3 case, kept). */
+        var A = window.__jboAuth;
+        bound = !!(A && A.user);
+        if (bound && ui().signedOut) setUi({ signedOut: false });
+        renderDoor();
+        if (scrim && !scrim.hidden) renderPsr();
+    }
+
+    /* ---------- tint ---------- */
+    function tintName() { return ui().tint || 'forest'; }
+    function strength() { return ui().strength || 'whisper'; }
+    function applyTint() {
+        /* The personal tint no longer paints (Johnny, 2026-12-04):
+           the header band keeps the page's own neutral treatment
+           in every state — the wash he never chose is gone, and
+           the profile sheet carries no tint controls. */
+        var root = document.documentElement.style;
+        var door = document.getElementById('rcgDoor');
+        if (door) door.setAttribute('data-state', state());
+        root.setProperty('--rcg-wash', 'none');
+        root.setProperty('--rcg-bandline', 'var(--border-color)');
+        root.setProperty('--rcg-glow', 'none');
+        root.setProperty('--rcg-dot', '#2E7D4F');
+    }
+
+    /* ---------- door ---------- */
+    var door = document.getElementById('rcgDoor');
+    function renderDoor() {
+        /* The chip itself left the targets bar (Johnny, 2026-12-04 —
+           the profile's one home is the header avatar now). The
+           tint is not the chip's: it settles on the header while
+           signed in, so it still applies with the door gone. */
+        if (!door) { applyTint(); return; }
+        var label = door.querySelector('.rcg-door-label');
+        var st = state();
+        if (st === 'in') label.textContent = profileName() || 'Profile';
+        else if (st === 'local') label.textContent = 'Profile';
+        else label.textContent = 'Set up profile';
+        door.setAttribute('aria-label', st === 'out' ? 'Set up your profile' : 'Your profile — ' + label.textContent);
+        /* FIX 3/3d: the signed-in chip carries his Google picture. */
+        var av = door.querySelector('.rcg-door-avatar');
+        var au = (st === 'in' && window.__jboAuth && window.__jboAuth.user) ? window.__jboAuth.user : null;
+        var gsrc = au ? (au.avatar || au.picture || '') : '';
+        if (gsrc) {
+            if (!av) {
+                av = document.createElement('img');
+                av.className = 'rcg-door-avatar';
+                av.alt = '';
+                av.setAttribute('aria-hidden', 'true');
+                door.insertBefore(av, door.firstChild);
+            }
+            if (av.getAttribute('src') !== gsrc) av.setAttribute('src', gsrc);
+            av.hidden = false;
+        } else if (av) av.hidden = true;
+        var dot = door.querySelector('.rcg-door-dot');
+        if (dot) dot.style.display = gsrc ? 'none' : '';
+        applyTint();
+    }
+
+    /* ---------- sheet ---------- */
+    var scrim = null, savedOverflow = '';
+    /* ================= PROFILE SHEET v2 (approved mock, Johnny
+       2026-12-04 15:49; live build) =================
+       The v2 composition wired to the page's real machinery: the
+       head reads the signed-in account (the Auth core in the
+       account block below); Nutrition targets read the visitor's
+       own profile (the localStorage mirror the targets bar reads)
+       and the editor that opens inside the sheet is the page's own
+       #nutrition-profile node, moved in — never a second editor;
+       Saved recipes read the profile layer's saved set with titles
+       resolved from the deck itself; My recipes read the visitor's
+       own submissions list (jbo-my-recipes-v1, newest first); the
+       Watch list is the shared profile store's finance namespace
+       ({v:1, own, watch} — the same list the Finance page's
+       My Stocks reads), mirrored to jbo-finance-lists-v1.
+       No tint controls, no Link-another-device row, no Sign out
+       row: sign-out lives only in the avatar menu, and the sheet
+       is reached from it. A customizing press made while signed
+       out raises the sign-in popup (below) and completes itself
+       after sign-in — the resume flag rides sessionStorage so the
+       redirect flow completes too, the popup flow via Auth.on. */
+    var MINE_KEY = 'jbo-my-recipes-v1';
+    var FIN_NS = 'finance', FIN_LS = 'jbo-finance-lists-v1';
+    var PSR_RESUME_KEY = 'jbo-psr-resume-v1';
+    var finState = null, finVersion = 0;
+    var psrEdHome = null, psrEditorOpen = false;
+    var psrCollapsed = {};
+    var psrLastFocus = null;
+
+    function escA(s) { return esc(s).replace(/"/g, '&quot;'); }
+    function fmtNum(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+    /* ---------- nutrition targets, from the visitor's profile ---------- */
+    var PSR_ACT_FACTOR = { sedentary: 1.2, light: 1.375, moderate: 1.55, very: 1.725, extra: 1.9 };
+    var PSR_ACT_LABEL = { sedentary: 'Sedentary', light: 'Lightly active', moderate: 'Moderately active', very: 'Very active', extra: 'Extra active' };
+    function psrProfile() {
+        /* The targets mirror key — the same localStorage key the
+           profile layer mirrors the active entry into. */
+        try { return JSON.parse(localStorage.getItem('jbo-nutrition-profile-v1') || 'null'); } catch (e) { return null; }
+    }
+    function psrTargetsSet(p) { return !!(p && p.age && p.sex && p.weightLb && p.activity); }
+    /* The page's own day-target math (Mifflin-St Jeor, printed on
+       the page in the targets explainer): the same inputs give the
+       same figure the targets bar shows. */
+    function psrKcal(p) {
+        var kg = p.weightLb * 0.45359237, bmr;
+        if (p.heightFt) {
+            var cm = (p.heightFt * 12 + (p.heightIn || 0)) * 2.54;
+            bmr = 10 * kg + 6.25 * cm - 5 * p.age + (p.sex === 'female' ? -161 : 5);
+        } else bmr = kg * (p.sex === 'female' ? 22 : 24);
+        return Math.round(bmr * (PSR_ACT_FACTOR[p.activity] || 1.55));
+    }
+    function psrBasis(p) {
+        var parts = [];
+        if (p.age) parts.push(String(p.age));
+        if (p.weightLb) parts.push(p.weightLb + ' lb');
+        if (p.heightFt) parts.push(p.heightFt + ' ft' + (p.heightIn ? ' ' + p.heightIn + ' in' : ''));
+        if (p.sex) parts.push(p.sex.charAt(0).toUpperCase() + p.sex.slice(1));
+        if (p.activity) parts.push(PSR_ACT_LABEL[p.activity] || p.activity);
+        return parts.join(' · ');
+    }
+
+    /* ---------- saved recipes: the profile layer's set, titles from the deck ---------- */
+    function psrCardKey(w) {
+        var lid = w.getAttribute('data-live-id');
+        if (lid) return 'live:' + lid;
+        var c = w.querySelector('.recipe-content');
+        return c && c.id ? c.id : null;
+    }
+    function psrCardTitle(w) {
+        var t = w.querySelector('.pl-card-t');
+        if (t && t.textContent.trim()) return t.textContent.trim();
+        var rt = w.querySelector('.recipe-card-title');
+        if (rt) {
+            var badge = rt.querySelector('.standout-badge');
+            var s = rt.textContent;
+            if (badge) s = s.replace(badge.textContent, '');
+            return s.trim().replace(/\s+/g, ' ');
+        }
+        var c = w.querySelector('.recipe-content');
+        var h = c ? (c.querySelector('h2') || c.querySelector('h3')) : null;
+        return h ? h.textContent.trim() : '';
+    }
+    function psrSavedItems() {
+        var keys = lsGet(SAVED_LS) || [];
+        var titles = {};
+        document.querySelectorAll('.recipe-wrapper').forEach(function (w) {
+            var k = psrCardKey(w);
+            if (k) titles[k] = psrCardTitle(w);
+        });
+        return keys.map(function (k) { return { key: k, t: titles[k] || 'Saved recipe' }; });
+    }
+
+    /* ---------- my recipes: the visitor's own submissions ---------- */
+    function psrMineItems() {
+        var list = lsGet(MINE_KEY) || [];
+        return list.map(function (r) {
+            var chip;
+            if (r.unsent) chip = 'Not sent yet';
+            else if (!r.workup || r.workup.stage !== 'done') chip = 'Building';
+            else chip = 'In review';
+            return { id: r.id, t: r.title || 'Untitled recipe', chip: chip };
+        });
+    }
+
+    /* ---------- the watch list: shared store, finance namespace ---------- */
+    function finMirror() {
+        if (finState) return finState;
+        var m = lsGet(FIN_LS);
+        finState = { own: (m && m.own) || [], watch: (m && m.watch) || [] };
+        return finState;
+    }
+    function finPersistMirror() { lsSet(FIN_LS, finMirror()); }
+    function finSignedIn() { var S = window.__jboAccountSync; return !!(S && S.signedIn()); }
+    /* The finance namespace's transport: the ACCOUNT store while
+       signed in (the sync engine in this file's earlier block),
+       the device-key inbox exactly as before while signed out.
+       Both answer in the inbox's own shape ({status, data:{ok,
+       version, data}}) so the logic below never knows which
+       carried the call. */
+    function finApi(path, body) {
+        var S = window.__jboAccountSync;
+        if (S && S.signedIn()) {
+            if (path === '/profile-get') {
+                return S.get(FIN_NS).then(function (r) {
+                    if (r.state === 'ok') return { status: 200, data: { ok: true, version: r.version, data: r.data } };
+                    if (r.state === 'empty') return { status: 200, data: { ok: true, version: 0, data: null } };
+                    return { status: 0, data: {} };
+                });
+            }
+            return S.put(FIN_NS, body.data, body.baseVersion).then(function (res) {
+                return { status: res.status, data: res.body || {} };
+            });
+        }
+        return api(path, body);
+    }
+    function finFetch() {
+        var dk = deviceKey();
+        if (!dk && !finSignedIn()) return Promise.resolve(false);
+        return finApi('/profile-get', { deviceKey: dk, ns: FIN_NS }).then(function (r) {
+            if (r && r.status === 200 && r.data && r.data.data) {
+                var d = r.data.data;
+                finState = { own: d.own || [], watch: d.watch || [] };
+                finVersion = r.data.version || 0;
+                finPersistMirror();
+                return true;
+            }
+            return false;
+        }).catch(function () { return false; });
+    }
+    function finPut() {
+        var dk = deviceKey();
+        if (!dk && !finSignedIn()) return Promise.resolve(false);
+        var st = finMirror();
+        var wantWatch = st.watch.slice();
+        return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: st.own, watch: st.watch } }).then(function (r) {
+            if (r && r.status === 200 && r.data && r.data.ok) { finVersion = r.data.version || finVersion; return true; }
+            if (r && r.status === 409) {
+                /* Someone else wrote first: pull their state, keep
+                   the list this sheet just set, write on top. */
+                return finFetch().then(function (ok) {
+                    if (!ok) return false;
+                    finState.watch = wantWatch;
+                    finPersistMirror();
+                    return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: finState.own, watch: finState.watch } }).then(function (r2) {
+                        if (r2 && r2.status === 200 && r2.data && r2.data.ok) { finVersion = r2.data.version || finVersion; return true; }
+                        return false;
+                    });
+                });
+            }
+            return false;
+        }).catch(function () { return false; });
+    }
+
+    /* ---------- the sign-in gate for customizing presses ---------- */
+    function psrResumeWrite(obj) {
+        try {
+            if (obj) { obj.ts = Date.now(); sessionStorage.setItem(PSR_RESUME_KEY, JSON.stringify(obj)); }
+            else sessionStorage.removeItem(PSR_RESUME_KEY);
+        } catch (e) {}
+    }
+    function psrResumeTake() {
+        try {
+            var raw = sessionStorage.getItem(PSR_RESUME_KEY);
+            if (!raw) return null;
+            var o = JSON.parse(raw);
+            if (o && (Date.now() - (o.ts || 0)) < 30 * 60 * 1000) return o;
+            sessionStorage.removeItem(PSR_RESUME_KEY);
+        } catch (e) {}
+        return null;
+    }
+    /* Run a customizing action now if signed in; otherwise raise
+       the sign-in popup and let the resume flag complete the press
+       after sign-in. Never a quiet device-only write. */
+    function psrGate(resume, fn) {
+        var A = window.__jboAuth;
+        if (A && A.user) { fn(); return; }
+        if (A && A.user === undefined) { A.ensure().then(function () { psrGate(resume, fn); }); return; }
+        psrResumeWrite(resume);
+        openGooglePopup();
+    }
+    function psrResumeRun() {
+        var A = window.__jboAuth;
+        if (!A || !A.user) return;
+        var o = psrResumeTake();
+        if (!o) return;
+        psrResumeWrite(null);
+        if (o.action === 'open') openSheet();
+        else if (o.action === 'targets') { openSheet(); psrOpenEditor(); }
+        else if (o.action === 'watch-add' && o.tick) { openSheet(); psrWatchAdd(o.tick); }
+        else if (o.action === 'watch-remove' && o.tick) { openSheet(); psrWatchRemove(o.tick); }
+    }
+
+    /* ---------- the targets editor, moved in — the page's own node ---------- */
+    function psrOpenEditor() {
+        if (!scrim) return;
+        var slot = scrim.querySelector('[data-psr-editor]');
+        if (!slot) return;
+        var ed = document.getElementById('nutrition-profile');
+        slot.hidden = false;
+        if (ed) {
+            if (!psrEdHome) psrEdHome = { p: ed.parentNode, n: ed.nextSibling, hidden: ed.hidden };
+            if (ed.parentNode !== slot) slot.appendChild(ed);
+            ed.hidden = false; /* the page keeps the node hidden at rest; its openers unhide it, and so does the sheet */
+        } else {
+            psrBuildOwnEditor(slot);
+        }
+        psrEditorOpen = true;
+    }
+    function psrRestoreEditor() {
+        var ed = document.getElementById('nutrition-profile');
+        if (ed && psrEdHome && psrEdHome.p) {
+            if (ed.parentNode !== psrEdHome.p) {
+                if (psrEdHome.n && psrEdHome.n.parentNode === psrEdHome.p) psrEdHome.p.insertBefore(ed, psrEdHome.n);
+                else psrEdHome.p.appendChild(ed);
+            }
+            ed.hidden = psrEdHome.hidden;
+        }
+        if (!ed && scrim) {
+            var slot = scrim.querySelector('[data-psr-editor]');
+            if (slot) { slot.innerHTML = ''; slot.hidden = true; }
+        }
+        psrEditorOpen = false;
+    }
+
+    /* ---------- the sheet's own targets editor ----------
+       On pages without the Cooking page's #nutrition-profile
+       node, the sheet carries its own editor: the same fields,
+       the same validation, the same writes (the roster key and
+       its mirror, in the page's own shapes), so targets can be
+       set from any page and the account sync carries them. Its
+       state rides a plain object, so the sheet's re-renders
+       never lose a half-typed form. */
+    var psrOwnEd = null;
+    function psrOwnEdSeed() {
+        var e = activeEntry();
+        psrOwnEd = {
+            name: e ? (e.name || '') : '',
+            age: e && e.age ? String(e.age) : '',
+            sex: e ? (e.sex || '') : '',
+            weightLb: e && e.weightLb ? String(e.weightLb) : '',
+            heightFt: e && e.heightFt ? String(e.heightFt) : '',
+            heightIn: e ? String(e.heightIn || 0) : '',
+            activity: e ? (e.activity || '') : '',
+        };
+    }
+    function psrOwnEdField(label, inner) {
+        return '<label class="psr-ed-field"><span>' + label + '</span>' + inner + '</label>';
+    }
+    function psrBuildOwnEditor(slot) {
+        if (!psrOwnEd) psrOwnEdSeed();
+        var s = psrOwnEd;
+        var actOpts = '<option value="">Select</option>' + Object.keys(ACT).map(function (k) {
+            return '<option value="' + k + '"' + (s.activity === k ? ' selected' : '') + '>' + esc(ACT[k]) + '</option>';
+        }).join('');
+        slot.innerHTML = '<div class="nutrition-profile psr-owned-editor">'
+            + '<h5>Your daily targets</h5>'
+            + '<p class="psr-sub">By default, scores use FDA Daily Values (2,000 kcal). Enter your details for targets matched to you \u2014 they\u2019ll update everywhere you are signed in.</p>'
+            + '<div class="psr-ed-grid">'
+            + psrOwnEdField('Your name', '<input type="text" data-psr-ed="name" autocomplete="name" value="' + escA(s.name) + '">')
+            + psrOwnEdField('Age', '<input type="number" data-psr-ed="age" min="14" max="99" inputmode="numeric" placeholder="e.g. 33" value="' + escA(s.age) + '">')
+            + psrOwnEdField('Sex', '<select data-psr-ed="sex"><option value="">Select</option><option value="female"' + (s.sex === 'female' ? ' selected' : '') + '>Female</option><option value="male"' + (s.sex === 'male' ? ' selected' : '') + '>Male</option></select>')
+            + psrOwnEdField('Weight (lb)', '<input type="number" data-psr-ed="weightLb" min="60" max="600" inputmode="decimal" placeholder="e.g. 200" value="' + escA(s.weightLb) + '">')
+            + psrOwnEdField('Height (ft)', '<input type="number" data-psr-ed="heightFt" min="3" max="8" inputmode="numeric" placeholder="5" value="' + escA(s.heightFt) + '">')
+            + psrOwnEdField('Height (in)', '<input type="number" data-psr-ed="heightIn" min="0" max="11" inputmode="numeric" placeholder="0" value="' + escA(s.heightIn) + '">')
+            + psrOwnEdField('Activity', '<select data-psr-ed="activity">' + actOpts + '</select>')
+            + '</div>'
+            + '<p class="psr-sub">Height is needed for the most accurate calorie estimate (Mifflin-St Jeor). Leave it blank for a rougher weight-only estimate.</p>'
+            + '<div class="psr-ed-actions"><button type="button" class="psr-btn psr-btn-main" data-psr-ed-apply>Use my targets</button>'
+            + '<button type="button" class="psr-btn" data-psr-ed-reset>Reset to FDA values</button></div>'
+            + '<p class="psr-status" data-psr-ed-status role="status"></p>'
+            + '</div>';
+        slot.querySelectorAll('[data-psr-ed]').forEach(function (inp) {
+            inp.addEventListener('input', function () { psrOwnEd[inp.getAttribute('data-psr-ed')] = inp.value; });
+            inp.addEventListener('change', function () { psrOwnEd[inp.getAttribute('data-psr-ed')] = inp.value; });
+        });
+        var st = slot.querySelector('[data-psr-ed-status]');
+        slot.querySelector('[data-psr-ed-apply]').addEventListener('click', function () { psrOwnEdApply(st); });
+        slot.querySelector('[data-psr-ed-reset]').addEventListener('click', function () { psrOwnEdReset(st); });
+    }
+    function psrOwnEdWriteMirror(r) {
+        var e = r && r.list && r.list[Math.min(r.active || 0, r.list.length - 1)];
+        if (!e) { try { localStorage.removeItem('jbo-nutrition-profile-v1'); } catch (err) {} return; }
+        lsSet('jbo-nutrition-profile-v1', { age: e.age, sex: e.sex, weightLb: e.weightLb, heightFt: e.heightFt, heightIn: e.heightIn, activity: e.activity });
+    }
+    function psrOwnEdApply(statusEl) {
+        var s = psrOwnEd || {};
+        var age = parseInt(s.age, 10), wt = parseFloat(s.weightLb);
+        var miss = [];
+        if (!age || age < 14 || age > 99) miss.push('age (14\u201399)');
+        if (!s.sex) miss.push('sex');
+        if (!wt || wt < 60 || wt > 600) miss.push('weight (60\u2013600 lb)');
+        if (!s.activity || !PSR_ACT_FACTOR[s.activity]) miss.push('activity level');
+        if (miss.length) {
+            var words = miss.length > 1 ? miss.slice(0, -1).join(', ') + ' and ' + miss[miss.length - 1] : miss[0];
+            if (statusEl) statusEl.textContent = 'Add your ' + words + ' to personalize.';
+            return;
+        }
+        var ft = parseInt(s.heightFt, 10), inch = parseInt(s.heightIn, 10);
+        var entry = {
+            name: String(s.name || '').trim(), age: age, sex: s.sex, weightLb: wt,
+            heightFt: isNaN(ft) ? null : ft, heightIn: isNaN(inch) ? 0 : inch,
+            activity: s.activity,
+        };
+        var r = roster();
+        if (!r || !r.list || !r.list.length) r = { list: [entry], active: 0 };
+        else r.list[Math.min(r.active || 0, r.list.length - 1)] = entry;
+        lsSet(ROSTER_KEY, r);
+        psrOwnEdWriteMirror(r);
+        document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-editor' } }));
+        if (window.__jboAccountSync) window.__jboAccountSync.changed('cooking');
+        if (statusEl) statusEl.textContent = 'Your targets are set \u2014 about ' + fmtNum(psrKcal(entry)) + ' kcal a day.';
+        setTimeout(function () { if (scrim && !scrim.hidden) renderPsr(); }, 600);
+    }
+    function psrOwnEdReset(statusEl) {
+        var r = roster();
+        if (r && r.list && r.list.length) {
+            var i = Math.min(r.active || 0, r.list.length - 1);
+            r.list.splice(i, 1);
+            if (!r.list.length) {
+                lsSet(ROSTER_KEY, { list: [], active: 0 });
+                try { localStorage.removeItem('jbo-nutrition-profile-v1'); } catch (e) {}
+            } else {
+                r.active = Math.min(i, r.list.length - 1);
+                lsSet(ROSTER_KEY, r);
+                psrOwnEdWriteMirror(r);
+            }
+        } else {
+            try { localStorage.removeItem('jbo-nutrition-profile-v1'); } catch (e) {}
+        }
+        psrOwnEd = null; psrOwnEdSeed();
+        document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-editor' } }));
+        if (window.__jboAccountSync) window.__jboAccountSync.changed('cooking');
+        if (statusEl) statusEl.textContent = 'Using FDA Daily Values (2,000 kcal reference).';
+        setTimeout(function () { if (scrim && !scrim.hidden) renderPsr(); }, 600);
+    }
+
+    /* ---------- watch list edits ---------- */
+    function psrWatchAdd(tick) {
+        var st = finMirror();
+        if (st.watch.indexOf(tick) === -1) { st.watch.push(tick); finPersistMirror(); }
+        renderPsr();
+        finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
+    }
+    function psrWatchRemove(tick) {
+        var st = finMirror();
+        st.watch = st.watch.filter(function (t) { return t !== tick; });
+        finPersistMirror();
+        renderPsr();
+        finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
+    }
+
+    /* ---------- Subscriptions: the manage page's controls, in the sheet ----------
+       The third group (2026-12-05). Same machinery as the
+       standalone subscriptions page — the signed-in account
+       asserts who it is at the comments service, the prefs
+       service resolves that assertion to the subscription, and
+       every write returns the full state — carried in the
+       sheet's composition. The standalone page remains only as
+       the landing for email-confirmation links. The assertion
+       presents the stored session token as a Bearer as well as
+       the cookie: one credential, both presentations, so the
+       resolve does not depend on the cookie jar alone. */
+    var PREFS_API = 'https://alert-prefs.johnbryantoneal.workers.dev';
+    var SUBS_DEFS = [
+        { key: 'bitcoin', name: 'Bitcoin alerts', desc: 'The rare buy and rare sell zones from Johnny\u2019s \u20bf Indicator.' },
+        { key: 'finance', name: 'Johnny\u2019s indicator alerts', desc: 'Buy and sell signals from Johnny\u2019s indicator on the Finance page.' },
+        { key: 'politicians', name: 'Politicians\u2019 trades alerts', desc: 'New trades disclosed by members of Congress.' },
+        { key: 'insiders', name: 'Insiders\u2019 trades alerts', desc: 'New open-market buys and sells by company insiders, from SEC Form 4 filings.' }
+    ];
+    var subsState = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false };
+    function subsApiBase() {
+        var tag = document.querySelector('script[data-api]');
+        return (tag && tag.getAttribute('data-api')) || 'https://comments.johnbryantoneal.workers.dev';
+    }
+    function subsLine() {
+        var st = subsState;
+        if (st.phase === 'loading') return 'Loading your alerts\u2026';
+        if (st.phase === 'signedout') return 'Sign in to see your alerts';
+        if (st.phase === 'error') return 'Your alerts could not be loaded';
+        if (st.phase === 'linked') return 'Managed from a link in your alert emails';
+        if (st.phase === 'nosub') return 'No subscription at your account\u2019s email yet';
+        if (st.unsubscribed_all) return 'Unsubscribed from everything';
+        if (st.phase === 'ready' && st.alerts) {
+            var n = 0; SUBS_DEFS.forEach(function (d) { if (st.alerts[d.key]) n++; });
+            return n + ' of 4 alerts on' + (st.email ? ' \u00b7 ' + st.email : '');
+        }
+        return '';
+    }
+    function subsLoad() {
+        if (subsState.phase !== 'idle' && subsState.phase !== 'error') return;
+        var A = window.__jboAuth;
+        if (!A || !A.user) { subsState.phase = 'signedout'; renderPsr(); return; }
+        subsState.phase = 'loading'; renderPsr();
+        var token = '';
+        try { token = window.localStorage.getItem('jbo-session') || ''; } catch (e) {}
+        var headers = { 'Content-Type': 'application/json', 'X-Comments-Request': '1' };
+        if (token) headers['Authorization'] = 'Bearer ' + token;
+        fetch(subsApiBase() + '/account-assertion', { method: 'POST', credentials: 'include', headers: headers, body: '{}' })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
+            .then(function (res) {
+                if (!(res.status === 200 && res.data && res.data.assertion)) throw new Error('assertion');
+                return fetch(PREFS_API + '/account/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ assertion: res.data.assertion }) })
+                    .then(function (r) { return r.json().catch(function () { return null; }); });
+            })
+            .then(function (d) {
+                if (!d) throw new Error('resolve');
+                if (d.linked_elsewhere) { subsState.phase = 'linked'; }
+                else if (!d.subscription) { subsState.phase = 'nosub'; subsState.email = d.email || ''; }
+                else {
+                    subsState.phase = 'ready';
+                    subsState.s = d.s; subsState.t = d.t; subsState.email = d.email || '';
+                    subsState.alerts = d.alerts; subsState.unsubscribed_all = !!d.unsubscribed_all;
+                }
+                renderPsr();
+            })
+            .catch(function () { subsState.phase = 'error'; renderPsr(); });
+    }
+    function subsToggle(key, input) {
+        var on = input.checked;
+        var name = key;
+        SUBS_DEFS.forEach(function (d) { if (d.key === key) name = d.name; });
+        subsState.status = '';
+        fetch(PREFS_API + '/prefs?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ alert: key, on: on }) })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
+            .then(function (res) {
+                if (res.status === 200 && res.data) {
+                    subsState.alerts = res.data.alerts; subsState.unsubscribed_all = !!res.data.unsubscribed_all;
+                    subsState.status = name + (on ? ' on.' : ' off.');
+                } else {
+                    subsState.status = 'That didn\u2019t save \u2014 your ' + name + ' are still ' + (on ? 'off' : 'on') + '. Try again.';
+                }
+                renderPsr();
+            })
+            .catch(function () {
+                subsState.status = 'That didn\u2019t save \u2014 your ' + name + ' are still ' + (on ? 'off' : 'on') + '. Try again.';
+                renderPsr();
+            });
+    }
+    function subsSendChange() {
+        var input = document.querySelector('[data-psr-subs-email]');
+        var v = input ? input.value.trim() : '';
+        subsState.emailDraft = v; subsState.emailErr = ''; subsState.emailNote = '';
+        if (!v || v.indexOf('@') < 1) { subsState.emailErr = 'Enter the new email address first.'; renderPsr(); return; }
+        fetch(PREFS_API + '/email/change?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ new_email: v }) })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
+            .then(function (res) {
+                if (res.status === 200 && res.data && res.data.ok) {
+                    subsState.formOpen = false; subsState.emailDraft = '';
+                    var note = 'Confirmation sent to <b>' + esc(v) + '</b>. Nothing changes until you press the confirmation link in that email \u2014 this address keeps receiving your alerts until then.';
+                    note += '<br><br>If it is not in your inbox within a few minutes, check your spam or junk folder \u2014 and add alerts@johnny-oneal.com to your contacts so the confirmation (and your alerts) land in your inbox.';
+                    if (res.data.conflict) note += '<br><br>That address already has its own subscription. The confirmation email explains how the two combine \u2014 nothing merges until you choose it there.';
+                    subsState.emailNote = note;
+                } else {
+                    subsState.emailErr = (res.data && res.data.error) || 'That didn\u2019t go through \u2014 check the address and try again.';
+                }
+                renderPsr();
+            })
+            .catch(function () { subsState.emailErr = 'That didn\u2019t go through \u2014 check the address and try again.'; renderPsr(); });
+    }
+    function subsUnsubAll() {
+        fetch(PREFS_API + '/unsubscribe-all?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'X-Prefs-Request': '1' } })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
+            .then(function (res) {
+                if (res.status === 200 && res.data) {
+                    subsState.alerts = res.data.alerts; subsState.unsubscribed_all = true; subsState.confirmOpen = false;
+                    subsState.status = 'Unsubscribed from everything.';
+                } else {
+                    subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.';
+                }
+                renderPsr();
+            })
+            .catch(function () { subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.'; renderPsr(); });
+    }
+    function psrSubsHTML() {
+        var st = subsState;
+        var body = '';
+        if (st.phase === 'idle' || st.phase === 'loading') {
+            body = '<div class="psr-sec"><div class="psr-sub">Loading your alerts\u2026</div></div>';
+        } else if (st.phase === 'signedout') {
+            body = '<div class="psr-sec"><div class="psr-sub">Sign in and your subscriptions will appear here.</div></div>';
+        } else if (st.phase === 'error') {
+            body = '<div class="psr-sec"><div class="psr-sub">Your subscriptions could not be loaded. Check your connection and try again.</div><div style="margin-top:10px"><button type="button" class="psr-btn" data-psr-subs-retry>Try again</button></div></div>';
+        } else if (st.phase === 'linked') {
+            body = '<div class="psr-sec"><div class="psr-sub">This account\u2019s email belongs to a subscription that is managed from a footer link in its emails. Use the \u201cUpdate your subscriptions\u201d link in any alert email to manage it.</div></div>';
+        } else if (st.phase === 'nosub') {
+            body = '<div class="psr-sec"><div class="psr-sub">There is no subscription at <b>' + esc(st.email) + '</b> yet. Subscribe from the Bitcoin or Finance page and your alerts will show up here.</div></div>';
+        } else if (st.phase === 'ready') {
+            var form = '';
+            if (st.formOpen) {
+                form = '<div style="margin-top:10px"><input class="psr-input" type="email" data-psr-subs-email placeholder="New email address" autocomplete="email" value="' + esc(st.emailDraft) + '">'
+                    + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="psr-btn psr-btn-primary" data-psr-subs-send>Send the confirmation</button><button type="button" class="psr-btn" data-psr-subs-cancel>Cancel</button></div>'
+                    + (st.emailErr ? '<div class="psr-status" role="alert">' + esc(st.emailErr) + '</div>' : '') + '</div>';
+            }
+            body = '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Email</span><button type="button" class="psr-btn" data-psr-subs-change>Change</button></div>'
+                + '<div class="psr-sub">' + esc(st.email) + '</div>' + form
+                + (st.emailNote ? '<div class="psr-status">' + st.emailNote + '</div>' : '') + '</div>';
+            var rows = '';
+            SUBS_DEFS.forEach(function (d) {
+                rows += '<div class="psr-subrow"><div class="psr-rowtext"><div class="psr-rowname">' + d.name + '</div><div class="psr-sub">' + d.desc + '</div></div>'
+                    + '<label class="switch"><input type="checkbox" data-psr-subs-toggle="' + d.key + '"' + (st.alerts && st.alerts[d.key] ? ' checked' : '') + (st.unsubscribed_all ? ' disabled' : '') + '><span class="slider"></span></label></div>';
+            });
+            body += '<div class="psr-sec">' + rows + '<div class="psr-status" role="status">' + esc(st.status) + '</div></div>';
+            if (st.unsubscribed_all) {
+                body += '<div class="psr-sec"><div class="psr-sub">You are unsubscribed from everything. Turn any alert back on above and emails resume.</div></div>';
+            } else if (st.confirmOpen) {
+                body += '<div class="psr-sec"><div class="psr-sub">Unsubscribe from all four alerts? You\u2019ll stop receiving Bitcoin, Johnny\u2019s indicator, Politicians\u2019 trades, and Insiders\u2019 trades emails. You can subscribe again any time from the site.</div>'
+                    + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="psr-btn" data-psr-subs-unsubyes>Yes, unsubscribe</button><button type="button" class="psr-btn psr-btn-primary" data-psr-subs-unsubno>Keep my alerts</button></div></div>';
+            } else {
+                body += '<div class="psr-sec"><button type="button" class="psr-btn" data-psr-subs-unsub>Unsubscribe from everything</button></div>';
+            }
+        }
+        return '<section class="psr-groupcard"><div class="psr-group-head"><span class="psr-group-name">Subscriptions</span><span class="psr-group-line">' + esc(subsLine()) + '</span></div>' + body + '</section>';
+    }
+
+    /* ---------- render: the v2 composition from real state ---------- */
+    function psrListHTML(items, kind) {
+        if (!items.length) return '';
+        return '<ul class="psr-list">' + items.map(function (it) {
+            var key = kind === 'saved' ? it.key : ('live:' + it.id);
+            return '<li><button type="button" class="psr-row" data-psr-open-card="' + escA(key) + '"><span>' + esc(it.t) + '</span>'
+                + (it.chip ? '<span class="psr-chip">' + esc(it.chip) + '</span>' : '') + '</button></li>';
+        }).join('') + '</ul>';
+    }
+    function renderPsr() {
+        if (!scrim) return;
+        var A = window.__jboAuth;
+        var u = A ? A.user : null;
+        var nm = profileName() || (u && u.name) || 'Your profile';
+        var avaEl = scrim.querySelector('[data-psr-ava]');
+        if (avaEl) avaEl.innerHTML = (u && u.avatar)
+            ? '<img class="psr-ava" src="' + escA(u.avatar) + '" alt="">'
+            : '<span class="psr-ava-fallback">' + esc((nm || 'Y').charAt(0)) + '</span>';
+        var nameEl = scrim.querySelector('[data-psr-name]');
+        if (nameEl) nameEl.textContent = nm;
+        var acctEl = scrim.querySelector('[data-psr-acct]');
+        if (acctEl) acctEl.textContent = u ? ((u.profile_name && u.profile_name !== nm) ? u.profile_name : 'Google account') : '';
+
+        var prof = psrProfile();
+        var tSet = psrTargetsSet(prof);
+        var tLine = tSet ? ('About ' + fmtNum(psrKcal(prof)) + ' kcal a day') : 'No target set yet';
+        var saved = psrSavedItems();
+        var mine = psrMineItems();
+        var inReview = mine.filter(function (it) { return it.chip === 'In review'; }).length;
+        var cookingLine = tLine + (inReview ? (' · ' + inReview + (inReview === 1 ? ' recipe' : ' recipes') + ' in review') : '');
+        var watch = finMirror().watch;
+        var savedState = saved.length ? (saved.length + (saved.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
+        var mineState = mine.length ? (mine.length + (mine.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
+        var watchState = watch.length ? (watch.length + (watch.length === 1 ? ' stock' : ' stocks')) : 'None yet';
+
+        var h = '';
+        h += '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Cooking</h3><p class="psr-group-line">' + esc(cookingLine) + '</p></header>'
+            + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Nutrition targets</span><span class="psr-card-state">' + esc(tLine) + '</span></div>'
+            + (tSet
+                ? '<div class="psr-sub">' + esc(psrBasis(prof)) + '</div>'
+                    + '<button type="button" class="psr-btn" data-psr-toggle-editor>Edit targets</button>'
+                : '<button type="button" class="psr-empty" data-psr-toggle-editor><span class="psr-plus">+</span><span><span class="psr-line">Set your nutrition targets</span><span class="psr-sub" style="display:block">Set your age, weight, height and activity once — every scorecard reads from it.</span></span></button>')
+            + '<div class="psr-editor" data-psr-editor hidden></div>' + psrBindNoteHTML() + '</div>'
+            + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-collapse="saved"><span class="psr-card-title">Saved recipes</span><span class="psr-card-state">' + savedState + '</span><span class="psr-chev" data-psr-chev="saved">' + (psrCollapsed.saved ? '▸' : '▾') + '</span></button>'
+            + '<div class="psr-body" data-psr-body="saved"' + (psrCollapsed.saved ? ' hidden' : '') + '>'
+            + (saved.length
+                ? psrListHTML(saved, 'saved') + '<button type="button" class="psr-empty" data-psr-door="deck"><span class="psr-plus">+</span><span><span class="psr-line">Save more recipes</span><span class="psr-sub" style="display:block">Browse the recipes and save the ones you love.</span></span></button>'
+                : '<button type="button" class="psr-empty" data-psr-door="deck"><span class="psr-plus">+</span><span><span class="psr-line">No saved recipes yet</span><span class="psr-sub" style="display:block">Browse the recipes and save the ones you love — they will live here.</span></span></button>')
+            + '</div></div>'
+            + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-collapse="mine"><span class="psr-card-title">My recipes</span><span class="psr-card-state">' + mineState + '</span><span class="psr-chev" data-psr-chev="mine">' + (psrCollapsed.mine ? '▸' : '▾') + '</span></button>'
+            + '<div class="psr-body" data-psr-body="mine"' + (psrCollapsed.mine ? ' hidden' : '') + '>'
+            + (mine.length
+                ? psrListHTML(mine, 'mine') + '<button type="button" class="psr-empty" data-psr-door="submit"><span class="psr-plus">+</span><span><span class="psr-line">Submit another recipe</span><span class="psr-sub" style="display:block">Watch its card get built — it will live here.</span></span></button>'
+                : '<button type="button" class="psr-empty" data-psr-door="submit"><span class="psr-plus">+</span><span><span class="psr-line">No recipes of your own yet</span><span class="psr-sub" style="display:block">Submit a recipe and watch its card get built — it will live here.</span></span></button>')
+            + '</div></div></section>';
+        h += '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Finance</h3><p class="psr-group-line">' + esc(watchState) + '</p></header>'
+            + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Watch list</span><span class="psr-card-state">' + watchState + '</span></div>'
+            + (watch.length
+                ? '<div class="psr-tickers">' + watch.map(function (t) { return '<span class="psr-tick">' + esc(t) + '<button type="button" class="psr-untick" data-psr-untick="' + escA(t) + '" aria-label="Remove ' + escA(t) + '">×</button></span>'; }).join('') + '</div>'
+                    + '<button type="button" class="psr-empty" data-psr-focus-add><span class="psr-plus">+</span><span><span class="psr-line">Add a ticker</span><span class="psr-sub" style="display:block">It joins My Stocks on the Finance page.</span></span></button>'
+                : '<button type="button" class="psr-empty" data-psr-focus-add><span class="psr-plus">+</span><span><span class="psr-line">No stocks on your watch list yet</span><span class="psr-sub" style="display:block">Add a ticker and it joins My Stocks on the Finance page.</span></span></button>')
+            + '<div class="psr-addrow"><input class="psr-input" data-psr-tickin placeholder="Add a ticker — e.g. NVDA" aria-label="Add a ticker"><button type="button" class="psr-btn" style="margin-top:0" data-psr-addtick>Add</button></div>'
+            + '</div></section>';
+        h += psrSubsHTML();
+        var groups = scrim.querySelector('[data-psr-groups]');
+        if (groups) groups.innerHTML = h;
+        if (subsState.phase === 'idle') subsLoad();
+        if (psrEditorOpen) psrOpenEditor();
+    }
+
+    /* ---------- the targets door's bind, answered in the sheet ----------
+       The sheet's Nutrition targets card is the only door to the
+       editor (2026-12-05). A signed-in press with nothing pulled
+       onto this device drives the account link and lets its
+       outcome decide: the editor opens on the pulled profile, or
+       the sheet itself says the link did not go through — in its
+       own words, with a working retry, inside the sheet. The
+       standalone binding dialog never answers this door. */
+    var psrBindNote = null; // null | 'working' | 'failed'
+    function psrBindNoteHTML() {
+        if (!psrBindNote) return '';
+        if (psrBindNote === 'working') return '<div class="psr-bindnote" role="status"><p>Linking this device to your account\u2026</p></div>';
+        var words = 'The link did not go through \u2014 the linking service is busy right now. Your targets are safe on this device; nothing was changed.';
+        return '<div class="psr-bindnote" role="alert"><p>' + words + '</p><p><button type="button" class="psr-btn" data-psr-bind-retry>Try linking again</button></p></div>';
+    }
+    function psrBindThenEditor() {
+        /* The "link" is now a plain account read (2026-12-05):
+           the account pull settles the profile onto this device;
+           its outcome decides — the editor on the pulled profile,
+           or the sheet's own failure words with a retry. A pull
+           that settles with no profile anywhere opens the editor
+           blank: that is a first setup, not a failure. */
+        psrBindNote = 'working'; renderPsr();
+        var pull = window.__jboAccountPull ? window.__jboAccountPull('cooking') : Promise.resolve(true);
+        pull.then(function (ok) {
+            if (ok) { psrBindNote = null; renderPsr(); psrOpenEditor(); }
+            else { psrBindNote = 'failed'; renderPsr(); }
+        });
+    }
+    /* The targets bar's own gate lands its refused/failed link
+       here too: the profile sheet opens and the note is set. */
+    window.__jboPsrBindFail = function (state) {
+        psrBindNote = 'failed';
+        if (scrim && !scrim.hidden) renderPsr();
+    };
+
+    function psrOpenCard(key) {
+        var wrap = null;
+        document.querySelectorAll('.recipe-wrapper').forEach(function (w) {
+            if (!wrap && psrCardKey(w) === key) wrap = w;
+        });
+        closeSheet();
+        if (!wrap) return;
+        wrap.scrollIntoView({ block: 'center' });
+        var t = wrap.querySelector('.pl-card-t') || wrap.querySelector('.recipe-card-title');
+        if (!t) { var c = wrap.querySelector('.recipe-content'); t = c ? (c.querySelector('h2') || c.querySelector('h3')) : null; }
+        if (t) setTimeout(function () { t.click(); }, 60);
+    }
+
+    function buildSheet() {
+        if (scrim) return scrim;
+        scrim = document.createElement('div');
+        scrim.className = 'psr-scrim';
+        scrim.hidden = true;
+        scrim.innerHTML = '<div class="psr-sheet" role="dialog" aria-modal="true" aria-label="Manage your profile">'
+            + '<div class="psr-head"><span data-psr-ava></span><div><h2 class="psr-title">Manage your profile</h2><div class="psr-name" data-psr-name></div><div class="psr-acct" data-psr-acct></div></div><button type="button" class="psr-x" data-psr-done aria-label="Close">✕</button></div>'
+            + '<div data-psr-groups></div>'
+            + '<div class="psr-foot"><button type="button" class="psr-btn psr-btn-main" data-psr-done>Done</button></div>'
+            + '</div>';
+        document.body.appendChild(scrim);
+        scrim.addEventListener('click', function (e) { if (e.target === scrim) closeSheet(); });
+        scrim.addEventListener('change', function (e) {
+            var tgl = e.target.closest ? e.target.closest('[data-psr-subs-toggle]') : null;
+            if (tgl) subsToggle(tgl.getAttribute('data-psr-subs-toggle'), tgl);
+        });
+        scrim.addEventListener('click', function (e) {
+            if (e.target.closest('[data-psr-done]')) { closeSheet(); return; }
+            if (e.target.closest('[data-psr-toggle-editor]')) {
+                if (psrEditorOpen) { psrRestoreEditor(); renderPsr(); return; }
+                psrGate({ action: 'targets' }, function () {
+                    /* Signed in, nothing pulled onto this device,
+                       and the account link has not landed: drive
+                       the link and let its outcome decide — the
+                       editor on the pulled profile, or the sheet's
+                       own failure words with a retry (2026-12-05).
+                       The standalone binding dialog never answers
+                       this door. */
+                    var A = window.__jboAuth;
+                    if (A && A.user && !psrProfile()) { psrBindThenEditor(); return; }
+                    psrOpenEditor();
+                });
+                return;
+            }
+            if (e.target.closest('[data-psr-bind-retry]')) { psrBindThenEditor(); return; }
+            if (e.target.closest('[data-psr-subs-retry]')) { subsState.phase = 'idle'; subsLoad(); return; }
+            if (e.target.closest('[data-psr-subs-change]')) { subsState.formOpen = true; subsState.emailNote = ''; subsState.emailErr = ''; renderPsr(); return; }
+            if (e.target.closest('[data-psr-subs-cancel]')) { subsState.formOpen = false; subsState.emailErr = ''; renderPsr(); return; }
+            if (e.target.closest('[data-psr-subs-send]')) { subsSendChange(); return; }
+            if (e.target.closest('[data-psr-subs-unsub]')) { subsState.confirmOpen = true; renderPsr(); return; }
+            if (e.target.closest('[data-psr-subs-unsubno]')) { subsState.confirmOpen = false; renderPsr(); return; }
+            if (e.target.closest('[data-psr-subs-unsubyes]')) { subsUnsubAll(); return; }
+            var col = e.target.closest('[data-psr-collapse]');
+            if (col) {
+                var k = col.getAttribute('data-psr-collapse');
+                psrCollapsed[k] = !psrCollapsed[k];
+                var b = scrim.querySelector('[data-psr-body="' + k + '"]');
+                var c = scrim.querySelector('[data-psr-chev="' + k + '"]');
+                if (b) b.hidden = !!psrCollapsed[k];
+                if (c) c.textContent = psrCollapsed[k] ? '▸' : '▾';
+                return;
+            }
+            var row = e.target.closest('[data-psr-open-card]');
+            if (row) { psrOpenCard(row.getAttribute('data-psr-open-card')); return; }
+            var doorEl = e.target.closest('[data-psr-door]');
+            if (doorEl) {
+                var which = doorEl.getAttribute('data-psr-door');
+                closeSheet();
+                if (which === 'submit') { var sb = document.getElementById('submitRecipeBtn'); if (sb) sb.click(); }
+                else { var f = document.querySelector('.recipe-filters'); if (f) f.scrollIntoView({ block: 'start' }); }
+                return;
+            }
+            var un = e.target.closest('[data-psr-untick]');
+            if (un) {
+                var tick = un.getAttribute('data-psr-untick');
+                psrGate({ action: 'watch-remove', tick: tick }, function () { psrWatchRemove(tick); });
+                return;
+            }
+            if (e.target.closest('[data-psr-focus-add]')) {
+                var inp = scrim.querySelector('[data-psr-tickin]');
+                if (inp) { inp.focus(); inp.scrollIntoView({ block: 'nearest' }); }
+                return;
+            }
+            if (e.target.closest('[data-psr-addtick]')) {
+                var inp2 = scrim.querySelector('[data-psr-tickin]');
+                var v = inp2 ? (inp2.value || '').trim().toUpperCase() : '';
+                if (!v || !/^[A-Z][A-Z0-9.\-]{0,9}$/.test(v)) return;
+                psrGate({ action: 'watch-add', tick: v }, function () { psrWatchAdd(v); });
+                return;
+            }
+            /* A press on one of the moved-in editor's own buttons:
+               let its machinery write, then re-read the targets
+               line so the sheet never disagrees with the page. */
+            if (psrEditorOpen && e.target.closest('[data-psr-editor]') && e.target.closest('button')) {
+                setTimeout(function () { if (scrim && !scrim.hidden) renderPsr(); }, 400);
+            }
+        });
+        scrim.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && e.target.hasAttribute && e.target.hasAttribute('data-psr-tickin')) {
+                e.preventDefault();
+                var b = scrim.querySelector('[data-psr-addtick]');
+                if (b) b.click();
+            }
+        });
+        return scrim;
+    }
+    /* (The tint controls that lived here left with the v2
+       sheet: Johnny ruled 2026-12-04 that visitors get no tint
+       choice. The header tint itself — applyTint above — is
+       untouched.) */
+    /* (renderMain / showView left with the old sheet: the v2
+       sheet renders through renderPsr above, and it has no
+       link view — the account doors live in the avatar menu
+       and the bind sheet keeps its own face.) */
+
+    /* The link view's face (Google linking build, 2026-12-03):
+       the account state, painted from the Google linking block —
+       one door in, the settled fact once linked. */
+    /* BIND-FIX (2026-12-03): the Google door carries Google's official
+       multicolor "G" — the published sign-in asset, its four paths
+       unmodified — on a white disc beside the label. Painters set the
+       label through gBtn so the mark survives every repaint; a bare
+       text label or a redrawn mark is the defect Johnny recorded. */
+    var GOOGLE_G = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 20 20" aria-hidden="true" focusable="false"><path d="M29.6 20.2273C29.6 19.5182 29.5364 18.8364 29.4182 18.1818H20V22.05H25.3818C25.15 23.3 24.4455 24.3591 23.3864 25.0682V27.5773H26.6182C28.5091 25.8364 29.6 23.2727 29.6 20.2273Z" fill="#4285F4"/><path d="M20 30C22.7 30 24.9636 29.1045 26.6181 27.5773L23.3863 25.0682C22.4909 25.6682 21.3454 26.0227 20 26.0227C17.3954 26.0227 15.1909 24.2636 14.4045 21.9H11.0636V24.4909C12.7091 27.7591 16.0909 30 20 30Z" fill="#34A853"/><path d="M14.4045 21.9C14.2045 21.3 14.0909 20.6591 14.0909 20C14.0909 19.3409 14.2045 18.7 14.4045 18.1V15.5091H11.0636C10.3864 16.8591 10 18.3864 10 20C10 21.6136 10.3864 23.1409 11.0636 24.4909L14.4045 21.9Z" fill="#FBBC04"/><path d="M20 13.9773C21.4681 13.9773 22.7863 14.4818 23.8227 15.4727L26.6909 12.6045C24.9591 10.9909 22.6954 10 20 10C16.0909 10 12.7091 12.2409 11.0636 15.5091L14.4045 18.1C15.1909 15.7364 17.3954 13.9773 20 13.9773Z" fill="#E94235"/></svg>';
+    function gBtn(btn, label) {
+        btn.innerHTML = '<span class="g-badge" aria-hidden="true">' + GOOGLE_G + '</span><span class="g-label"></span>';
+        btn.querySelector('.g-label').textContent = label;
+    }
+    /* The link state still paints its surfaces (the account block
+       calls this on every link change): the bind sheet keeps its
+       own painter; the profile sheet re-reads its state. */
+    function paintRcgLink() {
+        if (scrim && !scrim.hidden) renderPsr();
+    }
+    window.__jboPaintRcgLink = paintRcgLink;
+    function openSheet() {
+        var A = window.__jboAuth;
+        /* The sheet is an account surface (the sign-in rule,
+           2026-12-04): a settled signed-out press raises the small
+           sign-in popup and the sheet opens itself once the
+           account settles — it never opens as a device-only sheet. */
+        if (A && A.user === null) {
+            psrResumeWrite({ action: 'open' });
+            openGooglePopup();
+            return;
+        }
+        if (A && A.user === undefined) {
+            A.ensure().then(function () { openSheet(); });
+            return;
+        }
+        buildSheet();
+        renderPsr();
+        psrLastFocus = document.activeElement;
+        savedOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        scrim.hidden = false;
+        if (door) door.setAttribute('aria-expanded', 'true');
+        refreshBound();
+        if (window.__jboAccountSync) window.__jboAccountSync.kick();
+        finFetch().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
+    }
+    function closeSheet() {
+        /* The moved-in editor goes home first, wherever the sheet
+           closes from, so the page's own surfaces keep their node. */
+        psrRestoreEditor();
+        if (scrim) {
+            scrim.hidden = true;
+            document.body.style.overflow = savedOverflow;
+        }
+        if (door) door.setAttribute('aria-expanded', 'false');
+        if (psrLastFocus && psrLastFocus.focus && document.contains(psrLastFocus)) {
+            try { psrLastFocus.focus({ preventScroll: true }); } catch (e) { try { psrLastFocus.focus(); } catch (e2) {} }
+        }
+        psrLastFocus = null;
+    }
+    /* FIX 3c \u2014 the small sign-in popup: one door (the official
+       G), one short line, a Not-now. Nothing else lives here; the
+       full profile sheet is never the sign-in door. */
+    var gpop = null;
+    function closeGooglePopup() {
+        if (gpop) gpop.hidden = true;
+        if (door) door.setAttribute('aria-expanded', 'false');
+    }
+    function openGooglePopup() {
+        if (!gpop) {
+            gpop = document.createElement('div');
+            gpop.className = 'psr-gpop-scrim';
+            gpop.hidden = true;
+            gpop.innerHTML = '<div class="psr-gpop" role="dialog" aria-modal="true" aria-label="Sign in">'
+                + '<p class="psr-gpop-line">Sign in and your profile follows you to every device.</p>'
+                + '<button type="button" class="psr-gpop-btn rcg-gpop-btn"></button>'
+                + '<div class="psr-gpop-foot"><button type="button" class="psr-gpop-ghost rcg-gpop-done">Not now</button></div></div>';
+            document.body.appendChild(gpop);
+            var gbtn = gpop.querySelector('.rcg-gpop-btn');
+            gBtn(gbtn, 'Continue with Google');
+            gbtn.addEventListener('click', function () {
+                var A3 = window.__jboAuth;
+                if (A3 && A3.user) { if (window.__jboLinkAccount) window.__jboLinkAccount(true); closeGooglePopup(); }
+                else if (window.__jboGoogleDoor) window.__jboGoogleDoor('rcg');
+                else if (A3 && A3.signIn) A3.signIn('google');
+            });
+            gpop.querySelector('.rcg-gpop-done').addEventListener('click', closeGooglePopup);
+            gpop.addEventListener('click', function (e) { if (e.target === gpop) closeGooglePopup(); });
+        }
+        gpop.hidden = false;
+        if (door) door.setAttribute('aria-expanded', 'true');
+    }
+    window.__jboOpenGooglePopup = openGooglePopup;
+    window.__jboCloseGooglePopup = closeGooglePopup;
+    /* The header avatar menu's "Manage profile" door (Johnny,
+       2026-12-04): the profile sheet's opener, exposed for the
+       comments widget — since the targets-bar chip left, the
+       avatar menu is the sheet's door. */
+    window.__jboOpenProfileSheet = openSheet;
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && scrim && !scrim.hidden) closeSheet();
+        if (e.key === 'Escape' && gpop && !gpop.hidden) closeGooglePopup();
+    });
+    if (door) door.addEventListener('click', function () {
+        /* FIX 3c: the signed-out chip opens the small sign-in popup
+           (the Google door only). The full profile sheet is never
+           the sign-in door; it opens from the signed-in state. */
+        if (state() === 'out' && window.__jboOpenGooglePopup) { window.__jboOpenGooglePopup(); return; }
+        openSheet();
+    });
+
+    /* ---------- live seams: the profile module's event, identity changes,
+       and cross-tab store changes all re-render the door ---------- */
+    document.addEventListener('jbo-profile', function () {
+        renderDoor();
+        if (scrim && !scrim.hidden) renderPsr();
+    });
+    document.addEventListener('jbo-identity', function () { refreshBound(); });
+    window.addEventListener('storage', function (e) {
+        if (e.key === ROSTER_KEY || e.key === UI_LS) renderDoor();
+    });
+
+    renderDoor();
+    /* FIX 3: when the account settles \u2014 in or out \u2014 the door
+       re-reads the bind and repaints in place, no reload. The Auth
+       core loads after this block, so the subscription retries
+       until it exists. */
+    (function watchAuth(tries) {
+        var A = window.__jboAuth;
+        if (A && A.on) { A.on(function () { refreshBound(); renderDoor(); psrResumeRun(); if (scrim && !scrim.hidden) renderPsr(); }); return; }
+        if (tries < 50) setTimeout(function () { watchAuth(tries + 1); }, 200);
+    })(0);
+    /* A press that left for sign-in (the redirect flow) completes
+       itself on the return: its resume flag is in sessionStorage. */
+    (function psrResumeBoot(tries) {
+        var A = window.__jboAuth;
+        if (A && A.ensure) { A.ensure().then(function () { psrResumeRun(); }); return; }
+        if (tries < 25) setTimeout(function () { psrResumeBoot(tries + 1); }, 200);
+    })(0);
+})();
