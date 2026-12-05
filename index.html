@@ -330,24 +330,44 @@
         body.light-mode .btc-header-price { color: #a35c06; }
         .btc-header-price:hover { text-decoration: none; }
 
-        /* The live-price standard (2026-12-04, Johnny): a price
-           that is actually live breathes — a soft pulse in the
-           Wave's register, never a ring — and a price that is not
-           live does not. The chart readings pulse on opacity.
-           The header price pulses on brightness instead: its
-           opacity belongs to the scroll fade (2026-11-22), and
-           the two never fight. Neither moves or resizes
-           anything. The classes are driven by the poller's own
-           freshness stamp (see the driver script at the
-           end of the body).
-           Reduced motion stands steady. */
-        @keyframes jboLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.78; } }
-        .jbo-live-pulse { animation: jboLivePulse 2.4s ease-in-out infinite; }
-        @keyframes jboLiveGlow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.45); } }
-        .jbo-live-glow { animation: jboLiveGlow 2.4s ease-in-out infinite; }
+        /* The live-price pulse (2026-12-04, Johnny — item 2; it
+           replaces the same-day first pass that breathed the price
+           numerals themselves): a dot rides beside the live
+           price — in the header and beside each chart view's Spot
+           reading — and the dot is the pulse. It is present
+           whenever the price is on screen. While the feed is live
+           the dot carries the price's own orange, a soft glow,
+           and a halo that swells and fades on the Wave's 2.4s
+           cadence; when the feed stalls the dot stands still —
+           muted, no halo, no glow — so a stalled feed reads as
+           stalled, and the last real price stands steady beside
+           it. The dot's box is fixed-size, so nothing moves or
+           resizes. The dot is pressable: its bubble states the
+           exact price and its freshness from the page's one live
+           price (window.BTC_LIVE) — one value, never two. The
+           header price's opacity stays the scroll fade's alone
+           where a fade owns it; the header dot rides that fade.
+           Reduced motion: no halo motion; live still reads by
+           colour and glow. */
+        .jbo-live-dot, .jbo-live-bubble { --live-dot-c: #f7931a; }
+        body.light-mode .jbo-live-dot, body.light-mode .jbo-live-bubble { --live-dot-c: #a35c06; }
+        .jbo-live-dot { position: relative; flex: none; width: 22px; height: 22px; margin: 0; padding: 0; border: none; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .jbo-live-dot[hidden] { display: none !important; }
+        .jbo-live-dot::before { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--live-dot-c); opacity: 0; pointer-events: none; }
+        .jbo-live-dot .jbo-dot-core { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--subtext-color, #9198a1); opacity: 0.55; pointer-events: none; }
+        .jbo-live-dot.is-live .jbo-dot-core { background: var(--live-dot-c); opacity: 1; box-shadow: 0 0 7px 0 var(--live-dot-c); }
+        .jbo-live-dot.is-live::before { animation: jboLiveHalo 2.4s ease-out infinite; }
+        @keyframes jboLiveHalo { 0% { transform: scale(1); opacity: 0.45; } 70% { opacity: 0; } 100% { transform: scale(2.6); opacity: 0; } }
         @media (prefers-reduced-motion: reduce) {
-            .jbo-live-pulse, .jbo-live-glow { animation: none; }
+            .jbo-live-dot.is-live::before { animation: none; opacity: 0.22; transform: scale(1.9); }
         }
+        .pl-value-row { display: inline-flex; align-items: center; gap: 2px; }
+        .pl-value-row .jbo-live-dot { width: 18px; height: 18px; margin-left: -3px; }
+        .jbo-live-bubble { position: fixed; z-index: 4000; max-width: 262px; padding: 10px 13px; font-size: 0.82rem; line-height: 1.4; color: var(--text-color); }
+        .jbo-live-bubble .jlb-title { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 0.94rem; white-space: nowrap; }
+        .jbo-live-bubble .jlb-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--subtext-color, #9198a1); opacity: 0.55; }
+        .jbo-live-bubble.is-live .jlb-dot { background: var(--live-dot-c); opacity: 1; box-shadow: 0 0 6px 0 var(--live-dot-c); }
+        .jbo-live-bubble .jlb-sub { color: var(--subtext-color, #9198a1); margin-top: 2px; }
         @media (max-width: 480px) {
             .btc-header-price { font-size: 0.82rem; }
         }
@@ -2275,7 +2295,7 @@
                  it — on this page it fades in only while the reader
                  is in the Bitcoin section (the script beside the
                  price poller drives the fade). -->
-            <a class="btc-header-price" id="btcHeaderPrice" href="#btc-value" aria-label="Live Bitcoin price — go to the valuation section"></a>
+            <button type="button" class="jbo-live-dot" id="btcHeaderLiveDot" data-live-dot aria-label="Live Bitcoin price — press for the exact price and how fresh it is" hidden><span class="jbo-dot-core" aria-hidden="true"></span></button><a class="btc-header-price" id="btcHeaderPrice" href="#btc-value" aria-label="Live Bitcoin price — go to the valuation section"></a>
             <div class="site-nav-menu">
                 <button class="site-nav-toggle" id="nav-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="nav-menu">Explore pages ▾</button>
                 <div class="site-nav-dropdown" id="nav-menu" role="menu">
@@ -3080,7 +3100,7 @@
             <div id="btc-view-powerlaw" class="powerlaw-card">
         <div class="pl-readout" id="pl-readout" aria-live="polite">
             <div class="pl-stat"><span class="pl-label">Date</span><span class="pl-value" id="pl-date">—</span><span class="pl-note" id="pl-date-note"></span></div>
-            <div class="pl-stat"><span class="pl-label">Spot</span><span class="pl-value" id="pl-spot">—</span><span class="pl-note" id="pl-spot-date"></span></div>
+            <div class="pl-stat"><span class="pl-label">Spot</span><span class="pl-value-row"><button type="button" class="jbo-live-dot" data-live-dot aria-label="Live Bitcoin price — press for the exact price and how fresh it is" hidden><span class="jbo-dot-core" aria-hidden="true"></span></button><span class="pl-value" id="pl-spot">—</span></span><span class="pl-note" id="pl-spot-date"></span></div>
             <div class="pl-stat"><span class="pl-label">Typical price</span><span class="pl-value" id="pl-fair">—</span><span class="pl-note">the model's typical price</span></div>
             <div class="pl-stat"><span class="pl-label">Vs. typical price</span><span class="pl-value" id="pl-dev">—</span><span class="pl-note" id="pl-dev-note"></span></div>
             <div class="pl-stat"><span class="pl-label">Floor</span><span class="pl-value" id="pl-floor">—</span><span class="pl-note">the floor</span></div>
@@ -3108,7 +3128,7 @@
             <div id="btc-view-cost" class="powerlaw-card" hidden>
         <div class="pl-readout" id="pc-readout" aria-live="polite">
             <div class="pl-stat"><span class="pl-label">Date</span><span class="pl-value" id="pc-date">&mdash;</span><span class="pl-note" id="pc-date-note"></span></div>
-            <div class="pl-stat"><span class="pl-label">Spot</span><span class="pl-value" id="pc-spot">&mdash;</span><span class="pl-note" id="pc-spot-date"></span></div>
+            <div class="pl-stat"><span class="pl-label">Spot</span><span class="pl-value-row"><button type="button" class="jbo-live-dot" data-live-dot aria-label="Live Bitcoin price — press for the exact price and how fresh it is" hidden><span class="jbo-dot-core" aria-hidden="true"></span></button><span class="pl-value" id="pc-spot">&mdash;</span></span><span class="pl-note" id="pc-spot-date"></span></div>
             <div class="pl-stat"><span class="pl-label">Production cost</span><span class="pl-value" id="pc-cost">&mdash;</span><span class="pl-note" id="pc-cost-note">model, today</span></div>
             <div class="pl-stat"><span class="pl-label">Vs. cost</span><span class="pl-value" id="pc-dev">&mdash;</span><span class="pl-note" id="pc-dev-note"></span></div>
             <div class="pl-stat"><span class="pl-label">Cost &minus;10%</span><span class="pl-value" id="pc-m10">&mdash;</span><span class="pl-note">first zone line</span></div>
@@ -3136,7 +3156,7 @@
         <div id="btc-view-mayer" class="powerlaw-card" hidden>
         <div class="pl-readout" id="mm-readout" aria-live="polite">
             <div class="pl-stat"><span class="pl-label">Date</span><span class="pl-value" id="mm-date">&mdash;</span><span class="pl-note" id="mm-date-note"></span></div>
-            <div class="pl-stat"><span class="pl-label">Spot</span><span class="pl-value" id="mm-spot">&mdash;</span><span class="pl-note" id="mm-spot-date"></span></div>
+            <div class="pl-stat"><span class="pl-label">Spot</span><span class="pl-value-row"><button type="button" class="jbo-live-dot" data-live-dot aria-label="Live Bitcoin price — press for the exact price and how fresh it is" hidden><span class="jbo-dot-core" aria-hidden="true"></span></button><span class="pl-value" id="mm-spot">&mdash;</span></span><span class="pl-note" id="mm-spot-date"></span></div>
             <div class="pl-stat"><span class="pl-label">200-day average</span><span class="pl-value" id="mm-avg">&mdash;</span><span class="pl-note">of daily closes</span></div>
             <div class="pl-stat"><span class="pl-label">Mayer Multiple</span><span class="pl-value" id="mm-mult">&mdash;</span><span class="pl-note">price &divide; 200-day average</span></div>
         </div>
@@ -11482,7 +11502,12 @@ window.BTC_FINE = (function () {
                     if (window.BTC_LIVE) { window.BTC_LIVE.lastOkAt = Date.now(); window.BTC_LIVE._set(v); }
                     var s = '$' + Math.round(v).toLocaleString('en-US');
                     if (el && s !== last) { last = s; el.textContent = s; }
-                }).catch(function () { /* keep the last real price */ });
+                }).catch(function () {
+                    /* keep the last real price — and stamp the failure:
+                       the live dot's freshness rule reads it (see the
+                       live-pulse driver at the end of the body) */
+                    if (window.BTC_LIVE) { window.BTC_LIVE.lastFailAt = Date.now(); }
+                });
             }
             tick();
             setInterval(function () { if (!document.hidden) { tick(); } }, 5000);
@@ -11509,6 +11534,7 @@ window.BTC_FINE = (function () {
            the section is in the viewport and hidden outside it. */
         (function () {
             var el = document.getElementById('btcHeaderPrice');
+            var dot = document.getElementById('btcHeaderLiveDot');
             /* The section the fade answers to is the homepage's
                whole Bitcoin region — the indicator card (#btcZones)
                through the chart card (#bitcoin-chart). No element
@@ -11548,6 +11574,14 @@ window.BTC_FINE = (function () {
                 var on = o > 0.02;
                 el.style.pointerEvents = on ? 'auto' : 'none';
                 if (on) { el.removeAttribute('tabindex'); } else { el.setAttribute('tabindex', '-1'); }
+                // The price's live dot rides the same fade (2026-12-04):
+                // one unit, one opacity, one settle, one press state.
+                if (dot) {
+                    dot.style.opacity = o.toFixed(3);
+                    dot.style.transform = 'translateY(' + ((1 - o) * 3).toFixed(2) + 'px)';
+                    dot.style.pointerEvents = on ? 'auto' : 'none';
+                    if (on) { dot.removeAttribute('tabindex'); } else { dot.setAttribute('tabindex', '-1'); }
+                }
             }
             function ask() { if (!ticking) { ticking = true; requestAnimationFrame(apply); } }
             window.addEventListener('scroll', ask, { passive: true });
@@ -13824,32 +13858,120 @@ window.BTC_FINE = (function () {
         })();
     </script>
 <script>
-    /* Live-pulse driver (2026-12-04): the chart views' Spot
-       readings and the header price carry
-       their pulse only while the page's one live price is
-       fresh — the poller stamps BTC_LIVE.lastOkAt on every
-       successful Coinbase poll (five-second cadence); fifteen
-       seconds of silence means the feed has stalled, the
-       pulse stops, and the last real price stands steady.
-       The header price takes the glow class, never the
-       opacity class — its opacity belongs to the scroll fade.
-       Nothing here writes a price; the poller remains the
-       only writer. */
+    /* Live-pulse driver (2026-12-04, item 2 — it replaces the
+       same-day first pass that pulsed the price numerals): the
+       dots beside the header price and each chart view's Spot
+       reading carry the pulse. A one-second beat drives them: a
+       dot shows while the page's one live price (window.BTC_LIVE)
+       holds a value, and pulses only while that price is fresh —
+       the last successful Coinbase poll within 11 seconds and no
+       failed poll since it — so a cut feed stills every dot at
+       its first failed poll (one five-second cycle) and a hung
+       feed at the 11-second bound. Pressing a dot opens the
+       freshness bubble: the exact feed value (to the cent; the
+       readings beside the dots round it to whole dollars) and
+       its freshness, read from the same BTC_LIVE record — one
+       value, never two. Nothing here writes a price; the poller
+       remains the only writer. */
     (function () {
-        var pulseIds = ['pl-spot', 'pc-spot', 'mm-spot'];
-        function tick() {
-            var fresh = !!(window.BTC_LIVE && window.BTC_LIVE.lastOkAt && (Date.now() - window.BTC_LIVE.lastOkAt) <= 15000);
-            for (var i = 0; i < pulseIds.length; i++) {
-                var el = document.getElementById(pulseIds[i]);
-                if (el) el.classList.toggle('jbo-live-pulse', fresh);
+        "use strict";
+        var dots = Array.prototype.slice.call(document.querySelectorAll("[data-live-dot]"));
+        var bubble = null, openDot = null;
+        function fresh() {
+            var L = window.BTC_LIVE;
+            return !!(L && L.lastOkAt && (Date.now() - L.lastOkAt) <= 11000 && !(L.lastFailAt > L.lastOkAt));
+        }
+        function price() {
+            var L = window.BTC_LIVE;
+            return (L && typeof L.get === "function") ? L.get() : null;
+        }
+        function ageText(ms) {
+            var s = Math.max(0, Math.round(ms / 1000));
+            if (s < 5) return "just now";
+            if (s < 60) return s + " seconds ago";
+            var m = Math.floor(s / 60);
+            if (m < 60) return m + (m === 1 ? " minute ago" : " minutes ago");
+            var h = Math.floor(m / 60);
+            return h + (h === 1 ? " hour ago" : " hours ago");
+        }
+        function ensureBubble() {
+            if (bubble) return bubble;
+            bubble = document.createElement("div");
+            bubble.className = "jbo-live-bubble glass-bubble";
+            bubble.setAttribute("role", "dialog");
+            bubble.setAttribute("aria-label", "Live Bitcoin price and freshness");
+            bubble.hidden = true;
+            bubble.innerHTML = '<div class="jlb-title"><span class="jlb-dot" aria-hidden="true"></span><span class="jlb-price"></span></div><div class="jlb-sub"></div>';
+            document.body.appendChild(bubble);
+            return bubble;
+        }
+        function fill() {
+            if (!bubble || bubble.hidden) return;
+            var v = price();
+            if (v === null || v === undefined) { close(); return; }
+            var L = window.BTC_LIVE, f = fresh();
+            bubble.querySelector(".jlb-price").textContent = "Bitcoin · $" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            bubble.classList.toggle("is-live", f);
+            bubble.querySelector(".jlb-sub").textContent = f
+                ? "Live — updated " + ageText(Date.now() - L.lastOkAt) + " · Coinbase spot"
+                : "Feed paused — last update " + ageText(Date.now() - L.lastOkAt) + " · Coinbase spot";
+        }
+        function place(dot) {
+            var r = dot.getBoundingClientRect();
+            var bw = bubble.offsetWidth, bh = bubble.offsetHeight;
+            var vw = window.innerWidth || 800, vh = window.innerHeight || 600;
+            var left = Math.max(8, Math.min(r.left + r.width / 2 - bw / 2, vw - bw - 8));
+            var top = r.bottom + 8;
+            if (top + bh > vh - 8) top = Math.max(8, r.top - bh - 8);
+            bubble.style.left = left + "px";
+            bubble.style.top = top + "px";
+        }
+        function open(dot) {
+            ensureBubble();
+            var fs = document.fullscreenElement || document.webkitFullscreenElement;
+            if (fs && !fs.contains(bubble)) fs.appendChild(bubble);
+            else if (!fs && bubble.parentNode !== document.body) document.body.appendChild(bubble);
+            openDot = dot;
+            bubble.hidden = false;
+            fill();
+            place(dot);
+            dot.setAttribute("aria-expanded", "true");
+        }
+        function close() {
+            if (!bubble || bubble.hidden) return;
+            bubble.hidden = true;
+            if (openDot) {
+                openDot.setAttribute("aria-expanded", "false");
+                var d = openDot; openDot = null;
+                if (d && d.focus) { try { d.focus({ preventScroll: true }); } catch (e) {} }
             }
-            var hp = document.getElementById('btcHeaderPrice');
-            if (hp) hp.classList.toggle('jbo-live-glow', fresh);
+        }
+        function toggle(dot) {
+            if (openDot === dot && bubble && !bubble.hidden) close();
+            else open(dot);
+        }
+        dots.forEach(function (d) {
+            d.addEventListener("click", function () { toggle(d); });
+        });
+        document.addEventListener("pointerdown", function (e) {
+            if (!bubble || bubble.hidden) return;
+            if (bubble.contains(e.target)) return;
+            for (var i = 0; i < dots.length; i++) { if (dots[i] === e.target || dots[i].contains(e.target)) return; }
+            close();
+        }, true);
+        document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+        function tick() {
+            var v = price(), hp = (v !== null && v !== undefined), f = fresh();
+            dots.forEach(function (d) {
+                d.hidden = !hp;
+                d.classList.toggle("is-live", f);
+            });
+            fill();
         }
         tick();
         setInterval(tick, 1000);
     })();
-    </script>
+</script>
 
 </body>
 </html>
