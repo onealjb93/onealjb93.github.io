@@ -3317,7 +3317,14 @@
     .vf-count:hover { background: var(--hover-bg); }
     .vf-count.on { background: color-mix(in srgb, var(--accent-color) 10%, transparent); }
     .vf-count.has-in { color: var(--accent-color); font-weight: 700; }
-    .ff-count-bubble { width: min(320px, calc(100% - 16px)); }
+    .ff-count-bubble { width: min(320px, calc(100% - 16px)); background: var(--glass-bg-solid); }
+    .ff-fig-line { display: flex; align-items: baseline; gap: 8px; font-size: 0.82rem; line-height: 1.55; font-variant-numeric: tabular-nums; }
+    .ff-fig-k { flex: none; min-width: 88px; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--subtext-color); }
+    .ff-fig-v { color: var(--text-color); }
+    .ff-fig-total .ff-fig-v { font-weight: 600; }
+    .vf-detail .ff-fig-line { font-size: 0.78rem; }
+    .vf-detail .ff-fig-v { color: var(--subtext-color); }
+    .vf-detail .ff-fig-total .ff-fig-v { color: var(--text-color); }
     .ff-person { border-top: 1px solid var(--border-color); margin-top: 0.35rem; padding-top: 0.55rem; display: flex; flex-direction: column; gap: 0.3rem; }
     .ff-person[hidden] { display: none; }
     .ff-p-label { font-size: 0.66rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--subtext-color); margin-top: 0.25rem; }
@@ -18754,12 +18761,30 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (e.inN > 0) t += " " + e.inN + " trades in " + cur.key + ": " + fmtMoney(e.inBuy) + " bought, " + fmtMoney(e.inSell) + " sold.";
             return t;
         }
+        // The person's figures as labelled lines (2026-12-04):
+        // one fact per line — Total, Buys, Sells, then the
+        // in-this-stock lines — shared by the count bubble and
+        // the picked row's detail, so the two never disagree.
+        // No dot-separated runs anywhere.
+        function ffFigLines(e, withInSplit) {
+            var lines = [
+                ["Total", ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + " \u00B7 " + e.total + (e.total === 1 ? " trade" : " trades")],
+                ["Buys", ffFmt0(e.buy)],
+                ["Sells", ffFmt0(e.sell)]
+            ];
+            if (e.inN > 0) {
+                lines.push(["In " + cur.key, e.inN + (e.inN === 1 ? " trade" : " trades") + " \u00B7 " + ffFmt0(e.inMoney)]);
+                if (withInSplit) {
+                    lines.push(["In " + cur.key + " buys", ffFmt0(e.inBuy)]);
+                    lines.push(["In " + cur.key + " sells", ffFmt0(e.inSell)]);
+                }
+            }
+            return lines;
+        }
         function ffDetailText(e) {
-            var t = "<b>" + ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + "</b> \u00B7 " +
-                e.total + (e.total === 1 ? " trade" : " trades") +
-                " \u00B7 buys " + ffFmt0(e.buy) + " \u00B7 sells " + ffFmt0(e.sell);
-            if (e.inN > 0) t += " \u00B7 in " + cur.key + ": " + e.inN + (e.inN === 1 ? " trade" : " trades") + " \u00B7 buys " + ffFmt0(e.inBuy) + " \u00B7 sells " + ffFmt0(e.inSell);
-            return t;
+            return ffFigLines(e, true).map(function (ln, i) {
+                return "<span class=\"ff-fig-line" + (i === 0 ? " ff-fig-total" : "") + "\"><span class=\"ff-fig-k\">" + ln[0] + "</span><span class=\"ff-fig-v\">" + ln[1] + "</span></span>";
+            }).join("");
         }
         function ffRow(kind, key, name, kindLabel, sub, rank, e) {
             var r = document.createElement("button");
@@ -18832,7 +18857,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 cnt.setAttribute("tabindex", "0");
                 cnt.setAttribute("aria-haspopup", "true");
                 cnt.setAttribute("aria-expanded", "false");
-                cnt.setAttribute("aria-label", "What this count means");
+                cnt.setAttribute("aria-label", "What this count means" + (e && e.win ? " \u2014 figures for " + e.win : ""));
                 cnt.addEventListener("click", function (ev) { ev.stopPropagation(); ffCountPress(kind, e, cnt); });
                 cnt.addEventListener("keydown", function (ev) {
                     if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); ffCountPress(kind, e, cnt); }
@@ -18865,21 +18890,6 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // Exits are structural: re-press the count, press
         // anywhere else, or Esc. There is no Close button.
         var ffBubble = null;
-        function ffCountFigures(e) {
-            var t = ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + " \u00B7 " +
-                e.total + (e.total === 1 ? " trade" : " trades") +
-                " \u00B7 buys " + ffFmt0(e.buy) + " \u00B7 sells " + ffFmt0(e.sell);
-            return t;
-        }
-        // The bubble's second line (2026-12-04): the same
-        // figures inside the charted stock, under the stock's
-        // own name — the quantity the money sorts rank by,
-        // stated where the visitor reads the ranking.
-        function ffCountFiguresIn(e) {
-            if (!(e.inN > 0)) return "";
-            return "In " + cur.key + ": " + e.inN + (e.inN === 1 ? " trade" : " trades") +
-                " \u00B7 buys " + ffFmt0(e.inBuy) + " \u00B7 sells " + ffFmt0(e.inSell);
-        }
         function ffCountBubbleEl(panel) {
             var b = panel.querySelector(".ff-count-bubble");
             if (!b) {
@@ -18913,17 +18923,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 w.textContent = e.win;
                 main.appendChild(w);
             }
-            var p = document.createElement("p");
-            p.className = "gb-text";
-            p.textContent = ffCountFigures(e);
-            main.appendChild(p);
-            var inLine = ffCountFiguresIn(e);
-            if (inLine) {
-                var p2 = document.createElement("p");
-                p2.className = "gb-text";
-                p2.textContent = inLine;
-                main.appendChild(p2);
-            }
+            var figs = document.createElement("div");
+            figs.className = "ff-figs";
+            ffFigLines(e, false).forEach(function (ln, i) {
+                var d = document.createElement("div");
+                d.className = "ff-fig-line" + (i === 0 ? " ff-fig-total" : "");
+                var k = document.createElement("span");
+                k.className = "ff-fig-k";
+                k.textContent = ln[0];
+                var v = document.createElement("span");
+                v.className = "ff-fig-v";
+                v.textContent = ln[1];
+                d.appendChild(k); d.appendChild(v);
+                figs.appendChild(d);
+            });
+            main.appendChild(figs);
             b.appendChild(main);
             b.style.visibility = "hidden"; b.hidden = false;
             var pr = panel.getBoundingClientRect(), cr = cnt.getBoundingClientRect();
