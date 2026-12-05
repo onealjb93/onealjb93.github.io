@@ -12635,6 +12635,52 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         }
     }
     
+    /* The dynamic overview (Johnny, 2026-12-05): a brief bubble
+       message at the top of the card, in common words \u2014 the
+       grade's own label, the verdict's decisive clause, the
+       strongest thing the card itself credits, and the amount in
+       the frame line's own numbers. It is composed here, inside
+       the render, from the same live verdict the numbers come
+       from, so a servings change, a Meal / Full day flip or a new
+       dish in the selection rewrites the words and the numbers in
+       the same render. No claim appears here that the card does
+       not itself print below. */
+    function overviewHTML(vv, sh, ids, multMap) {
+        if (!vv) return '';
+        if (sh && !sh.scored) {
+            return '<div class="sc-overview"><p>Not scored yet \u2014 there isn\u2019t enough verified data to grade ' + ((ids && ids.length === 1) ? 'this dish' : 'every dish in this selection') + '. The numbers below are what\u2019s known.</p></div>';
+        }
+        var label = (sh && sh.scored) ? sh.label : vv.label;
+        var parts = [];
+        var clause = vv.clause || '';
+        if (clause) {
+            var c = clause.charAt(0).toLowerCase() + clause.slice(1);
+            if (!/[.!?]$/.test(c)) c += '.';
+            parts.push('<strong>' + esc(label) + '</strong> \u2014 ' + esc(c));
+        } else {
+            parts.push('<strong>' + esc(label) + '</strong>.');
+        }
+        if (vv.causes && vv.causes.length && vv.checks) {
+            var NAMES = { protein: 'Protein', fiber: 'Fiber', micros: 'Micronutrients' };
+            var best = null;
+            vv.checks.forEach(function (ch) {
+                if (!NAMES[ch.key]) return;
+                if (!best || ch.credit > best.credit) best = ch;
+            });
+            if (best && best.credit >= 0.6) {
+                var pts = best.earned < 0 ? '\u2212' + Math.abs(best.earned) : String(best.earned);
+                parts.push(NAMES[best.key] + ' is the strength here \u2014 ' + pts + ' of ' + best.weight + ' on this card.');
+            }
+        }
+        if (vv.frame) {
+            var tot = 0;
+            (ids || []).forEach(function (rid) { tot += (multMap && multMap[rid] != null) ? multMap[rid] : (servMult[rid] || 1); });
+            var who = (ids && ids.length >= 2) ? 'This selection' : (tot === 1 ? 'One serving' : fmtServQty(tot) + ' servings');
+            parts.push(who + ': ' + vv.frame.kcal.toLocaleString('en-US') + ' kcal \u2014 ' + vv.frame.pct + '% of ' + (vv.frameName === 'meal' ? 'a meal' : 'a full day') + '.');
+        }
+        return '<div class="sc-overview"><p>' + parts.join(' ') + '</p></div>';
+    }
+
     window.__jboCookScorecard = function (ids, surface, totalsOverride, multMap, descHTML, live) {
         if (!ids || !ids.length) return '';
         var totals = totalsOverride || null;
@@ -12742,6 +12788,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             });
             h += '</div>';
         }
+        h += overviewHTML(vv, sh, ids, multMap);
         var GAUGE_NAMES = { protein: 'Protein', fiber: 'Fiber', micros: 'Micronutrients', sugar: 'Sugar', sodium: 'Sodium', satfat: 'Saturated fat' };
         h += '<div class="sc-sec">Densities</div><div class="sc-gauges">';
         vv.checks.forEach(function (c) {
@@ -12827,7 +12874,25 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (descHTML) h += descHTML;
         var whyOpen = !!window.__jboWhyOpen;
         h += '<button type="button" class="sc-why-toggle" data-sc-why aria-expanded="' + (whyOpen ? 'true' : 'false') + '"><span>Why this grade</span><span class="sc-chev" aria-hidden="true">\u203a</span></button>';
-        h += '<div class="sc-why"' + (whyOpen ? '' : ' hidden') + '><p class="verdict-basis">' + ((vv && vv.frameName === 'meal') ? VERDICT_BASIS_MEAL : VERDICT_BASIS_DAY) + '</p>' + verdictFrameHTML(vv) + '<div class="verdict-checks">' + verdictCheckRows(vv) + '</div><p class="verdict-rule">' + VERDICT_STAKES + '</p></div>';
+        /* The deep layer, reorganized (Johnny, 2026-12-05): lead
+           with the verdict in plain words, then the card's own
+           checks grouped under what lifts the grade and what drags
+           it down \u2014 the same rows and numbers as before, read in
+           the order a person reads them. */
+        var whyLabel = (sh && sh.scored) ? sh.label : vv.label;
+        var whyClause = vv.clause || '';
+        if (whyClause && !/[.!?]$/.test(whyClause)) whyClause += '.';
+        var lifts = '', drags = '';
+        (vv.checks || []).forEach(function (chk) {
+            var row = '<div class="verdict-check' + (chk.met ? ' met' : ' miss') + '"><span class="verdict-check-mark" aria-hidden="true">' + (chk.met ? '\u2713' : '\u2014') + '</span><span class="verdict-check-name">' + esc(chk.name) + '</span><span class="verdict-check-detail">' + esc(chk.detail) + '</span></div>';
+            if (chk.met) lifts += row; else drags += row;
+        });
+        h += '<div class="sc-why"' + (whyOpen ? '' : ' hidden') + '>' +
+            '<p class="sc-why-lead"><strong>' + esc(whyLabel) + '.</strong>' + (whyClause ? ' ' + esc(whyClause) : '') + '</p>' +
+            '<p class="verdict-basis">' + ((vv && vv.frameName === 'meal') ? VERDICT_BASIS_MEAL : VERDICT_BASIS_DAY) + '</p>' + verdictFrameHTML(vv) +
+            (lifts ? '<p class="sc-why-group">What lifts the grade</p><div class="verdict-checks">' + lifts + '</div>' : '') +
+            (drags ? '<p class="sc-why-group">What drags it down</p><div class="verdict-checks">' + drags + '</div>' : '<p class="sc-why-none">Nothing on this card drags the grade down.</p>') +
+            '<p class="verdict-rule">' + VERDICT_STAKES + '</p></div>';
         return h + '</div>';
     };
     
@@ -23113,6 +23178,27 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         body.scrollTop = st;
         syncBubbleControls(id);
         place();
+        /* The headline layer rebuilds parts of this render in the
+           mutation observer's microtask after this function returns
+           (lens row, top zone, pin spacer); while it works, the
+           content is briefly shorter than the settled card and the
+           browser clamps the body's scrollTop to the shorter
+           height \u2014 so a visitor scrolled down inside the card who
+           presses Meal / Full day or the servings stepper lands
+           partway back up the card (Johnny, 2026-12-05: "it pops me
+           up back on the top of the page"). The synchronous restore
+           above cannot survive that clamp, so the captured position
+           is re-asserted once the layer's passes settle, on the
+           cadence place() itself settles on. Every header control
+           funnels through this one re-render; the class is fixed
+           here, once. */
+        var reassert = function () {
+            if (!anchorId || anchorId !== id || bubble.hidden) return;
+            if (body.scrollTop !== st) body.scrollTop = st;
+        };
+        requestAnimationFrame(function () { requestAnimationFrame(reassert); });
+        setTimeout(reassert, 80);
+        setTimeout(reassert, 200);
     }
     function setExpanded(id, on) {
         Array.prototype.forEach.call(document.querySelectorAll('[data-sc-for="' + id + '"]'), function (b) {
@@ -28768,6 +28854,31 @@ body.light-mode .recipe-grid .recipe-wrapper .live-cover::after { color: rgba(20
 }
 .cm-rule { margin: 0.5rem 0 0; font-size: 0.8rem; line-height: 1.4; color: var(--subtext-color); }
 
+/* ---------- 7c. the dynamic overview bubble + the why groups ----
+   (Johnny, 2026-12-05: the top of the card carries a brief bubble
+   message in common words \u2014 whether the dish is healthy and why
+   \u2014 recomputed from the same live state as the numbers on every
+   render, so servings, the Meal / Full day basis and the dish
+   selection change the words and the numbers together. Below, the
+   "Why this grade" layer leads with the verdict and groups its
+   checks under what lifts the grade and what drags it down.) */
+.sc-overview { margin: 0.65rem 0 0; }
+.sc-overview p {
+    position: relative; margin: 0; padding: 0.6rem 0.8rem;
+    font-size: 0.9rem; line-height: 1.45; color: var(--text-color);
+    background: var(--badge-bg); border: 1px solid var(--border-color);
+    border-radius: 4px 16px 16px 16px;
+}
+.sc-overview p::before {
+    content: ''; position: absolute; top: -5px; left: 16px;
+    width: 9px; height: 9px; background: var(--badge-bg);
+    border-left: 1px solid var(--border-color); border-top: 1px solid var(--border-color);
+    transform: rotate(45deg); border-top-left-radius: 3px;
+}
+.sc-why-lead { font-size: 0.92rem; line-height: 1.5; margin: 0.2rem 0 0; }
+.sc-why-group { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--subtext-color); margin: 0.85rem 0 0.25rem; }
+.sc-why-none { font-size: 0.88rem; line-height: 1.45; color: var(--subtext-color); margin: 0.6rem 0 0; }
+
 /* ---------- 7b. the headline leads: the top zone ----------
    (Johnny, 2026-12-03: "Top says nutrition score card. Maybe thats
    where it should show the nutrition score and my grade and
@@ -29464,12 +29575,10 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
     function ensureHeadline(card) {
         var v = card.querySelector('.sc-verdict');
         if (!v || !v.parentNode) return;
-        if (!card.querySelector('.cm-head-eyebrow')) {
-            var eb = document.createElement('div');
-            eb.className = 'cm-head-eyebrow';
-            eb.textContent = 'Nutrition Score Card';
-            v.parentNode.insertBefore(eb, v);
-        }
+        /* No eyebrow: every surface this layer dresses already
+           carries the title once \u2014 the bubble's head, the cook
+           panel's title row (Johnny, 2026-12-05: the card said
+           "Nutrition Scorecard" twice). One title only. */
         if (!card.querySelector('.cm-rule')) {
             var rule = document.createElement('p');
             rule.className = 'cm-rule';
@@ -29526,6 +29635,8 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         if (eb) zone.appendChild(eb);
         zone.appendChild(v);
         if (rule) zone.appendChild(rule);
+        var ov = card.querySelector('.sc-overview');
+        if (ov) zone.appendChild(ov);
     }
     document.addEventListener('click', function (e) {
         if (!cmMeanOpen) return;
@@ -29644,7 +29755,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
             if (mLabEl._cmC !== mLabCls) { mLabEl.className = mLabCls; mLabEl._cmC = mLabCls; }
         }
         if (withPin) pinAttach();
-        if (!render.querySelector('.cm-head-eyebrow')) ensureHeadline(card);
+        if (!render.querySelector('.cm-rule')) ensureHeadline(card);
         if (!render.querySelector('.cm-mean-block')) ensureMean(card);
         var v = render.querySelector('.sc-verdict');
         if (!v || !g) return;
