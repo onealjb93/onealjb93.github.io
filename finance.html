@@ -635,12 +635,18 @@
     #chartStockPanel.has-pers #chartStockPolHead { top: 5.5rem; }
     #chartStockPanel.has-pers #chartStockNdxHead { top: 8.25rem; }
     #chartStockPanel.has-pers #chartStockBandHead { top: 11rem; }
+    /* Crypto (approved 2026-12-02; built 2026-12-05): the
+       crypto group rides between Markets & futures and All
+       stocks in the same sticky stack — All stocks moves one
+       stop down to make its room, in both stack variants. */
+    #chartStockCryptoHead { top: 11rem; }
+    #chartStockPanel.has-pers #chartStockCryptoHead { top: 13.75rem; }
     /* All stocks (2026-12-05): the complete catalogue rides
-       last in the same sticky stack, one stop below Markets
-       & futures — and one lower again while My Watchlist
-       stands at the stack's head. */
-    #chartStockAllHead { top: 11rem; }
-    #chartStockPanel.has-pers #chartStockAllHead { top: 13.75rem; }
+       last in the same sticky stack, one stop below Crypto —
+       and one lower again while My Watchlist stands at the
+       stack's head. */
+    #chartStockAllHead { top: 13.75rem; }
+    #chartStockPanel.has-pers #chartStockAllHead { top: 16.5rem; }
     /* The watchlist empty state + quick-add: the profile sheet's
        Add-a-ticker row in the panel's own language — a quiet line,
        then a pill input and an Add button at the picker's own
@@ -4439,6 +4445,8 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                         <div class="stock-dd-list" id="chartStockNdx" role="group" aria-label="Nasdaq-100" hidden></div>
                         <button type="button" class="stock-dd-head" id="chartStockBandHead" aria-expanded="false" aria-controls="chartStockBand">Markets &amp; futures<span class="stock-dd-chev" aria-hidden="true">&#9654;</span></button>
                         <div class="stock-dd-list" id="chartStockBand" role="group" aria-label="Markets and futures" hidden></div>
+                        <button type="button" class="stock-dd-head" id="chartStockCryptoHead" aria-expanded="false" aria-controls="chartStockCrypto">Crypto<span class="stock-dd-chev" aria-hidden="true">&#9654;</span></button>
+                        <div class="stock-dd-list" id="chartStockCrypto" role="group" aria-label="Crypto" hidden></div>
                         <button type="button" class="stock-dd-head" id="chartStockAllHead" aria-expanded="false" aria-controls="chartStockAll">All stocks<span class="stock-dd-chev" aria-hidden="true">&#9654;</span></button>
                         <div class="stock-dd-list" id="chartStockAll" role="group" aria-label="All stocks" hidden></div>
                         <p class="stock-dd-empty" id="chartStockEmpty" hidden>No stocks match. Clear the search to bring them all back.</p>
@@ -4600,142 +4608,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         </div>
         </div>
         </div>
-        <style>
-    /* Valuation sentence (2026-12-05): the chart's lede — one verified
-       sentence per stock, computed with the daily build and carried in
-       the series' own `sentence` field, rendered verbatim. In flow at
-       the head of the chart, directly above the chart frame, below the
-       futures band; plain text on the page's ground — no card, no
-       border, no label. It is NOT pinned: it scrolls away with the
-       page, and the pinned strip is untouched. The space of the
-       longest form is reserved (measured from the data at runtime;
-       the CSS value below is the pre-data floor) so a stock switch
-       never moves the chart; a series with no sentence (the VIX) renders nothing
-       and the space collapses. In full screen the sentence travels in
-       under the stock bar (flex order in the fullscreen body) and the
-       chart flexes to fit — one screen, no scrolling. */
-    .fin-val-sentence { margin: 0; font-size: 1.06rem; line-height: 1.5; color: var(--text-color); min-height: 4.5em; transition: opacity 140ms ease; }
-    .fin-val-sentence[hidden] { display: none; }
-    .fin-val-sentence.vs-fading { opacity: 0; }
-    @media (prefers-reduced-motion: reduce) { .fin-val-sentence { transition: none; } }
-    #chart:fullscreen .chart-controls, #chart:-webkit-full-screen .chart-controls, #chart.chart-fs .chart-controls { order: 1; }
-    #chart:fullscreen .fin-val-sentence, #chart:-webkit-full-screen .fin-val-sentence, #chart.chart-fs .fin-val-sentence { order: 2; }
-    #chart:fullscreen #srcBarWrap, #chart:-webkit-full-screen #srcBarWrap, #chart.chart-fs #srcBarWrap { order: 3; }
-    #chart:fullscreen .jbo-chart-frame, #chart:-webkit-full-screen .jbo-chart-frame, #chart.chart-fs .jbo-chart-frame { order: 5; }
-</style>
-<p class="fin-val-sentence" id="finValSentence" hidden></p>
-<script>
-    /* Valuation sentence render (2026-12-05): reads the `sentence`
-       field from the same shared loaders the chart uses (the
-       first-paint file carries SPX; the daily file carries every
-       series) and prints it verbatim — never re-worded here. The
-       sentence belongs to the stock, not the span: only a
-       jbo:chart-key event (the chart module's single funnel for a
-       stock change) replaces it, cross-fading inside the reserved
-       space; range changes and scrubbing never touch it. A key with
-       no sentence hides the element and collapses the space. */
-    (function () {
-        function init() {
-            var el = document.getElementById("finValSentence");
-            if (!el) return;
-            var sentences = {};
-            var curKey = "SPX"; // the chart's opening key
-            var shownKey = null;
-            var fadeTimer = null, token = 0;
-            function absorb(d) {
-                if (!d || !d.series) return false;
-                var changed = false;
-                Object.keys(d.series).forEach(function (k) {
-                    var s = d.series[k] && d.series[k].sentence;
-                    if (typeof s === "string" && s && sentences[k] !== s) { sentences[k] = s; changed = true; }
-                });
-                return changed;
-            }
-            function render(animate) {
-                var s = sentences[curKey];
-                if (!s) {
-                    if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; }
-                    token++;
-                    el.classList.remove("vs-fading");
-                    el.hidden = true;
-                    el.textContent = "";
-                    shownKey = null;
-                    return;
-                }
-                if (shownKey === curKey && el.textContent === s) return;
-                if (!animate || el.hidden) {
-                    el.textContent = s;
-                    el.hidden = false;
-                    shownKey = curKey;
-                    return;
-                }
-                var my = ++token;
-                el.classList.add("vs-fading");
-                if (fadeTimer) clearTimeout(fadeTimer);
-                fadeTimer = setTimeout(function () {
-                    fadeTimer = null;
-                    if (my !== token) return;
-                    el.textContent = s;
-                    shownKey = curKey;
-                    el.classList.remove("vs-fading");
-                }, 150);
-            }
-            // Reserve the height of the longest form in the data, at
-            // this width, so a short sentence following a long one
-            // never moves the chart. Measured with an off-screen clone
-            // wearing the same class (same type, same measure), sized
-            // to the chart frame's width — the column the sentence
-            // spans. Re-measured when data lands and on resize.
-            var measurer = null, resizeTimer = null;
-            function fitReserve() {
-                var keys = Object.keys(sentences);
-                if (!keys.length) return;
-                var frame = document.getElementById("jboChartFrame");
-                var w = frame ? frame.clientWidth : 0;
-                if (!w) return;
-                if (!measurer) {
-                    measurer = document.createElement("div");
-                    measurer.className = "fin-val-sentence";
-                    measurer.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden;min-height:0;pointer-events:none;";
-                    document.body.appendChild(measurer);
-                }
-                measurer.style.width = w + "px";
-                var max = 0;
-                keys.forEach(function (k) {
-                    measurer.textContent = sentences[k];
-                    if (measurer.offsetHeight > max) max = measurer.offsetHeight;
-                });
-                if (max) el.style.minHeight = max + "px";
-            }
-            window.addEventListener("resize", function () {
-                if (resizeTimer) clearTimeout(resizeTimer);
-                resizeTimer = setTimeout(fitReserve, 200);
-            });
-            function onData(p) {
-                if (!p || typeof p.then !== "function") return;
-                p.then(function (d) { if (absorb(d)) { render(false); fitReserve(); } }, function () { /* a failed file simply leaves nothing to say */ });
-            }
-            try { if (typeof window.jboLoadFirstData === "function") onData(window.jboLoadFirstData()); } catch (e) { /* loader absent: nothing to say */ }
-            try { if (typeof window.jboLoadDailyData === "function") onData(window.jboLoadDailyData()); } catch (e) { /* loader absent: nothing to say */ }
-            document.addEventListener("jbo:chart-key", function (e) {
-                var k = e && e.detail && e.detail.key;
-                if (!k) return;
-                curKey = k;
-                render(true);
-            });
-            // Adopt the picker's standing value if a switch beat this
-            // init to the punch (the chart opens on SPX by construction).
-            try {
-                var sel = document.getElementById("chartStock");
-                if (sel && sel.value) curKey = sel.value;
-            } catch (e) { /* the face shim is best-effort */ }
-            render(false);
-        }
-        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-        else init();
-    })();
-</script>
-<div class="jbo-chart-frame" id="jboChartFrame"><div class="fin-frame-head"><div class="fin-readout" id="finReadout" aria-live="polite" hidden></div><button type="button" class="filter-pill" id="chartToolsBtn" aria-expanded="false" aria-controls="chartTools" aria-label="Chart tools" title="Chart tools"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="3" y1="6" x2="21" y2="6"/><circle cx="9" cy="6" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="12" x2="21" y2="12"/><circle cx="15" cy="12" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="18" x2="21" y2="18"/><circle cx="7" cy="18" r="2.3" fill="var(--badge-bg)"/></svg></button></div><div id="chartTools" class="glass-bubble" hidden>
+        <div class="jbo-chart-frame" id="jboChartFrame"><div class="fin-frame-head"><div class="fin-readout" id="finReadout" aria-live="polite" hidden></div><button type="button" class="filter-pill" id="chartToolsBtn" aria-expanded="false" aria-controls="chartTools" aria-label="Chart tools" title="Chart tools"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="3" y1="6" x2="21" y2="6"/><circle cx="9" cy="6" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="12" x2="21" y2="12"/><circle cx="15" cy="12" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="18" x2="21" y2="18"/><circle cx="7" cy="18" r="2.3" fill="var(--badge-bg)"/></svg></button></div><div id="chartTools" class="glass-bubble" hidden>
             <div class="fin-dots-head" id="chartToolsHead"><span>Chart tools</span><button type="button" class="sb-panel-close" id="chartToolsClose" aria-label="Close chart tools">&times;</button></div>
             <div class="chip-row" id="chartStyles" role="group" aria-label="Chart style">
                 <button type="button" class="filter-pill active" data-style="line">Line</button>
@@ -17222,7 +17095,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // three group headers — Johnny's stocks, Nasdaq-100,
         // Markets & futures — and opens the one they need. No
         // list state is carried across opens or visits.
-        var listsOpen = { mine: false, band: false, ndx: false, pol: false, pers: false, all: false };
+        var listsOpen = { mine: false, band: false, ndx: false, pol: false, pers: false, crypto: false, all: false };
         // A row's body (dropdown build, 2026-11-23): the full
         // name on line one, the price · day move on line two.
         // The row registers itself for the quote paints and takes
@@ -17359,6 +17232,26 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var grp = document.getElementById("chartStockBand");
             if (!grp) return;
             BAND_DD.forEach(function (pair) { grp.appendChild(bandOption(pair)); });
+            syncStockFace();
+        }
+        // The Crypto list (approved by Johnny 2026-12-02;
+        // built 2026-12-05): Bitcoin today, and the list is
+        // the whole definition — a future crypto asset joins
+        // by adding its pair here, with no other machinery to
+        // touch. The group is an addition, not a move: Bitcoin
+        // keeps its Markets & futures row above, and the two
+        // rows are one instrument — the same bandOption row,
+        // the same key, painted by the same strip emit (the
+        // strip's Coinbase feed), and a pick from either row
+        // is the same band selection through the change
+        // listener's BAND_KEYS path.
+        var CRYPTO_DD = [
+            ["BTC", "Bitcoin"]
+        ];
+        function populateCryptoSelect() {
+            var grp = document.getElementById("chartStockCrypto");
+            if (!grp) return;
+            CRYPTO_DD.forEach(function (pair) { grp.appendChild(bandOption(pair)); });
             syncStockFace();
         }
         // The Politicians' stocks list (2026-11-27, Johnny's
@@ -17721,6 +17614,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (polHead) polHead.setAttribute("aria-expanded", listsOpen.pol ? "true" : "false");
             if (persList) persList.hidden = !listsOpen.pers;
             if (persHead) persHead.setAttribute("aria-expanded", listsOpen.pers ? "true" : "false");
+            var cryptoList = document.getElementById("chartStockCrypto");
+            var cryptoHead = document.getElementById("chartStockCryptoHead");
+            if (cryptoList) cryptoList.hidden = !listsOpen.crypto;
+            if (cryptoHead) cryptoHead.setAttribute("aria-expanded", listsOpen.crypto ? "true" : "false");
             var allList = document.getElementById("chartStockAll");
             var allHead = document.getElementById("chartStockAllHead");
             if (allList) allList.hidden = !listsOpen.all;
@@ -17757,7 +17654,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 // the listsOpen note above): applyLists re-syncs
                 // the lists and their headers in place, so the
                 // face and the page do not move.
-                listsOpen.mine = false; listsOpen.band = false; listsOpen.ndx = false; listsOpen.pol = false; listsOpen.pers = true; listsOpen.all = false;
+                listsOpen.mine = false; listsOpen.band = false; listsOpen.ndx = false; listsOpen.pol = false; listsOpen.pers = true; listsOpen.crypto = false; listsOpen.all = false;
                 applyLists();
                 resetDdSearch(false); // a fresh panel carries no search, like no open groups
             }
@@ -17783,7 +17680,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         if (ddFace) ddFace.addEventListener("click", function () { setDdOpen(!ddOpen); });
         var ddClose = document.getElementById("chartStockClose");
         if (ddClose) ddClose.addEventListener("click", function () { setDdOpen(false); if (ddFace) ddFace.focus(); });
-        [["chartStockPersHead", "pers"], ["chartStockMineHead", "mine"], ["chartStockBandHead", "band"], ["chartStockNdxHead", "ndx"], ["chartStockPolHead", "pol"], ["chartStockAllHead", "all"]].forEach(function (pair) {
+        [["chartStockPersHead", "pers"], ["chartStockMineHead", "mine"], ["chartStockBandHead", "band"], ["chartStockNdxHead", "ndx"], ["chartStockPolHead", "pol"], ["chartStockCryptoHead", "crypto"], ["chartStockAllHead", "all"]].forEach(function (pair) {
             var head = document.getElementById(pair[0]);
             if (head) head.addEventListener("click", function () {
                 if (ddSearchOn) return; // the search owns the lists while it stands
@@ -17867,7 +17764,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var ddSearchInput = document.getElementById("chartStockSearch");
         var ddSearchClear = document.getElementById("chartStockSearchClear");
         var ddEmptyEl = document.getElementById("chartStockEmpty");
-        var DD_GROUPS = [["chartStockPersHead", "chartStockPers"], ["chartStockMineHead", "chartStockMine"], ["chartStockPolHead", "chartStockPol"], ["chartStockNdxHead", "chartStockNdx"], ["chartStockBandHead", "chartStockBand"], ["chartStockAllHead", "chartStockAll"]];
+        var DD_GROUPS = [["chartStockPersHead", "chartStockPers"], ["chartStockMineHead", "chartStockMine"], ["chartStockPolHead", "chartStockPol"], ["chartStockNdxHead", "chartStockNdx"], ["chartStockBandHead", "chartStockBand"], ["chartStockCryptoHead", "chartStockCrypto"], ["chartStockAllHead", "chartStockAll"]];
         function ddRowRank(opt, q) {
             var k = (opt.getAttribute("data-key") || "").toLowerCase();
             var label = (stockLabels[opt.getAttribute("data-key")] || "").toLowerCase();
@@ -17882,7 +17779,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!q) { resetDdSearch(true); return; }
             if (!ddSearchOn) {
                 ddSearchOn = true;
-                ddSavedLists = { mine: listsOpen.mine, band: listsOpen.band, ndx: listsOpen.ndx, pol: listsOpen.pol, pers: listsOpen.pers, all: listsOpen.all };
+                ddSavedLists = { mine: listsOpen.mine, band: listsOpen.band, ndx: listsOpen.ndx, pol: listsOpen.pol, pers: listsOpen.pers, crypto: listsOpen.crypto, all: listsOpen.all };
             }
             var total = 0, bestRank = 99;
             ddBest = null;
@@ -17921,6 +17818,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 listsOpen.mine = ddSavedLists.mine; listsOpen.band = ddSavedLists.band;
                 listsOpen.ndx = ddSavedLists.ndx; listsOpen.pol = ddSavedLists.pol;
                 listsOpen.pers = !!ddSavedLists.pers;
+                listsOpen.crypto = !!ddSavedLists.crypto;
                 listsOpen.all = !!ddSavedLists.all;
             }
             ddSavedLists = null;
@@ -23244,6 +23142,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     chartData = d;
                     populateStockSelect();
                     populateBandSelect();
+                    populateCryptoSelect();
                     populateNdxSelect();
                     populateAllSelect();
                     renderPersGroup();
