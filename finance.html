@@ -19651,62 +19651,23 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             b.appendChild(main);
             b.style.visibility = "hidden"; b.hidden = false;
             var pr = panel.getBoundingClientRect(), cr = cnt.getBoundingClientRect();
+            var bw = b.offsetWidth, bh = b.offsetHeight;
             // Seated in the panel's own coordinates (2026-12-05
             // fix): the panel scrolls, and getBoundingClientRect
             // reads the visible box — the scroll offsets belong
             // in the math, or a press made after scrolling seats
             // the pop-up a full scroll away from its count, cut
             // off where the bubble's scroll cannot reveal it.
-            // The seat is then clamped inside the VISIBLE window
-            // (REPAIR-B, 2026-12-05): the panel's own box is not
-            // the window. Hosted in the chip bubble, the panel is
-            // a guest inside the bubble body's scroller and the
-            // bubble's overflow:hidden shell, and its own height
-            // cap (min(76vh, 42rem)) is set without regard to the
-            // room the bubble leaves it — the legend, divider and
-            // Latest-alerts block stand above it — so at shorter
-            // viewport heights the panel's box runs past the
-            // bubble's bottom edge, and a seat clamped only to
-            // the panel landed outside the bubble, clipped where
-            // no scroll could reveal it. The window is therefore
-            // the panel's box intersected with every clipping
-            // ancestor's box and with the viewport itself.
+            // The seat is then clamped inside the panel's
+            // visible window, so every line shows at once.
             var sx = panel.scrollLeft, sy = panel.scrollTop;
-            var vwT = pr.top, vwB = pr.top + panel.clientHeight,
-                vwL = pr.left, vwR = pr.left + panel.clientWidth;
-            for (var anc = panel.parentElement; anc && anc !== document.documentElement; anc = anc.parentElement) {
-                var acs = window.getComputedStyle(anc);
-                if (acs.overflowY !== "visible" || acs.overflowX !== "visible") {
-                    var ar = anc.getBoundingClientRect();
-                    vwT = Math.max(vwT, ar.top + (parseFloat(acs.borderTopWidth) || 0));
-                    vwB = Math.min(vwB, ar.bottom - (parseFloat(acs.borderBottomWidth) || 0));
-                    vwL = Math.max(vwL, ar.left + (parseFloat(acs.borderLeftWidth) || 0));
-                    vwR = Math.min(vwR, ar.right - (parseFloat(acs.borderRightWidth) || 0));
-                }
-            }
-            vwT = Math.max(vwT, 0); vwB = Math.min(vwB, window.innerHeight);
-            vwL = Math.max(vwL, 0); vwR = Math.min(vwR, window.innerWidth);
-            var winTop = vwT - pr.top + sy, winBot = vwB - pr.top + sy;
-            var winLeft = vwL - pr.left + sx, winRight = vwR - pr.left + sx;
-            // The pop-up must also FIT the window across: its
-            // CSS width (320px) is wider than the whole panel at
-            // phone insets (a 356px viewport leaves the panel
-            // 298px), so an uncapped box overhangs the panel's
-            // right clip no matter where it seats. Cap the width
-            // to the window; the lines wrap inside it.
-            b.style.width = "";
-            var bw = b.offsetWidth;
-            if (bw > winRight - winLeft - 16) {
-                b.style.width = Math.max(120, winRight - winLeft - 16) + "px";
-                bw = b.offsetWidth;
-            }
-            var bh = b.offsetHeight;
             var left = cr.left - pr.left + sx + cr.width / 2 - bw / 2;
-            left = Math.min(Math.max(left, winLeft + 8), Math.max(winLeft + 8, winRight - bw - 8));
+            left = Math.min(Math.max(left, sx + 8), Math.max(sx + 8, sx + panel.clientWidth - bw - 8));
             var top = cr.bottom - pr.top + sy + 8;
-            if (top + bh > winBot - 8) top = cr.top - pr.top + sy - bh - 8;
-            if (top + bh > winBot - 8) top = winBot - 8 - bh;
-            if (top < winTop + 8) top = winTop + 8;
+            var viewBot = sy + panel.clientHeight - 8;
+            if (top + bh > viewBot) top = cr.top - pr.top + sy - bh - 8;
+            if (top + bh > viewBot) top = viewBot - bh;
+            if (top < sy + 8) top = sy + 8;
             b.style.left = left + "px"; b.style.top = top + "px";
             b.style.visibility = "";
             ffBubble = { panel: panel, cnt: cnt };
@@ -31425,8 +31386,12 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
        contract): three chips on one line, identical in flow and
        in the pinned strip. Each chip is the source's name and a
        tiny toggle at its right, in the visual language of the
-       site's light/dark toggle at ~0.6 scale — 20x12 track, 9px
-       knob, 8px of travel; the ON read follows the page's own
+       site's light/dark toggle — 36x20 track, 16px knob, 16px
+       of travel on desktop; 30x18 track, 14px knob, 12px of
+       travel at phone widths, where the row's own padding and
+       gaps slim by the same total so the three chips still fit
+       one row (Johnny's sizing call, 2026-12-05: the 20x12
+       original read too small on his phone); the ON read follows the page's own
        source switch: the track fills with --link-color, knob
        position the second signal. Glyph colours in the bubble
        are the chart's own BUY_COLOR / SELL_COLOR hexes, defined
@@ -31445,7 +31410,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     .or-chip {
         flex: 1 1 0; min-width: max-content; box-sizing: border-box;
         display: flex; align-items: center; justify-content: center;
-        padding: 9px 6px;
+        padding: 7px 6px;
         border: 1px solid var(--border-color); border-radius: 12px;
         background: var(--badge-bg);
         cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
@@ -31458,7 +31423,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     }
     .or-chip.or-off .or-name { color: var(--subtext-color); }
     .or-tog {
-        position: relative; flex: none; width: 20px; height: 12px;
+        position: relative; flex: none; width: 36px; height: 20px;
         border-radius: 999px; background-color: #3a4556;
         transition: background-color var(--dur-2, 0.25s) var(--ease-inout, ease-in-out);
         cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
@@ -31466,17 +31431,28 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     body.light-mode .or-tog { background-color: #cfc6ac; }
     .or-tog::after { content: ""; position: absolute; inset: -8px -6px; }
     .or-knob {
-        position: absolute; left: 1.5px; top: 1.5px; width: 9px; height: 9px;
+        position: absolute; left: 2px; top: 2px; width: 16px; height: 16px;
         border-radius: 50%;
         background: linear-gradient(180deg, #faf5e7 0%, #f3eedf 55%, #e7dcc0 100%);
         box-shadow: 0 1px 2px rgba(74, 60, 25, 0.35), inset 0 1px 1px rgba(255, 252, 240, 0.65);
         transition: transform var(--dur-2, 0.25s) var(--ease-inout, ease-in-out);
     }
     #srcBar.or-bar .or-tog[aria-checked="true"] { background-color: var(--link-color); }
-    .or-tog[aria-checked="true"] .or-knob { transform: translateX(8px); }
+    .or-tog[aria-checked="true"] .or-knob { transform: translateX(16px); }
     .or-tog:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
     @media (max-width: 860px) {
         #srcBar.or-bar .or-name { font-size: 10.5px; }
+        /* Phone fit for the larger toggle: the track slims to
+           30x18 and the row hands it the room from its own
+           padding and gaps — chip padding 6px to 3px a side,
+           unit gap 4px to 2px, bar gap 6px to 4px — so the
+           three min-content chips total what they did at 20px. */
+        #srcBar.or-bar, #pinStrip #srcBar.or-bar { gap: 4px; }
+        .or-chip { padding-left: 3px; padding-right: 3px; }
+        .or-unit { gap: 2px; }
+        .or-tog { width: 30px; height: 18px; }
+        .or-knob { width: 14px; height: 14px; }
+        .or-tog[aria-checked="true"] .or-knob { transform: translateX(12px); }
     }
     /* The one bubble this row opens — liquid glass, the site's
        bubble language. Per source: its name, its glyph chips with
