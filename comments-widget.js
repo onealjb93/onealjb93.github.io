@@ -548,6 +548,17 @@
     me: function () {
       var had = !!storedSession();
       return this.call('/me').then(function (res) {
+        if (res.status !== 200) {
+          // An HTTP error is a FAILED read, not an answered
+          // sign-out (2026-12-05, header avatar repair): an
+          // error page from the service — the free-limit 429
+          // (error 1027), a 5xx — proves nothing about the
+          // session. Throwing routes it down the same retry
+          // path as a network failure: the state stays
+          // unsettled, the stored token is kept, and no
+          // listener hears a sign-out that never happened.
+          throw new Error('me HTTP ' + res.status);
+        }
         // /me echoes the current token on a user answer (the
         // renewed one when renewal minted): the stored copy
         // tracks it. An ANSWERED null while a token was presented
@@ -626,14 +637,21 @@
 
     _settleTries: 0,
     _retrySettle: function () {
-      if (this.user !== undefined || this._settleTries >= 5) return;
+      if (this.user !== undefined) return;
       this._settleTries++;
       var self = this;
+      // Quick retries first, then a slow heartbeat for the
+      // life of the tab (2026-12-05, header avatar repair):
+      // when the account service is down for a stretch — the
+      // free-limit outage — the chip must heal itself when
+      // the service returns, without a page reload. The
+      // heartbeat stops the moment any read answers.
+      var delay = this._settleTries <= 5 ? 2500 : 60000;
       window.setTimeout(function () {
         if (self.user !== undefined) return;
         self.meSettled().then(function (u) { self._setUser(u); },
           function () { self._retrySettle(); });
-      }, 2500);
+      }, delay);
     },
 
     refresh: function () {
@@ -1707,6 +1725,7 @@
         var img = document.createElement('img');
         img.src = u.avatar;
         img.alt = '';
+        img.onerror = function () { img.remove(); };
         name.appendChild(img);
       }
       name.appendChild(el('span', null, u.name));
@@ -1752,9 +1771,19 @@
         // The avatar's place inside the chip is reserved from
         // the moment buildChip runs (the wrap and button are in
         // the capsule); its face waits for the settled state, so
-        // it never flashes the wrong one.
+        // it never flashes the wrong one. The waiting face is
+        // the portrait itself, dimmed by the pending class —
+        // never a blank disc (2026-12-05, header avatar
+        // repair): an unsettled chip that stays unsettled
+        // through a service outage still reads as the account
+        // door, and the door stays pressable (its press runs
+        // the fresh read in the click handler below).
         btn.classList.add('jbo-acct-pending');
-        btn.disabled = true;
+        btn.innerHTML = PORTRAIT_SVG; // a fixed asset string
+        btn.disabled = false;
+        btn.setAttribute('aria-label', 'Account');
+        btn.removeAttribute('aria-haspopup');
+        btn.removeAttribute('aria-expanded');
         return;
       }
       btn.disabled = false;
@@ -1769,6 +1798,13 @@
         var img = document.createElement('img');
         img.src = u.avatar;
         img.alt = '';
+        img.onerror = function () {
+          // A photo that fails to load falls back to the
+          // initial — never a broken-image disc (2026-12-05).
+          btn.textContent = '';
+          btn.appendChild(el('span', 'jbo-acct-initial',
+            (u.name || '?').charAt(0).toUpperCase()));
+        };
         btn.appendChild(img);
       } else {
         btn.appendChild(el('span', 'jbo-acct-initial',
@@ -1780,8 +1816,48 @@
       fillMenu(u);
     }
 
+    function openMenu() {
+      closeChipMenu();
+      closePages();
+      menu.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      openChip = chipObj;
+    }
+
     btn.addEventListener('click', function () {
-      if (Auth.user === undefined) return;
+      if (Auth.user === undefined) {
+        // A press on the unsettled door is a decision point
+        // (2026-12-05, header avatar repair): read /me fresh
+        // and act on the ANSWER — the account menu if a
+        // session answers, the sign-in bubble if it answers
+        // signed-out, and the bubble carrying a plain
+        // service-busy note if no read answers at all. The
+        // door is never dead and never guesses.
+        btn.disabled = true;
+        Auth.meSettled().then(function (u) {
+          Auth._setUser(u);
+          btn.disabled = false;
+          if (u) {
+            openMenu();
+          } else {
+            raiseSignInBubble(null, {
+              label: 'Sign in',
+              text: 'Sign in with Google — your account holds your ' +
+                'subscriptions, your saved recipes, and your ' +
+                'nutrition targets, on every device.'
+            });
+          }
+        }, function () {
+          btn.disabled = false;
+          raiseSignInBubble(null, {
+            label: 'Sign in',
+            text: 'The account service is busy right now — give ' +
+              'it a moment and try again. Nothing about your ' +
+              'account has changed.'
+          });
+        });
+        return;
+      }
       if (!Auth.user) {
         // The sign-in rule (Johnny, 2026-12-04) holds inside
         // the header too: the press raises the liquid-glass
@@ -1797,11 +1873,7 @@
         return;
       }
       if (menu.hidden) {
-        closeChipMenu();
-        closePages();
-        menu.hidden = false;
-        btn.setAttribute('aria-expanded', 'true');
-        openChip = chipObj;
+        openMenu();
       } else {
         closeChipMenu();
       }
