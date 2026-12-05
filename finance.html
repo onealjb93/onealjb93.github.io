@@ -26141,7 +26141,17 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         if (modeEl) {
             modeEl.textContent = sessionLabel(currentSession);
         }
-        var REFRESH_MS = 5000;
+        // Poll cadence (2026-12-05): 30 seconds while any
+        // session is live, 5 minutes when the market is fully
+        // closed. The board's old 5-second poll burned 17,280
+        // requests a day per visible tab out of the account's
+        // shared 100,000/day free pool — the morning the pool
+        // ran dry (error 1027 across three Workers) is the
+        // morning this changed. Futures on a display band lose
+        // nothing at 30 seconds; the Worker's edge cache is
+        // 30 seconds to match.
+        var REFRESH_MS = 30 * 1000;
+        var CLOSED_MS = 5 * 60 * 1000;
         var FRESH_MS = 15 * 60 * 1000;
         var STILL_MS = 3 * 60 * 1000;
         var TWEEN_MS = 600;
@@ -26626,6 +26636,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 lastMoveAt = Date.now();
             }
             applyQuiet();
+            saveBand(data);
             // The chart selector's band rows ride this same feed
             // (dropdown build, 2026-11-23): each poll hands the
             // entries it just painted to the dropdown, keyed by
@@ -26658,7 +26669,54 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function renderFailure() {
             lastFetchOk = false;
             applyQuiet();
+            ensureFallback();
             renderFallbackAll();
+        }
+        // ---- Last good values, kept across loads (2026-12-05) ----
+        // Every successful board answer is saved whole — both
+        // sets, the Worker's own entries — and a fresh load paints
+        // the saved set before the first fetch settles, forced
+        // quiet so it never poses as live. A failed or refused
+        // poll therefore opens on the last values the feed
+        // actually gave, on this device, however long the outage:
+        // dashes are left for a band that has never loaded. The
+        // daily-close fallback below stays as the deeper layer
+        // for a device with nothing saved.
+        var BAND_STORE_KEY = 'jbo-futures-last-v1';
+        var seedingBand = false;
+        function saveBand(data) {
+            if (seedingBand) return; // a seed re-save would fake a fresh stamp
+            try {
+                if (!data || (!data.market && !data.futures)) return;
+                localStorage.setItem(BAND_STORE_KEY, JSON.stringify({
+                    at: Date.now(),
+                    market: data.market || [],
+                    futures: data.futures || []
+                }));
+            } catch (e) { /* storage unavailable: the in-page hold still stands */ }
+        }
+        function savedBand() {
+            try {
+                var raw = localStorage.getItem(BAND_STORE_KEY);
+                if (!raw) return null;
+                var d = JSON.parse(raw);
+                if (!d || (!d.market && !d.futures)) return null;
+                return d;
+            } catch (e) { return null; }
+        }
+        function seedBandFromStore() {
+            var saved = savedBand();
+            if (!saved) return;
+            var entries = saved[modeNow()] || [];
+            if (!entries.length) return;
+            seedingBand = true;
+            render(saved);
+            seedingBand = false;
+            // The saved set is a memory, not a feed: whatever the
+            // render just computed, the strip stands quiet until
+            // a live answer lands.
+            lastFetchOk = false;
+            applyQuiet();
         }
         // ---- Last-close fallback (2026-11-27) ----
         // When the Worker's feed fails — on 2026-11-27 it hit
@@ -26721,12 +26779,23 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (c.fallback || c.shown === null) paintFallbackCell(key);
             });
         }
-        if (window.jboLoadDailyData) {
+        // The fallback subscription renews itself (2026-12-05):
+        // the shared daily promise resets to null when it
+        // rejects, so the old one-shot registration meant a
+        // single dropped fetch of the daily file — a cellular
+        // hiccup is enough — disarmed the fallback for the whole
+        // page while the chart recovered on a later retry.
+        // ensureFallback re-subscribes on every failed poll
+        // until the closes exist; then it costs nothing.
+        function ensureFallback() {
+            if (fallbackQuotes !== null || !window.jboLoadDailyData) return;
             window.jboLoadDailyData().then(function (daily) {
                 fallbackQuotes = buildFallbackQuotes(daily);
                 if (!lastFetchOk) renderFallbackAll();
-            }).catch(function () { /* no fallback: the dashes stand, as before */ });
+            }).catch(function () { /* the next failed poll subscribes again */ });
         }
+        ensureFallback();
+        seedBandFromStore();
         function load() {
             fetch(FUTURES_API_URL, { cache: 'no-store' })
                 .then(function (r) {
@@ -26737,14 +26806,42 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 .catch(renderFailure);
         }
         var timer = null;
+        // Fully closed: Friday's 17:00 ET halt through Sunday's
+        // 18:00 ET reopen, by the New York clock — the only hours
+        // nothing on the board trades. (Weekday evenings and
+        // overnights are futures hours; the one-hour weekday halt
+        // is simply ridden through at the live cadence.)
+        function marketClosed() {
+            var parts = new Intl.DateTimeFormat('en-US', {
+                timeZone: 'America/New_York',
+                weekday: 'short', hour: 'numeric', hourCycle: 'h23'
+            }).formatToParts(new Date());
+            var day = '', hour = 0;
+            parts.forEach(function (p) {
+                if (p.type === 'weekday') day = p.value;
+                if (p.type === 'hour') hour = parseInt(p.value, 10);
+            });
+            if (day === 'Sat') return true;
+            if (day === 'Sun') return hour < 18;
+            if (day === 'Fri') return hour >= 17;
+            return false;
+        }
+        function schedule() {
+            timer = setTimeout(tick, marketClosed() ? CLOSED_MS : REFRESH_MS);
+        }
+        function tick() {
+            timer = null;
+            load();
+            schedule();
+        }
         function start() {
             if (timer !== null) return;
             load();
-            timer = setInterval(load, REFRESH_MS);
+            schedule();
         }
         function stop() {
             if (timer === null) return;
-            clearInterval(timer);
+            clearTimeout(timer);
             timer = null;
         }
         if (!document.hidden) start();
