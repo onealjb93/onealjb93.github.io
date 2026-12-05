@@ -742,6 +742,15 @@
        The moment any list opens, this rule stops matching and
        the sticky stack returns exactly as it was. */
     #chartStockPanel:not(:has(.stock-dd-list:not([hidden]))) .stock-dd-head { position: static; }
+    /* While a search stands (2026-12-05): the filtered list is
+       flat. A group folded away by the filter leaves its slot
+       in the sticky stack empty, and the next group's head
+       would stick at its stack offset (2.75rem per slot) rather
+       than its natural place — painting over that group's
+       first row and leaving a dark band above itself. Heads
+       ride static for exactly the search's lifetime, as they
+       already do in the expanded sheet. */
+    #chartStockPanel.dd-searching .stock-dd-head { position: static; }
     .stock-dd-opt[hidden] { display: none; }
     .stock-dd-empty { color: var(--subtext-color); font-size: 0.92rem; margin: 0; padding: 0.7rem 0.8rem; }
     .stock-dd-empty[hidden] { display: none; }
@@ -18149,6 +18158,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var q = ddSearchInput ? ddSearchInput.value.trim().toLowerCase() : "";
             if (ddSearchClear) ddSearchClear.hidden = !q;
             if (!q) { resetDdSearch(true); return; }
+            if (ddPanel) ddPanel.classList.add("dd-searching");
             if (!ddSearchOn) {
                 ddSearchOn = true;
                 ddSavedLists = { mine: listsOpen.mine, band: listsOpen.band, ndx: listsOpen.ndx, pol: listsOpen.pol, pers: listsOpen.pers, all: listsOpen.all };
@@ -18172,8 +18182,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 list.hidden = !shown;
             });
             if (ddEmptyEl) ddEmptyEl.hidden = total !== 0;
+            // Filtering presents from the top (2026-12-05): a
+            // list left scrolled deep — All Stocks at its last
+            // row — would otherwise keep that scroll under the
+            // shorter filtered content, and the first match would
+            // sit hidden under its sticky group head.
+            if (ddScrollEl) ddScrollEl.scrollTop = 0;
         }
         function resetDdSearch(restore) {
+            if (ddPanel) ddPanel.classList.remove("dd-searching");
             if (ddSearchInput) ddSearchInput.value = "";
             if (ddSearchClear) ddSearchClear.hidden = true;
             if (ddEmptyEl) ddEmptyEl.hidden = true;
@@ -18194,6 +18211,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }
             ddSavedLists = null;
             applyLists();
+            // Clearing presents from the top too (2026-12-05):
+            // the restored groups read from their heads down.
+            if (ddScrollEl) ddScrollEl.scrollTop = 0;
         }
         function clearDdSearch() {
             resetDdSearch(true);
