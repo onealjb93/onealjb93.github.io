@@ -635,12 +635,18 @@
     #chartStockPanel.has-pers #chartStockPolHead { top: 5.5rem; }
     #chartStockPanel.has-pers #chartStockNdxHead { top: 8.25rem; }
     #chartStockPanel.has-pers #chartStockBandHead { top: 11rem; }
+    /* Crypto (approved 2026-12-02; built 2026-12-05): the
+       crypto group rides between Markets & futures and All
+       stocks in the same sticky stack — All stocks moves one
+       stop down to make its room, in both stack variants. */
+    #chartStockCryptoHead { top: 11rem; }
+    #chartStockPanel.has-pers #chartStockCryptoHead { top: 13.75rem; }
     /* All stocks (2026-12-05): the complete catalogue rides
-       last in the same sticky stack, one stop below Markets
-       & futures — and one lower again while My Watchlist
-       stands at the stack's head. */
-    #chartStockAllHead { top: 11rem; }
-    #chartStockPanel.has-pers #chartStockAllHead { top: 13.75rem; }
+       last in the same sticky stack, one stop below Crypto —
+       and one lower again while My Watchlist stands at the
+       stack's head. */
+    #chartStockAllHead { top: 13.75rem; }
+    #chartStockPanel.has-pers #chartStockAllHead { top: 16.5rem; }
     /* The watchlist empty state + quick-add: the profile sheet's
        Add-a-ticker row in the panel's own language — a quiet line,
        then a pill input and an Add button at the picker's own
@@ -4448,6 +4454,8 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                         <div class="stock-dd-list" id="chartStockNdx" role="group" aria-label="Nasdaq-100" hidden></div>
                         <button type="button" class="stock-dd-head" id="chartStockBandHead" aria-expanded="false" aria-controls="chartStockBand">Markets &amp; futures<span class="stock-dd-chev" aria-hidden="true">&#9654;</span></button>
                         <div class="stock-dd-list" id="chartStockBand" role="group" aria-label="Markets and futures" hidden></div>
+                        <button type="button" class="stock-dd-head" id="chartStockCryptoHead" aria-expanded="false" aria-controls="chartStockCrypto">Crypto<span class="stock-dd-chev" aria-hidden="true">&#9654;</span></button>
+                        <div class="stock-dd-list" id="chartStockCrypto" role="group" aria-label="Crypto" hidden></div>
                         <button type="button" class="stock-dd-head" id="chartStockAllHead" aria-expanded="false" aria-controls="chartStockAll">All stocks<span class="stock-dd-chev" aria-hidden="true">&#9654;</span></button>
                         <div class="stock-dd-list" id="chartStockAll" role="group" aria-label="All stocks" hidden></div>
                         <p class="stock-dd-empty" id="chartStockEmpty" hidden>No stocks match. Clear the search to bring them all back.</p>
@@ -17487,7 +17495,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // three group headers — Johnny's stocks, Nasdaq-100,
         // Markets & futures — and opens the one they need. No
         // list state is carried across opens or visits.
-        var listsOpen = { mine: false, band: false, ndx: false, pol: false, pers: false, all: false };
+        var listsOpen = { mine: false, band: false, ndx: false, pol: false, pers: false, crypto: false, all: false };
         // A row's body (dropdown build, 2026-11-23): the full
         // name on line one, the price · day move on line two.
         // The row registers itself for the quote paints and takes
@@ -17624,6 +17632,26 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var grp = document.getElementById("chartStockBand");
             if (!grp) return;
             BAND_DD.forEach(function (pair) { grp.appendChild(bandOption(pair)); });
+            syncStockFace();
+        }
+        // The Crypto list (approved by Johnny 2026-12-02;
+        // built 2026-12-05): Bitcoin today, and the list is
+        // the whole definition — a future crypto asset joins
+        // by adding its pair here, with no other machinery to
+        // touch. The group is an addition, not a move: Bitcoin
+        // keeps its Markets & futures row above, and the two
+        // rows are one instrument — the same bandOption row,
+        // the same key, painted by the same strip emit (the
+        // strip's Coinbase feed), and a pick from either row
+        // is the same band selection through the change
+        // listener's BAND_KEYS path.
+        var CRYPTO_DD = [
+            ["BTC", "Bitcoin"]
+        ];
+        function populateCryptoSelect() {
+            var grp = document.getElementById("chartStockCrypto");
+            if (!grp) return;
+            CRYPTO_DD.forEach(function (pair) { grp.appendChild(bandOption(pair)); });
             syncStockFace();
         }
         // The Politicians' stocks list (2026-11-27, Johnny's
@@ -17999,6 +18027,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (polHead) polHead.setAttribute("aria-expanded", listsOpen.pol ? "true" : "false");
             if (persList) persList.hidden = !listsOpen.pers;
             if (persHead) persHead.setAttribute("aria-expanded", listsOpen.pers ? "true" : "false");
+            var cryptoList = document.getElementById("chartStockCrypto");
+            var cryptoHead = document.getElementById("chartStockCryptoHead");
+            if (cryptoList) cryptoList.hidden = !listsOpen.crypto;
+            if (cryptoHead) cryptoHead.setAttribute("aria-expanded", listsOpen.crypto ? "true" : "false");
             var allList = document.getElementById("chartStockAll");
             var allHead = document.getElementById("chartStockAllHead");
             if (allList) allList.hidden = !listsOpen.all;
@@ -18035,7 +18067,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 // the listsOpen note above): applyLists re-syncs
                 // the lists and their headers in place, so the
                 // face and the page do not move.
-                listsOpen.mine = false; listsOpen.band = false; listsOpen.ndx = false; listsOpen.pol = false; listsOpen.pers = true; listsOpen.all = false;
+                listsOpen.mine = false; listsOpen.band = false; listsOpen.ndx = false; listsOpen.pol = false; listsOpen.pers = true; listsOpen.crypto = false; listsOpen.all = false;
                 applyLists();
                 resetDdSearch(false); // a fresh panel carries no search, like no open groups
             }
@@ -18061,7 +18093,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         if (ddFace) ddFace.addEventListener("click", function () { setDdOpen(!ddOpen); });
         var ddClose = document.getElementById("chartStockClose");
         if (ddClose) ddClose.addEventListener("click", function () { setDdOpen(false); if (ddFace) ddFace.focus(); });
-        [["chartStockPersHead", "pers"], ["chartStockMineHead", "mine"], ["chartStockBandHead", "band"], ["chartStockNdxHead", "ndx"], ["chartStockPolHead", "pol"], ["chartStockAllHead", "all"]].forEach(function (pair) {
+        [["chartStockPersHead", "pers"], ["chartStockMineHead", "mine"], ["chartStockBandHead", "band"], ["chartStockNdxHead", "ndx"], ["chartStockPolHead", "pol"], ["chartStockCryptoHead", "crypto"], ["chartStockAllHead", "all"]].forEach(function (pair) {
             var head = document.getElementById(pair[0]);
             if (head) head.addEventListener("click", function () {
                 if (ddSearchOn) return; // the search owns the lists while it stands
@@ -18145,7 +18177,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var ddSearchInput = document.getElementById("chartStockSearch");
         var ddSearchClear = document.getElementById("chartStockSearchClear");
         var ddEmptyEl = document.getElementById("chartStockEmpty");
-        var DD_GROUPS = [["chartStockPersHead", "chartStockPers"], ["chartStockMineHead", "chartStockMine"], ["chartStockPolHead", "chartStockPol"], ["chartStockNdxHead", "chartStockNdx"], ["chartStockBandHead", "chartStockBand"], ["chartStockAllHead", "chartStockAll"]];
+        var DD_GROUPS = [["chartStockPersHead", "chartStockPers"], ["chartStockMineHead", "chartStockMine"], ["chartStockPolHead", "chartStockPol"], ["chartStockNdxHead", "chartStockNdx"], ["chartStockBandHead", "chartStockBand"], ["chartStockCryptoHead", "chartStockCrypto"], ["chartStockAllHead", "chartStockAll"]];
         function ddRowRank(opt, q) {
             var k = (opt.getAttribute("data-key") || "").toLowerCase();
             var label = (stockLabels[opt.getAttribute("data-key")] || "").toLowerCase();
@@ -18161,7 +18193,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (ddPanel) ddPanel.classList.add("dd-searching");
             if (!ddSearchOn) {
                 ddSearchOn = true;
-                ddSavedLists = { mine: listsOpen.mine, band: listsOpen.band, ndx: listsOpen.ndx, pol: listsOpen.pol, pers: listsOpen.pers, all: listsOpen.all };
+                ddSavedLists = { mine: listsOpen.mine, band: listsOpen.band, ndx: listsOpen.ndx, pol: listsOpen.pol, pers: listsOpen.pers, crypto: listsOpen.crypto, all: listsOpen.all };
             }
             var total = 0, bestRank = 99;
             ddBest = null;
@@ -18207,6 +18239,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 listsOpen.mine = ddSavedLists.mine; listsOpen.band = ddSavedLists.band;
                 listsOpen.ndx = ddSavedLists.ndx; listsOpen.pol = ddSavedLists.pol;
                 listsOpen.pers = !!ddSavedLists.pers;
+                listsOpen.crypto = !!ddSavedLists.crypto;
                 listsOpen.all = !!ddSavedLists.all;
             }
             ddSavedLists = null;
@@ -23611,6 +23644,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     chartData = d;
                     populateStockSelect();
                     populateBandSelect();
+                    populateCryptoSelect();
                     populateNdxSelect();
                     populateAllSelect();
                     renderPersGroup();
