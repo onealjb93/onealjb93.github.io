@@ -292,6 +292,18 @@ INSTRUMENTS = [
     ("HIMS", "HIMS", "Hims & Hers Health"),
     ("DUOL", "DUOL", "Duolingo"),
     ("NAUT", "NAUT", "Nautilus Biotechnology"),
+    # Illumina (added 2026-12-05, Johnny's direct instruction:
+    # "Add illumina stock to finance page"). A covered stock like
+    # any other — full weekly and daily history, P/E attempted
+    # from EDGAR, signals and score computed — but not one of
+    # Johnny's stocks: EARNINGS_KEYS, the backtest set, the
+    # scoreboard list and the alert watch list keep their own
+    # definitions and do not gain it. It is NOT a Nasdaq-100
+    # constituent (Nasdaq removed it in the index's December
+    # 2024 annual reconstitution, effective 2024-12-23), so it
+    # does not join NASDAQ100 below; in the page's dropdown its
+    # home is the All stocks group (every built name, A-Z).
+    ("ILMN", "ILMN", "Illumina"),
     # Constellation Software (added 2026-12-02, Johnny's direct
     # instruction; membership in Johnny's stocks added the same
     # day, Johnny's ruling: "this one is in Johnny's stock" —
