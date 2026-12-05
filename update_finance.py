@@ -1084,6 +1084,40 @@ def fact_rows(facts, tag_candidates, unit_preference=None):
     return [], None
 
 
+def freshest_share_rows(facts):
+    """Share-count rows for the scoreboard block, arbitrated across
+    SHARE_TAGS_BLOCK by freshness.
+
+    fact_rows returns the first listed tag that has ANY rows, with no
+    check on whether that series is still alive. The main row's share
+    pull (fact_entries) arbitrates exactly this: a series whose latest
+    period end is more than STALE_DAYS behind a sibling's is a retired
+    series, not a live alternative. The block must apply the same rule
+    or the two disagree — for ASST (Strive) they did: its dei cover
+    shares are tagged only per class (dimensioned, so absent from
+    companyfacts) and its undimensioned CommonStockSharesOutstanding
+    series ends at 2023-12-31 (pre-merger Asset Entities, 1,677,056
+    shares), so first-tag-wins published that count beside 2026
+    financials while the main row, arbitrating by freshness, used the
+    diluted weighted series (90,534,798). A later tag replaces an
+    earlier one here only when fresher by the same STALE_DAYS margin
+    fact_entries uses, so preference order still governs live series.
+    Only a series actually denominated in shares counts: the ifrs
+    IssuedCapital fallback is share CAPITAL in money, and reading it
+    as a count is the error the main pull already removed it for.
+    """
+    best_rows = None
+    best_end = ""
+    for tag in SHARE_TAGS_BLOCK:
+        rows, unit = fact_rows(facts, [tag], ["shares"])
+        if not rows or unit != "shares":
+            continue
+        end = max(e["end"] for e in rows)
+        if best_rows is None or _fresher_by_margin(end, best_end):
+            best_rows, best_end = rows, end
+    return best_rows or []
+
+
 def _full_year_frame(frame):
     return bool(frame) and bool(_FULL_YEAR_FRAME.match(frame))
 
@@ -1257,7 +1291,7 @@ def compute_piotroski(facts, money_units):
     lt_debt = instant(LT_DEBT_TAGS)
     ca = instant(CURRENT_ASSET_TAGS)
     cl = instant(CURRENT_LIAB_TAGS)
-    share_rows, _su = fact_rows(facts, SHARE_TAGS_BLOCK, ["shares"])
+    share_rows = freshest_share_rows(facts)
     shares_s = annual_series_instant(share_rows)
 
     def last2(series):
@@ -1377,12 +1411,19 @@ def build_scoreboard_block(facts, price, fallback_shares, mcap_billions,
     if lt_debt is not None or cur_debt is not None:
         total_debt = (lt_debt or 0.0) + (cur_debt or 0.0)
 
-    # Shares: the block's own dei-first pull (see SHARE_TAGS_BLOCK).
+    # Shares: the block's own pull across SHARE_TAGS_BLOCK,
+    # arbitrated by freshness like the main row's (see
+    # freshest_share_rows) — first-tag-with-rows keeps a dead series
+    # (ASST's ended in 2023) beside current financials. The sort's
+    # final val key mirrors the main row's latest_value pick: at one
+    # period end the diluted series carries several durations, and
+    # row and block must land on the same row.
     shares = None
-    share_rows, _su = fact_rows(facts, SHARE_TAGS_BLOCK, ["shares"])
+    share_rows = freshest_share_rows(facts)
     if share_rows:
         share_rows_sorted = sorted(
-            share_rows, key=lambda e: (e["end"], e.get("filed", "")))
+            share_rows,
+            key=lambda e: (e["end"], e.get("filed", ""), e["val"]))
         shares = share_rows_sorted[-1]["val"]
     if not shares:
         shares = fallback_shares
