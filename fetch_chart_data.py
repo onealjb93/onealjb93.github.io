@@ -3518,12 +3518,24 @@ def attach_indicator_signals(d_series, d_previous, earn_states=None,
 # "long-term average" for the 200-day mean (the readout carries
 # the official label), no intensifier doing a number's job, no
 # idiom that replaces a fact.
+# COMPLETENESS (Johnny, 2026-12-05): every series in the census
+# carries a sentence — every ticker, index, everything. The VIX
+# was the one exclusion ("an input, never a target"); that
+# exclusion is retired. The VIX has its own form
+# (compute_vix_sentence): the week's volatility move read
+# against the index, the share of five years' closes that were
+# higher than today, the cash thermostat's word (the framework
+# the VIX itself drives, computed by _thermostat_cash — the
+# page's own mapping), and the nearer end of the dial as its
+# watch-point. verify_market_data.py enforces the law: a series
+# with no sentence fails the publish.
 
 _SENT_MONTHS = ["January", "February", "March", "April", "May",
                 "June", "July", "August", "September", "October",
                 "November", "December"]
 _SENT_TREASURY_KEYS = {"MSTR", "ASST"}
-_SENT_NO_SENTENCE_KEYS = {"VIX"}  # the VIX is an input, never a target
+_SENT_NO_SENTENCE_KEYS = set()  # emptied 2026-12-05: every series
+# carries a sentence, the VIX included (its own form, below)
 _SENT_DISPLAY = {"LLY": "Lilly", "BRK.B": "Berkshire Hathaway"}
 
 
@@ -3612,12 +3624,147 @@ def _sent_month_year(iso, current_year):
     return "in %s %s" % (_SENT_MONTHS[int(m) - 1], y)
 
 
+# ------------------------------------------------------------- the VIX
+# The VIX's sentence, in the same four-part grammar on measures
+# true of a volatility index. Its frequency measure is the share
+# of the past five years' closes (the same last-1,250 window)
+# on which the VIX closed HIGHER than today — higher is the
+# direction that reads naturally for a level whose meaning is
+# its own height: a small share means today stands high. Its
+# system's word is the cash thermostat, the framework the VIX
+# itself drives; its watch-point is the nearer ruled end of the
+# dial, the levels where the thermostat's mapping itself stops.
+
+def _thermostat_shape(v):
+    """The page thermostat's S-curve: finance.html's cashShape,
+    1 / (1 + exp((VIX - 22.5) / 3.5))."""
+    import math
+    return 1.0 / (1.0 + math.exp((float(v) - 22.5) / 3.5))
+
+
+def _thermostat_cash(vix):
+    """The cash share (percent, unrounded) the page's VIX cash
+    thermostat holds at a VIX level — finance.html's
+    cashFor(clampV(v)) ported line for line: the one function
+    that drives the tool's curve, readout, bars and live Now
+    pill. The logistic S is rescaled to pass exactly through
+    the ruled ends (30% cash at a VIX of 5, 5% cash at a VIX of
+    35; the middle lands where the curve puts it — 17.2% at
+    22.5), and the level is clamped to [5, 35] first, exactly
+    as the page clamps its live value. This port is the only
+    copy of the rule the sentence engine may use — the
+    sentence's number must be the number the page's own tool
+    shows for the same close."""
+    v = min(35.0, max(5.0, float(vix)))
+    return 5.0 + 25.0 * (_thermostat_shape(v)
+                         - _thermostat_shape(35.0)) \
+        / (_thermostat_shape(5.0) - _thermostat_shape(35.0))
+
+
+def _sent_thermostat_pct(vix):
+    """The thermostat's cash share as the page displays it: a
+    whole percent, rounded half up (the page's Math.round)."""
+    import math
+    return int(math.floor(_thermostat_cash(vix) + 0.5))
+
+
+def _sent_vix_level(x):
+    """A VIX level as the page shows it: one decimal, rounded
+    half up (the page's fmtV)."""
+    import math
+    return "%.1f" % (math.floor(float(x) * 10.0 + 0.5) / 10.0)
+
+
+def compute_vix_sentence(entry, bench):
+    """The VIX's sentence. `bench` is the SPX features dict —
+    the story reads the week's VIX move against the index's
+    week — or None. Returns None only where the bars cannot
+    carry a sentence at all."""
+    bars = entry.get("bars") or []
+    closes = [float(b[4]) for b in bars]
+    if len(closes) < 6:
+        return None
+    today = closes[-1]
+    ret5 = today / closes[-6] - 1.0
+    win = closes[-1250:]
+    higher = sum(1 for c in win if c > today)
+    pct = int(round(100.0 * higher / len(win)))
+    parts = []
+
+    # ---- 1. story: the week's move, read against the index ----
+    story = None
+    if bench is not None and bench.get("ret5") is not None \
+            and abs(ret5) >= 0.08:
+        s = bench["ret5"]
+        move = ("The VIX %s %s this week"
+                % ("rose" if ret5 > 0 else "fell",
+                   _sent_pct1(ret5)))
+        if s <= -0.005:
+            story = move + (" while the index fell %s."
+                            % _sent_pct1(s))
+        elif s >= 0.005:
+            story = move + (" while the index rose %s."
+                            % _sent_pct1(s))
+        else:
+            story = move + " while the index was nearly unchanged."
+    if story is None:
+        if abs(ret5) >= 0.05:
+            story = ("The VIX %s %s this week."
+                     % ("rose" if ret5 > 0 else "fell",
+                        _sent_pct1(ret5)))
+        else:
+            story = ("A quiet week: the VIX stands at %s."
+                     % _sent_vix_level(today))
+    parts.append(story)
+
+    # ---- 2. frequency: how rarely it has closed higher ----
+    span = "Over the past five years" if len(win) >= 1000 \
+        else "Since it began trading"
+    only = "only " if pct <= 25 else ""
+    freq = ("%s, the VIX has closed higher than today %s%d%% "
+            "of the time." % (span, only, pct))
+    if pct >= 70:
+        freq = ("%s, the VIX has closed higher than today %d%% "
+                "of the time \u2014 today is one of its lowest "
+                "levels in that span." % (span, pct))
+    elif 40 <= pct <= 60:
+        freq = ("%s, the VIX has closed higher than today %d%% "
+                "of the time \u2014 the middle of its range."
+                % (span, pct))
+    parts.append(freq)
+
+    # ---- 3. the thermostat's word ----
+    parts.append("At this level, the thermostat holds %d%% cash."
+                 % _sent_thermostat_pct(today))
+
+    # ---- 4. watch-point: the nearer end of the dial ----
+    if today <= 5.0:
+        parts.append("The dial is at its maximum: the cash share "
+                     "stays at 30% until the VIX rises above 5.")
+    elif today >= 35.0:
+        parts.append("The dial is at its floor: the cash share "
+                     "stays at 5% until the VIX falls below 35.")
+    elif (35.0 - today) < (today - 5.0):
+        parts.append("If the VIX rises to 35, the thermostat "
+                     "reaches its 5% cash floor and goes no "
+                     "lower.")
+    else:
+        parts.append("If the VIX falls to 5, the thermostat "
+                     "reaches its 30% cash maximum and goes no "
+                     "higher.")
+    return " ".join(parts)
+
+
 def compute_valuation_sentence(key, entry, bench):
     """The one-sentence valuation for one daily series. `bench`
     is the SPX features dict (the page's market benchmark) or
-    None. Returns None where no sentence may run (the VIX)."""
+    None. Every series carries a sentence; None comes back only
+    where a series' bars cannot carry one. The VIX has its own
+    form (compute_vix_sentence)."""
     if key in _SENT_NO_SENTENCE_KEYS:
         return None
+    if key == "VIX":
+        return compute_vix_sentence(entry, bench)
     bars = entry.get("bars") or []
     f = _sent_features(bars)
     if f is None:

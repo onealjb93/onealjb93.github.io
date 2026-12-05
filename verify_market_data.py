@@ -512,15 +512,51 @@ def check_recompute(suite, doc, series, fcd, prev_series):
     # the published buy/sell arrays, against the SPX benchmark —
     # the same inputs the builder used. A declared-hold series
     # publishes its last verified entry verbatim, sentence
-    # included, so it is exempt here exactly as its dots are
-    # carried by the hold.
+    # included, so it is exempt from recomputation here exactly
+    # as its dots are carried by the hold.
+    # THE COMPLETENESS LAW (Johnny, 2026-12-05): every series in
+    # the census carries a sentence — every ticker, index,
+    # everything, the VIX included (its sentence recomputes
+    # against the SPX benchmark like any other). No silent
+    # exceptions: a non-held series whose engine form produces
+    # nothing, or whose published entry carries no sentence,
+    # fails the publish loudly; a held series must still carry
+    # the sentence its last verified entry carried.
     held_keys = set((doc.get("held") or {}).keys())
     spx_bars = (series.get("SPX") or {}).get("bars") or []
     bench = fcd._sent_features(spx_bars) if spx_bars else None
     sent_checked = sent_exact = 0
+
+    def check_sentence(key, entry):
+        nonlocal sent_checked, sent_exact
+        sent_checked += 1
+        expected_sentence = fcd.compute_valuation_sentence(
+            key, entry, bench)
+        published = entry.get("sentence")
+        if expected_sentence is None:
+            suite.fail("%s: series %s — the engine produced no "
+                       "valuation sentence; every series must "
+                       "carry one" % (f, key))
+        elif not published:
+            suite.fail("%s: series %s — no valuation sentence "
+                       "published; every series must carry one"
+                       % (f, key))
+        elif expected_sentence != published:
+            suite.fail("%s: series %s — valuation sentence "
+                       "does not match recomputation "
+                       "(published %r, recomputed %r)"
+                       % (f, key, published, expected_sentence))
+        else:
+            sent_exact += 1
+
     checked = exact = 0
     for key, entry in sorted(series.items()):
         if key == "VIX":
+            # No signals to recompute — the VIX is the
+            # indicator's input — but its sentence recomputes
+            # and verifies like every other series'.
+            if key not in held_keys:
+                check_sentence(key, entry)
             continue
         bars = entry.get("bars") or []
         if not bars:
@@ -535,17 +571,7 @@ def check_recompute(suite, doc, series, fcd, prev_series):
             if x not in set(pub_buy)]
         pub_score = entry.get("score_buys") or []
         if key not in held_keys:
-            sent_checked += 1
-            expected_sentence = fcd.compute_valuation_sentence(
-                key, entry, bench)
-            if expected_sentence == entry.get("sentence"):
-                sent_exact += 1
-            else:
-                suite.fail("%s: series %s — valuation sentence "
-                           "does not match recomputation "
-                           "(published %r, recomputed %r)"
-                           % (f, key, entry.get("sentence"),
-                              expected_sentence))
+            check_sentence(key, entry)
         # The one legitimate exception to fresh recomputation,
         # for ANY series (earnings universe included): the
         # builder's one-run P/E carry — the series had a P/E
@@ -597,6 +623,13 @@ def check_recompute(suite, doc, series, fcd, prev_series):
                        % (f, key, "; ".join(problems)))
         else:
             exact += 1
+    # The completeness law reaches held series too: exempt from
+    # recomputation, never exempt from carrying a sentence.
+    for key in sorted(held_keys):
+        if not (series.get(key) or {}).get("sentence"):
+            suite.fail("%s: held series %s carries no valuation "
+                       "sentence; every series must carry one"
+                       % (f, key))
     suite.note("recompute: %d/%d series verified against the "
                "builder's own functions" % (exact, checked))
     suite.note("sentences: %d/%d series' valuation sentences "
