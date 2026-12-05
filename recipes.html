@@ -22897,36 +22897,28 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (tBubble && !tBubble.hidden) closeTargets();
         else openTargets(fromEl);
     }
-    /* Sign-in recognition at the targets doors (2026-12-04): the
-       doors below read only this device's stored profile, while the
-       account's profile arrives solely through the Google bridge —
-       which runs once when the sign-in settles and, when that one
-       attempt fails or is refused, is never retried and never
-       announced here. A signed-in visitor whose link did not land
-       therefore met a blank editor that acted signed out. When a
-       press would open the editor with no profile on this device
-       while the page core is signed in but not bound, the press
-       drives the bridge once more: a landed profile (or a bound
-       account holding no profile yet) opens the editor, and a
-       refused or failed link is answered inside the profile
-       sheet (2026-12-05), in the sheet's own words with a
-       working retry — the standalone binding dialog is never
-       the door's face. Every other press —
-       signed out, bound, a profile already here, a link already in
-       flight — keeps its exact current behavior. */
+    /* Sign-in recognition at the targets doors (2026-12-04;
+       the account read, 2026-12-05): the doors below read only
+       this device's stored profile. The profile store is keyed
+       by the ACCOUNT now, so when a press would open the editor
+       with no profile on this device while the page core is
+       signed in, the press pulls the account's cooking namespace
+       onto this device first: a landed profile (or an account
+       holding none yet — a first setup) opens the editor, and a
+       genuine failure is answered inside the profile sheet, in
+       the sheet's own words with a working retry. Every other
+       press — signed out, a profile already here — keeps its
+       exact current behavior. */
     function targetsLinkGate(fromEl, proceed) {
         var A = window.__jboAuth;
         if (!A || !A.user) { proceed(); return; }
         if (targetsState().hasProfile) { proceed(); return; }
-        var ls = window.__jboLinkState ? window.__jboLinkState() : { state: 'idle' };
-        if (ls.state === 'bound' || ls.state === 'working') { proceed(); return; }
-        if (!window.__jboLinkAccount) { proceed(); return; }
-        window.__jboLinkAccount(true).then(function () {
-            var now = window.__jboLinkState ? window.__jboLinkState() : { state: 'idle' };
-            if (now.state === 'bound' || targetsState().hasProfile) { openTargets(fromEl); return; }
+        var pull = window.__jboAccountPull ? window.__jboAccountPull('cooking') : Promise.resolve(true);
+        pull.then(function (ok) {
+            if (ok) { openTargets(fromEl); return; }
             if (window.__jboOpenProfileSheet) {
                 window.__jboOpenProfileSheet();
-                if (window.__jboPsrBindFail) window.__jboPsrBindFail(now.state);
+                if (window.__jboPsrBindFail) window.__jboPsrBindFail('failed');
                 return;
             }
             openTargets(fromEl);
@@ -28148,6 +28140,35 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
             .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); });
     }
+
+    /* ---------- transport: the account store while signed in,
+       the device-key inbox exactly as before while signed out
+       (2026-12-05). One shape both ways: get resolves
+       {status, data:{ok, version, data}}; put resolves
+       {status, body:{ok, version}}. ---------- */
+    function acct() { return window.__jboAccountSync || null; }
+    function acctIn() { var S = acct(); return !!(S && S.signedIn()); }
+    function storeGet() {
+        var S = acct();
+        if (S && S.signedIn()) {
+            return S.get(NS).then(function (r) {
+                if (r.state === 'ok') return { status: 200, data: { ok: true, version: r.version, data: r.data } };
+                if (r.state === 'empty') return { status: 200, data: { ok: true, version: 0, data: null } };
+                return { status: 0, data: {} };
+            });
+        }
+        var dk = deviceKey();
+        if (!dk) return Promise.resolve({ status: 0, data: {} });
+        return api('/profile-get', { deviceKey: dk, ns: NS });
+    }
+    function storePut(baseVersion, data) {
+        var S = acct();
+        if (S && S.signedIn()) return S.put(NS, data, baseVersion);
+        var dk = deviceKey();
+        if (!dk) return Promise.resolve({ status: 0, body: {} });
+        return api('/profile-put', { deviceKey: dk, ns: NS, baseVersion: baseVersion, data: data })
+            .then(function (res) { return { status: res.status, body: res.data || {} }; });
+    }
     function hashOf(s) { var h = 0; for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; } return h; }
     function rosterSig(r) { return r ? hashOf(JSON.stringify(r)) : 0; }
     function entryName(e) { return ((e && e.name) || '').trim(); }
@@ -28288,11 +28309,12 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         try { sessionStorage.setItem(RELOAD_GUARD, String(sig)); } catch (e) {}
         setTimeout(function () { location.reload(); }, 1400);
     }
+    var pullPromise = null;
     function pull() {
-        var dk = deviceKey();
-        if (!dk) return;
-        api('/profile-get', { deviceKey: dk, ns: NS }).then(function (res) {
-            if (!res.data || !res.data.ok) return;
+        if (pullPromise) return pullPromise;
+        pullPromise = storeGet().then(function (res) {
+            pullPromise = null;
+            if (!res.data || !res.data.ok) return false;
             version = res.data.version || 0;
             pulled = true;
             var remoteData = res.data.data;
@@ -28320,7 +28342,9 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                 pushNow();
             }
             emit();
-        }).catch(function () {});
+            return true;
+        }).catch(function () { pullPromise = null; return false; });
+        return pullPromise;
     }
     var pushTimer = null;
     function schedulePush() {
@@ -28329,12 +28353,12 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         pushTimer = setTimeout(pushNow, 600);
     }
     function pushNow() {
-        var dk = deviceKey();
-        if (!dk || pushing) return;
+        if (pushing) return;
         pushing = true;
-        api('/profile-put', { deviceKey: dk, ns: NS, baseVersion: version, data: localPayload() }).then(function (res) {
+        storePut(version, localPayload()).then(function (res) {
             pushing = false;
-            if (res.status === 200 && res.data && res.data.ok) { version = res.data.version; emit(); }
+            var body = res.body || {};
+            if (res.status === 200 && body.ok) { version = body.version; emit(); }
             else if (res.status === 409) { pull(); }
         }).catch(function () { pushing = false; });
     }
@@ -28429,11 +28453,53 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         }
         paintHint();
     }, 1500);
+    /* ---------- the account store (2026-12-05) ----------
+       While signed in, the transport above IS the account store
+       (the sync engine in comments-widget.js), and the engine
+       defers the cooking namespace to this layer — registered
+       here as its driver — because this layer owns the roster
+       conflict choice. __jboLayerAccountPull is the engine's
+       door into the same pull. */
+    window.__jboLayerAccountPull = function () { return pull(); };
+    (function regDriver(tries) {
+        var S = window.__jboAccountSync;
+        if (S && S.registerDriver) { S.registerDriver('cooking', { pull: function () { return pull(); } }); return; }
+        if (tries < 25) setTimeout(function () { regDriver(tries + 1); }, 200);
+    })(0);
+    /* Sign-out: the engine clears the account-bound keys from
+       this device; this layer's in-memory saved set and version
+       snapshot follow it down, so nothing here paints the
+       cleared data back. Fires only on a real user -> null
+       transition, never on a signed-out page load. */
+    var lastAuthUser;
+    (function watchLayerAuth(tries) {
+        var A = window.__jboAuth;
+        if (A && A.on) {
+            A.on(function (u) {
+                var was = lastAuthUser;
+                lastAuthUser = u;
+                if (!u && was) {
+                    saved = {};
+                    version = 0;
+                    pulled = false;
+                    conflict = null;
+                    snapshot();
+                    paintAll();
+                    reapply();
+                    emit();
+                }
+            });
+            if (A.user) lastAuthUser = A.user;
+            return;
+        }
+        if (tries < 50) setTimeout(function () { watchLayerAuth(tries + 1); }, 200);
+    })(0);
+
     (function boot(tries) {
         paintAll();
         snapshot();
         paintHint();
-        if (deviceKey()) { pull(); return; }
+        if (deviceKey() || acctIn()) { pull(); return; }
         if (tries < 25) setTimeout(function () { boot(tries + 1); }, 200);
     })(0);
 })();
@@ -29966,934 +30032,7 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
 .psr-editor .nutrition-profile{margin:0}
 .psr-scrim[hidden]{display:none}
 </style>
-<script>
-/* ===== Recognition layer (2026-12-03, live) =====
-   The approved mock (2026-12-02) wired to the page's real machinery:
-   - the name is the page's own truth: the active nutrition roster
-     entry's name, else the name kept in the page's profile-UI store;
-   - the targets line reads the roster (read-only, as the mock did);
-   - the saved count is the page's own saved set (__jboSavedCount /
-     the 'jbo-profile' event the profile module emits for this layer);
-   - the tint name lives in the page's profile-UI store, so the page's
-     own version-checked push carries it to linked devices; strength
-     and the recognition name ride in the same store on this device;
-   - linking uses the inbox Worker's real bind endpoints, the same
-     through the Google account (the Google linking block's bridge,
-     /bind-comments) — the email/QR/code doors retired 2026-12-03;
-   - "bound" (this profile follows you) is the Worker's own word from
-     /device, refreshed whenever the page fires 'jbo-identity'. */
-(function () {
-    'use strict';
-    var API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
-    var UI_LS = 'jbo-profile-ui-v1';
-    var ROSTER_KEY = 'jbo-nutrition-profiles-v1';
-    var SAVED_LS = 'jbo-saved-recipes-v1';
-    var TINTS = {
-        forest: { name: 'Forest', hex: '#2E7D4F' },
-        ocean:  { name: 'Ocean',  hex: '#3E7CB1' },
-        clay:   { name: 'Clay',   hex: '#AE5F38' },
-        plum:   { name: 'Plum',   hex: '#77598F' },
-        wine:   { name: 'Wine',   hex: '#96506B' }
-    };
-    var ACT = {
-        sedentary: 'Sedentary — little or no exercise',
-        light: 'Lightly active — 1–3 days/week',
-        moderate: 'Moderately active — 3–5 days/week',
-        very: 'Very active — 6–7 days/week',
-        extra: 'Extra active — very hard exercise / physical job'
-    };
-
-    function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
-    function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-    function ui() { return lsGet(UI_LS) || {}; }
-    function setUi(patch) { var u = ui(); Object.keys(patch).forEach(function (k) { u[k] = patch[k]; }); lsSet(UI_LS, u); }
-    function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-    function rgba(hex, a) {
-        var n = parseInt(hex.slice(1), 16);
-        return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
-    }
-    function deviceKey() { try { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ''; } catch (e) { return ''; } }
-    function api(path, body) {
-        var opts = { headers: { 'Content-Type': 'application/json' } };
-        if (body) { opts.method = 'POST'; opts.body = JSON.stringify(body); }
-        return fetch(API + path, opts).then(function (r) {
-            return r.json().then(function (j) { return { status: r.status, data: j }; }).catch(function () { return { status: r.status, data: {} }; });
-        });
-    }
-
-    /* ---------- live state ---------- */
-    var bound = false;
-    function signedOut() { return !!ui().signedOut; }
-    function roster() { return lsGet(ROSTER_KEY); }
-    function activeEntry() {
-        var r = roster();
-        if (r && r.list && r.list.length) return r.list[Math.min(r.active || 0, r.list.length - 1)];
-        return null;
-    }
-    function profileName() {
-        if (signedOut()) return '';
-        var e = activeEntry();
-        if (e && e.name && String(e.name).trim()) return String(e.name).trim();
-        return (ui().name || '');
-    }
-    function savedCount() {
-        try { if (window.__jboSavedCount) return window.__jboSavedCount(); } catch (e) {}
-        try { if (window.__jboProfileState) return window.__jboProfileState.savedCount; } catch (e) {}
-        var s = lsGet(SAVED_LS);
-        return Array.isArray(s) ? s.length : 0;
-    }
-    function hasPresence() {
-        if (signedOut()) return false;
-        var r = roster();
-        if (r && r.list && r.list.length) return true;
-        if (savedCount() > 0) return true;
-        if (ui().name) return true;
-        return false;
-    }
-    function state() {
-        if (signedOut()) return 'out';
-        if (bound && profileName()) return 'in';
-        if (hasPresence() || bound) return 'local';
-        return 'out';
-    }
-    function figures() {
-        var p = activeEntry();
-        if (p && p.age) {
-            var parts = [p.age, p.sex, p.weightLb + ' lb'];
-            if (p.heightFt) parts.push(p.heightFt + ' ft ' + (p.heightIn || 0) + ' in');
-            if (ACT[p.activity]) parts.push(ACT[p.activity]);
-            return parts.join(' · ');
-        }
-        return null;
-    }
-    function refreshBound() {
-        var dk = deviceKey();
-        if (!dk) return;
-        api('/device', { deviceKey: dk }).then(function (res) {
-            if (res.data && res.data.ok) bound = !!res.data.bound || !!res.data.linked;
-            /* FIX 3: a Worker-confirmed bind outranks a stale local
-               signed-out flag \u2014 the flag was set by an old sheet
-               sign-out and the Google bind path never cleared it, so
-               the door sat at "Set up profile" forever after a real
-               sign-in (Johnny's recording, 2026-12-03 20:04). */
-            if (bound && ui().signedOut) setUi({ signedOut: false });
-            renderDoor();
-            if (scrim && !scrim.hidden) renderPsr();
-        }).catch(function () {});
-    }
-
-    /* ---------- tint ---------- */
-    function tintName() { return ui().tint || 'forest'; }
-    function strength() { return ui().strength || 'whisper'; }
-    function applyTint() {
-        /* The personal tint no longer paints (Johnny, 2026-12-04):
-           the header band keeps the page's own neutral treatment
-           in every state — the wash he never chose is gone, and
-           the profile sheet carries no tint controls. */
-        var root = document.documentElement.style;
-        var door = document.getElementById('rcgDoor');
-        if (door) door.setAttribute('data-state', state());
-        root.setProperty('--rcg-wash', 'none');
-        root.setProperty('--rcg-bandline', 'var(--border-color)');
-        root.setProperty('--rcg-glow', 'none');
-        root.setProperty('--rcg-dot', '#2E7D4F');
-    }
-
-    /* ---------- door ---------- */
-    var door = document.getElementById('rcgDoor');
-    function renderDoor() {
-        /* The chip itself left the targets bar (Johnny, 2026-12-04 —
-           the profile's one home is the header avatar now). The
-           tint is not the chip's: it settles on the header while
-           signed in, so it still applies with the door gone. */
-        if (!door) { applyTint(); return; }
-        var label = door.querySelector('.rcg-door-label');
-        var st = state();
-        if (st === 'in') label.textContent = profileName() || 'Profile';
-        else if (st === 'local') label.textContent = 'Profile';
-        else label.textContent = 'Set up profile';
-        door.setAttribute('aria-label', st === 'out' ? 'Set up your profile' : 'Your profile — ' + label.textContent);
-        /* FIX 3/3d: the signed-in chip carries his Google picture. */
-        var av = door.querySelector('.rcg-door-avatar');
-        var au = (st === 'in' && window.__jboAuth && window.__jboAuth.user) ? window.__jboAuth.user : null;
-        var gsrc = au ? (au.avatar || au.picture || '') : '';
-        if (gsrc) {
-            if (!av) {
-                av = document.createElement('img');
-                av.className = 'rcg-door-avatar';
-                av.alt = '';
-                av.setAttribute('aria-hidden', 'true');
-                door.insertBefore(av, door.firstChild);
-            }
-            if (av.getAttribute('src') !== gsrc) av.setAttribute('src', gsrc);
-            av.hidden = false;
-        } else if (av) av.hidden = true;
-        var dot = door.querySelector('.rcg-door-dot');
-        if (dot) dot.style.display = gsrc ? 'none' : '';
-        applyTint();
-    }
-
-    /* ---------- sheet ---------- */
-    var scrim = null, savedOverflow = '';
-    /* ================= PROFILE SHEET v2 (approved mock, Johnny
-       2026-12-04 15:49; live build) =================
-       The v2 composition wired to the page's real machinery: the
-       head reads the signed-in account (the Auth core in the
-       account block below); Nutrition targets read the visitor's
-       own profile (the localStorage mirror the targets bar reads)
-       and the editor that opens inside the sheet is the page's own
-       #nutrition-profile node, moved in — never a second editor;
-       Saved recipes read the profile layer's saved set with titles
-       resolved from the deck itself; My recipes read the visitor's
-       own submissions list (jbo-my-recipes-v1, newest first); the
-       Watch list is the shared profile store's finance namespace
-       ({v:1, own, watch} — the same list the Finance page's
-       My Stocks reads), mirrored to jbo-finance-lists-v1.
-       No tint controls, no Link-another-device row, no Sign out
-       row: sign-out lives only in the avatar menu, and the sheet
-       is reached from it. A customizing press made while signed
-       out raises the sign-in popup (below) and completes itself
-       after sign-in — the resume flag rides sessionStorage so the
-       redirect flow completes too, the popup flow via Auth.on. */
-    var MINE_KEY = 'jbo-my-recipes-v1';
-    var FIN_NS = 'finance', FIN_LS = 'jbo-finance-lists-v1';
-    var PSR_RESUME_KEY = 'jbo-psr-resume-v1';
-    var finState = null, finVersion = 0;
-    var psrEdHome = null, psrEditorOpen = false;
-    var psrCollapsed = {};
-    var psrLastFocus = null;
-
-    function escA(s) { return esc(s).replace(/"/g, '&quot;'); }
-    function fmtNum(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
-
-    /* ---------- nutrition targets, from the visitor's profile ---------- */
-    var PSR_ACT_FACTOR = { sedentary: 1.2, light: 1.375, moderate: 1.55, very: 1.725, extra: 1.9 };
-    var PSR_ACT_LABEL = { sedentary: 'Sedentary', light: 'Lightly active', moderate: 'Moderately active', very: 'Very active', extra: 'Extra active' };
-    function psrProfile() {
-        /* The targets mirror key — the same localStorage key the
-           profile layer mirrors the active entry into. */
-        try { return JSON.parse(localStorage.getItem('jbo-nutrition-profile-v1') || 'null'); } catch (e) { return null; }
-    }
-    function psrTargetsSet(p) { return !!(p && p.age && p.sex && p.weightLb && p.activity); }
-    /* The page's own day-target math (Mifflin-St Jeor, printed on
-       the page in the targets explainer): the same inputs give the
-       same figure the targets bar shows. */
-    function psrKcal(p) {
-        var kg = p.weightLb * 0.45359237, bmr;
-        if (p.heightFt) {
-            var cm = (p.heightFt * 12 + (p.heightIn || 0)) * 2.54;
-            bmr = 10 * kg + 6.25 * cm - 5 * p.age + (p.sex === 'female' ? -161 : 5);
-        } else bmr = kg * (p.sex === 'female' ? 22 : 24);
-        return Math.round(bmr * (PSR_ACT_FACTOR[p.activity] || 1.55));
-    }
-    function psrBasis(p) {
-        var parts = [];
-        if (p.age) parts.push(String(p.age));
-        if (p.weightLb) parts.push(p.weightLb + ' lb');
-        if (p.heightFt) parts.push(p.heightFt + ' ft' + (p.heightIn ? ' ' + p.heightIn + ' in' : ''));
-        if (p.sex) parts.push(p.sex.charAt(0).toUpperCase() + p.sex.slice(1));
-        if (p.activity) parts.push(PSR_ACT_LABEL[p.activity] || p.activity);
-        return parts.join(' · ');
-    }
-
-    /* ---------- saved recipes: the profile layer's set, titles from the deck ---------- */
-    function psrCardKey(w) {
-        var lid = w.getAttribute('data-live-id');
-        if (lid) return 'live:' + lid;
-        var c = w.querySelector('.recipe-content');
-        return c && c.id ? c.id : null;
-    }
-    function psrCardTitle(w) {
-        var t = w.querySelector('.pl-card-t');
-        if (t && t.textContent.trim()) return t.textContent.trim();
-        var rt = w.querySelector('.recipe-card-title');
-        if (rt) {
-            var badge = rt.querySelector('.standout-badge');
-            var s = rt.textContent;
-            if (badge) s = s.replace(badge.textContent, '');
-            return s.trim().replace(/\s+/g, ' ');
-        }
-        var c = w.querySelector('.recipe-content');
-        var h = c ? (c.querySelector('h2') || c.querySelector('h3')) : null;
-        return h ? h.textContent.trim() : '';
-    }
-    function psrSavedItems() {
-        var keys = lsGet(SAVED_LS) || [];
-        var titles = {};
-        document.querySelectorAll('.recipe-wrapper').forEach(function (w) {
-            var k = psrCardKey(w);
-            if (k) titles[k] = psrCardTitle(w);
-        });
-        return keys.map(function (k) { return { key: k, t: titles[k] || 'Saved recipe' }; });
-    }
-
-    /* ---------- my recipes: the visitor's own submissions ---------- */
-    function psrMineItems() {
-        var list = lsGet(MINE_KEY) || [];
-        return list.map(function (r) {
-            var chip;
-            if (r.unsent) chip = 'Not sent yet';
-            else if (!r.workup || r.workup.stage !== 'done') chip = 'Building';
-            else chip = 'In review';
-            return { id: r.id, t: r.title || 'Untitled recipe', chip: chip };
-        });
-    }
-
-    /* ---------- the watch list: shared store, finance namespace ---------- */
-    function finMirror() {
-        if (finState) return finState;
-        var m = lsGet(FIN_LS);
-        finState = { own: (m && m.own) || [], watch: (m && m.watch) || [] };
-        return finState;
-    }
-    function finPersistMirror() { lsSet(FIN_LS, finMirror()); }
-    function finFetch() {
-        var dk = deviceKey();
-        if (!dk) return Promise.resolve(false);
-        return api('/profile-get', { deviceKey: dk, ns: FIN_NS }).then(function (r) {
-            if (r && r.status === 200 && r.data && r.data.data) {
-                var d = r.data.data;
-                finState = { own: d.own || [], watch: d.watch || [] };
-                finVersion = r.data.version || 0;
-                finPersistMirror();
-                return true;
-            }
-            return false;
-        }).catch(function () { return false; });
-    }
-    function finPut() {
-        var dk = deviceKey();
-        if (!dk) return Promise.resolve(false);
-        var st = finMirror();
-        var wantWatch = st.watch.slice();
-        return api('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: st.own, watch: st.watch } }).then(function (r) {
-            if (r && r.status === 200 && r.data && r.data.ok) { finVersion = r.data.version || finVersion; return true; }
-            if (r && r.status === 409) {
-                /* Someone else wrote first: pull their state, keep
-                   the list this sheet just set, write on top. */
-                return finFetch().then(function (ok) {
-                    if (!ok) return false;
-                    finState.watch = wantWatch;
-                    finPersistMirror();
-                    return api('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: finState.own, watch: finState.watch } }).then(function (r2) {
-                        if (r2 && r2.status === 200 && r2.data && r2.data.ok) { finVersion = r2.data.version || finVersion; return true; }
-                        return false;
-                    });
-                });
-            }
-            return false;
-        }).catch(function () { return false; });
-    }
-
-    /* ---------- the sign-in gate for customizing presses ---------- */
-    function psrResumeWrite(obj) {
-        try {
-            if (obj) { obj.ts = Date.now(); sessionStorage.setItem(PSR_RESUME_KEY, JSON.stringify(obj)); }
-            else sessionStorage.removeItem(PSR_RESUME_KEY);
-        } catch (e) {}
-    }
-    function psrResumeTake() {
-        try {
-            var raw = sessionStorage.getItem(PSR_RESUME_KEY);
-            if (!raw) return null;
-            var o = JSON.parse(raw);
-            if (o && (Date.now() - (o.ts || 0)) < 30 * 60 * 1000) return o;
-            sessionStorage.removeItem(PSR_RESUME_KEY);
-        } catch (e) {}
-        return null;
-    }
-    /* Run a customizing action now if signed in; otherwise raise
-       the sign-in popup and let the resume flag complete the press
-       after sign-in. Never a quiet device-only write. */
-    function psrGate(resume, fn) {
-        var A = window.__jboAuth;
-        if (A && A.user) { fn(); return; }
-        if (A && A.user === undefined) { A.ensure().then(function () { psrGate(resume, fn); }); return; }
-        psrResumeWrite(resume);
-        openGooglePopup();
-    }
-    function psrResumeRun() {
-        var A = window.__jboAuth;
-        if (!A || !A.user) return;
-        var o = psrResumeTake();
-        if (!o) return;
-        psrResumeWrite(null);
-        if (o.action === 'open') openSheet();
-        else if (o.action === 'targets') { openSheet(); psrOpenEditor(); }
-        else if (o.action === 'watch-add' && o.tick) { openSheet(); psrWatchAdd(o.tick); }
-        else if (o.action === 'watch-remove' && o.tick) { openSheet(); psrWatchRemove(o.tick); }
-    }
-
-    /* ---------- the targets editor, moved in — the page's own node ---------- */
-    function psrOpenEditor() {
-        if (!scrim) return;
-        var slot = scrim.querySelector('[data-psr-editor]');
-        var ed = document.getElementById('nutrition-profile');
-        if (!slot || !ed) return;
-        if (!psrEdHome) psrEdHome = { p: ed.parentNode, n: ed.nextSibling, hidden: ed.hidden };
-        slot.hidden = false;
-        if (ed.parentNode !== slot) slot.appendChild(ed);
-        ed.hidden = false; /* the page keeps the node hidden at rest; its openers unhide it, and so does the sheet */
-        psrEditorOpen = true;
-    }
-    function psrRestoreEditor() {
-        var ed = document.getElementById('nutrition-profile');
-        if (ed && psrEdHome && psrEdHome.p) {
-            if (ed.parentNode !== psrEdHome.p) {
-                if (psrEdHome.n && psrEdHome.n.parentNode === psrEdHome.p) psrEdHome.p.insertBefore(ed, psrEdHome.n);
-                else psrEdHome.p.appendChild(ed);
-            }
-            ed.hidden = psrEdHome.hidden;
-        }
-        psrEditorOpen = false;
-    }
-
-    /* ---------- watch list edits ---------- */
-    function psrWatchAdd(tick) {
-        var st = finMirror();
-        if (st.watch.indexOf(tick) === -1) { st.watch.push(tick); finPersistMirror(); }
-        renderPsr();
-        finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
-    }
-    function psrWatchRemove(tick) {
-        var st = finMirror();
-        st.watch = st.watch.filter(function (t) { return t !== tick; });
-        finPersistMirror();
-        renderPsr();
-        finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
-    }
-
-    /* ---------- Subscriptions: the manage page's controls, in the sheet ----------
-       The third group (2026-12-05). Same machinery as the
-       standalone subscriptions page — the signed-in account
-       asserts who it is at the comments service, the prefs
-       service resolves that assertion to the subscription, and
-       every write returns the full state — carried in the
-       sheet's composition. The standalone page remains only as
-       the landing for email-confirmation links. The assertion
-       presents the stored session token as a Bearer as well as
-       the cookie: one credential, both presentations, so the
-       resolve does not depend on the cookie jar alone. */
-    var PREFS_API = 'https://alert-prefs.johnbryantoneal.workers.dev';
-    var SUBS_DEFS = [
-        { key: 'bitcoin', name: 'Bitcoin alerts', desc: 'The rare buy and rare sell zones from Johnny\u2019s \u20bf Indicator.' },
-        { key: 'finance', name: 'Johnny\u2019s indicator alerts', desc: 'Buy and sell signals from Johnny\u2019s indicator on the Finance page.' },
-        { key: 'politicians', name: 'Politicians\u2019 trades alerts', desc: 'New trades disclosed by members of Congress.' },
-        { key: 'insiders', name: 'Insiders\u2019 trades alerts', desc: 'New open-market buys and sells by company insiders, from SEC Form 4 filings.' }
-    ];
-    var subsState = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false };
-    function subsApiBase() {
-        var tag = document.querySelector('script[data-api]');
-        return (tag && tag.getAttribute('data-api')) || 'https://comments.johnbryantoneal.workers.dev';
-    }
-    function subsLine() {
-        var st = subsState;
-        if (st.phase === 'loading') return 'Loading your alerts\u2026';
-        if (st.phase === 'signedout') return 'Sign in to see your alerts';
-        if (st.phase === 'error') return 'Your alerts could not be loaded';
-        if (st.phase === 'linked') return 'Managed from a link in your alert emails';
-        if (st.phase === 'nosub') return 'No subscription at your account\u2019s email yet';
-        if (st.unsubscribed_all) return 'Unsubscribed from everything';
-        if (st.phase === 'ready' && st.alerts) {
-            var n = 0; SUBS_DEFS.forEach(function (d) { if (st.alerts[d.key]) n++; });
-            return n + ' of 4 alerts on' + (st.email ? ' \u00b7 ' + st.email : '');
-        }
-        return '';
-    }
-    function subsLoad() {
-        if (subsState.phase !== 'idle' && subsState.phase !== 'error') return;
-        var A = window.__jboAuth;
-        if (!A || !A.user) { subsState.phase = 'signedout'; renderPsr(); return; }
-        subsState.phase = 'loading'; renderPsr();
-        var token = '';
-        try { token = window.localStorage.getItem('jbo-session') || ''; } catch (e) {}
-        var headers = { 'Content-Type': 'application/json', 'X-Comments-Request': '1' };
-        if (token) headers['Authorization'] = 'Bearer ' + token;
-        fetch(subsApiBase() + '/account-assertion', { method: 'POST', credentials: 'include', headers: headers, body: '{}' })
-            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
-            .then(function (res) {
-                if (!(res.status === 200 && res.data && res.data.assertion)) throw new Error('assertion');
-                return fetch(PREFS_API + '/account/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ assertion: res.data.assertion }) })
-                    .then(function (r) { return r.json().catch(function () { return null; }); });
-            })
-            .then(function (d) {
-                if (!d) throw new Error('resolve');
-                if (d.linked_elsewhere) { subsState.phase = 'linked'; }
-                else if (!d.subscription) { subsState.phase = 'nosub'; subsState.email = d.email || ''; }
-                else {
-                    subsState.phase = 'ready';
-                    subsState.s = d.s; subsState.t = d.t; subsState.email = d.email || '';
-                    subsState.alerts = d.alerts; subsState.unsubscribed_all = !!d.unsubscribed_all;
-                }
-                renderPsr();
-            })
-            .catch(function () { subsState.phase = 'error'; renderPsr(); });
-    }
-    function subsToggle(key, input) {
-        var on = input.checked;
-        var name = key;
-        SUBS_DEFS.forEach(function (d) { if (d.key === key) name = d.name; });
-        subsState.status = '';
-        fetch(PREFS_API + '/prefs?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ alert: key, on: on }) })
-            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
-            .then(function (res) {
-                if (res.status === 200 && res.data) {
-                    subsState.alerts = res.data.alerts; subsState.unsubscribed_all = !!res.data.unsubscribed_all;
-                    subsState.status = name + (on ? ' on.' : ' off.');
-                } else {
-                    subsState.status = 'That didn\u2019t save \u2014 your ' + name + ' are still ' + (on ? 'off' : 'on') + '. Try again.';
-                }
-                renderPsr();
-            })
-            .catch(function () {
-                subsState.status = 'That didn\u2019t save \u2014 your ' + name + ' are still ' + (on ? 'off' : 'on') + '. Try again.';
-                renderPsr();
-            });
-    }
-    function subsSendChange() {
-        var input = document.querySelector('[data-psr-subs-email]');
-        var v = input ? input.value.trim() : '';
-        subsState.emailDraft = v; subsState.emailErr = ''; subsState.emailNote = '';
-        if (!v || v.indexOf('@') < 1) { subsState.emailErr = 'Enter the new email address first.'; renderPsr(); return; }
-        fetch(PREFS_API + '/email/change?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ new_email: v }) })
-            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
-            .then(function (res) {
-                if (res.status === 200 && res.data && res.data.ok) {
-                    subsState.formOpen = false; subsState.emailDraft = '';
-                    var note = 'Confirmation sent to <b>' + esc(v) + '</b>. Nothing changes until you press the confirmation link in that email \u2014 this address keeps receiving your alerts until then.';
-                    note += '<br><br>If it is not in your inbox within a few minutes, check your spam or junk folder \u2014 and add alerts@johnny-oneal.com to your contacts so the confirmation (and your alerts) land in your inbox.';
-                    if (res.data.conflict) note += '<br><br>That address already has its own subscription. The confirmation email explains how the two combine \u2014 nothing merges until you choose it there.';
-                    subsState.emailNote = note;
-                } else {
-                    subsState.emailErr = (res.data && res.data.error) || 'That didn\u2019t go through \u2014 check the address and try again.';
-                }
-                renderPsr();
-            })
-            .catch(function () { subsState.emailErr = 'That didn\u2019t go through \u2014 check the address and try again.'; renderPsr(); });
-    }
-    function subsUnsubAll() {
-        fetch(PREFS_API + '/unsubscribe-all?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'X-Prefs-Request': '1' } })
-            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
-            .then(function (res) {
-                if (res.status === 200 && res.data) {
-                    subsState.alerts = res.data.alerts; subsState.unsubscribed_all = true; subsState.confirmOpen = false;
-                    subsState.status = 'Unsubscribed from everything.';
-                } else {
-                    subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.';
-                }
-                renderPsr();
-            })
-            .catch(function () { subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.'; renderPsr(); });
-    }
-    function psrSubsHTML() {
-        var st = subsState;
-        var body = '';
-        if (st.phase === 'idle' || st.phase === 'loading') {
-            body = '<div class="psr-sec"><div class="psr-sub">Loading your alerts\u2026</div></div>';
-        } else if (st.phase === 'signedout') {
-            body = '<div class="psr-sec"><div class="psr-sub">Sign in and your subscriptions will appear here.</div></div>';
-        } else if (st.phase === 'error') {
-            body = '<div class="psr-sec"><div class="psr-sub">Your subscriptions could not be loaded. Check your connection and try again.</div><div style="margin-top:10px"><button type="button" class="psr-btn" data-psr-subs-retry>Try again</button></div></div>';
-        } else if (st.phase === 'linked') {
-            body = '<div class="psr-sec"><div class="psr-sub">This account\u2019s email belongs to a subscription that is managed from a footer link in its emails. Use the \u201cUpdate your subscriptions\u201d link in any alert email to manage it.</div></div>';
-        } else if (st.phase === 'nosub') {
-            body = '<div class="psr-sec"><div class="psr-sub">There is no subscription at <b>' + esc(st.email) + '</b> yet. Subscribe from the Bitcoin or Finance page and your alerts will show up here.</div></div>';
-        } else if (st.phase === 'ready') {
-            var form = '';
-            if (st.formOpen) {
-                form = '<div style="margin-top:10px"><input class="psr-input" type="email" data-psr-subs-email placeholder="New email address" autocomplete="email" value="' + esc(st.emailDraft) + '">'
-                    + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="psr-btn psr-btn-primary" data-psr-subs-send>Send the confirmation</button><button type="button" class="psr-btn" data-psr-subs-cancel>Cancel</button></div>'
-                    + (st.emailErr ? '<div class="psr-status" role="alert">' + esc(st.emailErr) + '</div>' : '') + '</div>';
-            }
-            body = '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Email</span><button type="button" class="psr-btn" data-psr-subs-change>Change</button></div>'
-                + '<div class="psr-sub">' + esc(st.email) + '</div>' + form
-                + (st.emailNote ? '<div class="psr-status">' + st.emailNote + '</div>' : '') + '</div>';
-            var rows = '';
-            SUBS_DEFS.forEach(function (d) {
-                rows += '<div class="psr-subrow"><div class="psr-rowtext"><div class="psr-rowname">' + d.name + '</div><div class="psr-sub">' + d.desc + '</div></div>'
-                    + '<label class="switch"><input type="checkbox" data-psr-subs-toggle="' + d.key + '"' + (st.alerts && st.alerts[d.key] ? ' checked' : '') + (st.unsubscribed_all ? ' disabled' : '') + '><span class="slider"></span></label></div>';
-            });
-            body += '<div class="psr-sec">' + rows + '<div class="psr-status" role="status">' + esc(st.status) + '</div></div>';
-            if (st.unsubscribed_all) {
-                body += '<div class="psr-sec"><div class="psr-sub">You are unsubscribed from everything. Turn any alert back on above and emails resume.</div></div>';
-            } else if (st.confirmOpen) {
-                body += '<div class="psr-sec"><div class="psr-sub">Unsubscribe from all four alerts? You\u2019ll stop receiving Bitcoin, Johnny\u2019s indicator, Politicians\u2019 trades, and Insiders\u2019 trades emails. You can subscribe again any time from the site.</div>'
-                    + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="psr-btn" data-psr-subs-unsubyes>Yes, unsubscribe</button><button type="button" class="psr-btn psr-btn-primary" data-psr-subs-unsubno>Keep my alerts</button></div></div>';
-            } else {
-                body += '<div class="psr-sec"><button type="button" class="psr-btn" data-psr-subs-unsub>Unsubscribe from everything</button></div>';
-            }
-        }
-        return '<section class="psr-groupcard"><div class="psr-group-head"><span class="psr-group-name">Subscriptions</span><span class="psr-group-line">' + esc(subsLine()) + '</span></div>' + body + '</section>';
-    }
-
-    /* ---------- render: the v2 composition from real state ---------- */
-    function psrListHTML(items, kind) {
-        if (!items.length) return '';
-        return '<ul class="psr-list">' + items.map(function (it) {
-            var key = kind === 'saved' ? it.key : ('live:' + it.id);
-            return '<li><button type="button" class="psr-row" data-psr-open-card="' + escA(key) + '"><span>' + esc(it.t) + '</span>'
-                + (it.chip ? '<span class="psr-chip">' + esc(it.chip) + '</span>' : '') + '</button></li>';
-        }).join('') + '</ul>';
-    }
-    function renderPsr() {
-        if (!scrim) return;
-        var A = window.__jboAuth;
-        var u = A ? A.user : null;
-        var nm = profileName() || (u && u.name) || 'Your profile';
-        var avaEl = scrim.querySelector('[data-psr-ava]');
-        if (avaEl) avaEl.innerHTML = (u && u.avatar)
-            ? '<img class="psr-ava" src="' + escA(u.avatar) + '" alt="">'
-            : '<span class="psr-ava-fallback">' + esc((nm || 'Y').charAt(0)) + '</span>';
-        var nameEl = scrim.querySelector('[data-psr-name]');
-        if (nameEl) nameEl.textContent = nm;
-        var acctEl = scrim.querySelector('[data-psr-acct]');
-        if (acctEl) acctEl.textContent = u ? ((u.profile_name && u.profile_name !== nm) ? u.profile_name : 'Google account') : '';
-
-        var prof = psrProfile();
-        var tSet = psrTargetsSet(prof);
-        var tLine = tSet ? ('About ' + fmtNum(psrKcal(prof)) + ' kcal a day') : 'No target set yet';
-        var saved = psrSavedItems();
-        var mine = psrMineItems();
-        var inReview = mine.filter(function (it) { return it.chip === 'In review'; }).length;
-        var cookingLine = tLine + (inReview ? (' · ' + inReview + (inReview === 1 ? ' recipe' : ' recipes') + ' in review') : '');
-        var watch = finMirror().watch;
-        var savedState = saved.length ? (saved.length + (saved.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
-        var mineState = mine.length ? (mine.length + (mine.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
-        var watchState = watch.length ? (watch.length + (watch.length === 1 ? ' stock' : ' stocks')) : 'None yet';
-
-        var h = '';
-        h += '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Cooking</h3><p class="psr-group-line">' + esc(cookingLine) + '</p></header>'
-            + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Nutrition targets</span><span class="psr-card-state">' + esc(tLine) + '</span></div>'
-            + (tSet
-                ? '<div class="psr-sub">' + esc(psrBasis(prof)) + '</div>'
-                    + '<button type="button" class="psr-btn" data-psr-toggle-editor>Edit targets</button>'
-                : '<button type="button" class="psr-empty" data-psr-toggle-editor><span class="psr-plus">+</span><span><span class="psr-line">Set your nutrition targets</span><span class="psr-sub" style="display:block">Set your age, weight, height and activity once — every scorecard reads from it.</span></span></button>')
-            + '<div class="psr-editor" data-psr-editor hidden></div>' + psrBindNoteHTML() + '</div>'
-            + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-collapse="saved"><span class="psr-card-title">Saved recipes</span><span class="psr-card-state">' + savedState + '</span><span class="psr-chev" data-psr-chev="saved">' + (psrCollapsed.saved ? '▸' : '▾') + '</span></button>'
-            + '<div class="psr-body" data-psr-body="saved"' + (psrCollapsed.saved ? ' hidden' : '') + '>'
-            + (saved.length
-                ? psrListHTML(saved, 'saved') + '<button type="button" class="psr-empty" data-psr-door="deck"><span class="psr-plus">+</span><span><span class="psr-line">Save more recipes</span><span class="psr-sub" style="display:block">Browse the recipes and save the ones you love.</span></span></button>'
-                : '<button type="button" class="psr-empty" data-psr-door="deck"><span class="psr-plus">+</span><span><span class="psr-line">No saved recipes yet</span><span class="psr-sub" style="display:block">Browse the recipes and save the ones you love — they will live here.</span></span></button>')
-            + '</div></div>'
-            + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-collapse="mine"><span class="psr-card-title">My recipes</span><span class="psr-card-state">' + mineState + '</span><span class="psr-chev" data-psr-chev="mine">' + (psrCollapsed.mine ? '▸' : '▾') + '</span></button>'
-            + '<div class="psr-body" data-psr-body="mine"' + (psrCollapsed.mine ? ' hidden' : '') + '>'
-            + (mine.length
-                ? psrListHTML(mine, 'mine') + '<button type="button" class="psr-empty" data-psr-door="submit"><span class="psr-plus">+</span><span><span class="psr-line">Submit another recipe</span><span class="psr-sub" style="display:block">Watch its card get built — it will live here.</span></span></button>'
-                : '<button type="button" class="psr-empty" data-psr-door="submit"><span class="psr-plus">+</span><span><span class="psr-line">No recipes of your own yet</span><span class="psr-sub" style="display:block">Submit a recipe and watch its card get built — it will live here.</span></span></button>')
-            + '</div></div></section>';
-        h += '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Finance</h3><p class="psr-group-line">' + esc(watchState) + '</p></header>'
-            + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Watch list</span><span class="psr-card-state">' + watchState + '</span></div>'
-            + (watch.length
-                ? '<div class="psr-tickers">' + watch.map(function (t) { return '<span class="psr-tick">' + esc(t) + '<button type="button" class="psr-untick" data-psr-untick="' + escA(t) + '" aria-label="Remove ' + escA(t) + '">×</button></span>'; }).join('') + '</div>'
-                    + '<button type="button" class="psr-empty" data-psr-focus-add><span class="psr-plus">+</span><span><span class="psr-line">Add a ticker</span><span class="psr-sub" style="display:block">It joins My Stocks on the Finance page.</span></span></button>'
-                : '<button type="button" class="psr-empty" data-psr-focus-add><span class="psr-plus">+</span><span><span class="psr-line">No stocks on your watch list yet</span><span class="psr-sub" style="display:block">Add a ticker and it joins My Stocks on the Finance page.</span></span></button>')
-            + '<div class="psr-addrow"><input class="psr-input" data-psr-tickin placeholder="Add a ticker — e.g. NVDA" aria-label="Add a ticker"><button type="button" class="psr-btn" style="margin-top:0" data-psr-addtick>Add</button></div>'
-            + '</div></section>';
-        h += psrSubsHTML();
-        var groups = scrim.querySelector('[data-psr-groups]');
-        if (groups) groups.innerHTML = h;
-        if (subsState.phase === 'idle') subsLoad();
-        if (psrEditorOpen) psrOpenEditor();
-    }
-
-    /* ---------- the targets door's bind, answered in the sheet ----------
-       The sheet's Nutrition targets card is the only door to the
-       editor (2026-12-05). A signed-in press with nothing pulled
-       onto this device drives the account link and lets its
-       outcome decide: the editor opens on the pulled profile, or
-       the sheet itself says the link did not go through — in its
-       own words, with a working retry, inside the sheet. The
-       standalone binding dialog never answers this door. */
-    var psrBindNote = null; // null | 'working' | 'failed' | 'refused'
-    function psrBindNoteHTML() {
-        if (!psrBindNote) return '';
-        if (psrBindNote === 'working') return '<div class="psr-bindnote" role="status"><p>Linking this device to your account\u2026</p></div>';
-        var words = psrBindNote === 'refused'
-            ? 'This device could not be linked to your account \u2014 the account already has a profile of its own, so the two were not merged. Your targets on this device are unchanged.'
-            : 'The link did not go through \u2014 the linking service is busy right now. Your targets are safe on this device; nothing was changed.';
-        return '<div class="psr-bindnote" role="alert"><p>' + words + '</p><p><button type="button" class="psr-btn" data-psr-bind-retry>Try linking again</button></p></div>';
-    }
-    function psrBindThenEditor() {
-        psrBindNote = 'working'; renderPsr();
-        window.__jboLinkAccount(true).then(function () {
-            var ls = window.__jboLinkState ? window.__jboLinkState() : null;
-            if ((ls && ls.state === 'bound') || psrProfile()) {
-                psrBindNote = null; renderPsr(); psrOpenEditor();
-            } else {
-                psrBindNote = (ls && ls.state === 'refused') ? 'refused' : 'failed';
-                renderPsr();
-            }
-        });
-    }
-    /* The targets bar's own gate lands its refused/failed link
-       here too: the profile sheet opens and the note is set. */
-    window.__jboPsrBindFail = function (state) {
-        psrBindNote = state === 'refused' ? 'refused' : 'failed';
-        if (sheetOpen) renderPsr();
-    };
-
-    function psrOpenCard(key) {
-        var wrap = null;
-        document.querySelectorAll('.recipe-wrapper').forEach(function (w) {
-            if (!wrap && psrCardKey(w) === key) wrap = w;
-        });
-        closeSheet();
-        if (!wrap) return;
-        wrap.scrollIntoView({ block: 'center' });
-        var t = wrap.querySelector('.pl-card-t') || wrap.querySelector('.recipe-card-title');
-        if (!t) { var c = wrap.querySelector('.recipe-content'); t = c ? (c.querySelector('h2') || c.querySelector('h3')) : null; }
-        if (t) setTimeout(function () { t.click(); }, 60);
-    }
-
-    function buildSheet() {
-        if (scrim) return scrim;
-        scrim = document.createElement('div');
-        scrim.className = 'psr-scrim';
-        scrim.hidden = true;
-        scrim.innerHTML = '<div class="psr-sheet" role="dialog" aria-modal="true" aria-label="Manage your profile">'
-            + '<div class="psr-head"><span data-psr-ava></span><div><h2 class="psr-title">Manage your profile</h2><div class="psr-name" data-psr-name></div><div class="psr-acct" data-psr-acct></div></div><button type="button" class="psr-x" data-psr-done aria-label="Close">✕</button></div>'
-            + '<div data-psr-groups></div>'
-            + '<div class="psr-foot"><button type="button" class="psr-btn psr-btn-main" data-psr-done>Done</button></div>'
-            + '</div>';
-        document.body.appendChild(scrim);
-        scrim.addEventListener('click', function (e) { if (e.target === scrim) closeSheet(); });
-        scrim.addEventListener('change', function (e) {
-            var tgl = e.target.closest ? e.target.closest('[data-psr-subs-toggle]') : null;
-            if (tgl) subsToggle(tgl.getAttribute('data-psr-subs-toggle'), tgl);
-        });
-        scrim.addEventListener('click', function (e) {
-            if (e.target.closest('[data-psr-done]')) { closeSheet(); return; }
-            if (e.target.closest('[data-psr-toggle-editor]')) {
-                if (psrEditorOpen) { psrRestoreEditor(); renderPsr(); return; }
-                psrGate({ action: 'targets' }, function () {
-                    /* Signed in, nothing pulled onto this device,
-                       and the account link has not landed: drive
-                       the link and let its outcome decide — the
-                       editor on the pulled profile, or the sheet's
-                       own failure words with a retry (2026-12-05).
-                       The standalone binding dialog never answers
-                       this door. */
-                    var A = window.__jboAuth;
-                    var ls = window.__jboLinkState ? window.__jboLinkState() : null;
-                    if (A && A.user && ls && ls.state !== 'bound' && ls.state !== 'working' && !psrProfile() && window.__jboLinkAccount) { psrBindThenEditor(); return; }
-                    psrOpenEditor();
-                });
-                return;
-            }
-            if (e.target.closest('[data-psr-bind-retry]')) { psrBindThenEditor(); return; }
-            if (e.target.closest('[data-psr-subs-retry]')) { subsState.phase = 'idle'; subsLoad(); return; }
-            if (e.target.closest('[data-psr-subs-change]')) { subsState.formOpen = true; subsState.emailNote = ''; subsState.emailErr = ''; renderPsr(); return; }
-            if (e.target.closest('[data-psr-subs-cancel]')) { subsState.formOpen = false; subsState.emailErr = ''; renderPsr(); return; }
-            if (e.target.closest('[data-psr-subs-send]')) { subsSendChange(); return; }
-            if (e.target.closest('[data-psr-subs-unsub]')) { subsState.confirmOpen = true; renderPsr(); return; }
-            if (e.target.closest('[data-psr-subs-unsubno]')) { subsState.confirmOpen = false; renderPsr(); return; }
-            if (e.target.closest('[data-psr-subs-unsubyes]')) { subsUnsubAll(); return; }
-            var col = e.target.closest('[data-psr-collapse]');
-            if (col) {
-                var k = col.getAttribute('data-psr-collapse');
-                psrCollapsed[k] = !psrCollapsed[k];
-                var b = scrim.querySelector('[data-psr-body="' + k + '"]');
-                var c = scrim.querySelector('[data-psr-chev="' + k + '"]');
-                if (b) b.hidden = !!psrCollapsed[k];
-                if (c) c.textContent = psrCollapsed[k] ? '▸' : '▾';
-                return;
-            }
-            var row = e.target.closest('[data-psr-open-card]');
-            if (row) { psrOpenCard(row.getAttribute('data-psr-open-card')); return; }
-            var doorEl = e.target.closest('[data-psr-door]');
-            if (doorEl) {
-                var which = doorEl.getAttribute('data-psr-door');
-                closeSheet();
-                if (which === 'submit') { var sb = document.getElementById('submitRecipeBtn'); if (sb) sb.click(); }
-                else { var f = document.querySelector('.recipe-filters'); if (f) f.scrollIntoView({ block: 'start' }); }
-                return;
-            }
-            var un = e.target.closest('[data-psr-untick]');
-            if (un) {
-                var tick = un.getAttribute('data-psr-untick');
-                psrGate({ action: 'watch-remove', tick: tick }, function () { psrWatchRemove(tick); });
-                return;
-            }
-            if (e.target.closest('[data-psr-focus-add]')) {
-                var inp = scrim.querySelector('[data-psr-tickin]');
-                if (inp) { inp.focus(); inp.scrollIntoView({ block: 'nearest' }); }
-                return;
-            }
-            if (e.target.closest('[data-psr-addtick]')) {
-                var inp2 = scrim.querySelector('[data-psr-tickin]');
-                var v = inp2 ? (inp2.value || '').trim().toUpperCase() : '';
-                if (!v || !/^[A-Z][A-Z0-9.\-]{0,9}$/.test(v)) return;
-                psrGate({ action: 'watch-add', tick: v }, function () { psrWatchAdd(v); });
-                return;
-            }
-            /* A press on one of the moved-in editor's own buttons:
-               let its machinery write, then re-read the targets
-               line so the sheet never disagrees with the page. */
-            if (psrEditorOpen && e.target.closest('[data-psr-editor]') && e.target.closest('button')) {
-                setTimeout(function () { if (scrim && !scrim.hidden) renderPsr(); }, 400);
-            }
-        });
-        scrim.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter' && e.target.hasAttribute && e.target.hasAttribute('data-psr-tickin')) {
-                e.preventDefault();
-                var b = scrim.querySelector('[data-psr-addtick]');
-                if (b) b.click();
-            }
-        });
-        return scrim;
-    }
-    /* (The tint controls that lived here left with the v2
-       sheet: Johnny ruled 2026-12-04 that visitors get no tint
-       choice. The header tint itself — applyTint above — is
-       untouched.) */
-    /* (renderMain / showView left with the old sheet: the v2
-       sheet renders through renderPsr above, and it has no
-       link view — the account doors live in the avatar menu
-       and the bind sheet keeps its own face.) */
-
-    /* The link view's face (Google linking build, 2026-12-03):
-       the account state, painted from the Google linking block —
-       one door in, the settled fact once linked. */
-    /* BIND-FIX (2026-12-03): the Google door carries Google's official
-       multicolor "G" — the published sign-in asset, its four paths
-       unmodified — on a white disc beside the label. Painters set the
-       label through gBtn so the mark survives every repaint; a bare
-       text label or a redrawn mark is the defect Johnny recorded. */
-    var GOOGLE_G = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 20 20" aria-hidden="true" focusable="false"><path d="M29.6 20.2273C29.6 19.5182 29.5364 18.8364 29.4182 18.1818H20V22.05H25.3818C25.15 23.3 24.4455 24.3591 23.3864 25.0682V27.5773H26.6182C28.5091 25.8364 29.6 23.2727 29.6 20.2273Z" fill="#4285F4"/><path d="M20 30C22.7 30 24.9636 29.1045 26.6181 27.5773L23.3863 25.0682C22.4909 25.6682 21.3454 26.0227 20 26.0227C17.3954 26.0227 15.1909 24.2636 14.4045 21.9H11.0636V24.4909C12.7091 27.7591 16.0909 30 20 30Z" fill="#34A853"/><path d="M14.4045 21.9C14.2045 21.3 14.0909 20.6591 14.0909 20C14.0909 19.3409 14.2045 18.7 14.4045 18.1V15.5091H11.0636C10.3864 16.8591 10 18.3864 10 20C10 21.6136 10.3864 23.1409 11.0636 24.4909L14.4045 21.9Z" fill="#FBBC04"/><path d="M20 13.9773C21.4681 13.9773 22.7863 14.4818 23.8227 15.4727L26.6909 12.6045C24.9591 10.9909 22.6954 10 20 10C16.0909 10 12.7091 12.2409 11.0636 15.5091L14.4045 18.1C15.1909 15.7364 17.3954 13.9773 20 13.9773Z" fill="#E94235"/></svg>';
-    function gBtn(btn, label) {
-        btn.innerHTML = '<span class="g-badge" aria-hidden="true">' + GOOGLE_G + '</span><span class="g-label"></span>';
-        btn.querySelector('.g-label').textContent = label;
-    }
-    /* The link state still paints its surfaces (the account block
-       calls this on every link change): the bind sheet keeps its
-       own painter; the profile sheet re-reads its state. */
-    function paintRcgLink() {
-        if (scrim && !scrim.hidden) renderPsr();
-    }
-    window.__jboPaintRcgLink = paintRcgLink;
-    function openSheet() {
-        var A = window.__jboAuth;
-        /* The sheet is an account surface (the sign-in rule,
-           2026-12-04): a settled signed-out press raises the small
-           sign-in popup and the sheet opens itself once the
-           account settles — it never opens as a device-only sheet. */
-        if (A && A.user === null) {
-            psrResumeWrite({ action: 'open' });
-            openGooglePopup();
-            return;
-        }
-        if (A && A.user === undefined) {
-            A.ensure().then(function () { openSheet(); });
-            return;
-        }
-        buildSheet();
-        renderPsr();
-        psrLastFocus = document.activeElement;
-        savedOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-        scrim.hidden = false;
-        if (door) door.setAttribute('aria-expanded', 'true');
-        refreshBound();
-        finFetch().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
-    }
-    function closeSheet() {
-        /* The moved-in editor goes home first, wherever the sheet
-           closes from, so the page's own surfaces keep their node. */
-        psrRestoreEditor();
-        if (scrim) {
-            scrim.hidden = true;
-            document.body.style.overflow = savedOverflow;
-        }
-        if (door) door.setAttribute('aria-expanded', 'false');
-        if (psrLastFocus && psrLastFocus.focus && document.contains(psrLastFocus)) {
-            try { psrLastFocus.focus({ preventScroll: true }); } catch (e) { try { psrLastFocus.focus(); } catch (e2) {} }
-        }
-        psrLastFocus = null;
-    }
-    /* FIX 3c \u2014 the small sign-in popup: one door (the official
-       G), one short line, a Not-now. Nothing else lives here; the
-       full profile sheet is never the sign-in door. */
-    var gpop = null;
-    function closeGooglePopup() {
-        if (gpop) gpop.hidden = true;
-        if (door) door.setAttribute('aria-expanded', 'false');
-    }
-    function openGooglePopup() {
-        if (!gpop) {
-            gpop = document.createElement('div');
-            gpop.className = 'glass-scrim bind-scrim rcg-gpop-scrim';
-            gpop.hidden = true;
-            gpop.innerHTML = '<div class="bind-sheet glass-bubble rcg-gpop" role="dialog" aria-modal="true" aria-label="Sign in">'
-                + '<p class="bind-sheet-line">Sign in and your profile follows you to every device.</p>'
-                + '<button type="button" class="bind-main rcg-gpop-btn"></button>'
-                + '<div class="bind-sheet-foot"><button type="button" class="bind-ghost rcg-gpop-done">Not now</button></div></div>';
-            document.body.appendChild(gpop);
-            var gbtn = gpop.querySelector('.rcg-gpop-btn');
-            gBtn(gbtn, 'Continue with Google');
-            gbtn.addEventListener('click', function () {
-                var A3 = window.__jboAuth;
-                if (A3 && A3.user) { if (window.__jboLinkAccount) window.__jboLinkAccount(true); closeGooglePopup(); }
-                else if (window.__jboGoogleDoor) window.__jboGoogleDoor('rcg');
-            });
-            gpop.querySelector('.rcg-gpop-done').addEventListener('click', closeGooglePopup);
-            gpop.addEventListener('click', function (e) { if (e.target === gpop) closeGooglePopup(); });
-        }
-        gpop.hidden = false;
-        if (door) door.setAttribute('aria-expanded', 'true');
-    }
-    window.__jboOpenGooglePopup = openGooglePopup;
-    window.__jboCloseGooglePopup = closeGooglePopup;
-    /* The header avatar menu's "Manage profile" door (Johnny,
-       2026-12-04): the profile sheet's opener, exposed for the
-       comments widget — since the targets-bar chip left, the
-       avatar menu is the sheet's door. */
-    window.__jboOpenProfileSheet = openSheet;
-    document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && scrim && !scrim.hidden) closeSheet();
-        if (e.key === 'Escape' && gpop && !gpop.hidden) closeGooglePopup();
-    });
-    if (door) door.addEventListener('click', function () {
-        /* FIX 3c: the signed-out chip opens the small sign-in popup
-           (the Google door only). The full profile sheet is never
-           the sign-in door; it opens from the signed-in state. */
-        if (state() === 'out' && window.__jboOpenGooglePopup) { window.__jboOpenGooglePopup(); return; }
-        openSheet();
-    });
-
-    /* ---------- live seams: the profile module's event, identity changes,
-       and cross-tab store changes all re-render the door ---------- */
-    document.addEventListener('jbo-profile', function () {
-        renderDoor();
-        if (scrim && !scrim.hidden) renderPsr();
-    });
-    document.addEventListener('jbo-identity', function () { refreshBound(); });
-    window.addEventListener('storage', function (e) {
-        if (e.key === ROSTER_KEY || e.key === UI_LS) renderDoor();
-    });
-
-    renderDoor();
-    /* FIX 3: when the account settles \u2014 in or out \u2014 the door
-       re-reads the bind and repaints in place, no reload. The Auth
-       core loads after this block, so the subscription retries
-       until it exists. */
-    (function watchAuth(tries) {
-        var A = window.__jboAuth;
-        if (A && A.on) { A.on(function () { refreshBound(); renderDoor(); psrResumeRun(); if (scrim && !scrim.hidden) renderPsr(); }); return; }
-        if (tries < 50) setTimeout(function () { watchAuth(tries + 1); }, 200);
-    })(0);
-    (function bootBound(tries) {
-        if (deviceKey()) { refreshBound(); return; }
-        if (tries < 25) setTimeout(function () { bootBound(tries + 1); }, 200);
-    })(0);
-    /* A press that left for sign-in (the redirect flow) completes
-       itself on the return: its resume flag is in sessionStorage. */
-    (function psrResumeBoot(tries) {
-        var A = window.__jboAuth;
-        if (A && A.ensure) { A.ensure().then(function () { psrResumeRun(); }); return; }
-        if (tries < 25) setTimeout(function () { psrResumeBoot(tries + 1); }, 200);
-    })(0);
-})();
-</script>
+<!-- The profile sheet lives in the shared core now (comments-widget.js, 2026-12-05): Manage profile opens it in place on every page, this one included. -->
 
 <script src="comments-widget.js" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
 <script>
