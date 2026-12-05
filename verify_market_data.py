@@ -508,6 +508,16 @@ def check_recompute(suite, doc, series, fcd, prev_series):
     vix_dates = [b[0] for b in vix]
     vix_closes = [float(b[4]) for b in vix]
     earnings = set(getattr(fcd, "EARNINGS_KEYS", []))
+    # Valuation sentences recompute from the published bars and
+    # the published buy/sell arrays, against the SPX benchmark —
+    # the same inputs the builder used. A declared-hold series
+    # publishes its last verified entry verbatim, sentence
+    # included, so it is exempt here exactly as its dots are
+    # carried by the hold.
+    held_keys = set((doc.get("held") or {}).keys())
+    spx_bars = (series.get("SPX") or {}).get("bars") or []
+    bench = fcd._sent_features(spx_bars) if spx_bars else None
+    sent_checked = sent_exact = 0
     checked = exact = 0
     for key, entry in sorted(series.items()):
         if key == "VIX":
@@ -524,6 +534,18 @@ def check_recompute(suite, doc, series, fcd, prev_series):
             key, bars, entry.get("pe"), vix_dates, vix_closes)
             if x not in set(pub_buy)]
         pub_score = entry.get("score_buys") or []
+        if key not in held_keys:
+            sent_checked += 1
+            expected_sentence = fcd.compute_valuation_sentence(
+                key, entry, bench)
+            if expected_sentence == entry.get("sentence"):
+                sent_exact += 1
+            else:
+                suite.fail("%s: series %s — valuation sentence "
+                           "does not match recomputation "
+                           "(published %r, recomputed %r)"
+                           % (f, key, entry.get("sentence"),
+                              expected_sentence))
         # The one legitimate exception to fresh recomputation,
         # for ANY series (earnings universe included): the
         # builder's one-run P/E carry — the series had a P/E
@@ -577,6 +599,9 @@ def check_recompute(suite, doc, series, fcd, prev_series):
             exact += 1
     suite.note("recompute: %d/%d series verified against the "
                "builder's own functions" % (exact, checked))
+    suite.note("sentences: %d/%d series' valuation sentences "
+               "verified against recomputation"
+               % (sent_exact, sent_checked))
 
 
 # ------------------------------------------------------------- btc state

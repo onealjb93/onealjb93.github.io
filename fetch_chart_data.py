@@ -3473,6 +3473,339 @@ def attach_indicator_signals(d_series, d_previous, earn_states=None,
             % (len(standin), ", ".join(sorted(standin))))
 
 
+# ------------------------------------------------- valuation sentences
+# One sentence per name for the Finance page's chart subtitle,
+# computed here at build time and baked into the daily file as
+# each series' "sentence" field, so the page renders text it
+# never computes and verify_market_data.py can recompute-verify
+# every figure the way it verifies the dots (Johnny's ruled
+# method, 2026-12-05: the Frequency method combined with the
+# Story method). Three parts, in order:
+#   1. STORY — the single most significant true change, by fixed
+#      priority: the name's move against the market when they
+#      diverge materially; a momentum break or extreme; on quiet
+#      days, the plain state.
+#   2. FREQUENCY — always the same measure: for each of the last
+#      ~1,250 trading days, the drawdown from the trailing
+#      250-day high; the share of those days standing further
+#      below their high than today, spoken as a percent of time:
+#      "Over the past five years, it has been cheaper than today
+#      N% of the time." A name with less history uses the history
+#      it has and the clause says "Since it began trading"
+#      instead — the degradation lives in the build record, and
+#      the clause never claims five years it does not hold.
+#   3. INDICATOR — what Johnny's indicator has true to say: a
+#      fired signal, the last signal, or no signal.
+#   4. WATCH-POINT — what would change the picture: with no
+#      active or recent signal, the distance to the governing
+#      buy line (the drawdown leg of the main door, measured
+#      from the trailing 504-day high on the indicator's own
+#      basis — the price leg of the rule, stated as a price,
+#      never as a promise that the other legs have lined up);
+#      in sell territory, the distance back to the line crossed.
+#      A recent signal is itself the watch-point. Treasury
+#      names (MSTR, ASST) have no buy line of their own, are
+#      judged on Bitcoin, and carry no watch-point.
+# The business itself stays out of the sentence by ruling
+# (2026-12-05): the sentence carries the complete price
+# picture; Johnny's Stock Checklist, directly below on the
+# page, carries the business.
+# Guards: no leading verdict word; the standing never overrides
+# the indicator — a cheap standing with no buy signal states
+# both facts in their own clauses. Every phrase is a template
+# keyed to a computed state; where no template matches, the
+# plain form runs. Language: active, precise, common words —
+# "long-term average" for the 200-day mean (the readout carries
+# the official label), no intensifier doing a number's job, no
+# idiom that replaces a fact.
+
+_SENT_MONTHS = ["January", "February", "March", "April", "May",
+                "June", "July", "August", "September", "October",
+                "November", "December"]
+_SENT_TREASURY_KEYS = {"MSTR", "ASST"}
+_SENT_NO_SENTENCE_KEYS = {"VIX"}  # the VIX is an input, never a target
+_SENT_DISPLAY = {"LLY": "Lilly", "BRK.B": "Berkshire Hathaway"}
+
+
+def _sent_display_name(key, entry):
+    if key in _SENT_DISPLAY:
+        return _SENT_DISPLAY[key]
+    name = (entry.get("name") or key).split(" (")[0].split(" / ")[0]
+    return name
+
+
+def _sent_features(bars):
+    """The sentence engine's measures for one series, from its
+    closes alone — the single computation verify_market_data.py
+    recomputes against."""
+    closes = [float(b[4]) for b in bars]
+    if not closes:
+        return None
+    dds = []
+    for i, c in enumerate(closes):
+        h = max(closes[max(0, i - 249):i + 1])
+        dds.append(c / h - 1.0)
+    win = dds[-1250:]
+    today = dds[-1]
+    cheaper = sum(1 for x in win if x < today - 0.0005)
+    ma200 = (sum(closes[-200:]) / 200.0) if len(closes) >= 200 else None
+    # The indicator's own drawdown basis: the trailing 504-day
+    # high (_sig_drawdown) — the buy-line distances below are
+    # measured on the same basis the dots are drawn from.
+    hi504 = max(closes[-504:])
+    return {
+        "close": closes[-1],
+        "dd": today,
+        "dd504": closes[-1] / hi504 - 1.0,
+        "hi504": hi504,
+        "ma200w": _sig_ma200w(closes)[-1],
+        "pct": int(round(100.0 * cheaper / len(win))),
+        "sample": len(win),
+        "vs200": (closes[-1] / ma200 - 1.0) if ma200 else None,
+        "rsi": _sig_rsi(closes)[-1],
+        "ret5": (closes[-1] / closes[-6] - 1.0) if len(closes) >= 6 else None,
+    }
+
+
+def _sent_buy_line(key, f):
+    """The governing buy line's price for the watch-point, from
+    the same rule machinery that draws the dots: the drawdown
+    leg of the main door — 25% below the trailing 504-day high
+    for the indexes, 30% below it for every other ruled name.
+    For the preferreds the line is the next zone entry below
+    the close (99 / 95 / 85 against the $100 stated value).
+    Treasury names have no line of their own: None."""
+    if key in _SENT_TREASURY_KEYS or key in _SENT_NO_SENTENCE_KEYS:
+        return None
+    if key in PREFERRED_KEYS:
+        below = [z for z in (99.0, 95.0, 85.0) if z < f["close"]]
+        return below[-1] if below else None
+    depth = 0.25 if key in _SIGNAL_INDEX_KEYS else 0.30
+    return (1.0 - depth) * f["hi504"]
+
+
+def _sent_pct(x):
+    """A fraction as a whole percent, no decimals: '37%'."""
+    return "%d%%" % int(round(abs(x) * 100.0))
+
+
+def _sent_pct1(x):
+    """A weekly move as a percent with one decimal where it
+    matters: '4.5%', whole where the decimal is zero ('5%')."""
+    v = abs(x) * 100.0
+    out = "%.1f" % v
+    if out.endswith(".0"):
+        out = out[:-2]
+    return out + "%"
+
+
+def _sent_date_long(iso, with_year):
+    y, m, d = iso.split("-")
+    out = "%s %d" % (_SENT_MONTHS[int(m) - 1], int(d))
+    return out + (", %s" % y if with_year else "")
+
+
+def _sent_month_year(iso, current_year):
+    y, m, _d = iso.split("-")
+    if y == current_year:
+        return "in %s" % _SENT_MONTHS[int(m) - 1]
+    return "in %s %s" % (_SENT_MONTHS[int(m) - 1], y)
+
+
+def compute_valuation_sentence(key, entry, bench):
+    """The one-sentence valuation for one daily series. `bench`
+    is the SPX features dict (the page's market benchmark) or
+    None. Returns None where no sentence may run (the VIX)."""
+    if key in _SENT_NO_SENTENCE_KEYS:
+        return None
+    bars = entry.get("bars") or []
+    f = _sent_features(bars)
+    if f is None:
+        return None
+    name = _sent_display_name(key, entry)
+    is_index = key in _SIGNAL_INDEX_KEYS
+    subject = "The index" if is_index else name
+    dd = f["dd"]
+    parts = []
+
+    # ---- 1. story ----
+    story = None
+    if bench is not None and not is_index:
+        if (f["ret5"] is not None and bench["ret5"] is not None
+                and f["ret5"] <= -0.03 and bench["ret5"] >= 0.0):
+            story = ("%s fell %s in a week the market rose."
+                     % (name, _sent_pct1(f["ret5"])))
+        elif (f["ret5"] is not None and bench["ret5"] is not None
+                and f["ret5"] >= 0.03 and bench["ret5"] <= 0.0):
+            story = ("%s rose %s in a week the market fell."
+                     % (name, _sent_pct1(f["ret5"])))
+        elif (dd <= -0.15 and bench["dd"] < 0.0
+                and dd <= 1.8 * bench["dd"]):
+            own = ("the fall is the stock's own, not the market's."
+                   if key not in _SIGNAL_NO_PEG_KEYS
+                   else "the fall is its own, not the market's.")
+            story = ("%s has fallen %s while the index fell %s "
+                     "\u2014 %s"
+                     % (name, _sent_pct(dd), _sent_pct(bench["dd"]),
+                        own))
+        elif (f["ret5"] is not None and bench["ret5"] is not None
+                and abs(f["ret5"] - bench["ret5"]) >= 0.04):
+            story = ("%s %s %s this week while the market %s %s."
+                     % (name,
+                        "rose" if f["ret5"] >= 0 else "fell",
+                        _sent_pct1(f["ret5"]),
+                        "rose" if bench["ret5"] >= 0 else "fell",
+                        _sent_pct1(bench["ret5"])))
+    if story is None:
+        if dd >= -0.05 and f["vs200"] is not None and f["vs200"] >= 0.15:
+            story = ("%s trades near its high, %s above its "
+                     "long-term average."
+                     % (subject, _sent_pct(f["vs200"])))
+        elif dd >= -0.02:
+            if f["ret5"] is not None and abs(f["ret5"]) <= 0.02:
+                story = ("A quiet week: %s trades within %s of "
+                         "its high."
+                         % (name if not is_index else "the index",
+                            _sent_pct(dd) if dd < 0 else "0%"))
+            else:
+                story = ("%s trades within %s of its high."
+                         % (subject, _sent_pct(dd) if dd < 0 else "0%"))
+        elif f["ret5"] is not None and abs(f["ret5"]) >= 0.05:
+            story = ("%s %s %s this week and trades %s below "
+                     "its high."
+                     % (subject,
+                        "rose" if f["ret5"] >= 0 else "fell",
+                        _sent_pct1(f["ret5"]), _sent_pct(dd)))
+        elif f["ret5"] is not None and abs(f["ret5"]) <= 0.02:
+            story = ("A quiet week: %s trades %s below its high."
+                     % (name if not is_index else "the index",
+                        _sent_pct(dd)))
+        else:
+            story = ("%s trades %s below its high."
+                     % (subject, _sent_pct(dd)))
+    parts.append(story)
+
+    # ---- 2. frequency ----
+    if f["sample"] >= 1000:
+        span = "Over the past five years"
+    else:
+        span = "Since it began trading"
+    only = "only " if f["pct"] <= 25 else ""
+    freq = ("%s, it has been cheaper than today %s%d%% of the time."
+            % (span, only, f["pct"]))
+    if f["pct"] >= 70:
+        freq = ("%s, it has been cheaper than today %d%% of the "
+                "time \u2014 today is one of its most expensive "
+                "levels in that span." % (span, f["pct"]))
+    elif 40 <= f["pct"] <= 60:
+        freq = ("%s, it has been cheaper than today %d%% of the "
+                "time \u2014 the middle of its range."
+                % (span, f["pct"]))
+    parts.append(freq)
+
+    # ---- 3. indicator + watch-point ----
+    # The watch-point is a standing element: with no active or
+    # recent signal, the sentence states the distance to the
+    # governing buy line (the drawdown leg of the main door, on
+    # the indicator's own 504-day-high basis). A recent signal
+    # is itself the watch-point — the call is live — so no extra
+    # clause runs. A name in sell territory states its distance
+    # back to the line it crossed (1.5 times its 200-week
+    # average, the sell rule's price leg). Treasury names carry
+    # no watch-point: no rule of their own governs them.
+    last_date = bars[-1][0]
+    cur_year = last_date.split("-")[0]
+    buys = entry.get("buy") or []
+    sells = entry.get("sell") or []
+    recent_buy = bool(buys) and (date.fromisoformat(last_date)
+                                  - date.fromisoformat(buys[-1])).days <= 45
+    recent_sell = bool(sells) and (not buys or sells[-1] > buys[-1]) \
+        and (date.fromisoformat(last_date)
+             - date.fromisoformat(sells[-1])).days <= 45
+    ind = None
+    watch = None
+    if key in _SENT_TREASURY_KEYS:
+        ind = ("Johnny's indicator gives it no buy line of its "
+               "own; it is judged on Bitcoin.")
+    elif recent_sell:
+        ind = ("Johnny's indicator gave its sell signal on %s."
+               % _sent_date_long(sells[-1],
+                                 sells[-1].split("-")[0] != cur_year))
+        if sells[-1] == last_date and f["ma200w"]:
+            back = 1.5 * f["ma200w"] / f["close"] - 1.0
+            if back < 0:
+                watch = ("The line it crossed waits %s below here."
+                         % _sent_pct(back))
+    elif recent_buy:
+        ind = ("Johnny's indicator gave its buy signal on %s."
+               % _sent_date_long(buys[-1],
+                                 buys[-1].split("-")[0] != cur_year))
+    elif buys:
+        if f["pct"] >= 70:
+            ind = ("Johnny's indicator has not called it cheap "
+                   "since %s." % buys[-1].split("-")[0])
+        else:
+            ind = ("Johnny's indicator last gave its buy signal "
+                   "%s." % _sent_month_year(buys[-1], cur_year))
+    elif sells:
+        ind = "Johnny's indicator gives no buy signal."
+    else:
+        ind = "Johnny's indicator gives no signal."
+    if watch is None and not recent_buy and not recent_sell \
+            and key not in _SENT_TREASURY_KEYS:
+        line_price = _sent_buy_line(key, f)
+        if line_price is not None:
+            if f["close"] > line_price:
+                dist = line_price / f["close"] - 1.0
+                if is_index and f["pct"] <= 25:
+                    watch = ("But cheaper than usual is not "
+                             "cheap: the buy line is still "
+                             "another %s below here."
+                             % _sent_pct(dist))
+                elif is_index:
+                    watch = ("The buy line is still another %s "
+                             "below here." % _sent_pct(dist))
+                else:
+                    watch = ("The buy line waits %s below here."
+                             % _sent_pct(dist))
+            else:
+                watch = ("Its price stands below the buy line, "
+                         "but the buy signal has not fired.")
+    if ind:
+        # The one judgment the engine states in words, keyed to
+        # its numbers: price at its high ground (stated in the
+        # story clause) while the standing sits in the dearer
+        # half — the price is strong, the value is not.
+        if (dd >= -0.10 and f["vs200"] is not None
+                and f["vs200"] >= 0.15 and f["pct"] > 50
+                and key not in _SENT_TREASURY_KEYS):
+            ind = ind[:-1] + " \u2014 the price is strong, the value is not."
+        parts.append(ind)
+    if watch:
+        parts.append(watch)
+    return " ".join(parts)
+
+
+def attach_valuation_sentences(d_series):
+    """Compute every daily series' sentence in place, after the
+    indicator signals attach (the closing clause reads the buy /
+    sell arrays). The SPX is the market benchmark for every
+    story comparison. A failure here fails the run like a
+    signals failure: a file whose sentences are missing or
+    half-computed is a truncated record."""
+    spx = d_series.get("SPX") or {}
+    bench = _sent_features(spx["bars"]) if spx.get("bars") else None
+    n = 0
+    for key, entry in d_series.items():
+        s = compute_valuation_sentence(key, entry, bench)
+        if s is None:
+            entry.pop("sentence", None)
+        else:
+            entry["sentence"] = s
+            n += 1
+    log("Valuation sentences: %d series." % n)
+
+
 # ------------------------------------------------------------- share snapshots
 # og-finance.jpg + og-finance-<TICKER>.jpg: dated snapshots of The
 # Chart's own Price view, drawn from the SAME weekly output dict this
@@ -4794,6 +5127,18 @@ def main():
         log("ERROR: indicator signals failed (%s) — leaving the "
             "previous %s untouched rather than ship a daily file "
             "whose dots are missing or half-computed."
+            % (exc, daily_path))
+        return 1
+
+    # Valuation sentences: computed from this run's bars and the
+    # signals just attached, baked into the daily file beside
+    # the buy/sell lists (see the valuation sentences section).
+    try:
+        attach_valuation_sentences(d_series)
+    except Exception as exc:
+        log("ERROR: valuation sentences failed (%s) — leaving "
+            "the previous %s untouched rather than ship a daily "
+            "file whose sentences are missing or half-computed."
             % (exc, daily_path))
         return 1
 
