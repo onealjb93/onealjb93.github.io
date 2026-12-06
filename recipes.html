@@ -32496,24 +32496,46 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
     } else { done = true; }
 
     function saveBlocked() { return !(done || cancelled) && (Date.now() - t0) < 3000; }
+    /* The custom snapshot is the expensive half of a save: collecting
+       it sweeps the whole document (every expandable control, every
+       select, every details) and computes a path for each match.
+       Scrolling never changes that snapshot \u2014 only the visitor's
+       own actions do \u2014 so a scroll save refreshes only the scroll
+       fields and carries the last collected snapshot forward. The
+       full collect runs on the actions themselves (click, change,
+       input \u2014 debounced, as the click save always was) and when
+       the page is left, exactly as before. (Scroll-jumpiness repair,
+       2026-12-06: a full collect roughly every 150 ms of scrolling
+       blocked the main thread in repeated long tasks and the deck
+       scrolled in chunks; the stored record's shape is unchanged,
+       so restore is untouched.) */
+    var lastCustom = saved ? (saved.custom || null) : null;
+    function writePlace(custom) {
+      var max = heightNow() - window.innerHeight;
+      var st = { v: 1, y: window.scrollY, frac: max > 0 ? window.scrollY / max : 0, h: heightNow(), custom: custom };
+      sessionStorage.setItem(KEY, JSON.stringify(st));
+    }
     var saveTimer = null;
     function save() {
       if (saveBlocked()) return;
-      try {
-        var max = heightNow() - window.innerHeight;
-        var st = { v: 1, y: window.scrollY, frac: max > 0 ? window.scrollY / max : 0, h: heightNow(), custom: ADAPTER.collect() };
-        sessionStorage.setItem(KEY, JSON.stringify(st));
-      } catch (e) {}
+      try { lastCustom = ADAPTER.collect(); writePlace(lastCustom); } catch (e) {}
+    }
+    function saveScroll() {
+      if (saveBlocked()) return;
+      try { writePlace(lastCustom); } catch (e) {}
     }
     var scrollTimer = null;
     window.addEventListener('scroll', function () {
       if (scrollTimer) return;
-      scrollTimer = setTimeout(function () { scrollTimer = null; save(); }, 150);
+      scrollTimer = setTimeout(function () { scrollTimer = null; saveScroll(); }, 150);
     }, { passive: true });
-    document.addEventListener('click', function () {
+    function scheduleSave() {
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(save, 400);
-    }, true);
+    }
+    document.addEventListener('click', scheduleSave, true);
+    document.addEventListener('change', scheduleSave, true);
+    document.addEventListener('input', scheduleSave, true);
     window.addEventListener('pagehide', save);
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') save(); });
 
@@ -32761,6 +32783,69 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
     }
     .recipe-grid .recipe-wrapper.expanded.live-recipe .recipe-content { margin-top: 56px; }
 }
+/* Refine bar (V3 — Johnny's pick, 2026-12-06, from the Filter/Sort
+   header mock): the deck's Filter/Sort strip becomes a segmented bar
+   in the pillbar's own track material — two equal 44px halves, each
+   naming its current state ("Filter · <face>" / "Sort · <face>"). An
+   active (non-default) filter fills its half with the selected-pill
+   accent and carries a working ✕ that returns the deck to its
+   default collection; a non-default sort takes the accent text. The
+   bar occupies the strip's existing slot: the panel it replaces was
+   60px tall, the bar is 54px, so the pinned cluster does not grow.
+   The switcher is untouched — this is the deck's own controls row. */
+.recipe-controls {
+    background: var(--glass-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    padding: 4px;
+    box-shadow: none;
+    clip-path: none;
+}
+.recipe-controls .recipe-filters { display: flex; gap: 0; align-items: stretch; }
+/* The halves are width: 50% outright, not flex shares: as flex
+   items the button half outgrew the wrap half by exactly the
+   padding difference (158 vs 143 measured) despite identical
+   flex values; a definite half width is equal at every width. */
+.recipe-controls #deckFilterBtn { flex: none; width: 50%; min-width: 0; box-sizing: border-box; }
+.recipe-controls .deck-sort-wrap {
+    flex: none; width: 50%; display: flex; min-width: 0; box-sizing: border-box;
+    border-left: 1px solid var(--border-color);
+    padding-left: 4px;
+}
+.recipe-controls #deckSortBtn { flex: 1 1 0; width: 100%; min-width: 0; }
+.recipe-controls .deck-pill {
+    height: 44px; justify-content: center; font-size: .95rem;
+    border: none; background: transparent; border-radius: 999px;
+    padding: 0 10px; color: var(--text-color); gap: 7px;
+}
+.recipe-controls .deck-pill .deck-caret { color: inherit; opacity: .65; font-size: .8rem; }
+.recipe-controls #deckFilterBtn.on { border-color: transparent; color: var(--text-color); }
+.recipe-controls #deckFilterBtn.refine-active { background: #4ae88a; color: #0b1512; font-weight: 700; }
+body.light-mode .recipe-controls #deckFilterBtn.refine-active { background: #2e7d4f; color: #ffffff; }
+.recipe-controls #deckSortBtn.sorted { color: #4ae88a; font-weight: 700; }
+body.light-mode .recipe-controls #deckSortBtn.sorted { color: #2e7d4f; }
+/* The \u00d7 is the mock's own construction: a span inside the filter
+   button, the cluster's trailing member in flow \u2014 [label] [caret]
+   [\u00d7] \u2014 so it can never paint over the face at any width (an
+   absolutely positioned \u00d7 did exactly that, and a flex-cell \u00d7
+   shrank the button and flipped the engine's own face trim off).
+   Its colour is the fill's foreground, stated outright \u2014 inheriting
+   the wrap's colour left it grey. */
+.deck-filter-clear {
+    display: none; align-items: center; justify-content: center;
+    font-size: 1.05rem; font-weight: 700; line-height: 1;
+    padding: 2px 4px; border-radius: 999px;
+    cursor: pointer; touch-action: manipulation;
+}
+.recipe-controls #deckFilterBtn.refine-active .deck-filter-clear { display: inline-flex; color: #0b1512; }
+body.light-mode .recipe-controls #deckFilterBtn.refine-active .deck-filter-clear { color: #ffffff; }
+/* One measured step down when a face cannot fit its half: the words
+   stay whole and named; only hopeless cases fall to the count form. */
+.recipe-controls #deckFilterBtn.refine-shrink .deck-filter-label,
+.recipe-controls #deckSortBtn.refine-shrink .deck-sort-label { font-size: .86rem; }
+@media (max-width: 380px) {
+    .recipe-controls .deck-pill { font-size: .88rem; padding: 0 6px; gap: 5px; }
+}
 </style>
 <script id="hu-actions-script">
 (function () {
@@ -32841,6 +32926,202 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
         document.querySelectorAll('.recipe-wrapper.expanded.live-recipe').forEach(syncLiveFaceTop);
     });
     document.querySelectorAll('.recipe-wrapper.expanded.live-recipe').forEach(syncLiveFaceTop);
+})();
+</script>
+<script id="refine-bar-script">
+(function () {
+    'use strict';
+    /* Refine bar (V3 — Johnny's pick, 2026-12-06): the deck engine
+       owns the filter/sort state; this layer restates its faces in
+       the bar's language ("Filter \u00b7 <face>", "Sort \u00b7 <face>"),
+       marks the non-default state on the filter half, and gives that
+       half a working \u00d7. Nothing here writes engine state except
+       through the filter pop's own doors. */
+    var filterBtn = document.getElementById('deckFilterBtn');
+    var sortBtn = document.getElementById('deckSortBtn');
+    var sortSel = document.getElementById('recipe-sort');
+    if (!filterBtn || !sortBtn || !sortSel) return;
+    var filterLabel = filterBtn.querySelector('.deck-filter-label');
+    var sortLabel = sortBtn.querySelector('.deck-sort-label');
+    if (!filterLabel || !sortLabel) return;
+    /* The clear is the mock's construction: a span inside the filter
+       button, the face cluster's trailing member in flow, so it can
+       never paint over the label or the caret. It carries the button
+       semantics (role, label, keyboard) and stops its own events so
+       the button's pop never opens on a clear press. */
+    var clearBtn = document.createElement('span');
+    clearBtn.className = 'deck-filter-clear';
+    clearBtn.textContent = '\u00d7';
+    clearBtn.setAttribute('role', 'button');
+    clearBtn.setAttribute('tabindex', '-1');
+    clearBtn.setAttribute('aria-label', 'Clear filter \u2014 back to Johnny\u2019s');
+    filterBtn.appendChild(clearBtn);
+    function clearFilter() {
+        /* The pop's own doors, in order: its Clear-all resets the
+           facets, the Standout chip and any leave-out picks (and
+           parks the view at All); the pop's Johnny\u2019s segment then
+           restores the deck's default collection \u2014 one interaction,
+           the deck back to its resting state. */
+        var clearAll = document.querySelector('#filterPop .deck-clear-all');
+        if (clearAll) clearAll.click();
+        var home = document.querySelector('#filterPop .view-toggle button[data-view="johnnys"]');
+        if (home) home.click();
+        sync();
+    }
+    clearBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        clearFilter();
+    });
+    clearBtn.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            clearFilter();
+        }
+    });
+    var SORT_FACE = {
+        'archive': 'Original order',
+        'name': 'Name A\u2013Z',
+        'name-desc': 'Name Z\u2013A',
+        'newest': 'Newest',
+        'oldest': 'Oldest',
+        'nutrition': 'Nutrition score',
+        'nutrition-asc': 'Nutrition score',
+        'wholesomeness': 'Wholesomeness',
+        'wholesomeness-asc': 'Wholesomeness',
+        'density': 'Nutrient density',
+        'density-asc': 'Nutrient density',
+        'readyin': 'Ready in',
+        'readyin-desc': 'Ready in'
+    };
+    var REST_FACE = 'Filter \u2014 Johnny\u2019s';
+    function engineFilterText() {
+        var t = filterLabel.textContent || '';
+        if (t.indexOf('Filter \u00b7 ') === 0) {
+            var rest = t.slice('Filter \u00b7 '.length);
+            return rest === 'All' ? 'Filter' : 'Filter \u2014 ' + rest;
+        }
+        return t;
+    }
+    function totalParts(et) {
+        if (et === 'Filter') return 0;
+        var rest = et.slice('Filter \u2014 '.length);
+        if (rest.charAt(0) === '+') return parseInt(rest.slice(1), 10) || 0;
+        var tail = 0;
+        var m = rest.match(/ \+(\d+)$/);
+        if (m) { tail = parseInt(m[1], 10); rest = rest.slice(0, m.index); }
+        return rest.split(', ').length + tail;
+    }
+    function fitFace(btn, label, cluster, allowCount, et) {
+        /* Measured fitting, in order: full face \u2192 one step down
+           (refine-shrink) \u2192 the count form (filter only, and only
+           when even the shrunken cluster cannot fit the half). Class
+           writes are state-guarded: this layer observes the button's
+           class, and an unguarded remove/re-add would loop it. */
+        var limit = btn.clientWidth - 4;
+        if (!btn.classList.contains('refine-shrink')) {
+            if (cluster() <= limit) return;
+            btn.classList.add('refine-shrink');
+        }
+        if (cluster() <= limit) return;
+        if (allowCount) {
+            var n = totalParts(et);
+            if (n > 0) {
+                var short = 'Filter \u00b7 +' + n;
+                if (label.textContent !== short) label.textContent = short;
+            }
+        }
+    }
+    function sync() {
+        var et = engineFilterText();
+        var face = et === 'Filter' ? 'Filter \u00b7 All' : et.replace('Filter \u2014 ', 'Filter \u00b7 ');
+        if (filterLabel.textContent !== face) filterLabel.textContent = face;
+        var active = et !== REST_FACE;
+        filterBtn.classList.toggle('refine-active', active);
+        clearBtn.setAttribute('tabindex', active ? '0' : '-1');
+        var sf = SORT_FACE[sortSel.value] || 'Original order';
+        var sface = 'Sort \u00b7 ' + sf;
+        if (sortLabel.textContent !== sface) sortLabel.textContent = sface;
+        /* Fit only on a real change: the engine restates both labels
+           repeatedly during scroll, and fitting answers each restate
+           with layout reads the scroll cannot afford (scroll repair,
+           2026-12-06). The signature covers everything a fit reads
+           except width; a resize re-arms it. */
+        var sig = face + '|' + sface + '|' + active;
+        if (sig !== lastFitSig) {
+            lastFitSig = sig;
+            if (active) {
+                var fcaret = filterBtn.querySelector('.deck-caret');
+                fitFace(filterBtn, filterLabel, function () {
+                    return filterLabel.offsetWidth + (fcaret ? fcaret.offsetWidth + 7 : 0)
+                        + clearBtn.offsetWidth + 7;
+                }, true, et);
+            }
+            var sglyph = sortBtn.querySelector('.deck-sort-glyphs');
+            fitFace(sortBtn, sortLabel, function () {
+                return sortLabel.offsetWidth + (sglyph ? sglyph.offsetWidth + 7 : 0);
+            }, false, null);
+        }
+        if (!active) filterBtn.classList.remove('refine-shrink');
+    }
+    var lastFitSig = null;
+    window.addEventListener('resize', function () { lastFitSig = null; sync(); });
+    if (window.MutationObserver) {
+        var mo = new MutationObserver(sync);
+        mo.observe(filterLabel, { childList: true, characterData: true, subtree: true });
+        mo.observe(sortLabel, { childList: true, characterData: true, subtree: true });
+        /* Deliberately NOT the button's class: the deck engine
+           toggles its own classes on the button throughout the deck
+           build, and a class observer here resonated with the
+           layout reads in fitFace and pegged the page (bisect-proven:
+           class observer off \u2192 clean load; on \u2192 the load never
+           completes). The labels carry every state change there is;
+           they are sufficient. */
+    }
+    sortSel.addEventListener('change', sync);
+    sync();
+})();
+</script>
+<script id="pantry-pin-script">
+(function () {
+    'use strict';
+    /* Pantry pin (Johnny's ruling, 2026-12-06): the Filter/Sort bar
+       is sticky inside #recipeCard, but in Pantry view every deck
+       wrapper hides, #recipeCard collapses to a strip, and the bar
+       is carried away with it \u2014 while the tabs cluster above
+       stays pinned. While the pantry section is shown, the bar
+       lives at the head of that section instead, so the same sticky
+       offset pins it there exactly as it pins in Recipes; when the
+       section hides, the bar goes home to the deck. The node itself
+       never changes \u2014 only its parent \u2014 so its faces, state
+       and doors are the deck's own in both homes. While away, the
+       bar carries the deck card's content inset (20px sides) as
+       its own margins, so it keeps the exact width and left edge
+       it has at home; the margins clear when it returns. (A wrapper
+       cannot do this job: a sticky element travels only within its
+       parent's box, and a snug wrapper leaves it nowhere to go.) */
+    var bar = document.querySelector('.recipe-controls');
+    var card = document.getElementById('recipeCard');
+    var sec = document.getElementById('pantry-section');
+    if (!bar || !card || !sec) return;
+    var homeNext = bar.nextSibling;
+    function place() {
+        if (!sec.hidden) {
+            if (bar.parentNode !== sec) {
+                sec.insertBefore(bar, sec.firstChild);
+                bar.style.marginLeft = '20px';
+                bar.style.marginRight = '20px';
+            }
+        } else if (bar.parentNode !== card) {
+            bar.style.marginLeft = '';
+            bar.style.marginRight = '';
+            card.insertBefore(bar, homeNext);
+        }
+    }
+    if (window.MutationObserver) {
+        new MutationObserver(place).observe(sec, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    place();
 })();
 </script>
 </body>
