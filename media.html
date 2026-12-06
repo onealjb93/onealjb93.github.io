@@ -2879,19 +2879,10 @@
     collect: function () {
         function v(id) { var e = document.getElementById(id); return e ? e.value : null; }
         function exp(id) { var e = document.getElementById(id); return e ? e.getAttribute('aria-expanded') === 'true' : false; }
-        var popBook = null;
-        var pop = document.getElementById('jbo-pop');
-        if (pop && !pop.hidden) {
-            var t = pop.querySelector('.jbo-pop-t');
-            if (t) {
-                var rows = document.querySelectorAll('.bk-row[data-pop]');
-                for (var i = 0; i < rows.length; i++) {
-                    var a = rows[i].querySelector('.bk-main a');
-                    var sh = rows[i].querySelector('[data-share-book]');
-                    if (a && sh && a.textContent === t.textContent) { popBook = sh.getAttribute('data-share-book'); break; }
-                }
-            }
-        }
+        /* The book popover (#jbo-pop) and the search pop are
+           chrome (2026-12-06): whether they were open is never
+           collected, so it can never be restored. The search TEXT
+           is work and stays (q, below). */
         var bw = document.querySelector('.book-list-container .media-window');
         var pw = document.querySelector('.podcast-list-container .media-window');
         var sb = document.getElementById('mediaSearchBtn');
@@ -2901,9 +2892,7 @@
             pf: v('podcast-show-filter'), ps: v('podcast-sort'),
             bx: exp('books-toggle'), px: exp('podcasts-toggle'),
             bw: bw ? bw.scrollTop : 0, pw: pw ? pw.scrollTop : 0,
-            search: sb ? sb.getAttribute('aria-expanded') === 'true' : false,
-            q: si ? si.value : '',
-            pop: popBook
+            q: si ? si.value : ''
         };
     },
     restore: function (s) {
@@ -2927,33 +2916,35 @@
         if (bw && typeof s.bw === 'number') { bw.scrollTop = s.bw; }
         var pw = document.querySelector('.podcast-list-container .media-window');
         if (pw && typeof s.pw === 'number') { pw.scrollTop = s.pw; }
-        var btn = document.getElementById('mediaSearchBtn');
         var inp = document.getElementById('mediaSearchInput');
-        if (btn && inp && s.search) {
-            if (btn.getAttribute('aria-expanded') !== 'true') { btn.click(); }
-            if (typeof s.q === 'string' && inp.value !== s.q) {
-                inp.value = s.q;
-                inp.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-        }
-        if (s.pop) {
-            var pop = document.getElementById('jbo-pop');
-            var shBtn = document.querySelector('[data-share-book="' + s.pop + '"]');
-            var row = shBtn ? shBtn.closest('.bk-row') : null;
-            if (row) {
-                var showing = false;
-                if (pop && !pop.hidden) {
-                    var t = pop.querySelector('.jbo-pop-t');
-                    var a = row.querySelector('.bk-main a');
-                    showing = !!(t && a && t.textContent === a.textContent);
-                }
-                if (!showing) { row.click(); }
-            }
+        if (inp && typeof s.q === 'string' && s.q && inp.value !== s.q) {
+            inp.value = s.q;
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
         }
     }
 };
     var stored = null;
-    try { stored = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { stored = null; }
+    /* Leave-and-return, rebuilt on the platform pattern (2026-12-06):
+       place is kept in sessionStorage — this tab's session only, so
+       nothing stale can be waiting days later — and restored only
+       when this load IS a return: a reload, or a back/forward
+       arrival (Navigation Timing type). A fresh arrival by
+       navigation starts clean, and the remembered place is
+       discarded so it can never surface later. The legacy
+       localStorage copy is deleted on sight: it outlived sessions
+       and carried chrome across pages (the 2026-12-06 leak). */
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    try { stored = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { stored = null; }
+    var NAVT = 'navigate';
+    try {
+        var nent = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+        if (nent && nent.type) { NAVT = nent.type; }
+        else if (performance.navigation) { NAVT = performance.navigation.type === 1 ? 'reload' : (performance.navigation.type === 2 ? 'back_forward' : 'navigate'); }
+    } catch (e) {}
+    if (NAVT !== 'reload' && NAVT !== 'back_forward') {
+        stored = null;
+        try { sessionStorage.removeItem(KEY); } catch (e) {}
+    }
     var has = !!(stored && stored.v === 1 && typeof stored.y === 'number');
     var t0 = Date.now();
     var settled = false, cancelled = false, saveOK = !has;
@@ -3013,7 +3004,7 @@
             var custom = null;
             if (ADAPTER && ADAPTER.collect) { try { custom = ADAPTER.collect(); } catch (e) { custom = null; } }
             var y = window.scrollY || 0, m = maxY();
-            localStorage.setItem(KEY, JSON.stringify({
+            sessionStorage.setItem(KEY, JSON.stringify({
                 v: 1, y: y, frac: m > 0 ? y / m : 0, h: docH(), custom: custom
             }));
         } catch (e) {}

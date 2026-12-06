@@ -7806,8 +7806,29 @@ body.light-mode .gtype-face{background:
     var KEY = 'jbo-place-v1:sustainability';
     try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}
     var saved = null;
-    try { var raw = localStorage.getItem(KEY); if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
+    /* Leave-and-return, rebuilt on the platform pattern (2026-12-06).
+       Place is kept in sessionStorage: it lives for this tab's
+       session only, so nothing stale can be waiting days later.
+       And it is restored only when this load IS a return — a
+       reload, or a back/forward arrival (Navigation Timing type).
+       A fresh arrival by navigation starts clean, and any
+       remembered place is discarded so it can never surface on a
+       later page. The legacy localStorage copy is deleted on
+       sight: it outlived sessions and carried chrome — open menus
+       and bubbles — across pages (the 2026-12-06 leak). */
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    try { var raw = sessionStorage.getItem(KEY); if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
     if (!saved || saved.v !== 1) saved = null;
+    var NAVT = 'navigate';
+    try {
+      var nent = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+      if (nent && nent.type) NAVT = nent.type;
+      else if (performance.navigation) NAVT = performance.navigation.type === 1 ? 'reload' : (performance.navigation.type === 2 ? 'back_forward' : 'navigate');
+    } catch (e) {}
+    if (saved && NAVT !== 'reload' && NAVT !== 'back_forward') {
+      saved = null;
+      try { sessionStorage.removeItem(KEY); } catch (e) {}
+    }
 
     /* ---------- generic adapter helpers ---------- */
     function path(el) {
@@ -7829,21 +7850,47 @@ body.light-mode .gtype-face{background:
       try { return document.querySelector(p); } catch (e) { return null; }
     }
     function txt(el) { return el ? (el.textContent || '').trim() : ''; }
+    /* Chrome is never cargo (2026-12-06): a control that owns a
+       floating layer — the Explore menu, the account menu, a
+       dialog or glass-bubble door, anything whose panel floats
+       (position fixed/absolute) — is not place. Its open state is
+       never collected, so it can never be restored open on any
+       arrival. In-flow content controls keep their state: that
+       is the visitor's work, and the work is what place means. */
+    function isChromeDoor(el) {
+      if (!el) return false;
+      if (el.id === 'nav-toggle' || el.classList.contains('jbo-acct-btn')) return true;
+      if (el.hasAttribute('aria-haspopup') || el.hasAttribute('data-sc-for')) return true;
+      if (el.closest && el.closest('[role="dialog"]')) return true;
+      var cid = el.getAttribute('aria-controls');
+      if (cid) {
+        var t = document.getElementById(cid);
+        if (t) {
+          if (t.getAttribute('role') === 'dialog' || t.getAttribute('aria-modal') === 'true' || t.classList.contains('glass-bubble')) return true;
+          try { var pos = window.getComputedStyle(t).position; if (pos === 'fixed' || pos === 'absolute') return true; } catch (e) {}
+        }
+      }
+      return false;
+    }
 
     var ADAPTER = {
       collect: function () {
         var c = { exp: [], prs: [], selT: [], det: [], sel: [], srch: [] };
         try {
           document.querySelectorAll('button[aria-expanded],[role="button"][aria-expanded],[onclick][aria-expanded]').forEach(function (el) {
+            if (isChromeDoor(el)) return;
             c.exp.push([path(el), el.getAttribute('aria-expanded')]);
           });
           document.querySelectorAll('[aria-pressed]').forEach(function (el) {
+            if (el.closest && el.closest('[role="dialog"]')) return;
             c.prs.push([path(el), el.getAttribute('aria-pressed')]);
           });
           document.querySelectorAll('[aria-selected="true"]').forEach(function (el) {
+            if (el.closest && el.closest('[role="dialog"]')) return;
             c.selT.push(path(el));
           });
           document.querySelectorAll('[aria-checked="true"]').forEach(function (el) {
+            if (el.closest && el.closest('[role="dialog"]')) return;
             c.selT.push(path(el));
           });
           document.querySelectorAll('details').forEach(function (d, i) { if (d.open) c.det.push(i); });
@@ -7893,46 +7940,12 @@ body.light-mode .gtype-face{background:
     };
 
     
-    function EXTRA_COLLECT(c) {
-      var pop = document.getElementById('vennPop');
-      if (pop && !pop.hidden) { var h = pop.querySelector('h4'); if (h) c.vpop = txt(h); }
-      var pv = document.querySelector('.photo-viewer');
-      if (pv && !pv.hidden) {
-        var img = pv.querySelector('.photo-viewer-track img');
-        if (img) c.photo = (img.getAttribute('src') || '');
-      }
-    }
-    function EXTRA_RESTORE(c) {
-      if (c.vpop) {
-        var pop = document.getElementById('vennPop');
-        if (pop && pop.hidden) {
-          var rows = document.querySelectorAll('.prow');
-          for (var i = 0; i < rows.length; i++) {
-            var pn = rows[i].querySelector('.pn');
-            if (pn && txt(pn) === c.vpop) { rows[i].click(); break; }
-          }
-          if (pop.hidden) {
-            var hitC = document.getElementById('hitC');
-            if (hitC && hitC.getAttribute('aria-pressed') !== 'true') hitC.click();
-            var rows2 = document.querySelectorAll('.prow');
-            for (var j = 0; j < rows2.length; j++) {
-              var pn2 = rows2[j].querySelector('.pn');
-              if (pn2 && txt(pn2) === c.vpop) { rows2[j].click(); break; }
-            }
-          }
-        }
-      }
-      if (c.photo) {
-        var pv = document.querySelector('.photo-viewer');
-        if (pv && pv.hidden) {
-          var imgs = document.querySelectorAll('img');
-          for (var k = 0; k < imgs.length; k++) {
-            if (imgs[k].closest('.photo-viewer')) continue;
-            if ((imgs[k].getAttribute('src') || '') === c.photo) { imgs[k].click(); break; }
-          }
-        }
-      }
-    }
+    /* The Venn pop and the photo viewer are chrome (2026-12-06):
+       their open state is no longer collected or restored at all.
+       An overlay opens only from its own door, on this page, in
+       this visit — never from a remembered snapshot. */
+    function EXTRA_COLLECT(c) {}
+    function EXTRA_RESTORE(c) {}
 
     /* ---------- core: scroll place-keeping ---------- */
     var targetY = saved ? saved.y : null;
@@ -7966,7 +7979,7 @@ body.light-mode .gtype-face{background:
       try {
         var max = heightNow() - window.innerHeight;
         var st = { v: 1, y: window.scrollY, frac: max > 0 ? window.scrollY / max : 0, h: heightNow(), custom: ADAPTER.collect() };
-        localStorage.setItem(KEY, JSON.stringify(st));
+        sessionStorage.setItem(KEY, JSON.stringify(st));
       } catch (e) {}
     }
     var scrollTimer = null;

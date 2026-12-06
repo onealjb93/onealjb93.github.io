@@ -14272,16 +14272,9 @@ window.BTC_FINE = (function () {
           if (a && a.state) { var st = a.state(); if (st) c.spans[v] = st.full ? { f: 1 } : { d: Math.round(st.spanDays) }; }
         });
       } catch (e) {}
-      var panel = document.getElementById("btcPickPanel");
-      c.pickPanel = panel ? !panel.hidden : false;
-      var gb = document.querySelector("[data-zone-glyph][aria-expanded='true'], [data-glyph][aria-expanded='true']");
-      if (gb) {
-        var attr = gb.hasAttribute("data-zone-glyph") ? "data-zone-glyph" : "data-glyph";
-        var val = gb.getAttribute(attr);
-        var same = document.querySelectorAll("[" + attr + "='" + val + "']");
-        var idx = 0; same.forEach(function (el, i) { if (el === gb) idx = i; });
-        c.glyph = { a: attr, v: val, i: idx };
-      } else c.glyph = null;
+      /* The picker panel and the zone/glyph bubble are chrome
+         (2026-12-06): their open state is never collected, so it
+         can never be restored on any arrival. */
       var pressed = function (id) { var el = document.getElementById(id); return el ? el.getAttribute("aria-pressed") === "true" : false; };
       c.spiralTa = pressed("spiralTaBtn");
       c.taUnit = pressed("spiralTaUnitUsd") ? "spiralTaUnitUsd" : (pressed("spiralTaUnitMult") ? "spiralTaUnitMult" : null);
@@ -14290,8 +14283,7 @@ window.BTC_FINE = (function () {
       c.taChip = chip ? chip.getAttribute("data-tac") : null;
       c.details = [];
       document.querySelectorAll("details").forEach(function (d) { c.details.push(!!d.open); });
-      var nav = document.getElementById("nav-toggle");
-      c.nav = nav ? nav.getAttribute("aria-expanded") === "true" : false;
+      /* The Explore menu is chrome: never collected (2026-12-06). */
     } catch (e) {}
     return c;
   },
@@ -14366,25 +14358,11 @@ window.BTC_FINE = (function () {
         s.details.forEach(function (open, i) { if (ds[i] && ds[i].open !== !!open) ds[i].open = !!open; });
       }
     } catch (e) {}
-    /* 5 — nav menu */
-    try {
-      var nav = document.getElementById("nav-toggle");
-      if (nav && (nav.getAttribute("aria-expanded") === "true") !== !!s.nav) nav.click();
-    } catch (e) {}
-    /* 6 — chart picker panel open state */
-    try {
-      var panel = document.getElementById("btcPickPanel"), face = document.getElementById("btcPickFace");
-      if (panel && face && (!panel.hidden) !== !!s.pickPanel) face.click();
-    } catch (e) {}
-    /* 7 — zone / glyph liquid-glass bubble, on the same content */
-    try {
-      if (s.glyph) {
-        var cur = document.querySelector("[data-zone-glyph][aria-expanded='true'], [data-glyph][aria-expanded='true']");
-        var same = document.querySelectorAll("[" + s.glyph.a + "='" + s.glyph.v + "']");
-        var target = same[s.glyph.i] || same[0];
-        if (target && target !== cur) target.click();
-      }
-    } catch (e) {}
+    /* Steps 5-7 — the Explore menu, the picker panel and the
+       glyph bubble — were deleted 2026-12-06: chrome is never
+       restored. What this adapter restores is the work: the chart
+       view, its span windows, the Spiral's sub-controls and the
+       in-flow sections above. */
     
   }
 }
@@ -14403,8 +14381,7 @@ window.BTC_FINE = (function () {
         var el = document.getElementById(id);
         if (el) c.expandAll[id] = el.getAttribute("aria-expanded") === "true";
       });
-      var sheet = document.getElementById("btcSheet");
-      c.sheet = sheet ? !sheet.hidden : false;
+      /* The Bitcoin sheet is chrome (2026-12-06): never collected. */
     } catch (e) {}
     return c;
   };
@@ -14423,25 +14400,36 @@ window.BTC_FINE = (function () {
         if (el && (el.getAttribute("aria-expanded") === "true") !== !!s.expandAll[id]) el.click();
       });
     } catch (e) {}
-    try {
-      if (s.sheet) {
-        var sheet = document.getElementById("btcSheet"), qr = document.getElementById("btcQrLink");
-        if (sheet && qr && sheet.hidden) {
-          var st = null;
-          try { st = JSON.parse(window.localStorage.getItem("jbo-place-v1:index") || "null"); } catch (e) {}
-          if (st && st.y) { try { window.scrollTo(0, st.y); } catch (e) {} }
-          qr.click();
-          if (st && st.y) { var y = st.y; requestAnimationFrame(function () { try { window.scrollTo(0, y); } catch (e) {} }); setTimeout(function () { try { window.scrollTo(0, y); } catch (e) {} }, 300); }
-        }
-      }
-    } catch (e) {}
+    /* The Bitcoin sheet restore was deleted 2026-12-06: a sheet
+       opens only from its own door, in this visit. */
   };
   return base;
 })()
 ;
   function load() {
     try {
-      var raw = window.localStorage.getItem(KEY);
+      /* Leave-and-return, rebuilt on the platform pattern
+         (2026-12-06): place lives in sessionStorage — this tab's
+         session only, so nothing stale can be waiting days later —
+         and is restored only when this load IS a return: a reload
+         or a back/forward arrival (Navigation Timing type). A
+         fresh arrival by navigation starts clean, and the
+         remembered place is discarded so it can never surface
+         later. The legacy localStorage copy is deleted on sight:
+         it outlived sessions and carried chrome — open menus and
+         bubbles — across pages (the 2026-12-06 leak). */
+      try { window.localStorage.removeItem(KEY); } catch (e) {}
+      var NAVT = "navigate";
+      try {
+        var nent = performance.getEntriesByType ? performance.getEntriesByType("navigation")[0] : null;
+        if (nent && nent.type) NAVT = nent.type;
+        else if (performance.navigation) NAVT = performance.navigation.type === 1 ? "reload" : (performance.navigation.type === 2 ? "back_forward" : "navigate");
+      } catch (e) {}
+      if (NAVT !== "reload" && NAVT !== "back_forward") {
+        try { window.sessionStorage.removeItem(KEY); } catch (e) {}
+        return null;
+      }
+      var raw = window.sessionStorage.getItem(KEY);
       if (!raw) return null;
       var s = JSON.parse(raw);
       if (!s || s.v !== 1) return null;
@@ -14531,7 +14519,7 @@ window.BTC_FINE = (function () {
       var max = Math.max(1, docH() - window.innerHeight);
       var custom = null;
       try { custom = ADAPTER.collect(); } catch (e) { custom = null; }
-      window.localStorage.setItem(KEY, JSON.stringify({ v: 1, y: Math.round(y), frac: +(y / max).toFixed(4), h: docH(), custom: custom }));
+      window.sessionStorage.setItem(KEY, JSON.stringify({ v: 1, y: Math.round(y), frac: +(y / max).toFixed(4), h: docH(), custom: custom }));
     } catch (e) {}
   }
   var scrollT = 0;
