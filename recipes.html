@@ -10938,7 +10938,15 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
     var savedProfile = loadProfile();
     
     var MODE_KEY = 'jbo-nutrition-mode-v1';
+    var MODE_U_KEY = 'jbo-nutrition-mode-u-v1';
+    /* The mode is the visitor's own last choice: saveMode writes it
+       on every change, and it is read back here at boot, so the bar
+       opens on the mode they left — never a silent reset to
+       Standard. (Before this read existed the write below was
+       persisted on every press and never read by this engine at
+       all, so every load booted Standard.) */
     var targetMode = 'standard';
+    try { if (localStorage.getItem(MODE_KEY) === 'custom') targetMode = 'custom'; } catch (e) {}
     var current = (targetMode === 'custom' && savedProfile) ? computeTargets(savedProfile) : null;
 
     function activeTargets() { return current ? current.targets : FDA_TARGETS; }
@@ -11738,7 +11746,24 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
     var targetsBar = document.getElementById('targetsBar');
     var targetsBasis = document.getElementById('targetsBasis');
     var targetsEdit = document.getElementById('targetsEdit');
-    function saveMode() { try { localStorage.setItem(MODE_KEY, targetMode); } catch (e) {} }
+    function saveMode() {
+        try { localStorage.setItem(MODE_KEY, targetMode); localStorage.setItem(MODE_U_KEY, String(Date.now())); } catch (e) {}
+        try { document.dispatchEvent(new CustomEvent('jbo-mode-changed')); } catch (e) {}
+    }
+    /* The sync layer's door in: a mode adopted from the account
+       record lands in this same state the bar's own presses write.
+       The record's stamp rides along (never re-stamped here), so
+       last-value-wins survives the adoption. */
+    window.__jboApplyTargetMode = function (m, u) {
+        if (m !== 'standard' && m !== 'custom') return;
+        try {
+            localStorage.setItem(MODE_KEY, m);
+            if (typeof u === 'number' && isFinite(u) && u > 0) localStorage.setItem(MODE_U_KEY, String(u));
+        } catch (e) {}
+        if (m === targetMode) { renderTargetsBar(); return; }
+        targetMode = m;
+        refreshTargets();
+    };
     function refreshTargets() {
         var p = loadProfile();
         current = (targetMode === 'custom' && p) ? computeTargets(p) : null;
@@ -29030,9 +29055,13 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     function emit() {
         document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { version: version, saved: savedList().length } }));
     }
+    var MODE_KEY = 'jbo-nutrition-mode-v1';
+    var MODE_U_KEY = 'jbo-nutrition-mode-u-v1';
+    function rawMode() { try { var m = localStorage.getItem(MODE_KEY); return (m === 'custom' || m === 'standard') ? m : null; } catch (e) { return null; } }
+    function modeStamp() { try { var u = parseInt(localStorage.getItem(MODE_U_KEY) || '0', 10); return isFinite(u) ? u : 0; } catch (e) { return 0; } }
     function localPayload() {
         var ui = lsGet(UI_LS) || {};
-        return { v: 1, tint: ui.tint || 'forest', roster: lsGet(ROSTER_KEY), saved: savedList() };
+        return { v: 1, tint: ui.tint || 'forest', roster: lsGet(ROSTER_KEY), saved: savedList(), mode: rawMode(), modeU: modeStamp() };
     }
     function entryU(e) { return (e && typeof e.u === 'number' && isFinite(e.u)) ? e.u : 0; }
     function mergeLists(local, remote) {
@@ -29110,6 +29139,27 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                         if (JSON.stringify(rec.roster) !== JSON.stringify(remoteData.roster || null)) pushNow();
                         if (rosterSig(rec.roster) !== rosterSig(localBefore)) guardedReload();
                     }
+                }
+                /* The targets mode rides the same record, resolved
+                   by the choice stamps: the newer choice wins. A
+                   mode chosen on this device while signed out
+                   carries the later stamp and is written up; an
+                   older local choice adopts the record's mode
+                   through the engine's own door, so the bar, the
+                   stored key, and the record agree. A record with
+                   no mode yet (written before the mode rode along)
+                   simply receives this device's. */
+                if (remoteData.mode === 'custom' || remoteData.mode === 'standard') {
+                    var rU = (typeof remoteData.modeU === 'number' && isFinite(remoteData.modeU)) ? remoteData.modeU : 0;
+                    var lU = modeStamp();
+                    if (rU > lU || (rU === lU && remoteData.mode !== rawMode())) {
+                        if (window.__jboApplyTargetMode) window.__jboApplyTargetMode(remoteData.mode, rU);
+                        else { try { localStorage.setItem(MODE_KEY, remoteData.mode); if (rU > 0) localStorage.setItem(MODE_U_KEY, String(rU)); } catch (e) {} }
+                    } else if (lU > rU && !rec.holdPush) {
+                        pushNow();
+                    }
+                } else if (rawMode() && !rec.holdPush) {
+                    pushNow();
                 }
             } else {
                 pushNow();
@@ -29205,27 +29255,30 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     }
 
     /* ---------------- watch + boot ---------------- */
-    var lastRoster = '', lastSaved = '', lastUi = '';
+    var lastRoster = '', lastSaved = '', lastUi = '', lastMode = '';
     function snapshot() {
         try {
             lastRoster = localStorage.getItem(ROSTER_KEY) || '';
             lastSaved = localStorage.getItem(SAVED_LS) || '';
             lastUi = localStorage.getItem(UI_LS) || '';
+            lastMode = (localStorage.getItem(MODE_KEY) || '') + '|' + (localStorage.getItem(MODE_U_KEY) || '');
         } catch (e) {}
     }
     setInterval(function () {
-        var r = '', s = '', u = '';
+        var r = '', s = '', u = '', m = '';
         try {
             r = localStorage.getItem(ROSTER_KEY) || '';
             s = localStorage.getItem(SAVED_LS) || '';
             u = localStorage.getItem(UI_LS) || '';
+            m = (localStorage.getItem(MODE_KEY) || '') + '|' + (localStorage.getItem(MODE_U_KEY) || '');
         } catch (e) {}
-        if (r !== lastRoster || s !== lastSaved || u !== lastUi) {
-            lastRoster = r; lastSaved = s; lastUi = u;
+        if (r !== lastRoster || s !== lastSaved || u !== lastUi || m !== lastMode) {
+            lastRoster = r; lastSaved = s; lastUi = u; lastMode = m;
             schedulePush();
         }
         paintHint();
     }, 1500);
+    document.addEventListener('jbo-mode-changed', function () { snapshot(); schedulePush(); });
     /* ---------- the account store (2026-12-05) ----------
        While signed in, the transport above IS the account store
        (the sync engine in comments-widget.js), and the engine
@@ -32217,6 +32270,12 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
           });
           document.querySelectorAll('[aria-selected="true"]').forEach(function (el) {
             if (el.closest && el.closest('[role="dialog"]')) return;
+            /* The targets Standard/Custom segments are not place:
+               the mode is durable account state (it lives in the
+               profile record and this device's stored key), so it is
+               never collected here — restoring it by a click would
+               rewrite the record with a stale choice. */
+            if (el.hasAttribute && el.hasAttribute('data-targets-value')) return;
             c.selT.push(path(el));
           });
           document.querySelectorAll('[aria-checked="true"]').forEach(function (el) {
