@@ -14284,6 +14284,71 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
         try { stored = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { stored = {}; }
         if (typeof stored !== 'object' || Array.isArray(stored)) stored = {};
         var QUANT = {};
+        var QOFF = {};
+        /* The OFF form of a step is its written form (data-qorig) with
+           the woven quantities taken back out. Most written steps
+           never carried amounts, so data-qorig already is the OFF
+           form; but where the written step itself names a woven
+           quantity ("Get 2 tbsp olive oil hot…"), the OFF form drops
+           the quantity and keeps the ingredient ("Get olive oil
+           hot…"). The woven spans are the authority on which phrases
+           are quantities: a phrase is stripped only where it appears
+           verbatim in the written step, and only its quantity prefix
+           (number, range, unit) is removed — the ingredient name, and
+           every non-ingredient number (pan sizes, minutes, degrees),
+           stays exactly as written. */
+        var QTY_NUM = '\\d+(?:[\\.,]\\d+)?\\s*[\\u00bc\\u2153\\u00bd\\u2154\\u00be\\u215b\\u215c\\u215d\\u215e]?|[\\u00bc\\u2153\\u00bd\\u2154\\u00be\\u215b\\u215c\\u215d\\u215e]';
+        var QTY_PREFIX = new RegExp('^\\s*(?:' + QTY_NUM + ')(?:\\s*(?:to|[\\u2013\\u2014-])\\s*(?:' + QTY_NUM + '))?\\s*(?:cups?|tablespoons?|tbsp|teaspoons?|tsp|ounces?|oz|lbs?|pounds?|grams?|kg|ml|quarts?|pints?|cloves?|cans?|bunch(?:es)?|heads?|stalks?)?\\s+', 'i');
+        function qtyName(phrase) {
+            var m = QTY_PREFIX.exec(phrase);
+            if (!m) return null;
+            var name = phrase.slice(m[0].length).replace(/^\s+|\s+$/g, '');
+            return name ? name : null;
+        }
+        function stripPhrase(text, phrase, name) {
+            var out = '', i = 0;
+            while (i <= text.length - phrase.length) {
+                var j = text.indexOf(phrase, i);
+                if (j < 0) { out += text.slice(i); return out; }
+                var before = j === 0 ? '' : text.charAt(j - 1);
+                var after = text.charAt(j + phrase.length);
+                if (!/[0-9A-Za-z]/.test(before) && !/[A-Za-z]/.test(after)) {
+                    out += text.slice(i, j) + name;
+                    i = j + phrase.length;
+                } else {
+                    out += text.slice(i, j + 1);
+                    i = j + 1;
+                }
+            }
+            out += text.slice(i);
+            return out;
+        }
+        function buildOffHTML(wovenHTML, qorigHTML) {
+            var host = document.createElement('div');
+            host.innerHTML = wovenHTML;
+            var pairs = [];
+            host.querySelectorAll('.sq').forEach(function (sp) {
+                var phrase = sp.getAttribute('data-sq') || sp.textContent;
+                var name = qtyName(phrase);
+                if (name && name !== phrase) pairs.push([phrase, name]);
+            });
+            if (!pairs.length) return qorigHTML;
+            pairs.sort(function (a, b) { return b[0].length - a[0].length; });
+            var off = document.createElement('div');
+            off.innerHTML = qorigHTML;
+            var walker = document.createTreeWalker(off, NodeFilter.SHOW_TEXT);
+            var nodes = [];
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            var changed = false;
+            nodes.forEach(function (n) {
+                var t = n.textContent, u = t;
+                pairs.forEach(function (pr) {
+                    if (u.indexOf(pr[0]) >= 0) u = stripPhrase(u, pr[0], pr[1]);
+                });
+                if (u !== t) { n.textContent = u; changed = true; }
+            });
+            return changed ? off.innerHTML : qorigHTML;
+        }
         function stepLis(content) {
             return Array.prototype.slice.call(content.querySelectorAll('.recipe-steps > li'));
         }
@@ -14297,11 +14362,27 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
             var id = content.getAttribute('data-qty-id');
             stepLis(content).forEach(function (li, idx) {
                 if (!li.hasAttribute('data-qorig')) return;
+                var html = null;
                 if (on) {
                     var q = QUANT[id] && QUANT[id][idx];
-                    if (typeof q === 'string') li.innerHTML = q;
+                    if (typeof q === 'string') html = q;
                 } else {
-                    li.innerHTML = li.getAttribute('data-qorig');
+                    var o = QOFF[id] && QOFF[id][idx];
+                    html = (typeof o === 'string') ? o : li.getAttribute('data-qorig');
+                }
+                if (html !== null && html !== li.innerHTML) {
+                    li.innerHTML = html;
+                    /* The dish-size scaler keeps data-sorig as the one
+                       canonical form of a step and restores any row
+                       whose innerHTML differs from it. Left pointing
+                       at the other quantities state's rows, that
+                       restore silently undid this rewrite — the press
+                       flipped the button, its aria state and the
+                       stored preference while the steps never changed.
+                       Drop the stale canonical so the scale pass below
+                       adopts the rows just applied as canonical and
+                       scales them at the current dish size. */
+                    li.removeAttribute('data-sorig');
                 }
             });
             if (window.__jboScaleSteps) window.__jboScaleSteps(content, currentFactor(content.closest('.recipe-wrapper')));
@@ -14319,8 +14400,12 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
             if (!id || !bar || bar.querySelector('.qty-toggle')) return;
             content.setAttribute('data-qty-id', id);
             QUANT[id] = {};
+            QOFF[id] = {};
             stepLis(content).forEach(function (li, idx) {
-                if (li.hasAttribute('data-qorig')) QUANT[id][idx] = li.innerHTML;
+                if (li.hasAttribute('data-qorig')) {
+                    QUANT[id][idx] = li.innerHTML;
+                    QOFF[id][idx] = buildOffHTML(li.innerHTML, li.getAttribute('data-qorig'));
+                }
             });
             var btn = document.createElement('button');
             btn.type = 'button';
