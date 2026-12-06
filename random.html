@@ -2257,7 +2257,7 @@ html.jv-framed body { padding-top: 0 !important; }
             // card becomes its first entry when it is drawn.
             if (st.cur.all) { st.hist = [st.cur.all.id]; st.histPos = 0; }
             document.getElementById(prefix + '-prev').addEventListener('click', function () { histStep(prefix, -1); });
-            document.getElementById(prefix + '-next').addEventListener('click', function () { histStep(prefix, 1); });
+            document.getElementById(prefix + '-next').addEventListener('click', function () { nextStep(prefix); });
             syncHist(prefix);
             document.getElementById(prefix + '-love').addEventListener('click', function () { toggleLove(prefix); });
             // DEEP OVERVIEW IN PLACE (2026-11-23): the pin is set on
@@ -2426,7 +2426,37 @@ html.jv-framed body { padding-top: 0 !important; }
                 return;
             }
             prev.disabled = lovedOnly || st.histPos <= 0;
-            next.disabled = lovedOnly || st.histPos >= st.hist.length - 1;
+            next.disabled = lovedOnly || (st.histPos >= st.hist.length - 1 && !canDealForward(prefix, st));
+        }
+
+        // Next on the pair (repair, 2026-12-06): the pair is labelled
+        // Previous / Next over the sequence the visitor is walking, so
+        // Next must advance it — mid-history it redoes the step
+        // forward; at the front it deals the next card through the
+        // very hook a swipe forward uses, so the button and the swipe
+        // can never disagree. (Before this repair Next was a pure
+        // history step: at the front of the history — where a visitor
+        // sits after every advance — it could only sit disabled,
+        // while Previous stood enabled: the pair read as swapped.)
+        function nextStep(prefix) {
+            if (lovedWalk) { lovedWalkStep(1); return; }
+            var st = GEN[prefix];
+            if (st && st.histPos < st.hist.length - 1) { histStep(prefix, 1); return; }
+            if (window.__rgSwipeForward) { window.__rgSwipeForward(prefix); return; }
+            rgDraw(prefix);
+        }
+
+        // A deal forward exists at the front of the history when a
+        // waiting card stands staged behind the current one, or the
+        // swipe state names a forward card (in All mode, the roll's
+        // entry in whichever pool holds it).
+        function canDealForward(prefix, st) {
+            if (st.behindId) { return true; }
+            if (window.__rgSwipeState) {
+                var ss = window.__rgSwipeState(prefix);
+                if (ss && ss.fwd) { return true; }
+            }
+            return false;
         }
 
         // THE LOVED WALK (2026-11-24): the Loved collection is a
@@ -4191,10 +4221,15 @@ html.jv-framed body { padding-top: 0 !important; }
                 var st = GEN[p];
                 return !!(st && effIds(st).length);
             });
-            if (!cands.length) { showGen('animals', false); draw('animals'); return; }
+            // showGen deals the pool's first entry itself (restoreGen
+            // falls through to draw). A second draw here — the pre-
+            // 2026-12-06 code had one — dealt a phantom card into the
+            // session history ahead of the opener: the visitor's first
+            // card was the second deal, with an unseen card standing
+            // behind it as a false "previous".
+            if (!cands.length) { showGen('animals', false); return; }
             var t = cands[Math.floor(Math.random() * cands.length)];
             showGen(t, false);
-            draw(t);
         };
         (function () {
             var sm = (location.hash || '').match(/^#share\/(sea|animals|art|arch|space|quotes|engineering|websites|scifi|charts)\/(.+)$/);
