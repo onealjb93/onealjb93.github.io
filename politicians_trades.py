@@ -63,12 +63,19 @@ Honesty rules:
   (5 documents, incl. the only in-window row of one member) left
   the file while only 11 newer rows entered: 5,254 -> 5,243 rows,
   108 -> 107 members, published because the only count guard was
-  the 3,000-row tripwire. Now the builder reads the previously
-  published file before building: the window start never advances
-  past the previous file's window start, and a finished file whose
-  row or member count falls below the previously published file
-  FAILS the run and is never written. A deliberate contraction is
-  a re-baseline decision, never a side effect of a refresh.
+  the 3,000-row tripwire. Two-part fix: (1) the window start is
+  anchored to the first of the month twelve months before the
+  newest filing's month, so a jump of a few days in the newest
+  filing date cannot eject edge filings at all; (2) the builder
+  reads the previously published file before building: the window
+  start never advances past the previous file's window start, and
+  a finished file whose row or member count falls below the
+  previously published file FAILS the run and is never written.
+  A deliberate contraction is a re-baseline decision, never a
+  side effect of a refresh. (The first heal run after this guard
+  landed, 47653771208, proved why part (1) is needed: with only
+  the previous-file ratchet, the run read the already-shrunken
+  file as its floor and faithfully reproduced 5,243/107.)
 - Superseded filings (amendments replace originals) are excluded;
   exchanges and non-stock assets are excluded and counted in the log.
 
@@ -612,7 +619,13 @@ def main():
         except Exception as e:  # noqa: BLE001
             log("shrink guard: previous file unreadable (%s) — "
                 "proceeding without a floor" % e)
-    window_start = as_of - timedelta(days=365)
+    # Calendar-month anchor (shrink guard part 1): the first of
+    # the month twelve months before the newest filing's month.
+    # Anchoring to as_of - 365 days made the window start jump
+    # day-for-day with the newest filing, ejecting the trailing
+    # edge on every jump — the 2026-12-05 shrink.
+    anchor = as_of - timedelta(days=365)
+    window_start = date(anchor.year, anchor.month, 1)
     if prev_window and prev_window < window_start:
         log("shrink guard: window start %s would eject the trailing "
             "edge of the previously published window — keeping %s"
