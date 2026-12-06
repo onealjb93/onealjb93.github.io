@@ -127,12 +127,21 @@
 // square's invitation, when there is no post below to speak.
 // Each post's loose Delete button becomes one quiet "···" at the
 // head of the post, opening a small glass menu of the actions
-// that post truly offers this reader — today, Delete where the
-// Worker's canDelete says so (the same glass confirm as before).
-// Heart and Respond are NOT in the menu: the comments model has
-// no reaction store and no parent column (the Worker's own
-// delete handler says so), and this build invents neither —
-// both wait on a Worker decision, reported as a fork. A post's
+// that post truly offers this reader. The fork this build first
+// reported — Heart and Respond had no home in the comments
+// model — Johnny ruled the same night (2026-12-06): THREADED
+// REPLIES, STORED PROPERLY. The Worker now carries both: a
+// board_parent column (a reply attaches to its post, one level
+// deep, on the board's threads only, filed by the server into
+// the parent's own thread) and a comment_hearts store (one heart
+// per person per post, toggled). So on the board the menu
+// carries Heart and Respond beside Delete (Delete still exactly
+// where the Worker's canDelete says so, the same glass confirm
+// as before — now naming the replies that go with the post);
+// replies stand nested under their post, oldest first, and the
+// heart's count stands under the words, itself a toggle. Every
+// other page's comments render and behave exactly as before:
+// threading and hearts show only where the stream runs. A post's
 // name stands on one line now (the two-line wrap was a defect),
 // the date quiet beside it, the tag chip once, compact.
 //
@@ -270,6 +279,31 @@
       'color:var(--text-color,#e8e4da)}' +
       '.jc-postmenu button:hover{background:rgba(125,180,232,.13)}' +
       '.jc-postmenu .jc-mi-del{color:#e0685a}' +
+      // Hearts, answers, and the thread they stand in
+      // (2026-12-06): the heart line sits quiet under the words
+      // once it carries a count, and is itself the toggle; lit,
+      // it wears the heart's colour. Replies indent under their
+      // post behind a hairline in the site's border colour —
+      // the conversation's shape. The answer box speaks the
+      // composer's own language, standing in place.
+      '.jbo-comments .jc-heartline{border:none;background:none;' +
+      'padding:.18rem .1rem 0;font-size:.82rem;' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jbo-comments .jc-heartline:hover{border:none;color:#e0685a}' +
+      '.jbo-comments .jc-heartline.on{color:#e0685a}' +
+      '.jbo-comments .jc-replies{margin-top:.45rem;' +
+      'border-left:2px solid ' +
+      'var(--border-color,rgba(140,135,120,.4));' +
+      'padding-left:.7rem}' +
+      '.jbo-comments .jc-replies .jc-item{border-top:none;' +
+      'padding:.4rem 0}' +
+      '.jbo-comments .jc-replies .jc-item img{width:26px;' +
+      'height:26px}' +
+      '.jbo-comments .jc-replybox{margin-top:.5rem}' +
+      '.jbo-comments .jc-replybox textarea{resize:none;' +
+      'overflow:hidden;line-height:1.35}' +
+      '.jbo-comments .jc-replyrow{display:flex;gap:.5rem;' +
+      'margin-top:.45rem;align-items:center}' +
       '.jc-bubble .jc-excerpt{color:var(--subtext-color,#9a958a);' +
       'font-size:.9rem;white-space:pre-wrap;word-break:break-word}' +
       '.jc-bubble .jc-btnrow{display:flex;gap:.5rem;' +
@@ -935,9 +969,18 @@
     bubble.setAttribute('role', 'dialog');
     bubble.setAttribute('aria-modal', 'true');
     bubble.setAttribute('aria-label', 'Delete this post?');
-    bubble.appendChild(el('p', null,
-      'Delete this post by ' + c.name +
-      '? It comes down for everyone.'));
+    var ask = 'Delete this post by ' + c.name +
+      '? It comes down for everyone.';
+    // Replies were written to stand under this post, so they go
+    // with it — the confirm says so before the press, in the
+    // store's own count. With none, the words are exactly the
+    // ones this bubble has always carried.
+    if (c._replyCount) {
+      ask += c._replyCount === 1
+        ? ' Its 1 reply goes with it.'
+        : ' Its ' + c._replyCount + ' replies go with it.';
+    }
+    bubble.appendChild(el('p', null, ask));
     var words = String(c.body || '');
     if (words.length > 140) words = words.slice(0, 140) + '…';
     if (words) bubble.appendChild(el('p', 'jc-excerpt', words));
@@ -986,13 +1029,16 @@
 
   // --- a post's actions menu (2026-12-06) -------------------------
   // One menu at a time, a small glass popover under the post's
-  // "···". It carries only the actions the Worker's read flags
-  // truly offer this reader on this post — today that is Delete,
-  // where canDelete stands (the menu's Delete raises the same
-  // glass confirm as ever). Exits are structural: the button
-  // again, a press anywhere else, Esc (focus returns to the
-  // button), a scroll, or choosing the action — the page never
-  // moves, and nothing is ever trapped under it.
+  // "···". It carries only the actions truly on offer to this
+  // reader on this post: on the board, Heart (any signed-in
+  // reader) and Respond (a post at the head of its thread), and
+  // everywhere Delete where the Worker's canDelete stands (the
+  // menu's Delete raises the same glass confirm as ever). Thread
+  // surfaces offer Delete alone, exactly as before. Exits are
+  // structural: the button again, a press anywhere else, Esc
+  // (focus returns to the button), a scroll, or choosing the
+  // action — the page never moves, and nothing is ever trapped
+  // under it.
   var postMenu = null;
 
   function closePostMenu(refocus) {
@@ -1004,7 +1050,8 @@
     if (refocus && m.btn.focus) m.btn.focus();
   }
 
-  function togglePostMenu(owner, c, li, btn) {
+  function togglePostMenu(owner, c, li, btn, opts) {
+    opts = opts || {};
     if (postMenu && postMenu.btn === btn) {
       closePostMenu(true);
       return;
@@ -1014,14 +1061,35 @@
     var pop = el('div', 'jc-postmenu');
     pop.setAttribute('role', 'menu');
     pop.setAttribute('aria-label', 'Actions for this post');
-    var del = el('button', 'jc-mi-del', 'Delete this post');
-    del.type = 'button';
-    del.setAttribute('role', 'menuitem');
-    del.addEventListener('click', function () {
-      closePostMenu(false);
-      raiseDeleteConfirm(owner, c, li);
-    });
-    pop.appendChild(del);
+    var first = null;
+    function item(cls, label, fn) {
+      var b = el('button', cls, label);
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', fn);
+      pop.appendChild(b);
+      if (!first) first = b;
+      return b;
+    }
+    if (owner.stream && Auth.user) {
+      item(null, c.hearted ? 'Remove your heart' : 'Heart this post',
+        function () {
+          closePostMenu(false);
+          toggleHeart(owner, c, li);
+        });
+      if (!opts.isReply) {
+        item(null, 'Respond', function () {
+          closePostMenu(false);
+          openReplyBox(owner, c, li, btn);
+        });
+      }
+    }
+    if (c.canDelete) {
+      item('jc-mi-del', 'Delete this post', function () {
+        closePostMenu(false);
+        raiseDeleteConfirm(owner, c, li);
+      });
+    }
     document.body.appendChild(pop);
     var r = btn.getBoundingClientRect();
     var pw = pop.offsetWidth;
@@ -1030,8 +1098,135 @@
     pop.style.top = (r.bottom + 6) + 'px';
     btn.setAttribute('aria-expanded', 'true');
     postMenu = { pop: pop, btn: btn };
-    del.focus();
+    if (first) first.focus();
   }
+
+  // --- hearts (2026-12-06) ---------------------------------------
+  // The store keeps the count; the widget asks and paints what
+  // it is told. The line under a post is itself the toggle, so a
+  // press there and a press in the menu land in the same place —
+  // and the page never moves for either.
+  function toggleHeart(owner, c, li) {
+    owner.call('/comments/heart', {
+      method: 'POST',
+      body: JSON.stringify({ id: c.id }),
+    }).then(function (res) {
+      if (res.status === 200 && res.body) {
+        c.hearts = res.body.hearts;
+        c.hearted = res.body.hearted;
+        syncHeartLine(owner, c, li);
+      } else {
+        owner.note.textContent = (res.body && res.body.error) ||
+          'That heart did not land — try again in a moment.';
+        owner.note.hidden = false;
+      }
+    }).catch(function () {
+      owner.note.textContent =
+        'The comments store could not be reached — ' +
+        'try again in a moment.';
+      owner.note.hidden = false;
+    });
+  }
+
+  function syncHeartLine(owner, c, li) {
+    if (!owner.stream) return;
+    var main = li.querySelector('.jc-main');
+    if (!main) return;
+    var line = main.querySelector(':scope > .jc-heartline');
+    var show = (c.hearts > 0 || c.hearted);
+    if (!show) {
+      if (line && line.parentNode) {
+        line.parentNode.removeChild(line);
+      }
+      return;
+    }
+    if (!line) {
+      line = el('button', 'jc-heartline');
+      line.type = 'button';
+      line.addEventListener('click', function () {
+        toggleHeart(owner, c, li);
+      });
+      var body = main.querySelector(':scope > .jc-body');
+      if (body && body.nextSibling) {
+        main.insertBefore(line, body.nextSibling);
+      } else {
+        main.appendChild(line);
+      }
+    }
+    line.textContent = '♥ ' + c.hearts;
+    line.classList.toggle('on', !!c.hearted);
+    line.setAttribute('aria-pressed', c.hearted ? 'true' : 'false');
+    line.setAttribute('aria-label', c.hearted
+      ? 'You hearted this post — press to take it back'
+      : 'Heart this post');
+  }
+
+  // --- answering a post (2026-12-06) ------------------------------
+  // Respond opens the answer box in place, under the post being
+  // answered — the reader never leaves the conversation. One box
+  // at a time. Cancel and Esc close it and hand the focus back
+  // to the post's own "···": closing returns the reader to
+  // exactly where they were, and the page never scrolls for it.
+  var replyBox = null;
+
+  function closeReplyBox(refocus) {
+    if (!replyBox) return;
+    var b = replyBox;
+    replyBox = null;
+    if (b.box.parentNode) b.box.parentNode.removeChild(b.box);
+    if (refocus && b.btn && b.btn.focus) b.btn.focus();
+  }
+
+  function openReplyBox(owner, c, li, btn) {
+    closeReplyBox(false);
+    closePostMenu(false);
+    injectStyle();
+    var main = li.querySelector('.jc-main');
+    if (!main) return;
+    var box = el('div', 'jc-replybox');
+    var ta = el('textarea', 'jc-replyta');
+    ta.setAttribute('rows', '1');
+    ta.setAttribute('maxlength', '2000');
+    ta.setAttribute('aria-label',
+      'Your answer to the post by ' + c.name);
+    ta.placeholder = 'Answer ' + c.name + '…';
+    box.appendChild(ta);
+    var row = el('div', 'jc-replyrow');
+    var send = el('button', 'jc-postbtn', 'Post answer');
+    send.type = 'button';
+    var cancel = el('button', null, 'Cancel');
+    cancel.type = 'button';
+    row.appendChild(send);
+    row.appendChild(cancel);
+    box.appendChild(row);
+    var replies = main.querySelector(':scope > .jc-replies');
+    if (replies) main.insertBefore(box, replies);
+    else main.appendChild(box);
+    replyBox = { box: box, btn: btn };
+    ta.addEventListener('input', function () {
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
+    });
+    ta.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' || ev.keyCode === 27) {
+        ev.stopPropagation();
+        closeReplyBox(true);
+      }
+    });
+    cancel.addEventListener('click', function () {
+      closeReplyBox(true);
+    });
+    send.addEventListener('click', function () {
+      owner.postReply(ta, c);
+    });
+    ta.focus();
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    if ((ev.key === 'Escape' || ev.keyCode === 27) && replyBox) {
+      closeReplyBox(true);
+    }
+  });
 
   document.addEventListener('pointerdown', function (ev) {
     if (postMenu && !postMenu.pop.contains(ev.target) &&
@@ -1332,7 +1527,10 @@
         // re-reads (Auth settling, a focus return) would
         // otherwise cut the entrance short and flicker the
         // stream under the reader.
-        var key = comments.map(function (c) { return c.id; }).join(',');
+        var key = comments.map(function (c) {
+          return c.id + ':' + (c.board_parent || 0) + ':' +
+            (c.hearts || 0) + (c.hearted ? '!' : '');
+        }).join(',');
         if (key !== self._listKey) {
           self._listKey = key;
           self.renderList(comments, true);
@@ -1818,6 +2016,99 @@
     });
   };
 
+  // An answer posts against its parent: the client names the
+  // post it answers and the server files the reply into that
+  // post's own thread (the thread named here is the parent's,
+  // read off the stream — the server does not take it on trust).
+  // On success the board re-reads and the answer stands nested
+  // under its post.
+  Widget.prototype.postReply = function (ta, parent) {
+    var self = this;
+    var text = ta.value.trim();
+    if (!text) return;
+    this.note.hidden = true;
+    this.call('/comments', {
+      method: 'POST',
+      body: JSON.stringify({
+        thread: parent.thread || this.postThread,
+        body: text,
+        board_parent: parent.id,
+      }),
+    }).then(function (res) {
+      if (res.status === 201) {
+        closeReplyBox(false);
+        self.loadComments();
+      } else {
+        self.note.textContent = (res.body && res.body.error) ||
+          'That answer did not post — try again in a moment.';
+        self.note.hidden = false;
+      }
+    }).catch(function () {
+      self.note.textContent =
+        'The comments store could not be reached — ' +
+        'try again in a moment.';
+      self.note.hidden = false;
+    });
+  };
+
+  // One post, painted: head (name on one line, the date quiet
+  // beside it, the tag chip once on the board), the words, and —
+  // on the board only — the heart line under them. The "···"
+  // stands where this reader has an action: on the board, any
+  // signed-in reader (Heart, and Respond on a post at the head
+  // of its thread); everywhere, Delete where the Worker's
+  // canDelete stands. The Worker checks again on the call
+  // itself — the menu is a door, not the lock. A post with
+  // nothing to offer this reader carries no button at all:
+  // no dead controls.
+  Widget.prototype.buildItem = function (c, withTags, opts) {
+    opts = opts || {};
+    var self = this;
+    var li = el('li', 'jc-item');
+    if (opts.isReply) li.classList.add('jc-reply');
+    if (self.stream && !opts.isReply) {
+      if (opts.first) {
+        li.classList.add('jc-in');
+        li.style.animationDelay =
+          Math.min(opts.index * 60, 600) + 'ms';
+      } else if (opts.ever && !opts.ever[c.id]) {
+        // New means new to the square this session — a post
+        // returning to view when a lens lifts is not marked.
+        li.classList.add('jc-new');
+      }
+    }
+    if (c.avatar) {
+      var img = document.createElement('img');
+      img.src = c.avatar;
+      img.alt = '';
+      li.appendChild(img);
+    }
+    var main = el('div', 'jc-main');
+    var head = el('div', 'jc-head');
+    head.appendChild(el('span', 'jc-name', c.name));
+    head.appendChild(el('span', 'jc-when', when(c.created_at)));
+    if (withTags && c.tag && !opts.isReply) {
+      head.appendChild(el('span', 'jc-tagchip', c.tag));
+    }
+    if (c.canDelete || (self.stream && Auth.user)) {
+      var menuBtn = el('button', 'jc-menu-btn', '···');
+      menuBtn.type = 'button';
+      menuBtn.setAttribute('aria-haspopup', 'menu');
+      menuBtn.setAttribute('aria-expanded', 'false');
+      menuBtn.setAttribute('aria-label',
+        'Actions for the post by ' + c.name);
+      menuBtn.addEventListener('click', function () {
+        togglePostMenu(self, c, li, menuBtn, opts);
+      });
+      head.appendChild(menuBtn);
+    }
+    main.appendChild(head);
+    main.appendChild(el('div', 'jc-body', c.body));
+    li.appendChild(main);
+    if (self.stream) syncHeartLine(self, c, li);
+    return li;
+  };
+
   Widget.prototype.renderList = function (comments, withTags) {
     // On the square, a render knows what is new: the first paint
     // settles its posts in with a short stagger, and a later
@@ -1826,57 +2117,52 @@
     var ever = this.stream ? (this._everIds || {}) : null;
     var first = this.stream && this._firstRender;
     closePostMenu(false); // a re-paint retires any open menu
+    closeReplyBox(false); // and any open answer box
     this.list.textContent = '';
     var self = this;
     var next = {};
-    comments.forEach(function (c, i) {
-      var li = el('li', 'jc-item');
-      if (self.stream) {
+    // On the square, replies stand under their post (the
+    // chat-room ruling): group first, then paint the posts in
+    // the stream's own order with their answers nested beneath,
+    // oldest answer first — a conversation reads downward. A
+    // reply whose post is not in this read does not stand alone
+    // (it is still counted as known, so the poll does not chase
+    // it). Thread surfaces never group: every comment there is
+    // top-level, exactly as before.
+    var tops = comments;
+    var repliesOf = {};
+    if (this.stream) {
+      var byId = {};
+      comments.forEach(function (c) { byId[c.id] = c; });
+      tops = [];
+      comments.forEach(function (c) {
         next[c.id] = true;
-        if (first) {
-          li.classList.add('jc-in');
-          li.style.animationDelay = Math.min(i * 60, 600) + 'ms';
-        } else if (ever && !ever[c.id]) {
-          // New means new to the square this session — a post
-          // returning to view when a lens lifts is not marked.
-          li.classList.add('jc-new');
+        if (c.board_parent && byId[c.board_parent]) {
+          (repliesOf[c.board_parent] =
+            repliesOf[c.board_parent] || []).push(c);
+        } else if (!c.board_parent) {
+          tops.push(c);
         }
-      }
-      if (c.avatar) {
-        var img = document.createElement('img');
-        img.src = c.avatar;
-        img.alt = '';
-        li.appendChild(img);
-      }
-      var main = el('div', 'jc-main');
-      var head = el('div', 'jc-head');
-      head.appendChild(el('span', 'jc-name', c.name));
-      head.appendChild(el('span', 'jc-when', when(c.created_at)));
-      if (withTags && c.tag) {
-        head.appendChild(el('span', 'jc-tagchip', c.tag));
-      }
-      // A post's actions stand only where the Worker's read
-      // offers this reader one — today, Delete where canDelete
-      // stands (the author, or the owner on any post). One quiet
-      // "···" opens the menu; the Worker checks again on the
-      // delete call itself — the menu is a door, not the lock.
-      // A post with nothing to offer this reader carries no
-      // button at all: no dead controls.
-      if (c.canDelete) {
-        var menuBtn = el('button', 'jc-menu-btn', '···');
-        menuBtn.type = 'button';
-        menuBtn.setAttribute('aria-haspopup', 'menu');
-        menuBtn.setAttribute('aria-expanded', 'false');
-        menuBtn.setAttribute('aria-label',
-          'Actions for the post by ' + c.name);
-        menuBtn.addEventListener('click', function () {
-          togglePostMenu(self, c, li, menuBtn);
+      });
+      Object.keys(repliesOf).forEach(function (k) {
+        repliesOf[k].sort(function (a, b) {
+          return (a.created_at - b.created_at) || (a.id - b.id);
         });
-        head.appendChild(menuBtn);
+      });
+    }
+    tops.forEach(function (c, i) {
+      var li = self.buildItem(c, withTags, {
+        index: i, ever: ever, first: first,
+      });
+      var reps = repliesOf[c.id] || [];
+      c._replyCount = reps.length;
+      if (reps.length) {
+        var wrap = el('div', 'jc-replies');
+        reps.forEach(function (r) {
+          wrap.appendChild(self.buildItem(r, false, { isReply: true }));
+        });
+        li.querySelector('.jc-main').appendChild(wrap);
       }
-      main.appendChild(head);
-      main.appendChild(el('div', 'jc-body', c.body));
-      li.appendChild(main);
       self.list.appendChild(li);
     });
     if (this.stream) {
