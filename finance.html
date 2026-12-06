@@ -4578,7 +4578,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                     <button type="button" class="stock-dd-face" id="chartStockFace" aria-haspopup="listbox" aria-expanded="false" aria-controls="chartStockPanel">
                         <span class="stock-dd-face-text" id="chartStockFaceText">Choose a stock&hellip;</span>
                         <span class="stock-dd-face-price" id="chartStockFacePrice"></span><span class="jbo-live-dot" id="chartFaceLiveDot" role="button" tabindex="0" aria-label="Live price — press for the exact price and how fresh it is" hidden><span class="jbo-dot-core" aria-hidden="true"></span></span>
-                        <span class="sa-info-chip" id="saInfoChip" role="button" aria-label="About" title="About" hidden>i</span><span class="ms-heart" id="msHeart" role="button" tabindex="0" aria-pressed="false" aria-label="Add this stock to My Watchlist" title="Add to My Watchlist" hidden><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d="M12 20.7C6.4 17 3 13.6 3 9.9 3 7.2 5 5 7.7 5c1.7 0 3.3.9 4.3 2.4C13 5.9 14.6 5 16.3 5 19 5 21 7.2 21 9.9c0 3.7-3.4 7.1-9 10.8z"/></svg></span><span class="stock-dd-chev" aria-hidden="true">&#9662;</span>
+                        <span class="sa-info-chip" id="saInfoChip" role="button" aria-label="About" title="About" hidden>i</span><span class="ms-heart" id="msHeart" role="button" tabindex="0" aria-pressed="false" aria-label="Add this stock to My Watchlist" title="Add to My Watchlist" hidden><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d="M12 20.7C6.4 17 3 13.6 3 9.9 3 7.2 5 5 7.7 5c1.7 0 3.3.9 4.3 2.4C13 5.9 14.6 5 16.3 5 19 5 21 7.2 21 9.9c0 3.7-3.4 7.1-9 10.8z"/></svg></span><span class="cb-chip" id="cbChip" role="button" tabindex="0" aria-pressed="false" aria-label="Cost basis" title="Cost basis" hidden>CB</span><span class="stock-dd-chev" aria-hidden="true">&#9662;</span>
                     </button>
                     <div class="glass-scrim" id="chartStockScrim" hidden aria-hidden="true"></div>
                     <div class="stock-dd-panel glass-bubble has-pers pk-bubble" id="chartStockPanel" role="listbox" aria-labelledby="chartStockLabel" hidden>
@@ -10534,7 +10534,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
     <!-- Global shared script handling theme toggle & interactions -->
     <script src="script.js"></script>
     <script>window.__jboBuildFinance = 'wl2-1798867686e4';</script>
-    <script src="comments-widget.js?v=wl2-1798867686e4" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+    <script src="comments-widget.js?v=cb1-8eb987630f93" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
     <script>
         // Stock table data comes from finance-data.json (written weekdays by the
         // GitHub Action from Alpha Vantage closes and SEC EDGAR / Alpha Vantage
@@ -19685,6 +19685,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 try { cur = JSON.parse(window.localStorage.getItem(MS_LS) || "{}") || {}; } catch (e) {}
                 var out = { own: msLists.own, watch: msLists.watch, ver: msVersion, wu: msWatchU, ou: msOwnU };
                 if (cur.sig) out.sig = cur.sig;
+                if (cur.cost) out.cost = cur.cost;
                 window.localStorage.setItem(MS_LS, JSON.stringify(out));
             } catch (e) { /* storage unavailable */ }
         }
@@ -19705,6 +19706,22 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 window.localStorage.setItem(MS_LS, JSON.stringify(o));
             } catch (e) { return; }
             try { window.dispatchEvent(new CustomEvent("jbo-sig-sync")); } catch (e) {}
+        }
+        function msLocalCost() {
+            try { var o = JSON.parse(window.localStorage.getItem(MS_LS) || "{}"); return (o && o.cost) || null; } catch (e) { return null; }
+        }
+        /* The cost bases ride the same record as sig: the whole
+           object moves, and the newer stamp wins (2026-12-06). */
+        function msAdoptCost(remoteCost) {
+            if (!remoteCost || !remoteCost.t) return;
+            var local = msLocalCost();
+            if (local && local.t >= remoteCost.t) return;
+            try {
+                var o = JSON.parse(window.localStorage.getItem(MS_LS) || "{}") || {};
+                o.cost = remoteCost;
+                window.localStorage.setItem(MS_LS, JSON.stringify(o));
+            } catch (e) { return; }
+            try { window.dispatchEvent(new CustomEvent("jbo-cost-sync")); } catch (e) {}
         }
         function msAccountSignedIn() {
             try { return !!(window.__jboAccountSync && window.__jboAccountSync.signedIn()); } catch (e) { return false; }
@@ -19763,6 +19780,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             else if (rWu === msWatchU) { msLists.watch = msUnion(msLists.watch, rWatch); }
             msSaveLocal();
             msAdoptSig(remote.sig);
+            msAdoptCost(remote.cost);
             renderPersGroup();
             // What this device added while away joins the
             // record now, under the version just read.
@@ -19830,7 +19848,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var dk = msDeviceKey();
             if (!dk || msPushing) return;
             msPushing = true;
-            msInbox("/profile-put", { deviceKey: dk, ns: MS_NS, baseVersion: msVersion, data: { v: 1, own: msLists.own, watch: msLists.watch, sig: msLocalSig(), wu: msWatchU, ou: msOwnU } }).then(function (res) {
+            msInbox("/profile-put", { deviceKey: dk, ns: MS_NS, baseVersion: msVersion, data: { v: 1, own: msLists.own, watch: msLists.watch, sig: msLocalSig(), cost: msLocalCost(), wu: msWatchU, ou: msOwnU } }).then(function (res) {
                 msPushing = false;
                 if (res.status === 200 && res.data && res.data.ok) { msVersion = res.data.version; msSaveLocal(); }
                 else if (res.status === 409) { msPulled = false; msPull(); }
@@ -37759,6 +37777,247 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         </div>
     </div>
 </div>
+<script>
+/* ================================================================
+   Cost Basis (2026-12-06) — the Finance chart's side of My Stocks.
+   The basis lives in the finance record (localStorage key
+   jbo-finance-lists-v1, field "cost": {t, items: {KEY: {p, s, d,
+   on}}}) — the same record the profile sheet's My Stocks section
+   edits and the account sync carries, so there is exactly one
+   record and this module only reads it (and flips an entry's "on"
+   from the stock face's CB chip, through the same store discipline).
+   The line is a DOM overlay on the chart frame, positioned from
+   the chart engine's own layout (window.jboChart.state().layout),
+   so it rides pan, zoom, resize and fullscreen without the canvas
+   ever knowing it exists. The readout stat is the readout's own
+   .fin-stat markup, kept present whenever a basis exists for the
+   stock on show — line on or off — so toggling never reflows the
+   readout. Curve mode (the Politicians overlay chart) hides all
+   three traces: that chart is not the price chart.
+   ================================================================ */
+(function () {
+    "use strict";
+    var LS = "jbo-finance-lists-v1";
+    var frame = document.getElementById("jboChartFrame");
+    var canvas = document.getElementById("jboChartCanvas");
+    var readout = document.getElementById("finReadout");
+    var chip = document.getElementById("cbChip");
+    var heart = document.getElementById("msHeart");
+    if (!frame || !canvas) return;
+
+    var style = document.createElement("style");
+    style.setAttribute("data-jbo-costbasis", "");
+    style.textContent = ""
+        + ".cb-line{position:absolute;height:0;border-top:2.5px dashed #e84393;pointer-events:none;z-index:6}"
+        + ".cb-line-label{position:absolute;transform:translate(-100%,-100%);font-size:11.5px;font-weight:700;color:#e84393;white-space:nowrap;pointer-events:none;z-index:6;padding-bottom:2px}"
+        + ".cb-tab{position:absolute;transform:translate(-100%,-50%);background:#e84393;color:#fff;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;pointer-events:none;z-index:6;box-shadow:0 2px 8px rgba(0,0,0,.25)}"
+        + ".cb-chip{flex:none;width:21px;height:21px;margin-left:2px;border:1.5px solid var(--subtext-color);border-radius:50%;color:var(--subtext-color);font-size:8.5px;font-weight:800;letter-spacing:.02em;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}"
+        + ".cb-chip[hidden]{display:none}"
+        + ".cb-chip:hover{border-color:#e84393;color:#e84393}"
+        + ".cb-chip.on{background:#e84393;border-color:#e84393;color:#fff}"
+        + ".cb-chip.on:hover{color:#fff}"
+        + ".cb-chip:active{transform:scale(.96)}"
+        + ".cb-gain{color:#22c55e!important}html.light-mode .cb-gain{color:#16a34a!important}"
+        + ".cb-loss{color:#ef4444!important}html.light-mode .cb-loss{color:#dc2626!important}";
+    document.head.appendChild(style);
+
+    var lineEl = document.createElement("div"); lineEl.className = "cb-line"; lineEl.style.display = "none";
+    var labelEl = document.createElement("div"); labelEl.className = "cb-line-label"; labelEl.style.display = "none";
+    var tabEl = document.createElement("div"); tabEl.className = "cb-tab"; tabEl.style.display = "none";
+    frame.appendChild(lineEl); frame.appendChild(labelEl); frame.appendChild(tabEl);
+
+    function fmt(n) { return Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function sgn(n) { return n < 0 ? "\u2212" : "+"; }
+
+    function readAll() {
+        try { return JSON.parse(window.localStorage.getItem(LS) || "{}") || {}; } catch (e) { return {}; }
+    }
+    function entryFor(k) {
+        var m = readAll();
+        return (m.cost && m.cost.items && m.cost.items[k]) || null;
+    }
+    function chartState() {
+        try { return (window.jboChart && window.jboChart.state) ? window.jboChart.state() : null; } catch (e) { return null; }
+    }
+    function curveActive() {
+        try { return !!(window.__polChartCurve && window.__polChartCurve.active()); } catch (e) { return false; }
+    }
+    function openMyStocks(k) {
+        if (typeof window.__jboOpenMyStocks === "function") window.__jboOpenMyStocks(k);
+        else if (typeof window.__jboOpenProfileSheet === "function") window.__jboOpenProfileSheet();
+    }
+    /* The chip's own write: flip "on" in the shared record, stamp
+       it, and raise the same signals the profile sheet raises, so
+       the sheet, the picker and the account sync all see it. */
+    function flipOn(k, e) {
+        var m = readAll();
+        var items = {};
+        var cur = (m.cost && m.cost.items) || {};
+        Object.keys(cur).forEach(function (x) { items[x] = cur[x]; });
+        items[k] = { p: e.p, s: e.s, d: e.d, on: e.on ? 0 : 1 };
+        m.cost = { t: Date.now(), items: items };
+        m.v = 1;
+        if (!Array.isArray(m.own)) m.own = [];
+        if (!Array.isArray(m.watch)) m.watch = [];
+        try { window.localStorage.setItem(LS, JSON.stringify(m)); } catch (err) {}
+        try { document.dispatchEvent(new CustomEvent("jbo-profile", { detail: { source: "cost-toggle" } })); } catch (err) {}
+        try { if (window.__jboAccountSync && window.__jboAccountSync.signedIn()) window.__jboAccountSync.changed("finance"); } catch (err) {}
+        lastSig = "";
+        render();
+    }
+    /* The CB chip on the stock face, beside the About chip and
+       the heart (Johnny's ruling, 2026-12-06 17:35 — it replaces
+       the Chart Tools button): a stock WITH a basis toggles its
+       line; a stock WITHOUT one opens My Stocks at that stock. */
+    function chipActivate() {
+        var st = chartState(); var k = st && st.key;
+        if (!k) return;
+        var e = entryFor(k);
+        if (!e) { openMyStocks(k); return; }
+        flipOn(k, e);
+    }
+    if (chip) {
+        /* The chip sits inside the stock face's head, whose own
+           press opens the picker — the press must not reach it
+           (the heart and the About chip stop theirs the same way). */
+        chip.addEventListener("click", function (ev) { ev.stopPropagation(); chipActivate(); });
+        chip.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); chipActivate(); }
+        });
+    }
+
+    function latestPrice(k) {
+        var st = chartState();
+        if (st && !st.tipOpen && readout) {
+            var cell = readout.querySelector('[data-key="close"] .fin-stat-value');
+            if (cell) {
+                var v = parseFloat(String(cell.textContent).replace(/[$,]/g, ""));
+                if (isFinite(v)) return v;
+            }
+        }
+        try {
+            if (window.jboChart && window.jboChart.tipFor) {
+                var tip = window.jboChart.tipFor(k);
+                if (tip && tip.rows) {
+                    for (var i = 0; i < tip.rows.length; i++) {
+                        if (tip.rows[i].label === "Close") {
+                            var v2 = parseFloat(String(tip.rows[i].value).replace(/[$,]/g, ""));
+                            if (isFinite(v2)) return v2;
+                        }
+                    }
+                }
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function syncStat(k, e, curve) {
+        if (!readout) return;
+        var cell = readout.querySelector('[data-key="cost"]');
+        if (!e || curve) { if (cell) cell.remove(); return; }
+        var price = latestPrice(k);
+        if (price === null || !(e.p > 0)) { if (cell) cell.remove(); return; }
+        var pct = (price / e.p - 1) * 100;
+        var dol = (e.s ? e.s : 1) * (price - e.p);
+        var val = sgn(dol) + "$" + fmt(Math.abs(dol)) + " (" + sgn(pct) + Math.abs(pct).toFixed(1) + "%)";
+        if (!cell) {
+            cell = document.createElement("div");
+            cell.className = "fin-stat";
+            cell.setAttribute("data-key", "cost");
+            cell.innerHTML = '<span class="fin-stat-label">Vs your cost</span><span class="fin-stat-value"></span>';
+            var close = readout.querySelector('[data-key="close"]');
+            if (close && close.nextSibling) readout.insertBefore(cell, close.nextSibling);
+            else readout.appendChild(cell);
+        }
+        var vEl = cell.querySelector(".fin-stat-value");
+        if (vEl.textContent !== val) vEl.textContent = val;
+        var cls = "fin-stat-value " + (pct >= 0 ? "cb-gain" : "cb-loss");
+        if (vEl.className !== cls) vEl.className = cls;
+    }
+
+    function hideLine() {
+        lineEl.style.display = "none"; labelEl.style.display = "none"; tabEl.style.display = "none";
+    }
+
+    function render() {
+        var st = chartState();
+        var k = st && st.key;
+        var e = k ? entryFor(k) : null;
+        var curve = curveActive();
+        if (chip) {
+            chip.hidden = heart ? heart.hidden : false;
+            var con = !!(e && e.on);
+            chip.classList.toggle("on", con);
+            chip.setAttribute("aria-pressed", con ? "true" : "false");
+            chip.setAttribute("aria-label", !e ? ("Set your cost basis for " + k)
+                : con ? ("Hide your cost line for " + k) : ("Show your cost line for " + k));
+            chip.title = !e ? "Cost basis — set yours in My Stocks"
+                : con ? "Cost line on — press to hide" : "Cost line off — press to show";
+        }
+        syncStat(k, e, curve);
+        var L = st && st.layout;
+        if (!e || !e.on || curve || !L || !isFinite(L.hi) || !isFinite(L.lo) || !(L.hi > L.lo) || !(L.plotW > 0)) { hideLine(); return; }
+        var fr = frame.getBoundingClientRect();
+        var cr = canvas.getBoundingClientRect();
+        if (!cr.width || !cr.height) { hideLine(); return; }
+        var relX = cr.left - fr.left, relY = cr.top - fr.top;
+        var left = relX + 6, width = L.plotW, right = left + width;
+        var price = e.p;
+        lineEl.style.left = left + "px";
+        lineEl.style.width = width + "px";
+        if (price > L.hi) {
+            var yTop = relY + L.priceY + 3;
+            lineEl.style.display = ""; lineEl.style.top = yTop + "px";
+            labelEl.style.display = "none";
+            tabEl.style.display = "";
+            tabEl.textContent = "$" + fmt(price) + " \u2191";
+            tabEl.style.left = (relX + cr.width - 2) + "px";
+            tabEl.style.top = yTop + "px";
+        } else if (price < L.lo) {
+            var yBot = relY + L.priceY + L.priceH - 3;
+            lineEl.style.display = ""; lineEl.style.top = yBot + "px";
+            labelEl.style.display = "none";
+            tabEl.style.display = "";
+            tabEl.textContent = "$" + fmt(price) + " \u2193";
+            tabEl.style.left = (relX + cr.width - 2) + "px";
+            tabEl.style.top = yBot + "px";
+        } else {
+            var y = relY + L.priceY + (L.hi - price) / (L.hi - L.lo) * L.priceH;
+            lineEl.style.display = ""; lineEl.style.top = y + "px";
+            tabEl.style.display = "none";
+            labelEl.style.display = "";
+            labelEl.textContent = "Your cost $" + fmt(price);
+            labelEl.style.left = right + "px";
+            labelEl.style.top = (y - 3) + "px";
+        }
+    }
+
+    var lastSig = "";
+    function tick() {
+        var raw = null;
+        try { raw = window.localStorage.getItem(LS); } catch (e) {}
+        var st = chartState();
+        var L = st && st.layout;
+        var closeTxt = "";
+        if (readout) { var cc = readout.querySelector('[data-key="close"] .fin-stat-value'); if (cc) closeTxt = cc.textContent; }
+        /* The readout rebuilds its cells whenever its own signature
+           changes, which destroys the cost cell even when every
+           value is unchanged — so the cell's presence and text are
+           part of this signature too, and its loss re-renders. */
+        var cellSig = "none";
+        if (readout) { var cx = readout.querySelector('[data-key="cost"] .fin-stat-value'); if (cx) cellSig = cx.textContent; }
+        var sig = [st && st.key, raw, L && L.hi, L && L.lo, L && L.priceY, L && L.priceH, L && L.plotW,
+                   canvas.clientWidth, canvas.clientHeight, curveActive(), closeTxt, cellSig,
+                   st && st.tipOpen].join("|");
+        if (sig !== lastSig) { lastSig = sig; render(); }
+    }
+    document.addEventListener("jbo-profile", function () { lastSig = ""; tick(); });
+    window.addEventListener("jbo-cost-sync", function () { lastSig = ""; tick(); });
+    document.addEventListener("jbo:chart-key", function () { lastSig = ""; tick(); });
+    window.addEventListener("resize", function () { lastSig = ""; tick(); });
+    (function loop() { tick(); window.requestAnimationFrame(loop); })();
+})();
+</script>
 <script id="ts-script">
 (function () {
     'use strict';
@@ -38242,17 +38501,19 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                 return { own: d.own.slice(), watch: d.watch.slice(),
                          ver: typeof d.ver === 'number' ? d.ver : 0,
                          sig: d.sig || null,
+                         cost: d.cost || null,
                          wu: typeof d.wu === 'number' ? d.wu : 0,
                          ou: typeof d.ou === 'number' ? d.ou : 0 };
             }
         } catch (e) { /* an unreadable copy is no copy */ }
-        return { own: [], watch: [], ver: 0, sig: null, wu: 0, ou: 0 };
+        return { own: [], watch: [], ver: 0, sig: null, cost: null, wu: 0, ou: 0 };
     }
     function writeLists(l) {
         try {
             var out = { own: l.own, watch: l.watch, ver: l.ver,
                         wu: l.wu || 0, ou: l.ou || 0 };
             if (l.sig) out.sig = l.sig;
+            if (l.cost) out.cost = l.cost;
             window.localStorage.setItem(LS_LISTS, JSON.stringify(out));
         } catch (e) { /* storage blocked */ }
     }
@@ -38287,6 +38548,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         return inbox('/profile-put', {
             deviceKey: dk, ns: 'finance', baseVersion: lists.ver,
             data: { v: 1, own: lists.own, watch: lists.watch,
+                    cost: lists.cost || null,
                     wu: lists.wu || 0, ou: lists.ou || 0 },
         }).then(function (res) {
             if (res.status === 200 && res.data && res.data.ok) {
@@ -38304,6 +38566,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                             watch: lists.watch.slice(),
                             ver: got.data.version || 0,
                             sig: lists.sig || remote.sig || null,
+                            cost: (lists.cost && remote.cost) ? (((remote.cost.t || 0) > (lists.cost.t || 0)) ? remote.cost : lists.cost) : (lists.cost || remote.cost || null),
                             wu: lists.wu || 0,
                             ou: Math.max(lists.ou || 0,
                                          typeof remote.ou === 'number' ? remote.ou : 0),
