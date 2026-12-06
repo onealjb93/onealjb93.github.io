@@ -1891,7 +1891,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
    identical and the end state is the natural state. */
 .sc-bubble::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
 .sc-bubble.glass-bubble { -webkit-backdrop-filter: none; backdrop-filter: none; }
-.sc-bubble > .sc-bubble-head, .sc-bubble > .sc-bubble-body { position: relative; z-index: 1; }
+.sc-bubble > .sc-bubble-head, .sc-bubble > .sc-bubble-title, .sc-bubble > .sc-bubble-body { position: relative; z-index: 1; }
 .sc-bubble-body { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .sc-bubble.glass-bubble { background: transparent; }
@@ -1900,7 +1900,14 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 }
 .sc-bubble-head { flex: none; padding: 0.65rem 1rem 0.35rem; font-weight: 700; font-size: 0.95rem; }
 .sc-bubble-titles { display: flex; flex-direction: column; min-width: 0; }
-.sc-bubble-dish { font-family: Georgia, 'Times New Roman', serif; font-weight: 650; font-size: 1.05rem; line-height: 1.25; }
+/* Header hierarchy (Johnny, 2026-12-05): "Nutrition Scorecard" is
+   the bubble's own header; under it the head's hairline; then the
+   dish's name as the title, on its own line, in the page's serif
+   title voice (the Cook view title's 1.3rem Georgia at 650); then
+   the scorecard content. The name never shares the header row. */
+.sc-bubble-title { flex: none; padding: 0.6rem 1rem 0.1rem; }
+.sc-bubble-dish { display: block; font-family: Georgia, 'Times New Roman', serif; font-weight: 650; font-size: 1.3rem; line-height: 1.2; }
+#scComboBubble .sc-bubble-head { border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem; }
 .sc-bubble-body { overflow-y: auto; padding: 0.35rem 1rem 1rem; -webkit-overflow-scrolling: touch; }
 /* the scorecard's own controls, beside the verdict (Johnny, 12:26):
    the page's servings stepper + frame toggle, in their own language */
@@ -12635,52 +12642,187 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         }
     }
     
-    /* The dynamic overview (Johnny, 2026-12-05): a brief bubble
-       message at the top of the card, in common words \u2014 the
-       grade's own label, the verdict's decisive clause, the
-       strongest thing the card itself credits, and the amount in
-       the frame line's own numbers. It is composed here, inside
-       the render, from the same live verdict the numbers come
-       from, so a servings change, a Meal / Full day flip or a new
-       dish in the selection rewrites the words and the numbers in
-       the same render. No claim appears here that the card does
-       not itself print below. */
-    function overviewHTML(vv, sh, ids, multMap) {
+    /* The overview (Johnny, 2026-12-05, rebuilt to his approved
+       model): two sentences in common words, composed here from
+       the dish's own stored numbers — the form he approved on
+       Chicken au Poivre. Sentence one is the facts in units a
+       reader already owns: the protein (complete, when the dish's
+       own ingredient list carries a complete-protein source and
+       the protein is substantial), the vitamin and mineral
+       coverage as a share of the day, the calories as a number,
+       and the one decisive drag as a share of the calories or of
+       the day. Sentence two says what it means: where the dish
+       lands — light everyday food, the middle range, or the rich
+       side — and why, from the same numbers. No score scales, no
+       density jargon, no claim the card does not itself print
+       below. A servings change or a new dish in the selection
+       rewrites the words and the numbers in the same render. */
+    var COMPLETE_SRC = /\b(chicken|beef|pork|ham|bacon|sausage|salami|pepperoni|prosciutto|chorizo|lamb|turkey|duck|venison|bison|veal|fish|salmon|tuna|trout|cod|halibut|tilapia|mackerel|catfish|snapper|swordfish|shrimp|crab|lobster|scallops?|oysters?|mussels?|clams?|sardines?|anchov\w*|eggs?|milk|cheese|yogurt|kefir|whey|tofu|tempeh|edamame|soy|quinoa)\b/i;
+    function dishIngredientText(rid) {
+        var d = NUTRI.recipes[dataKey(rid)] || (NUTRI.vitamins ? NUTRI.vitamins[rid] : null);
+        var bits = [];
+        if (d && d.sources) d.sources.forEach(function (src) { if (src && src.description) bits.push(src.description); });
+        var card = document.getElementById(rid);
+        if (card) {
+            /* the first list after the Ingredients title, in
+               document order — a dish-scaler row can sit between
+               the title and its list, so siblings are not trusted */
+            var els = card.querySelectorAll('.recipe-section-title, ul');
+            var seen = false;
+            for (var i = 0; i < els.length; i++) {
+                if (els[i].classList.contains('recipe-section-title')) { seen = /ingredients/i.test(els[i].textContent || ''); continue; }
+                if (seen) { bits.push(els[i].textContent || ''); break; }
+            }
+        }
+        return bits.join(' ');
+    }
+    function fracWord(pct) {
+        if (pct >= 100) return 'more than the whole';
+        if (pct >= 85) return 'nearly the whole';
+        if (pct >= 70) return 'about three-quarters';
+        if (pct >= 55) return 'about two-thirds';
+        if (pct >= 45) return 'about half';
+        if (pct >= 37) return 'nearly half';
+        if (pct >= 29) return 'about a third';
+        if (pct >= 22) return 'roughly a quarter';
+        if (pct >= 17) return 'about a fifth';
+        if (pct >= 12) return 'about a sixth';
+        if (pct >= 8) return 'about a tenth';
+        return null;
+    }
+    function overviewHTML(vv, sh, ids, multMap, totals) {
         if (!vv) return '';
         if (sh && !sh.scored) {
             return '<div class="sc-overview"><p>Not scored yet \u2014 there isn\u2019t enough verified data to grade ' + ((ids && ids.length === 1) ? 'this dish' : 'every dish in this selection') + '. The numbers below are what\u2019s known.</p></div>';
         }
-        var label = (sh && sh.scored) ? sh.label : vv.label;
-        var parts = [];
-        var clause = vv.clause || '';
-        if (clause) {
-            var c = clause.charAt(0).toLowerCase() + clause.slice(1);
-            if (!/[.!?]$/.test(c)) c += '.';
-            parts.push('<strong>' + esc(label) + '</strong> \u2014 ' + esc(c));
+        totals = totals || vv.totals || {};
+        var targets = activeTargets();
+        var kcal = totals['208'] || 0;
+        if (!(kcal > 0)) return '';
+        var multOf = function (rid) { return (multMap && multMap[rid] != null) ? multMap[rid] : (servMult[rid] || 1); };
+        var servTotal = 0;
+        (ids || []).forEach(function (rid) { servTotal += multOf(rid); });
+        var subject, giveVerb = 'gives';
+        if (ids && ids.length === 1) {
+            var dName = nameOf(ids[0]);
+            if (dName === ids[0]) {
+                var cEl = document.getElementById(ids[0]);
+                var cW = cEl && cEl.closest ? cEl.closest('.recipe-wrapper') : null;
+                var cT = cW ? cW.querySelector('.recipe-card-title') : null;
+                if (cT) {
+                    var cC = cT.cloneNode(true);
+                    var cB = cC.querySelector('.standout-badge');
+                    if (cB) cB.remove();
+                    var cS = (cC.textContent || '').replace(/\s+/g, ' ').trim();
+                    if (cS) dName = cS;
+                }
+            }
+            if (servTotal === 1) subject = esc(dName);
+            else { subject = esc(fmtServQty(servTotal)) + ' servings of ' + esc(dName); giveVerb = 'give'; }
         } else {
-            parts.push('<strong>' + esc(label) + '</strong>.');
+            subject = 'This combination';
         }
-        if (vv.causes && vv.causes.length && vv.checks) {
-            var NAMES = { protein: 'Protein', fiber: 'Fiber', micros: 'Micronutrients' };
-            var best = null;
-            vv.checks.forEach(function (ch) {
-                if (!NAMES[ch.key]) return;
-                if (!best || ch.credit > best.credit) best = ch;
-            });
-            if (best && best.credit >= 0.6) {
-                var pts = best.earned < 0 ? '\u2212' + Math.abs(best.earned) : String(best.earned);
-                parts.push(NAMES[best.key] + ' is the strength here \u2014 ' + pts + ' of ' + best.weight + ' on this card.');
+        /* protein: the amount, and completeness read off the dish's
+           own ingredient list, credited only where the protein is
+           substantial and mostly from complete sources */
+        var protG = totals['203'] || 0;
+        var completeG = 0;
+        (ids || []).forEach(function (rid) {
+            var d = NUTRI.recipes[dataKey(rid)] || (NUTRI.vitamins ? NUTRI.vitamins[rid] : null);
+            if (!d || !d.perServing || !d.perServing['203']) return;
+            if (COMPLETE_SRC.test(dishIngredientText(rid))) completeG += d.perServing['203'].value * multOf(rid);
+        });
+        var protClause;
+        if (protG < 3) protClause = 'almost no protein';
+        else if (completeG >= 10 && completeG >= 0.6 * protG) protClause = 'complete protein, ' + Math.round(protG) + ' grams';
+        else protClause = Math.round(protG) + ' grams of protein';
+        /* vitamins and minerals: the serving's share of the day,
+           averaged over the six the card tracks, none counted past
+           a full day */
+        var microSum = 0;
+        VERDICT_MICROS.forEach(function (num) {
+            var t = targets[num];
+            if (t) microSum += Math.min(100, (totals[num] || 0) / t * 100);
+        });
+        var microAvg = microSum / VERDICT_MICROS.length;
+        var microClause = microAvg >= 50 ? 'most of your daily vitamins and minerals'
+            : microAvg >= 30 ? 'a good share of your daily vitamins and minerals'
+            : microAvg >= 15 ? 'some of your daily vitamins and minerals'
+            : 'only a little of your daily vitamins and minerals';
+        /* the decisive drag — the verdict's own first cause — as a
+           share of the calories or of the day */
+        var dragKind = null, dragClause = '';
+        if (vv.causes && vv.causes.length) {
+            var top = vv.causes[0].text || '';
+            if (/^High in saturated fat/.test(top)) dragKind = 'satfat';
+            else if (/^High in sodium/.test(top)) dragKind = 'sodium';
+            else if (/^High in sugar/.test(top)) dragKind = 'sugar';
+        }
+        if (dragKind === 'satfat') {
+            var fwS = fracWord((totals['606'] || 0) * 9 / kcal * 100);
+            dragClause = fwS ? 'with ' + fwS + ' of those calories coming from saturated fat'
+                : 'with saturated fat at ' + Math.round((totals['606'] || 0) / (targets['606'] || 20) * 100) + '% of a day\u2019s limit';
+        } else if (dragKind === 'sodium') {
+            var sodPctD = targets['307'] ? (totals['307'] || 0) / targets['307'] * 100 : 0;
+            var sodPhrase = sodPctD >= 100 ? 'more than a whole day\u2019s sodium'
+                : sodPctD >= 85 ? 'nearly a whole day\u2019s sodium'
+                : sodPctD >= 70 ? 'about three-quarters of a day\u2019s sodium'
+                : sodPctD >= 55 ? 'about two-thirds of a day\u2019s sodium'
+                : sodPctD >= 45 ? 'about half a day\u2019s sodium'
+                : sodPctD >= 37 ? 'nearly half a day\u2019s sodium'
+                : sodPctD >= 29 ? 'about a third of a day\u2019s sodium'
+                : sodPctD >= 22 ? 'about a quarter of a day\u2019s sodium' : null;
+            dragClause = sodPhrase ? 'with ' + sodPhrase + ' in it'
+                : 'with ' + Math.round(totals['307'] || 0).toLocaleString('en-US') + ' milligrams of sodium';
+        } else if (dragKind === 'sugar') {
+            var fwG = fracWord((totals['269'] || 0) * 4 / kcal * 100);
+            dragClause = fwG ? 'with ' + fwG + ' of those calories coming from sugar'
+                : 'with ' + Math.round(totals['269'] || 0) + ' grams of sugar';
+        }
+        var s1 = subject + ' ' + giveVerb + ' you ' + protClause + ' and ' + microClause +
+            ' in about ' + (Math.round(kcal / 10) * 10).toLocaleString('en-US') + ' calories' +
+            (dragClause ? ', ' + dragClause : '') + '.';
+        /* sentence two: the landing the card itself prints — the
+           stored headline's band, with the points verdict as the
+           fallback for dishes the stored layer does not own */
+        var tier = (sh && sh.scored) ? sh.tier : (vv.score >= 4 ? 'good' : vv.score === 3 ? 'mid' : 'bad');
+        var chk = {};
+        (vv.checks || []).forEach(function (c) { chk[c.key] = c; });
+        var strength = '';
+        if (chk.protein && chk.protein.credit >= 0.75 && protG >= 10) strength = 'it builds strength and satisfies deeply';
+        else if (chk.fiber && chk.fiber.credit >= 0.75) strength = 'it fills you up and feeds you well';
+        else if (chk.micros && chk.micros.credit >= 0.75) strength = 'it brings real nourishment with it';
+        else if (chk.protein && chk.protein.credit >= 0.4 && protG >= 10) strength = 'it brings useful protein';
+        else if (chk.fiber && chk.fiber.credit >= 0.4) strength = 'it brings useful fiber';
+        var dragNoun = dragKind === 'satfat' ? 'its saturated fat' : dragKind === 'sodium' ? 'its sodium' : dragKind === 'sugar' ? 'its sugar' : null;
+        var weakKey = null, weakCredit = 1;
+        (vv.checks || []).forEach(function (c) { if (c.credit < weakCredit) { weakCredit = c.credit; weakKey = c.key; } });
+        var weakPhrase = { protein: 'it carries little protein', fiber: 'it carries little fiber', micros: 'it carries few vitamins and minerals', satfat: 'its saturated fat runs high', sodium: 'its sodium runs high', sugar: 'its sugar runs high' };
+        var s2;
+        if (tier === 'good') {
+            s2 = 'That makes it genuinely healthy food';
+            if (strength) s2 += ': ' + strength;
+            if (dragNoun) s2 += (strength ? '; ' : ': ') + 'the one watch-out is ' + dragNoun + '.';
+            else s2 += strength ? ', and nothing in it crowds the day.' : ' \u2014 nothing in it crowds the day.';
+        } else if (tier === 'mid') {
+            var midTail = kcal >= 250 ? ', great as a hearty occasional meal, not an everyday staple.' : ' \u2014 best in small amounts, an accent rather than a staple.';
+            if (strength && dragNoun) s2 = 'That means ' + strength + ', while ' + dragNoun + ' keeps it in the middle range' + midTail;
+            else if (dragNoun) s2 = 'That means ' + dragNoun + ' keeps it in the middle range' + midTail;
+            else if (strength) s2 = 'That means ' + strength + ', and it lands in the middle range \u2014 ' + (kcal >= 250 ? 'a substantial meal' : 'a small dish with real substance') + ', neither light nor an indulgence.';
+            else s2 = 'That means it lands in the middle range \u2014 ' + (kcal >= 250 ? 'a substantial meal' : 'a small dish with real substance') + ', neither light nor an indulgence.';
+        } else {
+            if (dragNoun) {
+                s2 = (dragKind === 'sodium' ? 'That holds it back: ' : 'That leaves it on the rich side: ') + dragNoun + ' runs high' +
+                    (protG < 10 ? ', and it brings little protein with it' : '') +
+                    (kcal >= 250 ? ' \u2014 an occasional dish, best in small portions.' : ' \u2014 a little goes a long way.');
+            } else if (weakKey && weakCredit < 0.75) {
+                s2 = 'That leaves it on the low side: ' + weakPhrase[weakKey] + ' \u2014 an occasional dish, not an everyday staple.';
+            } else {
+                s2 = 'That leaves it on the low side \u2014 an occasional dish, not an everyday staple.';
             }
         }
-        if (vv.frame) {
-            var tot = 0;
-            (ids || []).forEach(function (rid) { tot += (multMap && multMap[rid] != null) ? multMap[rid] : (servMult[rid] || 1); });
-            var who = (ids && ids.length >= 2) ? 'This selection' : (tot === 1 ? 'One serving' : fmtServQty(tot) + ' servings');
-            parts.push(who + ': ' + vv.frame.kcal.toLocaleString('en-US') + ' kcal \u2014 ' + vv.frame.pct + '% of ' + (vv.frameName === 'meal' ? 'a meal' : 'a full day') + '.');
-        }
-        return '<div class="sc-overview"><p>' + parts.join(' ') + '</p></div>';
+        return '<div class="sc-overview"><p>' + s1 + ' ' + s2 + '</p></div>';
     }
-
     window.__jboCookScorecard = function (ids, surface, totalsOverride, multMap, descHTML, live) {
         if (!ids || !ids.length) return '';
         var totals = totalsOverride || null;
@@ -12788,7 +12930,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             });
             h += '</div>';
         }
-        h += overviewHTML(vv, sh, ids, multMap);
+        h += overviewHTML(vv, sh, ids, multMap, totals);
         var GAUGE_NAMES = { protein: 'Protein', fiber: 'Fiber', micros: 'Micronutrients', sugar: 'Sugar', sodium: 'Sodium', satfat: 'Saturated fat' };
         h += '<div class="sc-sec">Densities</div><div class="sc-gauges">';
         vv.checks.forEach(function (c) {
@@ -23099,7 +23241,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         bubble.setAttribute('aria-label', 'Nutrition Scorecard');
         bubble.tabIndex = -1;
         bubble.hidden = true;
-        bubble.innerHTML = '<div class="sc-bubble-head"><span class="sc-bubble-titles"><span>Nutrition Scorecard</span><span class="sc-bubble-dish"></span></span><button type="button" class="cm-targets-chip" data-profile-edit><span class="cm-chip-name">Standard</span><span class="cm-chip-kcal"></span></button><button type="button" class="sc-exit" aria-label="Close scorecard">✕</button></div><div class="sc-bubble-body"></div>';
+        bubble.innerHTML = '<div class="sc-bubble-head"><span>Nutrition Scorecard</span><button type="button" class="cm-targets-chip" data-profile-edit><span class="cm-chip-name">Standard</span><span class="cm-chip-kcal"></span></button><button type="button" class="sc-exit" aria-label="Close scorecard">✕</button></div><div class="sc-bubble-title"><span class="sc-bubble-dish"></span></div><div class="sc-bubble-body"></div>';
         document.body.appendChild(bubble);
         scrim = document.createElement('div');
         scrim.className = 'sc-scrim';
@@ -23722,7 +23864,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         bubble.setAttribute('aria-label', 'Nutrition Scorecard');
         bubble.tabIndex = -1;
         bubble.hidden = true;
-        bubble.innerHTML = '<div class="sc-bubble-head"><span>Nutrition Scorecard</span><button type="button" class="cm-targets-chip" data-profile-edit><span class="cm-chip-name">Standard</span><span class="cm-chip-kcal"></span></button><button type="button" class="sc-exit" aria-label="Close scorecard">✕</button></div><div class="sc-bubble-body">' +
+        bubble.innerHTML = '<div class="sc-bubble-head"><span>Nutrition Scorecard</span><button type="button" class="cm-targets-chip" data-profile-edit><span class="cm-chip-name">Standard</span><span class="cm-chip-kcal"></span></button><button type="button" class="sc-exit" aria-label="Close scorecard">✕</button></div><div class="sc-bubble-title"><span class="sc-bubble-dish"></span></div><div class="sc-bubble-body">' +
             '<div class="sc-controls"><div class="sc-dish-row" role="group" aria-label="Dishes in this scorecard"></div>' +
             FRAME_TOGGLE_HTML +
             '</div>' +
@@ -23812,6 +23954,15 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
     function render() {
         if (!bubble || bubble.hidden) return;
         var ids = included.slice();
+        /* the combination's name is the bubble's title, under the
+           same header hierarchy as the single cards (Johnny,
+           2026-12-05): the included dishes, in the cook set's order */
+        var titleEl = bubble.querySelector('.sc-bubble-dish');
+        if (titleEl) {
+            var tn = ids.map(function (id) { return dishName(id); }).join(' + ');
+            if (titleEl.textContent !== tn) titleEl.textContent = tn;
+            if (tn) bubble.setAttribute('aria-label', 'Nutrition Scorecard \u2014 ' + tn);
+        }
         var renderEl = bubble.querySelector('.sc-render');
         if (!ids.length || !window.__jboCombo || !window.__jboCookScorecard) { renderEl.innerHTML = ''; syncControls(); return; }
         var r = window.__jboCombo(ids);
