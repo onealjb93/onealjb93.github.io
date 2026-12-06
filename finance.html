@@ -15545,29 +15545,72 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // note's prefix slot (a daily file that failed to arrive
         // explains itself there).
         var modeNote = "";
-        var cur = { key: "SPX", range: "ALL", style: "line" };
+        // The remembered place, read ONCE, synchronously, before
+        // any state exists (2026-12-05, the invisible-restore
+        // build): the chart memory's record is the single
+        // snapshot the symbol, the layer toggles and (through
+        // finMemTick, below) the span initialise from — so the
+        // first state this module ever holds is the visitor's
+        // own, and the first paint is already their stock with
+        // their toggles as they truly are. There is no default
+        // state to hop FROM: no SPX landing corrected to the
+        // remembered stock, no toggle painted off and clicked on
+        // after the fact. (The place-keeper at the foot of the
+        // page no longer drives chart state at all; it keeps
+        // scroll, sections and bubbles only.) A record that
+        // fails to parse, or names no usable key, simply means
+        // a fresh visit: today's defaults stand.
+        var bootSnap = (function () {
+            try {
+                var r = window.localStorage.getItem("jbo-chart-memory-v1");
+                var m = r ? JSON.parse(r) : null;
+                if (!m || typeof m !== "object") return null;
+                var key = (typeof m.key === "string" && /^[A-Z][A-Z0-9.\-]{0,11}$/.test(m.key)) ? m.key : null;
+                var togs = null;
+                if (m.togs && typeof m.togs === "object") togs = { ind: !!m.togs.ind, pol: !!m.togs.pol, ins: !!m.togs.ins };
+                if (!togs) {
+                    // Migration (2026-12-05): records written
+                    // before the toggles joined this snapshot
+                    // carry none — the place-keeper's store kept
+                    // them until today, so read them from there
+                    // once. From the next save on, this record
+                    // carries them itself (finMemSaveNow).
+                    try {
+                        var pk = JSON.parse(window.localStorage.getItem("jbo-place-v1:finance") || "null");
+                        var pt = pk && pk.custom && pk.custom.togs;
+                        if (pt) togs = { ind: !!pt[0], pol: !!pt[1], ins: !!pt[2] };
+                    } catch (e2) { /* no keeper store: fresh defaults */ }
+                }
+                if (!key && !togs) return null;
+                return { key: key, togs: togs };
+            } catch (e) { return null; }
+        })();
+        var cur = { key: (bootSnap && bootSnap.key) || "SPX", range: "ALL", style: "line" };
         // Pane toggles: Volume and RSI start on (the shipped look),
         // P/E starts off; a stored "0"/"1" overrides per pane.
         var peOn = false, volOn = true, rsiOn = true;
-        // Johnny's indicator: every load starts with it OFF
-        // (Johnny, 2026-11-22) — no stored state turns it back
-        // on; within a visit it stays as he sets it. The
-        // invitation glow that used to run on this switch — an
-        // endless pulse, dismissed by the first press — is
-        // DELETED (cluster rebuild, 2026-11-30): the cluster's
-        // one welcome is the Wave tour, once per visitor.
-        var indOn = false;
+        // Johnny's indicator: a FRESH visit starts with it OFF
+        // (Johnny, 2026-11-22); a returning visitor's remembered
+        // state is the initial state (bootSnap, above — the
+        // refresh-preservation law, 2026-12-05, applied at init
+        // rather than clicked in after the paint). Within a
+        // visit it stays as he sets it. The invitation glow
+        // that used to run on this switch — an endless pulse,
+        // dismissed by the first press — is DELETED (cluster
+        // rebuild, 2026-11-30): the cluster's one welcome is
+        // the Wave tour, once per visitor.
+        var indOn = !!(bootSnap && bootSnap.togs && bootSnap.togs.ind);
         // Politicians layer (2026-11-27): ringed dots + the
         // Congress volume pane, off by default — the indicator
         // stays the chart's primary voice.
         var POL_KEY = "jbo-chart-pol-v1";
-        // Layer switches start OFF on every load (Johnny,
-        // 2026-11-27): the visitor turns a layer on if they
-        // want it. The stored choice is still written by the
-        // toggles but no longer read back at load.
-        var polOn = false;
+        // Layer switches: a fresh visit starts OFF (Johnny,
+        // 2026-11-27); a returning visitor's remembered state
+        // is the initial state (bootSnap, above), never a
+        // post-paint correction.
+        var polOn = !!(bootSnap && bootSnap.togs && bootSnap.togs.pol);
         var INS_KEY = "jbo-chart-ins-v1";
-        var insOn = false;
+        var insOn = !!(bootSnap && bootSnap.togs && bootSnap.togs.ins);
         // Investor Committee layer (2026-12-01): one picked
         // member's 13F buys and sells as triangles — off by
         // default like the other layers, and the pick is not
@@ -15592,7 +15635,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // still persist; they are not part of the opening
             // state he named.
         } catch (e) { /* storage unavailable: the defaults stand */ }
-        var pendingKey = null;
+        var pendingKey = (bootSnap && bootSnap.key) || null;
         var hover = -1; // full-series index under the pointer; -1 = latest bar
         var hoverWinSig = null; // the window signature the live hover was taken in (see render)
         var lastPtr = { type: "mouse", y: 0 }; // last pointer spot inside the frame (touch tooltip placement)
@@ -15748,7 +15791,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // the daily bars render as usual.
             if (intraWanted()) {
                 var iview = buildIntraView(key, intraKind());
-                if (iview) return iview;
+                if (iview) { iview.key = key; return iview; }
             }
             // Fine layers (Phase B, 2026-11-24; 5- and 15-minute
             // rungs added the same day): a visible window past
@@ -15771,7 +15814,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // when the intraday file never arrives.
             if (dailyData && !(intraWanted() && intraStaleRefusal)) {
                 var fview = fineViewFor(key);
-                if (fview) return fview;
+                if (fview) { fview.key = key; return fview; }
             }
             var closes = s.bars.map(function (b) { return b[4]; });
             var volumes = s.bars.map(function (b) { return b[5]; });
@@ -15811,6 +15854,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 }
             }
             return {
+                key: key,
                 s: s, closes: closes,
                 ma200: sma(closes, 200), ma50: sma(closes, 50), rsi: rsiWilder(closes, 14),
                 volMa: sma(volumes, 20),
@@ -15980,26 +16024,64 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var note = document.getElementById("jboChartNote");
             if (note) { note.textContent = ""; note.hidden = true; }
         }
+        // The consistency guard (2026-12-05, Johnny's ruling:
+        // "at no point should that ever be inaccurate"). Before
+        // anything paints, the view must prove it belongs to the
+        // selected instrument — tagged with the key it was built
+        // for, and, where the series carries its own symbol, the
+        // symbol must agree. A view that fails is never drawn:
+        // the surface falls back to the honest empty state. The
+        // layer faces get the same treatment: the three source
+        // buttons are re-derived from the state variables
+        // whenever one disagrees, so a painted toggle can never
+        // survive a render reading anything but the truth — the
+        // chips in the strip derive from those buttons, in the
+        // same task, so the whole chain agrees at every paint.
+        function viewConsistent(v) {
+            if (!v || v.key !== cur.key) return false;
+            // The series' own symbol must agree with the symbol
+            // the registry (the weekly file) carries for this
+            // key — the two files come from one pipeline, and
+            // their symbols agree for every covered key. (The
+            // symbol is the feed's ticker — ^GSPC for SPX — so
+            // it is compared against the registry, never against
+            // the key itself.) A daily entry holding another
+            // instrument's bars under this key fails here and is
+            // never drawn.
+            var reg = (chartData && chartData.series) ? chartData.series[cur.key] : null;
+            if (v.s && v.s.symbol && reg && reg.symbol && v.s.symbol !== reg.symbol) return false;
+            return true;
+        }
+        function layerFacesAgree() {
+            var b;
+            b = document.getElementById("finIndBtn"); if (b && (b.getAttribute("aria-checked") === "true") !== indOn) return false;
+            b = document.getElementById("insIndBtn"); if (b && (b.getAttribute("aria-checked") === "true") !== insOn) return false;
+            b = document.getElementById("polFilterBtn"); if (b && (b.getAttribute("aria-checked") === "true") !== (polOn || polMode)) return false;
+            return true;
+        }
+        function repairLayerFaces() { if (!layerFacesAgree()) { syncInd(); syncIns(); syncPol(); } }
+        function honestState(msg) { clearChartSurface(); repairLayerFaces(); showTipStatus(msg); }
         function render() {
             // A member's rebuilt curve, when one is loaded, owns
             // the canvas outright (see enterCurveMode below).
             if (curveMode) { drawCurveMode(); return; }
             var note = document.getElementById("jboChartNote");
             if (loadFailed) {
-                clearChartSurface();
-                showTipStatus("The chart data couldn’t be loaded — the chart data file didn’t arrive. The rest of the page is unaffected.");
+                honestState("The chart data couldn’t be loaded — the chart data file didn’t arrive. The rest of the page is unaffected.");
                 return;
             }
-            if (!chartData && !firstServes()) { clearChartSurface(); showTipStatus("Loading chart data…"); return; }
-            if (dailyFailed && !dailyData && !firstServes()) { clearChartSurface(); showTipStatus(curSeriesName() + " — daily data couldn’t be loaded: the daily data file didn’t arrive. The rest of the page is unaffected."); return; }
-            if (!dailyData && !firstServes()) { clearChartSurface(); showTipStatus("Loading daily data…"); return; }
+            if (!chartData && !firstServes()) { honestState("Loading chart data…"); return; }
+            if (dailyFailed && !dailyData && !firstServes()) { honestState(curSeriesName() + " — daily data couldn’t be loaded: the daily data file didn’t arrive. The rest of the page is unaffected."); return; }
+            if (!dailyData && !firstServes()) { honestState("Loading daily data…"); return; }
             // A window zoomed into the last few days waits for
             // the intraday file the same way the daily view waits
             // for the daily file; if the file failed to arrive,
             // the daily bars below render instead.
             if (intraWanted() && !intraData && !intraFailed) { ensureIntra(); showTipStatus("Loading intraday data…"); return; }
             view = computeView();
-            if (!view) { clearChartSurface(); showTipStatus("No chart data for " + curSeriesName() + " yet."); return; }
+            if (!view) { honestState("No chart data for " + curSeriesName() + " yet."); return; }
+            if (!viewConsistent(view)) { honestState(curSeriesName() + " — the data on hand isn’t this stock’s, so the chart stays empty rather than draw the wrong stock."); return; }
+            repairLayerFaces();
             rangeStart = view.start; rangeEnd = view.end;
             // A pinch-zoomed window displays a slice of the range
             // window. The view's indicators were computed over the
@@ -18110,7 +18192,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         function syncStockFace() {
             var faceText = document.getElementById("chartStockFaceText");
-            if (faceText) faceText.textContent = ddValue && stockLabels[ddValue] ? stockLabels[ddValue] : "Choose a stock\u2026";
+            if (faceText) faceText.textContent = ddValue ? (stockLabels[ddValue] || ddValue) : "Choose a stock\u2026";
             if (typeof startFaceQuotePoll === "function") { startFaceQuotePoll(); paintFaceQuote(); }
             var root = document.getElementById("chartStock");
             if (root) root.querySelectorAll(".stock-dd-opt").forEach(function (o) {
@@ -18667,6 +18749,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             });
             applyLists();
         }
+        // The remembered stock is the face's INITIAL value too
+        // (2026-12-05): the ticker stands in the face from the
+        // first paint — the full "Name (KEY)" label replaces it
+        // when the registry lands, before any series draws — so
+        // the landing never opens on "Choose a stock…" for a
+        // visitor who left a stock selected.
+        if (ddRoot && !ddValue && typeof bootSnap !== "undefined" && bootSnap && bootSnap.key) { ddValue = bootSnap.key; syncStockFace(); }
         if (ddFace) ddFace.addEventListener("click", function () { setDdOpen(!ddOpen); });
         var ddClose = document.getElementById("chartStockClose");
         if (ddClose) ddClose.addEventListener("click", function () { setDdOpen(false); if (ddFace) ddFace.focus(); });
@@ -19429,6 +19518,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // to the placeholder.
             var sel = document.getElementById("chartStock");
             if (sel) sel.value = (stockKeys().indexOf(cur.key) >= 0 || ndxKeys().indexOf(cur.key) >= 0 || BAND_KEYS.indexOf(cur.key) >= 0) ? cur.key : "";
+            // The face re-derives on every control sync (2026-12-05):
+            // the value setter only repaints the face when the
+            // value CHANGES, so a face initialised from the
+            // remembered key (the bare ticker) would never grow
+            // its full "Name (KEY)" label once the registry lands.
+            syncStockFace();
             syncModeText();
             var styles = document.getElementById("chartStyles");
             if (styles) styles.querySelectorAll("button[data-style]").forEach(function (b) {
@@ -19447,7 +19542,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // stock picker. pickerKey remembers the picker's last
         // choice — unselecting a strip cell hands the chart back
         // to it (the S&P 500, the chart's opening key, if none).
-        var pickerKey = "SPX";
+        var pickerKey = (bootSnap && bootSnap.key) || "SPX";
         function setKey(key, source) {
             if (!chartData || !chartData.series[key]) return;
             if (curveMode) exitCurveMode();
@@ -19801,6 +19896,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function finMemRead() {
             try { var r = window.localStorage.getItem(FIN_MEM_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; }
         }
+        // The record is the chart's ONE remembered state (v2,
+        // 2026-12-05): stock, span and the three layer toggles,
+        // written from the state variables themselves — never
+        // from a painted face — and read back at init as the
+        // initial state (bootSnap). One writer, one reader, one
+        // copy of the truth.
+        function finMemSaveNow() {
+            var span = finMemSpanDesc;
+            if (!span) { var sv = finMemRead(); if (sv) span = sv.span || null; }
+            var j = JSON.stringify({ v: 2, key: cur.key, span: span, togs: { ind: indOn, pol: polOn, ins: insOn } });
+            if (j === finMemSavedJson) return;
+            finMemSavedJson = j;
+            try { window.localStorage.setItem(FIN_MEM_KEY, j); } catch (e) { /* storage unavailable */ }
+        }
         /* The remembered stock is the chart's INITIAL key
            (2026-12-05): seeded synchronously here, before the
            first render, so finMemTick's init below finds
@@ -19810,10 +19919,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
            and the visitor's second. The span half was already
            initial state: finMemSpanDesc/Pending are set from the
            same snapshot at tick init and applied inside the
-           first render pass that has the series, before paint. */
+           first render pass that has the series, before paint.
+           (Merge note, 2026-12-05: the key half is seeded even
+           earlier, at the state variables' own declarations —
+           bootSnap — with the key's shape validated; this seed
+           keeps the span half and re-checks the key under the
+           same validation, so the two seeds can never disagree.) */
         (function () {
             var sv0 = finMemRead();
-            if (sv0 && sv0.key) { cur.key = sv0.key; pickerKey = sv0.key; }
+            if (sv0 && typeof sv0.key === "string" && /^[A-Z][A-Z0-9.\-]{0,11}$/.test(sv0.key) && !(bootSnap && bootSnap.key)) { cur.key = sv0.key; pickerKey = sv0.key; }
             if (sv0 && sv0.span) { finMemSpanDesc = sv0.span; finMemSpanPending = sv0.span; }
         })();
         function finMemDescriptor() {
@@ -19844,6 +19958,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 } else {
                     finMemKey = cur.key;
                 }
+                addEventListener("pagehide", finMemSaveNow);
             }
             if (finMemWantedKey) {
                 if (chartData && dailyData && chartData.series[finMemWantedKey] && dailyData.series[finMemWantedKey]) {
@@ -19875,11 +19990,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             finMemKey = cur.key;
             var d = finMemDescriptor();
             if (d) finMemSpanDesc = d;
-            var j = JSON.stringify({ v: 1, key: cur.key, span: finMemSpanDesc });
-            if (j !== finMemSavedJson) {
-                finMemSavedJson = j;
-                try { window.localStorage.setItem(FIN_MEM_KEY, j); } catch (e) { /* storage unavailable */ }
-            }
+            finMemSaveNow();
         }
         // ---- slider inputs: drag / wheel / keys / tick glide ----
         var ssBubbleTimer = null;
@@ -24439,6 +24550,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     populateAllSelect();
                     renderPersGroup();
                     if (pendingKey && chartData.series[pendingKey]) { cur.key = pendingKey; pickerKey = pendingKey; document.dispatchEvent(new CustomEvent("jbo:chart-key", { detail: { key: pendingKey, band: false } })); pendingKey = null; zoom = null; manualY = null; }
+                    else if (pendingKey) { pendingKey = null; if (!chartData.series[cur.key]) { cur.key = "SPX"; pickerKey = "SPX"; } }
                     syncControls();
                     ensureDaily();
                 })
@@ -33869,12 +33981,13 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                 if (tog) tog.setAttribute('aria-checked', on ? 'true' : 'false');
             });
         }
-        var syncQueued = false;
-        function queueSync() {
-            if (syncQueued) return;
-            syncQueued = true;
-            requestAnimationFrame(function () { syncQueued = false; sync(); });
-        }
+        // Derivation is synchronous (2026-12-05): the faces are
+        // painted from the source buttons in the same task as
+        // the change — a queued frame was a window where a face
+        // could read behind the state it mirrors, and the
+        // place-keeper's restores once raced exactly that lag
+        // and toggled a layer back off. No queue, no window.
+        function queueSync() { sync(); }
         ['ind', 'pol', 'ins'].forEach(function (src) {
             var b = $(SRC_BTN[src]);
             if (b && window.MutationObserver) {
@@ -35210,9 +35323,16 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
 
 <script>
 /* jbo-place-keeper v1 — finance (2026-12-05): refresh keeps your place.
-   Scroll, open sections, chart symbol/span/toggles, backtest span,
-   and the three source bubbles are stored first-party in localStorage
-   and restored through the page's own controls after a refresh.
+   Scroll, open sections, backtest span and the three source bubbles
+   are stored first-party in localStorage and restored through the
+   page's own controls after a refresh. The CHART's symbol, span and
+   layer toggles are NOT kept here any more (2026-12-05, the
+   invisible-restore build): the chart's own memory record is their
+   single home, read by the chart synchronously at init as its
+   initial state. This keeper used to restore them by clicking the
+   page's controls after the paint — a default-then-hop landing, and
+   a race that could toggle a layer back off while chasing a lagging
+   chip face. It no longer touches chart state at all.
    Fresh visitors (nothing stored) get today's defaults untouched. */
 (function () {
     var KEY = "jbo-place-v1:finance";
@@ -35228,14 +35348,6 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     function collect() {
         var c = {};
         try {
-            var face = $("chartStockFaceText"); c.sym = face ? face.textContent.trim() : null;
-            var th = $("ssThumb"); c.spanU = th ? parseInt(th.getAttribute("aria-valuenow") || "100", 10) / 100 : null;
-            c.togs = [null, null, null];
-            document.querySelectorAll(".or-tog").forEach(function (e) {
-                var l = e.getAttribute("aria-label") || "";
-                var v = e.getAttribute("aria-checked") === "true";
-                if (/Johnny/.test(l)) c.togs[0] = v; else if (/Politicians/.test(l)) c.togs[1] = v; else if (/Insiders/.test(l)) c.togs[2] = v;
-            });
             c.sections = SEC.filter(function (id) { var b = $(id + "-body"); return b && !b.hidden; });
             var bk = $("bkThumb"); c.bkU = bk ? parseInt(bk.getAttribute("aria-valuenow") || "4", 10) / 4 : null; c.bkText = bk ? bk.getAttribute("aria-valuetext") : null;
             var dlg = document.querySelector('.or-bubble[role="dialog"]');
@@ -35257,35 +35369,17 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     addEventListener("pagehide", save);
     document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") save(); });
     if (!store) return; /* fresh visitor: nothing to restore, saves begin normally */
-    /* The three source toggles are restored as INITIAL state,
-       here in the same parse that read the snapshot — before the
-       settled page paints — through the modules' own setters,
-       never clicked in after the fact by restoreCustom
-       (2026-12-05: restoration must be invisible; the post-paint
-       clicks were the chips flipping on camera). The chart's own
-       stock and span are seeded inside the chart module from its
-       own snapshot; this block covers only what that module does
-       not own. The mirror chips are then painted from the buttons
-       they mirror, so the first presented frame already agrees. */
-    (function seedToggles() {
-        var togs = (store.custom || {}).togs;
-        if (!togs) return;
-        var ind = $("finIndBtn");
-        if (typeof togs[0] === "boolean" && ind && (ind.getAttribute("aria-checked") === "true") !== togs[0]) { try { ind.click(); } catch (e) {} }
-        if (typeof window.__jboSrcSetOn === "function") {
-            if (typeof togs[1] === "boolean") { try { window.__jboSrcSetOn("pol", togs[1]); } catch (e) {} }
-            if (typeof togs[2] === "boolean") { try { window.__jboSrcSetOn("ins", togs[2]); } catch (e) {} }
-        }
-        document.querySelectorAll(".or-tog").forEach(function (e) {
-            var l = e.getAttribute("aria-label") || "";
-            var b = /Johnny/.test(l) ? $("finIndBtn") : /Politicians/.test(l) ? $("polFilterBtn") : /Insiders/.test(l) ? $("insIndBtn") : null;
-            if (!b) return;
-            var on = b.getAttribute("aria-checked") === "true";
-            e.setAttribute("aria-checked", on ? "true" : "false");
-            var chip = e.closest ? e.closest(".or-chip") : null;
-            if (chip) chip.classList.toggle("or-off", !on);
-        });
-    })();
+    /* The chart's stock, span and source toggles are restored as
+       INITIAL state inside the chart module (2026-12-05,
+       restoration must be invisible): bootSnap reads the chart's
+       own memory record at the state variables' declarations —
+       with this keeper store's saved toggles read there once, as
+       a migration, when the chart record predates them — so the
+       state itself is initial and every face derives from it.
+       Nothing here clicks the toggles into place after the fact:
+       the post-paint clicks were the chips flipping on camera,
+       and two seeds racing two snapshots could flip a layer the
+       other had just set. */
     restoring = true;
     setTimeout(function () { restoreDone = true; }, 3000);
     ["wheel", "touchmove"].forEach(function (ev) { addEventListener(ev, function () { userMoved = true; restoreDone = true; }, { passive: true }); });
@@ -35328,12 +35422,15 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             /* The chart's stock, span and toggles are NOT restored
                here any more (2026-12-05): they are the page's
                initial state, seeded before first paint from the
-               same snapshot — the chart from its own memory inside
-               the chart module, the toggles at this script's head.
-               Driving them in after paint (a symbol load, a
-               synthetic slider drag, toggle clicks) was the
-               visible hop on landing. Sections, the backtest
-               slider and the open bubble still restore here. */
+               one snapshot — the chart's own memory record, read
+               inside the chart module at its state declarations
+               (bootSnap; the keeper store's saved toggles are read
+               there once, as a migration, when the chart record
+               predates them). Driving them in after paint (a
+               symbol load, a synthetic slider drag, toggle
+               clicks) was the visible hop on landing. Sections,
+               the backtest slider and the open bubble still
+               restore here. */
             if (typeof c.bkU === "number") driveSlider("bkZone", "bkThumb", c.bkU);
             if (c.bubble) {
                 var cur = document.querySelector('.or-bubble[role="dialog"]');
