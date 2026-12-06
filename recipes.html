@@ -26903,11 +26903,12 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         }
         var g = (nut && nut.grades) || (nr && nr.grades) || {};
         var score = nut && nut.grades ? nut.grades.b : (nr ? nr.score : null);
+        var scoreShown = (nut && nut.grades && nut.grades.display != null) ? nut.grades.display : score;
         if (g['Wholesomeness'] != null || g.w != null || score != null) {
             var w = g['Wholesomeness'] != null ? g['Wholesomeness'] : g.w;
             var d = g['Nutrient density'] != null ? g['Nutrient density'] : g.d;
             h += '<div class="bs-sc-grades">';
-            if (score != null) h += '<span class="bs-sc-score">Nutrition Score — ' + fmtScore(score) + '</span>';
+            if (score != null) h += '<span class="bs-sc-score">Nutrition Score — ' + fmtScore(scoreShown) + '</span>';
             var parts = [];
             if (w != null) parts.push('Wholesomeness ' + fmtScore(w));
             if (d != null) parts.push('Nutrient density ' + fmtScore(d));
@@ -27505,11 +27506,12 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (gradesEl) {
             var g = (nut && nut.grades) || (nr && nr.grades) || {};
             var score = nut && nut.grades ? nut.grades.b : (nr ? nr.score : null);
+        var scoreShown = (nut && nut.grades && nut.grades.display != null) ? nut.grades.display : score;
             var gw = g['Wholesomeness'] != null ? g['Wholesomeness'] : g.w;
             var gd = g['Nutrient density'] != null ? g['Nutrient density'] : g.d;
             if (gw != null || gd != null || score != null) {
                 var gh = '';
-                if (score != null) gh += '<span class="bs-sc-score">Nutrition Score — ' + fmtScore(score) + '</span>';
+                if (score != null) gh += '<span class="bs-sc-score">Nutrition Score — ' + fmtScore(scoreShown) + '</span>';
                 var parts = [];
                 if (gw != null) parts.push('Wholesomeness ' + fmtScore(gw));
                 if (gd != null) parts.push('Nutrient density ' + fmtScore(gd));
@@ -27679,7 +27681,8 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
        the show's own finished scorecard, directly beneath — into
        view. A missing cover wears the monogram plate (data-initial),
        with the plate's styles mirrored in the show's CSS. */
-    function tierOf(p) { var d = Math.round(p / 10) * 10; return d >= 65 ? 'good' : d >= 48 ? 'mid' : 'bad'; }
+    function tierOf(p) { return p >= 62 ? 'good' : p >= 42 ? 'mid' : 'bad'; }
+    function displayOf(b) { var r = Math.round(b * 1000) / 1000; return Math.round((r <= 0.70 ? r * 1.30 : 0.91 + (r - 0.70) * 0.30) * 1000) / 1000; }
     function settleFace(rec) {
         var w = cardHost.firstElementChild;
         if (!w) return;
@@ -27691,19 +27694,20 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         }
         var g = rec.nutrition && rec.nutrition.data && rec.nutrition.data.grades;
         if (!g || g.b == null) return;
+        var disp = (g.display != null) ? g.display : displayOf(g.b);
         var foot = w.querySelector('.recipe-card-foot');
         var tag = foot && foot.querySelector('.recipe-card-tag');
         if (tag) tag.remove();
         var row = document.createElement('span');
-        row.className = 'cm-score-row ' + tierOf(g.b * 100) + (g.standout ? ' cm-standout' : '');
+        row.className = 'cm-score-row ' + tierOf(disp * 100) + (g.standout ? ' cm-standout' : '');
         row.setAttribute('role', 'button');
         row.setAttribute('tabindex', '0');
         row.setAttribute('data-cm-for', slugFor(rec));
-        row.setAttribute('aria-label', 'Nutrition Score for ' + (rec.title || 'this recipe') + ' — ' + fmtScore(g.b) + '. Opens the scorecard.');
+        row.setAttribute('aria-label', 'Nutrition Score for ' + (rec.title || 'this recipe') + ' — ' + fmtScore(disp) + '. Opens the scorecard.');
         row.innerHTML = (g.standout ? '<span class="cm-score-star" aria-hidden="true">★</span>' : '') +
             '<span class="cm-score-label">Nutrition Score</span>' +
-            '<span class="cm-score-num">' + fmtScore(g.b) + '</span>' +
-            '<span class="cm-score-track"><span class="cm-score-fill" style="width:' + Math.round(g.b * 10) * 10 + '%"></span></span>';
+            '<span class="cm-score-num">' + fmtScore(disp) + '</span>' +
+            '<span class="cm-score-track"><span class="cm-score-fill" style="width:' + Math.round(disp * 100) + '%"></span></span>';
         /* The face's order (Johnny, 2026-12-03, the deck law the
            score-presentation build landed): the photo with the name
            on it, then the score row UNDER the photo as the wrapper's
@@ -30143,6 +30147,42 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
 }
 
 </style>
+<style id="cmOptionCStyle">
+/* Option C layers (2026-12-06): the scorecard's Layer 1 track and
+   lens rows, Layer 2 (rank, flag, lifts, drags), the Layer 3 door,
+   and the method block. Colours are the mock's band colours; the
+   rest of the language is the page's own. */
+.cm-layers { margin-top: 10px; }
+.cm-l1-track { height: 6px; border-radius: 3px; background: rgba(127,127,127,.25); overflow: hidden; }
+.cm-l1-track span { display: block; height: 100%; border-radius: 3px; }
+.cm-l1-lenses { margin-top: 12px; display: grid; gap: 10px; }
+.cm-l1-lens-top { display: flex; justify-content: space-between; align-items: baseline; font-size: .88rem; }
+.cm-l1-lens-num { font-weight: 700; font-variant-numeric: tabular-nums; }
+.cm-l1-bar { height: 4px; border-radius: 2px; background: rgba(127,127,127,.22); margin-top: 3px; overflow: hidden; }
+.cm-l1-bar span { display: block; height: 100%; border-radius: 2px; background: currentColor; opacity: .55; }
+.cm-l1-note { font-size: .74rem; color: var(--subtext-color); margin-top: 2px; }
+.cm-l1-none { font-size: .9rem; color: var(--subtext-color); }
+.cm-rank { margin-top: 14px; font-size: .88rem; color: var(--subtext-color); }
+.cm-rank strong { color: var(--text-color); }
+.cm-flag { margin-top: 10px; border: 1px solid rgba(192,69,62,.55); color: #e8a09c; background: rgba(192,69,62,.12); border-radius: 10px; padding: 8px 11px; font-size: .85rem; font-weight: 600; }
+html.light-mode .cm-flag { color: #a33327; background: rgba(192,69,62,.10); }
+.cm-hb-head { font-size: .76rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--subtext-color); margin: 16px 0 7px; }
+.cm-hb-list { list-style: none; display: grid; gap: 9px; margin: 0; padding: 0; }
+.cm-hb-list li { display: flex; gap: 10px; font-size: .92rem; line-height: 1.42; }
+.cm-hb-list li p { margin: 0; }
+.cm-hb-list li p span { color: var(--subtext-color); }
+.cm-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: .68rem; font-weight: 800; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.cm-hb-list.up .cm-mark { background: rgba(46,125,79,.25); color: #7fc79b; }
+.cm-hb-list.down .cm-mark { background: rgba(217,164,65,.18); color: #d9a441; }
+.cm-door { margin-top: 16px; border-top: 1px solid var(--border-color); padding-top: 12px; }
+.cm-door button { width: 100%; display: flex; justify-content: space-between; align-items: center; background: none; border: none; color: inherit; font: inherit; font-size: .92rem; font-weight: 600; cursor: pointer; padding: 2px 0; touch-action: manipulation; text-align: left; }
+.cm-door button:active { transform: scale(0.99); }
+.cm-door p { font-size: .76rem; color: var(--subtext-color); line-height: 1.45; margin-top: 7px; }
+.cm-method { margin-top: 14px; font-size: .88rem; line-height: 1.55; }
+.cm-method h3 { font-size: .95rem; margin: 0 0 6px; }
+.cm-method p { margin: 0 0 10px; }
+#scBubble .sc-render:not(.cm-deep-open) .sc-card, #scBubble .sc-render:not(.cm-deep-open) .cm-method { display: none; }
+</style>
 <script id="nutritionScoreScript">
 /* ================================================================
    THE CARD COMPOSITION + NUTRITION SCORE — runtime layer
@@ -30159,16 +30199,31 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
    ================================================================ */
 (function () {
     'use strict';
-    var CM = {"misoRecipe":{"w":0.6,"d":0.691,"b":0.63,"standout":true},"yamitsukiRecipe":{"w":0.23,"d":0.804,"b":0.421,"standout":false},"poivreRecipe":{"w":0.564,"d":0.315,"b":0.481,"standout":false},"peruvianRecipe":{"w":0.585,"d":0.494,"b":0.555,"standout":true},"leeksRecipe":{"w":0.392,"d":0.387,"b":0.39,"standout":false},"arugulaRecipe":{"w":0.246,"d":0.593,"b":0.362,"standout":false},"soupRecipe":{"w":0.659,"d":0.545,"b":0.621,"standout":true},"carbonaraRecipe":{"w":0.572,"d":0.366,"b":0.503,"standout":false},"porkRecipe":{"w":0.553,"d":0.345,"b":0.484,"standout":false},"beanSoupRecipe":{"w":0.553,"d":0.761,"b":0.622,"standout":true},"iceCreamRecipe":{"w":0.167,"d":0.342,"b":0.225,"standout":false},"summerRollsRecipe":{"w":0.388,"d":0.793,"b":0.523,"standout":true},"bakedPotatoRecipe":{"w":0.394,"d":0.438,"b":0.409,"standout":false},"salmonRecipe":{"w":0.726,"d":0.493,"b":0.648,"standout":true},"gratinRecipe":{"w":0.352,"d":0.454,"b":0.386,"standout":false},"pineappleRibsRecipe":{"w":0.417,"d":0.281,"b":0.372,"standout":false},"cookiesRecipe":{"w":0.03,"d":0.308,"b":0.123,"standout":false},"pimentoCheeseRecipe":{"w":0.39,"d":0.336,"b":0.372,"standout":false},"deviledEggsRecipe":{"w":0.293,"d":0.446,"b":0.344,"standout":false},"shortRibsBraisedRecipe":{"w":0.629,"d":0.301,"b":0.52,"standout":false},"crabCakeRecipe":{"w":0.596,"d":0.384,"b":0.525,"standout":false},"roastedRootVegRecipe":{"w":0.429,"d":0.805,"b":0.554,"standout":false},"beetMousseRecipe":{"w":0.055,"d":0.511,"b":0.207,"standout":false},"pickledBeetsRecipe":{"w":0.048,"d":0.732,"b":0.276,"standout":false},"porkBellyRecipe":{"w":0.53,"d":0.193,"b":0.418,"standout":false},"pineappleJamRecipe":{"w":0.073,"d":0.738,"b":0.295,"standout":false},"porkShankRecipe":{"w":0.771,"d":0.478,"b":0.673,"standout":false},"panReductionSauceRecipe":{"unscored":true,"standout":false},"porkCutletsRecipe":{"w":0.664,"d":0.455,"b":0.594,"standout":true},"mushroomRisottoRecipe":{"w":0.355,"d":0.477,"b":0.396,"standout":false},"mushroomCabernetSauceRecipe":{"w":0.018,"d":0.363,"b":0.133,"standout":false},"flatbreadDoughRecipe":{"w":0.12,"d":0.487,"b":0.242,"standout":false},"ribEyeSteaksRecipe":{"w":0.662,"d":0.287,"b":0.537,"standout":false},"tboneSteakDustRecipe":{"w":0.058,"d":0.741,"b":0.286,"standout":false},"killaPanSauceRecipe":{"w":0.0,"d":0.11,"b":0.037,"standout":false},"blueCheeseWalnutButterRecipe":{"unscored":true,"standout":false},"skirtSteakRecipe":{"w":0.527,"d":0.288,"b":0.447,"standout":false},"countrySlawRecipe":{"w":0.198,"d":0.434,"b":0.277,"standout":false},"bloodyMaryRecipe":{"w":0.0,"d":0.365,"b":0.122,"standout":false},"ginFizzRecipe":{"w":0.0,"d":0.432,"b":0.144,"standout":false},"martiniRecipe":{"w":0.0,"d":0.268,"b":0.089,"standout":false},"tomatoPieRecipe":{"w":0.29,"d":0.389,"b":0.323,"standout":false},"pieCrustRecipe":{"w":0.057,"d":0.215,"b":0.11,"standout":false},"collardGreensRecipe":{"w":0.485,"d":0.739,"b":0.57,"standout":true},"jalapenoPeachChickenRecipe":{"w":0.416,"d":0.324,"b":0.385,"standout":false},"jalapenoPeachGlazeRecipe":{"w":0.02,"d":0.528,"b":0.189,"standout":false},"sataySauceRecipe":{"w":0.14,"d":0.54,"b":0.273,"standout":false},"chimichurriRecipe":{"w":0.118,"d":0.34,"b":0.192,"standout":false},"rosemaryBasteRecipe":{"w":0.112,"d":0.22,"b":0.148,"standout":false},"bearnaiseButterRecipe":{"w":0.037,"d":0.121,"b":0.065,"standout":false},"edamameRecipe":{"w":0.284,"d":0.875,"b":0.481,"standout":false},"bokChoyRecipe":{"w":0.171,"d":0.334,"b":0.225,"standout":false},"gingerSoySauceRecipe":{"w":0.051,"d":0.141,"b":0.081,"standout":false},"grilledCornHuskRecipe":{"w":0.123,"d":0.499,"b":0.248,"standout":false},"anchoLimeButterRecipe":{"w":0.029,"d":0.127,"b":0.062,"standout":false},"peanutChileShrimpRecipe":{"w":0.49,"d":0.355,"b":0.445,"standout":false},"peanutChileCrispRecipe":{"w":0.143,"d":0.603,"b":0.296,"standout":false},"steakAuPoivreRecipe":{"w":0.61,"d":0.498,"b":0.573,"standout":false},"primeRibRecipe":{"w":0.618,"d":0.283,"b":0.506,"standout":false},"rackOfLambRecipe":{"w":0.582,"d":0.365,"b":0.51,"standout":false},"parmesanPopcornRecipe":{"w":0.145,"d":0.53,"b":0.273,"standout":false},"oystersRockabillyRecipe":{"w":0.588,"d":0.533,"b":0.57,"standout":false},"mushroomsAsparagusCreamRecipe":{"w":0.304,"d":0.628,"b":0.412,"standout":false},"mashedPotatoesHerbRecipe":{"w":0.398,"d":0.3,"b":0.365,"standout":false},"onionRingsRecipe":{"w":0.159,"d":0.391,"b":0.236,"standout":false},"macaroniGratinRecipe":{"w":0.531,"d":0.295,"b":0.452,"standout":false},"roastChickenGarlicRecipe":{"w":0.553,"d":0.321,"b":0.476,"standout":false},"shortRibsSimpleRecipe":{"w":0.597,"d":0.281,"b":0.492,"standout":false},"chocChipCookiesMilkRecipe":{"w":0.0,"d":0.244,"b":0.081,"standout":false},"painKillerRecipe":{"w":0.0,"d":0.162,"b":0.054,"standout":false},"lemonGingerMojitoRecipe":{"w":0.0,"d":0.338,"b":0.113,"standout":false},"m80SauceRecipe":{"w":0.002,"d":0.484,"b":0.163,"standout":false},"lemonAioliRecipe":{"w":0.123,"d":0.202,"b":0.149,"standout":false},"sherryMushroomSoupRecipe":{"w":0.14,"d":0.367,"b":0.216,"standout":false},"porkTenderloinBrothRecipe":{"w":0.579,"d":0.316,"b":0.491,"standout":false},"shiitakeBrothRecipe":{"w":0.106,"d":0.762,"b":0.325,"standout":false},"roastedGarlicBlueCheeseRecipe":{"unscored":true,"standout":false},"bistroSaladRecipe":{"w":0.37,"d":0.469,"b":0.403,"standout":false},"asparagusFredoRecipe":{"w":0.252,"d":0.398,"b":0.301,"standout":false},"meltingPotatoesRecipe":{"w":0.32,"d":0.531,"b":0.39,"standout":false},"chocolateMousseRecipe":{"w":0.184,"d":0.329,"b":0.232,"standout":false},"oliveOilCakeRecipe":{"w":0.102,"d":0.412,"b":0.205,"standout":false},"scallopsSweetSavoryRecipe":{"w":0.222,"d":0.504,"b":0.316,"standout":false},"tortillasRecipe":{"w":0.096,"d":0.772,"b":0.321,"standout":false},"cevicheRecipe":{"w":0.624,"d":0.742,"b":0.663,"standout":true},"chiliHotSauceRecipe":{"w":0.0,"d":0.838,"b":0.279,"standout":false},"sardinesAnchoviesRecipe":{"w":0.428,"d":0.533,"b":0.463,"standout":false},"lemonThymeOilRecipe":{"w":0.103,"d":0.19,"b":0.132,"standout":false},"blueberryBbqChickenRecipe":{"w":0.39,"d":0.32,"b":0.367,"standout":false},"blueQSauceRecipe":{"w":0.0,"d":0.39,"b":0.13,"standout":false},"cornChickenDrippingsRecipe":{"w":0.587,"d":0.375,"b":0.516,"standout":false},"cucumberCrabDipRecipe":{"w":0.489,"d":0.296,"b":0.425,"standout":false},"gingerRiceRecipe":{"w":0.38,"d":0.287,"b":0.349,"standout":false},"okraHashRecipe":{"w":0.312,"d":0.696,"b":0.44,"standout":false},"cornBreadRecipe":{"w":0.12,"d":0.256,"b":0.165,"standout":false},"cacioGritsRecipe":{"w":0.618,"d":0.352,"b":0.529,"standout":false},"potatoCreamRecipe":{"w":0.326,"d":0.476,"b":0.376,"standout":false},"hawaiianGrilledCheeseRecipe":{"w":0.566,"d":0.346,"b":0.493,"standout":false},"cornChowderRecipe":{"w":0.198,"d":0.497,"b":0.298,"standout":false},"jalapenoCaramelChickenRecipe":{"w":0.418,"d":0.389,"b":0.408,"standout":false},"oatmealRecipe":{"w":0.312,"d":0.657,"b":0.427,"standout":false},"gnocchiRecipe":{"w":0.282,"d":0.457,"b":0.34,"standout":false},"cajunBeanSoupRecipe":{"w":0.346,"d":0.836,"b":0.509,"standout":false},"stuffingRecipe":{"w":0.214,"d":0.246,"b":0.225,"standout":false}};
+    var CM = {"misoRecipe":{"w":0.595,"d":0.691,"b":0.627,"standout":true},"yamitsukiRecipe":{"w":0.228,"d":0.804,"b":0.42,"standout":false},"poivreRecipe":{"w":0.497,"d":0.315,"b":0.436,"standout":false},"peruvianRecipe":{"w":0.586,"d":0.494,"b":0.556,"standout":true},"leeksRecipe":{"w":0.276,"d":0.387,"b":0.313,"standout":false},"arugulaRecipe":{"w":0.247,"d":0.593,"b":0.363,"standout":false},"soupRecipe":{"w":0.671,"d":0.545,"b":0.629,"standout":true},"carbonaraRecipe":{"w":0.572,"d":0.366,"b":0.503,"standout":false},"porkRecipe":{"w":0.528,"d":0.345,"b":0.467,"standout":false},"beanSoupRecipe":{"w":0.551,"d":0.761,"b":0.621,"standout":true},"iceCreamRecipe":{"w":0.059,"d":0.342,"b":0.153,"standout":false},"summerRollsRecipe":{"w":0.395,"d":0.793,"b":0.528,"standout":true},"bakedPotatoRecipe":{"w":0.296,"d":0.438,"b":0.343,"standout":false},"salmonRecipe":{"w":0.706,"d":0.493,"b":0.635,"standout":true},"gratinRecipe":{"w":0.28,"d":0.454,"b":0.338,"standout":false},"pineappleRibsRecipe":{"w":0.395,"d":0.281,"b":0.357,"standout":false},"cookiesRecipe":{"w":0.0,"d":0.308,"b":0.103,"standout":false},"pimentoCheeseRecipe":{"w":0.226,"d":0.336,"b":0.263,"standout":false},"deviledEggsRecipe":{"w":0.222,"d":0.446,"b":0.297,"standout":false},"shortRibsBraisedRecipe":{"w":0.537,"d":0.301,"b":0.459,"standout":false},"crabCakeRecipe":{"w":0.487,"d":0.384,"b":0.453,"standout":false},"roastedRootVegRecipe":{"w":0.416,"d":0.805,"b":0.546,"standout":false},"beetMousseRecipe":{"w":0.0,"d":0.511,"b":0.17,"standout":false},"pickledBeetsRecipe":{"w":0.048,"d":0.732,"b":0.276,"standout":false},"porkBellyRecipe":{"w":0.382,"d":0.193,"b":0.319,"standout":false},"pineappleJamRecipe":{"w":0.074,"d":0.738,"b":0.296,"standout":false},"porkShankRecipe":{"w":0.755,"d":0.478,"b":0.663,"standout":false},"panReductionSauceRecipe":{"unscored":true,"standout":false},"porkCutletsRecipe":{"w":0.654,"d":0.455,"b":0.588,"standout":true},"mushroomRisottoRecipe":{"w":0.355,"d":0.477,"b":0.396,"standout":false},"mushroomCabernetSauceRecipe":{"w":0.0,"d":0.363,"b":0.121,"standout":false},"flatbreadDoughRecipe":{"w":0.139,"d":0.487,"b":0.255,"standout":false},"ribEyeSteaksRecipe":{"w":0.517,"d":0.287,"b":0.44,"standout":false},"tboneSteakDustRecipe":{"w":0.061,"d":0.741,"b":0.287,"standout":false},"killaPanSauceRecipe":{"w":0.0,"d":0.11,"b":0.037,"standout":false},"blueCheeseWalnutButterRecipe":{"unscored":true,"standout":false},"skirtSteakRecipe":{"w":0.461,"d":0.288,"b":0.403,"standout":false},"countrySlawRecipe":{"w":0.12,"d":0.434,"b":0.224,"standout":false},"bloodyMaryRecipe":{"w":0.0,"d":0.365,"b":0.122,"standout":false},"ginFizzRecipe":{"w":0.0,"d":0.432,"b":0.144,"standout":false},"martiniRecipe":{"w":0.0,"d":0.268,"b":0.089,"standout":false},"tomatoPieRecipe":{"w":0.193,"d":0.389,"b":0.258,"standout":false},"pieCrustRecipe":{"w":0.0,"d":0.215,"b":0.072,"standout":false},"collardGreensRecipe":{"w":0.476,"d":0.739,"b":0.563,"standout":true},"jalapenoPeachChickenRecipe":{"w":0.412,"d":0.324,"b":0.383,"standout":false},"jalapenoPeachGlazeRecipe":{"w":0.023,"d":0.528,"b":0.191,"standout":false},"sataySauceRecipe":{"w":0.139,"d":0.54,"b":0.272,"standout":false},"chimichurriRecipe":{"w":0.118,"d":0.34,"b":0.192,"standout":false},"rosemaryBasteRecipe":{"w":0.112,"d":0.22,"b":0.148,"standout":false},"bearnaiseButterRecipe":{"w":0.0,"d":0.121,"b":0.04,"standout":false},"edamameRecipe":{"w":0.278,"d":0.875,"b":0.477,"standout":false},"bokChoyRecipe":{"w":0.056,"d":0.334,"b":0.149,"standout":false},"gingerSoySauceRecipe":{"w":0.0,"d":0.141,"b":0.047,"standout":false},"grilledCornHuskRecipe":{"w":0.002,"d":0.499,"b":0.168,"standout":false},"anchoLimeButterRecipe":{"w":0.0,"d":0.127,"b":0.042,"standout":false},"peanutChileShrimpRecipe":{"w":0.415,"d":0.355,"b":0.395,"standout":false},"peanutChileCrispRecipe":{"w":0.143,"d":0.603,"b":0.297,"standout":false},"steakAuPoivreRecipe":{"w":0.579,"d":0.498,"b":0.552,"standout":false},"primeRibRecipe":{"w":0.465,"d":0.283,"b":0.405,"standout":false},"rackOfLambRecipe":{"w":0.554,"d":0.365,"b":0.491,"standout":false},"parmesanPopcornRecipe":{"w":0.145,"d":0.53,"b":0.273,"standout":false},"oystersRockabillyRecipe":{"w":0.535,"d":0.533,"b":0.534,"standout":false},"mushroomsAsparagusCreamRecipe":{"w":0.184,"d":0.628,"b":0.332,"standout":false},"mashedPotatoesHerbRecipe":{"w":0.278,"d":0.3,"b":0.285,"standout":false},"onionRingsRecipe":{"w":0.157,"d":0.391,"b":0.235,"standout":false},"macaroniGratinRecipe":{"w":0.43,"d":0.295,"b":0.385,"standout":false},"roastChickenGarlicRecipe":{"w":0.531,"d":0.321,"b":0.461,"standout":false},"shortRibsSimpleRecipe":{"w":0.469,"d":0.281,"b":0.406,"standout":false},"chocChipCookiesMilkRecipe":{"w":0.0,"d":0.244,"b":0.081,"standout":false},"painKillerRecipe":{"w":0.0,"d":0.162,"b":0.054,"standout":false},"lemonGingerMojitoRecipe":{"w":0.0,"d":0.338,"b":0.113,"standout":false},"m80SauceRecipe":{"w":0.007,"d":0.484,"b":0.166,"standout":false},"lemonAioliRecipe":{"w":0.017,"d":0.202,"b":0.079,"standout":false},"sherryMushroomSoupRecipe":{"w":0.023,"d":0.367,"b":0.138,"standout":false},"porkTenderloinBrothRecipe":{"w":0.513,"d":0.316,"b":0.447,"standout":false},"shiitakeBrothRecipe":{"w":0.143,"d":0.762,"b":0.349,"standout":false},"roastedGarlicBlueCheeseRecipe":{"unscored":true,"standout":false},"bistroSaladRecipe":{"w":0.384,"d":0.469,"b":0.412,"standout":false},"asparagusFredoRecipe":{"w":0.141,"d":0.398,"b":0.227,"standout":false},"meltingPotatoesRecipe":{"w":0.247,"d":0.531,"b":0.342,"standout":false},"chocolateMousseRecipe":{"w":0.132,"d":0.329,"b":0.198,"standout":false},"oliveOilCakeRecipe":{"w":0.106,"d":0.412,"b":0.208,"standout":false},"scallopsSweetSavoryRecipe":{"w":0.231,"d":0.504,"b":0.322,"standout":false},"tortillasRecipe":{"w":0.13,"d":0.772,"b":0.344,"standout":false},"cevicheRecipe":{"w":0.688,"d":0.742,"b":0.706,"standout":true},"chiliHotSauceRecipe":{"w":0.0,"d":0.838,"b":0.279,"standout":false},"sardinesAnchoviesRecipe":{"w":0.416,"d":0.533,"b":0.455,"standout":false},"lemonThymeOilRecipe":{"w":0.103,"d":0.19,"b":0.132,"standout":false},"blueberryBbqChickenRecipe":{"w":0.396,"d":0.32,"b":0.371,"standout":false},"blueQSauceRecipe":{"w":0.0,"d":0.39,"b":0.13,"standout":false},"cornChickenDrippingsRecipe":{"w":0.598,"d":0.375,"b":0.523,"standout":false},"cucumberCrabDipRecipe":{"w":0.348,"d":0.296,"b":0.331,"standout":false},"gingerRiceRecipe":{"w":0.323,"d":0.287,"b":0.311,"standout":false},"okraHashRecipe":{"w":0.308,"d":0.696,"b":0.437,"standout":false},"cornBreadRecipe":{"w":0.072,"d":0.256,"b":0.133,"standout":false},"cacioGritsRecipe":{"w":0.537,"d":0.352,"b":0.475,"standout":false},"potatoCreamRecipe":{"w":0.215,"d":0.476,"b":0.302,"standout":false},"hawaiianGrilledCheeseRecipe":{"w":0.46,"d":0.346,"b":0.422,"standout":false},"cornChowderRecipe":{"w":0.082,"d":0.497,"b":0.22,"standout":false},"jalapenoCaramelChickenRecipe":{"w":0.429,"d":0.389,"b":0.416,"standout":false},"oatmealRecipe":{"w":0.3,"d":0.657,"b":0.419,"standout":false},"gnocchiRecipe":{"w":0.166,"d":0.457,"b":0.263,"standout":false},"cajunBeanSoupRecipe":{"w":0.407,"d":0.836,"b":0.55,"standout":false},"stuffingRecipe":{"w":0.08,"d":0.246,"b":0.135,"standout":false}};
+    var CM_LAYERS = {"anchoLimeButterRecipe":{"rank":99,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 3.6 g in a serving, 63% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"arugulaRecipe":{"rank":42,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Choline","\u2014 12 mg in a serving, well under what a serving should carry."]]},"asparagusFredoRecipe":{"rank":70,"of":104,"flag":null,"lifts":[["Vitamin A","\u2014 265 \u00b5g in a serving."]],"drags":[["Saturated fat","\u2014 16.2 g in a serving, 51% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"bakedPotatoRecipe":{"rank":46,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 13 g in a serving, with the protein's quality counted."],["Vitamin A","\u2014 210 \u00b5g in a serving."],["Potassium","\u2014 1,170 mg in a serving."]],"drags":[["Saturated fat","\u2014 16.4 g in a serving, 28% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 6 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"beanSoupRecipe":{"rank":6,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 24 g in a serving, with the protein's quality counted."],["Fiber","\u2014 11.4 g in a serving."],["Zinc, full marks","\u2014 3.3 mg in a serving."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Processed meat","\u2014 44 g in a serving."]]},"bearnaiseButterRecipe":{"rank":100,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 7.3 g in a serving, 63% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"beetMousseRecipe":{"rank":77,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 2.3 g in a serving, 41% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 1 mg in a serving, well under what a serving should carry."],["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."]]},"bistroSaladRecipe":{"rank":33,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 11 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Iron","\u2014 1.2 mg in a serving, well under what a serving should carry."]]},"bloodyMaryRecipe":{"rank":89,"of":104,"flag":null,"lifts":[],"drags":[["Alcohol","\u2014 77% of the dish's calories. The single biggest drag on this dish."],["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"blueQSauceRecipe":{"rank":88,"of":104,"flag":null,"lifts":[],"drags":[["Added sugar","\u2014 24.7 g in a serving. The single biggest drag on this dish."],["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"blueberryBbqChickenRecipe":{"rank":41,"of":104,"flag":"sugar","lifts":[["Protein, full marks","\u2014 43 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Choline, full marks","\u2014 140 mg in a serving."]],"drags":[["Added sugar","\u2014 32.3 g in a serving. The single biggest drag on this dish."],["Sodium","\u2014 2,099 mg in a serving."],["Vitamin D","\u2014 0.6 \u00b5g in a serving, well under what a serving should carry."]]},"bokChoyRecipe":{"rank":81,"of":104,"flag":null,"lifts":[["Vitamin C","\u2014 34 mg in a serving."],["Vitamin A","\u2014 264 \u00b5g in a serving."]],"drags":[["Saturated fat","\u2014 8.2 g in a serving, 43% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"cacioGritsRecipe":{"rank":19,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 29 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 2.1 \u00b5g in a serving."],["Vitamin A, full marks","\u2014 371 \u00b5g in a serving."]],"drags":[["Saturated fat","\u2014 21 g in a serving, 26% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Iron","\u2014 2 mg in a serving, well under what a serving should carry."]]},"cajunBeanSoupRecipe":{"rank":11,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 15 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Fiber","\u2014 6.3 g in a serving."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 2 mg in a serving, well under what a serving should carry."],["Vitamin A","\u2014 12 \u00b5g in a serving, well under what a serving should carry."]]},"carbonaraRecipe":{"rank":16,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 30 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 1.4 \u00b5g in a serving."],["Choline, full marks","\u2014 322 mg in a serving."]],"drags":[["Processed meat","\u2014 45 g in a serving."],["Omega-3 (EPA + DHA)","\u2014 50 mg in a serving, well under what a serving should carry."],["Saturated fat","\u2014 17.6 g in a serving, 19% of its calories."]]},"cevicheRecipe":{"rank":1,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 47 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin B12, full marks","\u2014 1.5 \u00b5g in a serving."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Fiber","\u2014 1.1 g; a light plate, not a filling one."],["Zinc","\u2014 1.3 mg in a serving, well under what a serving should carry."]]},"chiliHotSauceRecipe":{"rank":61,"of":104,"flag":null,"lifts":[],"drags":[["Alcohol","\u2014 29% of the dish's calories."],["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"chimichurriRecipe":{"rank":75,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"chocChipCookiesMilkRecipe":{"rank":94,"of":104,"flag":"sugar","lifts":[],"drags":[["Added sugar","\u2014 26.6 g in a serving. The single biggest drag on this dish."],["Saturated fat","\u2014 11.4 g in a serving, 30% of its calories."],["Omega-3 (EPA + DHA)","\u2014 3 mg in a serving, well under what a serving should carry."]]},"chocolateMousseRecipe":{"rank":74,"of":104,"flag":"sugar","lifts":[["Choline","\u2014 123 mg in a serving."]],"drags":[["Added sugar","\u2014 27.3 g in a serving. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 24 mg in a serving, well under what a serving should carry."],["Saturated fat","\u2014 12.1 g in a serving, 22% of its calories."]]},"collardGreensRecipe":{"rank":8,"of":104,"flag":null,"lifts":[["Fiber","\u2014 9.6 g in a serving."],["Protein","\u2014 13 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Iron","\u2014 1.4 mg in a serving, well under what a serving should carry."]]},"cookiesRecipe":{"rank":92,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 7.6 g in a serving, 32% of its calories. The single biggest drag on this dish."],["Added sugar","\u2014 14.7 g in a serving."],["Omega-3 (EPA + DHA)","\u2014 2 mg in a serving, well under what a serving should carry."]]},"cornBreadRecipe":{"rank":86,"of":104,"flag":null,"lifts":[],"drags":[["Added sugar","\u2014 21.2 g in a serving. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 8 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"cornChickenDrippingsRecipe":{"rank":15,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 38 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin B12, full marks","\u2014 1.1 \u00b5g in a serving."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Sodium","\u2014 1,938 mg in a serving."],["Omega-3 (EPA + DHA)","\u2014 28 mg in a serving, well under what a serving should carry."]]},"cornChowderRecipe":{"rank":72,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 8.4 g in a serving, 32% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 3 mg in a serving, well under what a serving should carry."],["Vitamin B12","\u2014 0.1 \u00b5g in a serving, well under what a serving should carry."]]},"countrySlawRecipe":{"rank":71,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin C","\u2014 33 mg in a serving."]],"drags":[["Ultra-processed ingredients","\u2014 80% of the dish's calories. The single biggest drag on this dish."],["Added sugar","\u2014 13.3 g in a serving."],["Omega-3 (EPA + DHA)","\u2014 3 mg in a serving, well under what a serving should carry."]]},"crabCakeRecipe":{"rank":24,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 20 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin B12, full marks","\u2014 8.7 \u00b5g in a serving."]],"drags":[["Ultra-processed ingredients","\u2014 83% of the dish's calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Vitamin A","\u2014 42 \u00b5g in a serving, well under what a serving should carry."]]},"cucumberCrabDipRecipe":{"rank":50,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 17 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 6.9 \u00b5g in a serving."],["Omega-3 (EPA + DHA), full marks","\u2014 245 mg in a serving."]],"drags":[["Saturated fat","\u2014 8.1 g in a serving, 33% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Iron","\u2014 1 mg in a serving, well under what a serving should carry."]]},"deviledEggsRecipe":{"rank":56,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Choline, full marks","\u2014 151 mg in a serving."]],"drags":[["Ultra-processed ingredients","\u2014 44% of the dish's calories."],["Iron","\u2014 0.7 mg in a serving, well under what a serving should carry."],["Omega-3 (EPA + DHA)","\u2014 22 mg in a serving, well under what a serving should carry."]]},"edamameRecipe":{"rank":18,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Vitamin A","\u2014 0 \u00b5g in a serving, well under what a serving should carry."]]},"flatbreadDoughRecipe":{"rank":68,"of":104,"flag":null,"lifts":[["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Vitamin A","\u2014 0 \u00b5g in a serving, well under what a serving should carry."]]},"ginFizzRecipe":{"rank":83,"of":104,"flag":"sugar","lifts":[],"drags":[["Added sugar","\u2014 26.1 g in a serving. The single biggest drag on this dish."],["Alcohol","\u2014 51% of the dish's calories."],["Vitamin D","\u2014 almost none in a serving."]]},"gingerRiceRecipe":{"rank":54,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 12 g in a serving, with the protein's quality counted."],["Choline, full marks","\u2014 172 mg in a serving."],["Vitamin A","\u2014 271 \u00b5g in a serving."]],"drags":[["Saturated fat","\u2014 13.7 g in a serving, 24% of its calories."],["Omega-3 (EPA + DHA)","\u2014 29 mg in a serving, well under what a serving should carry."],["Iron","\u2014 2.6 mg in a serving, well under what a serving should carry."]]},"gingerSoySauceRecipe":{"rank":98,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 4.1 g in a serving, 45% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"gnocchiRecipe":{"rank":65,"of":104,"flag":null,"lifts":[["Fiber","\u2014 5.7 g in a serving."],["Vitamin C","\u2014 100 mg in a serving."],["Vitamin A","\u2014 271 \u00b5g in a serving."]],"drags":[["Saturated fat","\u2014 17.2 g in a serving, 31% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 3 mg in a serving, well under what a serving should carry."]]},"gratinRecipe":{"rank":48,"of":104,"flag":null,"lifts":[["Protein","\u2014 11 g in a serving, with the protein's quality counted."],["Potassium","\u2014 1,366 mg in a serving."]],"drags":[["Saturated fat","\u2014 12.3 g in a serving, 25% of its calories."],["Omega-3 (EPA + DHA)","\u2014 4 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"grilledCornHuskRecipe":{"rank":78,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 5.2 g in a serving, 32% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"hawaiianGrilledCheeseRecipe":{"rank":29,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 37 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 1.9 \u00b5g in a serving."],["Vitamin C","\u2014 49 mg in a serving."]],"drags":[["Saturated fat","\u2014 18.3 g in a serving, 25% of its calories. The single biggest drag on this dish."],["Processed meat","\u2014 57 g in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"iceCreamRecipe":{"rank":80,"of":104,"flag":null,"lifts":[["Vitamin C","\u2014 28 mg in a serving."],["Choline","\u2014 83 mg in a serving."]],"drags":[["Saturated fat","\u2014 8.4 g in a serving, 37% of its calories. The single biggest drag on this dish."],["Iron","\u2014 0.5 mg in a serving, well under what a serving should carry."],["Omega-3 (EPA + DHA)","\u2014 14 mg in a serving, well under what a serving should carry."]]},"jalapenoCaramelChickenRecipe":{"rank":32,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 25 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin B12","\u2014 1 \u00b5g in a serving."]],"drags":[["Added sugar","\u2014 16.5 g in a serving. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 17 mg in a serving, well under what a serving should carry."]]},"jalapenoPeachChickenRecipe":{"rank":40,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 27 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Choline","\u2014 125 mg in a serving."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 11 mg in a serving, well under what a serving should carry."],["Vitamin A","\u2014 22 \u00b5g in a serving, well under what a serving should carry."]]},"jalapenoPeachGlazeRecipe":{"rank":76,"of":104,"flag":null,"lifts":[],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"killaPanSauceRecipe":{"rank":101,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 4.6 g in a serving, 44% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"leeksRecipe":{"rank":53,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 12 g in a serving, with the protein's quality counted."],["Vitamin A, full marks","\u2014 521 \u00b5g in a serving."],["Calcium","\u2014 396 mg in a serving."]],"drags":[["Saturated fat","\u2014 24.8 g in a serving, 46% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 6 mg in a serving, well under what a serving should carry."],["Choline","\u2014 31 mg in a serving, well under what a serving should carry."]]},"lemonAioliRecipe":{"rank":95,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."]],"drags":[["Ultra-processed ingredients","\u2014 83% of the dish's calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 1 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"lemonGingerMojitoRecipe":{"rank":91,"of":104,"flag":"sugar","lifts":[["Vitamin C","\u2014 32 mg in a serving."]],"drags":[["Added sugar","\u2014 42.5 g in a serving. The single biggest drag on this dish."],["Alcohol","\u2014 30% of the dish's calories."],["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."]]},"lemonThymeOilRecipe":{"rank":87,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"m80SauceRecipe":{"rank":79,"of":104,"flag":null,"lifts":[],"drags":[["Added sugar","\u2014 14.6 g in a serving."],["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"macaroniGratinRecipe":{"rank":39,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 27 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 1.2 \u00b5g in a serving."],["Vitamin A, full marks","\u2014 679 \u00b5g in a serving."]],"drags":[["Saturated fat","\u2014 40.7 g in a serving, 42% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 16 mg in a serving, well under what a serving should carry."],["Iron","\u2014 1.7 mg in a serving, well under what a serving should carry."]]},"martiniRecipe":{"rank":93,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."]],"drags":[["Alcohol","\u2014 90% of the dish's calories. The single biggest drag on this dish."],["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"mashedPotatoesHerbRecipe":{"rank":60,"of":104,"flag":null,"lifts":[["Fiber","\u2014 5.2 g in a serving."],["Vitamin C","\u2014 23 mg in a serving."],["Vitamin A, full marks","\u2014 782 \u00b5g in a serving."]],"drags":[["Saturated fat","\u2014 48.1 g in a serving, 48% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 12 mg in a serving, well under what a serving should carry."],["Iron","\u2014 2.2 mg in a serving, well under what a serving should carry."]]},"meltingPotatoesRecipe":{"rank":47,"of":104,"flag":null,"lifts":[["Fiber","\u2014 6.4 g in a serving."],["Vitamin C","\u2014 25 mg in a serving."],["Potassium","\u2014 1,131 mg in a serving."]],"drags":[["Saturated fat","\u2014 10.6 g in a serving, 24% of its calories."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"misoRecipe":{"rank":5,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 57 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Choline, full marks","\u2014 220 mg in a serving."]],"drags":[["Added sugar","\u2014 15.9 g in a serving. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 16 mg in a serving, well under what a serving should carry."]]},"mushroomCabernetSauceRecipe":{"rank":90,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 1.9 g in a serving, 29% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"mushroomRisottoRecipe":{"rank":37,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 20 g in a serving, with the protein's quality counted."],["Zinc","\u2014 3 mg in a serving."],["Potassium","\u2014 782 mg in a serving."]],"drags":[["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Sodium","\u2014 2,070 mg in a serving."],["Vitamin D","\u2014 almost none in a serving."]]},"mushroomsAsparagusCreamRecipe":{"rank":49,"of":104,"flag":null,"lifts":[["Fiber","\u2014 5.2 g in a serving."],["Choline","\u2014 79 mg in a serving."],["Potassium","\u2014 758 mg in a serving."]],"drags":[["Saturated fat","\u2014 9.7 g in a serving, 31% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 2 mg in a serving, well under what a serving should carry."],["Vitamin B12","\u2014 0.1 \u00b5g in a serving, well under what a serving should carry."]]},"oatmealRecipe":{"rank":31,"of":104,"flag":"sodium","lifts":[["Fiber","\u2014 10.8 g in a serving."],["Protein","\u2014 20 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."]],"drags":[["Sodium","\u2014 2,376 mg in a serving. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"okraHashRecipe":{"rank":27,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Fiber","\u2014 5.5 g in a serving."],["Vitamin C","\u2014 23 mg in a serving."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"oliveOilCakeRecipe":{"rank":73,"of":104,"flag":"sugar","lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."]],"drags":[["Added sugar","\u2014 30.7 g in a serving. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 9 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 0.7 \u00b5g in a serving, well under what a serving should carry."]]},"onionRingsRecipe":{"rank":69,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"oystersRockabillyRecipe":{"rank":13,"of":104,"flag":null,"lifts":[["Protein","\u2014 10 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 13.2 \u00b5g in a serving."],["Iron, full marks","\u2014 7.5 mg in a serving."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Saturated fat","\u2014 5.2 g in a serving, 21% of its calories."]]},"painKillerRecipe":{"rank":97,"of":104,"flag":"sugar","lifts":[],"drags":[["Added sugar","\u2014 31.3 g in a serving. The single biggest drag on this dish."],["Alcohol","\u2014 41% of the dish's calories."],["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."]]},"parmesanPopcornRecipe":{"rank":63,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Choline","\u2014 2 mg in a serving, well under what a serving should carry."]]},"peanutChileCrispRecipe":{"rank":57,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"peanutChileShrimpRecipe":{"rank":38,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 24 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 1.1 \u00b5g in a serving."],["Choline","\u2014 99 mg in a serving."]],"drags":[["Saturated fat","\u2014 8.5 g in a serving, 27% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Iron","\u2014 0.9 mg in a serving, well under what a serving should carry."]]},"peruvianRecipe":{"rank":9,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 54 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Choline, full marks","\u2014 194 mg in a serving."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 17 mg in a serving, well under what a serving should carry."],["Vitamin A","\u2014 66 \u00b5g in a serving, well under what a serving should carry."]]},"pickledBeetsRecipe":{"rank":62,"of":104,"flag":null,"lifts":[["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"pieCrustRecipe":{"rank":96,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 5.5 g in a serving, 33% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"pimentoCheeseRecipe":{"rank":66,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 14 g in a serving, with the protein's quality counted."],["Vitamin B12","\u2014 0.7 \u00b5g in a serving."],["Zinc","\u2014 2.2 mg in a serving."]],"drags":[["Saturated fat","\u2014 14 g in a serving, 32% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 6 mg in a serving, well under what a serving should carry."],["Iron","\u2014 0.4 mg in a serving, well under what a serving should carry."]]},"pineappleJamRecipe":{"rank":58,"of":104,"flag":null,"lifts":[["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"pineappleRibsRecipe":{"rank":43,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 24 g in a serving, with the protein's quality counted."],["Zinc, full marks","\u2014 3.9 mg in a serving."],["Choline","\u2014 93 mg in a serving."]],"drags":[["Added sugar","\u2014 21.8 g in a serving. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin A","\u2014 43 \u00b5g in a serving, well under what a serving should carry."]]},"poivreRecipe":{"rank":28,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 46 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 1.5 \u00b5g in a serving."],["Choline, full marks","\u2014 130 mg in a serving."]],"drags":[["Saturated fat","\u2014 14 g in a serving, 25% of its calories."],["Omega-3 (EPA + DHA)","\u2014 23 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 0.5 \u00b5g in a serving, well under what a serving should carry."]]},"porkBellyRecipe":{"rank":52,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 27 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 2.5 \u00b5g in a serving."],["Choline, full marks","\u2014 140 mg in a serving."]],"drags":[["Saturated fat","\u2014 56.4 g in a serving, 33% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"porkCutletsRecipe":{"rank":7,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 70 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 2.4 \u00b5g in a serving."],["Choline, full marks","\u2014 412 mg in a serving."]],"drags":[["Omega-3 (EPA + DHA)","\u2014 33 mg in a serving, well under what a serving should carry."],["Sodium","\u2014 1,466 mg in a serving."],["Vitamin D","\u2014 2.2 \u00b5g in a serving, well under what a serving should carry."]]},"porkRecipe":{"rank":20,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 33 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 1.2 \u00b5g in a serving."],["Zinc, full marks","\u2014 5.6 mg in a serving."]],"drags":[["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin A","\u2014 36 \u00b5g in a serving, well under what a serving should carry."],["Saturated fat","\u2014 10 g in a serving, 21% of its calories."]]},"porkShankRecipe":{"rank":2,"of":104,"flag":"sodium","lifts":[["Protein, full marks","\u2014 91 g in a serving, with the protein's quality counted."],["Fiber","\u2014 7.9 g in a serving."],["Healthy fats","\u2014 most of the fat here is unsaturated."]],"drags":[["Sodium","\u2014 4,018 mg in a serving. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 12 mg in a serving, well under what a serving should carry."],["Alcohol","\u2014 12% of the dish's calories."]]},"porkTenderloinBrothRecipe":{"rank":25,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 36 g in a serving, with the protein's quality counted."],["Choline, full marks","\u2014 142 mg in a serving."],["Zinc, full marks","\u2014 4.1 mg in a serving."]],"drags":[["Saturated fat","\u2014 14.2 g in a serving, 24% of its calories."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"potatoCreamRecipe":{"rank":55,"of":104,"flag":null,"lifts":[["Fiber","\u2014 5.6 g in a serving."],["Vitamin A","\u2014 266 \u00b5g in a serving."],["Potassium","\u2014 807 mg in a serving."]],"drags":[["Saturated fat","\u2014 16.1 g in a serving, 31% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 5 mg in a serving, well under what a serving should carry."],["Vitamin B12","\u2014 0.1 \u00b5g in a serving, well under what a serving should carry."]]},"primeRibRecipe":{"rank":35,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 40 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 6.5 \u00b5g in a serving."],["Choline, full marks","\u2014 166 mg in a serving."]],"drags":[["Saturated fat","\u2014 26.1 g in a serving, 31% of its calories. The single biggest drag on this dish."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 1 mg in a serving, well under what a serving should carry."]]},"rackOfLambRecipe":{"rank":17,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 35 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin B12, full marks","\u2014 1.7 \u00b5g in a serving."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Vitamin A","\u2014 12 \u00b5g in a serving, well under what a serving should carry."],["Omega-3 (EPA + DHA)","\u2014 38 mg in a serving, well under what a serving should carry."]]},"ribEyeSteaksRecipe":{"rank":26,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 67 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 6.1 \u00b5g in a serving."],["Choline, full marks","\u2014 250 mg in a serving."]],"drags":[["Saturated fat","\u2014 35.8 g in a serving, 30% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 0.5 \u00b5g in a serving, well under what a serving should carry."]]},"roastChickenGarlicRecipe":{"rank":21,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 45 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Choline, full marks","\u2014 146 mg in a serving."]],"drags":[["Vitamin D","\u2014 0.6 \u00b5g in a serving, well under what a serving should carry."],["Added sugar","\u2014 9.3 g in a serving."],["Saturated fat","\u2014 15.4 g in a serving, 20% of its calories."]]},"roastedRootVegRecipe":{"rank":12,"of":104,"flag":null,"lifts":[["Fiber","\u2014 8.4 g in a serving."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin C","\u2014 30 mg in a serving."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"rosemaryBasteRecipe":{"rank":82,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"salmonRecipe":{"rank":3,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 54 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin B12, full marks","\u2014 7.9 \u00b5g in a serving."]],"drags":[["Iron","\u2014 1.1 mg in a serving, well under what a serving should carry."],["Fiber","\u2014 0.5 g; a light plate, not a filling one."],["Zinc","\u2014 1.3 mg in a serving, well under what a serving should carry."]]},"sardinesAnchoviesRecipe":{"rank":23,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 12 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin B12, full marks","\u2014 6.9 \u00b5g in a serving."]],"drags":[["Vitamin A","\u2014 17 \u00b5g in a serving, well under what a serving should carry."],["Iron","\u2014 1.2 mg in a serving, well under what a serving should carry."],["Zinc","\u2014 0.8 mg in a serving, well under what a serving should carry."]]},"sataySauceRecipe":{"rank":64,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"scallopsSweetSavoryRecipe":{"rank":51,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Protein","\u2014 8 g in a serving, with the protein's quality counted."],["Vitamin C","\u2014 28 mg in a serving."]],"drags":[["Vitamin A","\u2014 8 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Iron","\u2014 0.5 mg in a serving, well under what a serving should carry."]]},"sherryMushroomSoupRecipe":{"rank":84,"of":104,"flag":null,"lifts":[],"drags":[["Saturated fat","\u2014 6.8 g in a serving, 34% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 2 mg in a serving, well under what a serving should carry."],["Iron","\u2014 0.5 mg in a serving, well under what a serving should carry."]]},"shiitakeBrothRecipe":{"rank":44,"of":104,"flag":null,"lifts":[["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin A","\u2014 3 \u00b5g in a serving, well under what a serving should carry."],["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."]]},"shortRibsBraisedRecipe":{"rank":22,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 50 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 8.1 \u00b5g in a serving."],["Choline, full marks","\u2014 189 mg in a serving."]],"drags":[["Saturated fat","\u2014 23.2 g in a serving, 24% of its calories."],["Omega-3 (EPA + DHA)","\u2014 3 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"shortRibsSimpleRecipe":{"rank":34,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 47 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 7.9 \u00b5g in a serving."],["Choline, full marks","\u2014 173 mg in a serving."]],"drags":[["Saturated fat","\u2014 21.1 g in a serving, 27% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 3 mg in a serving, well under what a serving should carry."],["Vitamin A","\u2014 14 \u00b5g in a serving, well under what a serving should carry."]]},"skirtSteakRecipe":{"rank":36,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 23 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 2.6 \u00b5g in a serving."],["Zinc, full marks","\u2014 6.8 mg in a serving."]],"drags":[["Omega-3 (EPA + DHA)","\u2014 4 mg in a serving, well under what a serving should carry."],["Vitamin A","\u2014 6 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"soupRecipe":{"rank":4,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 44 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin D","\u2014 0.5 \u00b5g in a serving, well under what a serving should carry."],["Omega-3 (EPA + DHA)","\u2014 83 mg in a serving, well under what a serving should carry."],["Iron","\u2014 3.1 mg in a serving, well under what a serving should carry."]]},"steakAuPoivreRecipe":{"rank":10,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 51 g in a serving, with the protein's quality counted."],["Vitamin B12, full marks","\u2014 2.8 \u00b5g in a serving."],["Choline, full marks","\u2014 215 mg in a serving."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 7 mg in a serving, well under what a serving should carry."],["Vitamin A","\u2014 36 \u00b5g in a serving, well under what a serving should carry."]]},"stuffingRecipe":{"rank":85,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 13 g in a serving, with the protein's quality counted."],["Vitamin B12","\u2014 0.7 \u00b5g in a serving."]],"drags":[["Saturated fat","\u2014 12.9 g in a serving, 30% of its calories. The single biggest drag on this dish."],["Processed meat","\u2014 63 g in a serving."],["Vitamin D","\u2014 almost none in a serving."]]},"summerRollsRecipe":{"rank":14,"of":104,"flag":null,"lifts":[["Protein, full marks","\u2014 15 g in a serving, with the protein's quality counted."],["Healthy fats","\u2014 most of the fat here is unsaturated."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin D","\u2014 almost none in a serving."],["Iron","\u2014 1.2 mg in a serving, well under what a serving should carry."],["Omega-3 (EPA + DHA)","\u2014 31 mg in a serving, well under what a serving should carry."]]},"tboneSteakDustRecipe":{"rank":59,"of":104,"flag":null,"lifts":[["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]},"tomatoPieRecipe":{"rank":67,"of":104,"flag":null,"lifts":[["Vitamin C","\u2014 28 mg in a serving."]],"drags":[["Saturated fat","\u2014 9.7 g in a serving, 26% of its calories. The single biggest drag on this dish."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."]]},"tortillasRecipe":{"rank":45,"of":104,"flag":null,"lifts":[["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Vitamin A","\u2014 0 \u00b5g in a serving, well under what a serving should carry."]]},"yamitsukiRecipe":{"rank":30,"of":104,"flag":null,"lifts":[["Healthy fats","\u2014 most of the fat here is unsaturated."],["Vitamin C","\u2014 34 mg in a serving."],["Nothing to penalise","\u2014 no added sugar, no processed meat, nothing ultra-processed."]],"drags":[["Vitamin B12","\u2014 0 \u00b5g in a serving, well under what a serving should carry."],["Vitamin D","\u2014 almost none in a serving."],["Omega-3 (EPA + DHA)","\u2014 0 mg in a serving, well under what a serving should carry."]]}};
 
-    /* The band is judged by the DISPLAYED number (Johnny, 2026-12-03):
-       tierOf/labelOf first snap the percent to the one-decimal value
-       the visitor actually sees, so two scores that read the same
-       always carry the same color and the same words, on every
-       surface. Stored precision never changes; only the judging. */
-    function tierOf(p) { var d = Math.round(p / 10) * 10; return d >= 65 ? 'good' : d >= 48 ? 'mid' : 'bad'; }
-    function labelOf(p) { var d = Math.round(p / 10) * 10; return d >= 80 ? 'Hard to beat' : d >= 65 ? 'Genuinely healthy' : d >= 48 ? 'Middle of the road' : d >= 40 ? 'Low' : 'Very low'; }
-    function fmt(v) { return (Math.round(v * 10) / 10).toFixed(1); }
+    /* The band is judged by the DISPLAYED score (Option C,
+       Johnny, 2026-12-06): the stored blend b stays the raw blend;
+       the headline number is the published calibration of it —
+       displayOf stretches the raw blend x1.30 up to 0.70 (-> 0.91),
+       then rises gently to (1.00, 1.00) — and the band word and
+       colour are read off that displayed value at the published
+       cuts 0.80 / 0.62 / 0.42 / 0.22. labelOf/tierOf take a percent
+       already on the displayed scale: the headline passes
+       dispOf(g); a lens row passes its own lens value, read on the
+       same scale. The 2026-12-03 snap-to-the-nearest-tenth judging
+       is abolished. dispOf prefers a record's own computed display
+       (live grades carry one) and otherwise derives it from the
+       stored blend at its stored precision — the one derivation,
+       used by every surface. */
+    function roundE(v, nd) { var neg = v < 0, a = Math.abs(v), s = a.toFixed(20), dot = s.indexOf('.'); var ip = s.slice(0, dot), fp = s.slice(dot + 1); var keep = fp.slice(0, nd), rest = fp.slice(nd), half = '5' + '0'.repeat(rest.length - 1); var up = rest > half || (rest === half && parseInt(keep.charAt(nd - 1), 10) % 2 === 1); var n = parseInt(ip, 10) * Math.pow(10, nd) + parseInt(keep, 10) + (up ? 1 : 0); var out = n / Math.pow(10, nd); return neg ? -out : out; }
+    function round3e(v) { return roundE(v, 3); }
+    function displayOf(b) { var r = round3e(b); return round3e(r <= 0.70 ? r * 1.30 : 0.91 + (r - 0.70) * 0.30); }
+    function dispOf(g) { return (g && g.display != null) ? g.display : displayOf(g.b); }
+    function tierOf(p) { return p >= 62 ? 'good' : p >= 42 ? 'mid' : 'bad'; }
+    function labelOf(p) { return p >= 80 ? 'Hard to beat' : p >= 62 ? 'Genuinely healthy' : p >= 42 ? 'Middle of the road' : p >= 22 ? 'Low' : 'Very low'; }
+    function fmt(v) { return roundE(v, 1).toFixed(1); }
+    function fmt2(v) { return roundE(v, 2).toFixed(2); }
 
     /* ---------- THE headline derivation (2026-12-03) ----------
        One computation, from the stored grades alone, used by every
@@ -30200,7 +30255,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         }
         if (items.length === 1) {
             var s = items[0];
-            return { scored: true, w: s.w, d: s.d, b: s.b, text: fmt(s.b), label: labelOf(s.b * 100), tier: tierOf(s.b * 100), count: 1 };
+            return { scored: true, w: s.w, d: s.d, b: s.b, display: dispOf(s), text: fmt(dispOf(s)), label: labelOf(dispOf(s) * 100), tier: tierOf(dispOf(s) * 100), count: 1 };
         }
         var sw = 0, sk = 0, W = 0, D = 0;
         items.forEach(function (it) { sw += it.serv; sk += it.kcal; });
@@ -30210,7 +30265,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         });
         W /= sw; D /= (sk > 0 ? sk : sw);
         var B = round2((2 * W + D) / 3);
-        return { scored: true, w: round2(W), d: round2(D), b: B, text: fmt(B), label: labelOf(B * 100), tier: tierOf(B * 100), count: items.length };
+        return { scored: true, w: round2(W), d: round2(D), b: B, display: displayOf(B), text: fmt(displayOf(B)), label: labelOf(displayOf(B) * 100), tier: tierOf(displayOf(B) * 100), count: items.length };
     }
     window.__jboStoredHeadline = storedHeadline;
 
@@ -30236,6 +30291,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
             if (!isFinite(gw) || !isFinite(gd) || !isFinite(gb)) return;
             entry = { w: gw, d: gd, b: gb, standout: grades.standout === true };
         }
+        if (grades.display != null && isFinite(+grades.display)) entry.display = +grades.display;
         var prev = CM[id];
         CM[id] = entry;
         cmLiveKeyed[id] = true;
@@ -30297,7 +30353,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
     }
     function makeRow(w, id, g) {
         var row = document.createElement('span');
-        row.className = 'cm-score-row' + (g.unscored ? '' : ' ' + tierOf(g.b * 100)) + (g.standout ? ' cm-standout' : '');
+        row.className = 'cm-score-row' + (g.unscored ? '' : ' ' + tierOf(dispOf(g) * 100)) + (g.standout ? ' cm-standout' : '');
         row.setAttribute('role', 'button');
         row.setAttribute('tabindex', '0');
         row.setAttribute('data-cm-for', id);
@@ -30308,9 +30364,9 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
             inner += '<span class="cm-score-none">Not scored</span>';
             row.setAttribute('aria-label', 'Nutrition Score for ' + nameOf(w) + ' \u2014 not scored. Opens the scorecard.');
         } else {
-            inner += '<span class="cm-score-num">' + fmt(g.b) + '</span>' +
-                '<span class="cm-score-track"><span class="cm-score-fill" style="width:' + Math.round(g.b * 10) * 10 + '%"></span></span>';
-            row.setAttribute('aria-label', 'Nutrition Score for ' + nameOf(w) + ' \u2014 ' + fmt(g.b) + '. Opens the scorecard.');
+            inner += '<span class="cm-score-num">' + fmt(dispOf(g)) + '</span>' +
+                '<span class="cm-score-track"><span class="cm-score-fill" style="width:' + Math.round(dispOf(g) * 100) + '%"></span></span>';
+            row.setAttribute('aria-label', 'Nutrition Score for ' + nameOf(w) + ' \u2014 ' + fmt(dispOf(g)) + '. Opens the scorecard.');
         }
         row.innerHTML = inner;
         bindRow(row, w);
@@ -30411,9 +30467,9 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
                        Nutrition Score blend, so sorting follows the
                        headline rating */
                     var num = gradeBtn.querySelector('.sc-grade-num');
-                    if (num && num.textContent !== fmt(g.b)) num.textContent = fmt(g.b);
+                    if (num && num.textContent !== fmt(dispOf(g))) num.textContent = fmt(dispOf(g));
                     gradeBtn.classList.remove('good', 'mid', 'bad');
-                    gradeBtn.classList.add(tierOf(g.b * 100));
+                    gradeBtn.classList.add(tierOf(dispOf(g) * 100));
                 } else {
                     var n2 = gradeBtn.querySelector('.sc-grade-num');
                     if (n2 && n2.textContent !== '') n2.textContent = '';
@@ -30428,7 +30484,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
                        lands; keep the row's spoken name current */
                     var want = g.unscored
                         ? 'Nutrition Score for ' + nameOf(w) + ' \u2014 not scored. Opens the scorecard.'
-                        : 'Nutrition Score for ' + nameOf(w) + ' \u2014 ' + fmt(g.b) + '. Opens the scorecard.';
+                        : 'Nutrition Score for ' + nameOf(w) + ' \u2014 ' + fmt(dispOf(g)) + '. Opens the scorecard.';
                     if (existing.getAttribute('aria-label') !== want) existing.setAttribute('aria-label', want);
                 }
             }
@@ -30487,7 +30543,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         var want = '';
         if (ids.length === 1) {
             var g = CM[ids[0]];
-            want = (g && !g.unscored) ? 'Nutrition Score \u00B7 ' + fmt(g.b) : 'Nutrition Score';
+            want = (g && !g.unscored) ? 'Nutrition Score \u00B7 ' + fmt(dispOf(g)) : 'Nutrition Score';
         } else if (ids.length > 1) {
             want = 'Nutrition Score \u00B7 ' + ids.length + ' recipes';
         }
@@ -30625,7 +30681,98 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         var id = stepper && stepper.getAttribute('data-recipe');
         var g = id ? CM[id] : null;
         if (!g) return;
-        applyLensPass(render, card, g, true);
+        applyLensPass(render, card, g, true, id);
+    }
+    /* ----- Option C layers (2026-12-06) -----
+       The deck bubble's three layers, per the approved mock.
+       Layer 1: the calibration track and BOTH lens sub-scores
+       beside the headline. Layer 2: the rank line, the
+       non-compensatory flag where it fires, and the top lifts and
+       drags — baked at build time into CM_LAYERS from the same
+       pipeline that produced CM; the page invents nothing. Layer 3:
+       one door at the foot; the full per-nutrient card and the
+       method block sit behind it (the render carries cm-deep-open
+       only while the visitor has it open for this dish). */
+    var cmDeepFor = null, cmDeepOpen = false;
+    function cmOrdinal(n) {
+        var s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+        return n + (s[(v - 20) % 10] || s[v] || s[0]);
+    }
+    function cmBandIdx(disp) { return disp >= 0.80 ? 1 : disp >= 0.62 ? 2 : disp >= 0.42 ? 3 : disp >= 0.22 ? 4 : 5; }
+    var CM_BAND_HEX = ['', '#2e7d4f', '#5da271', '#d9a441', '#d97b41', '#c0453e'];
+    function cmLensRow(name, v, note) {
+        return '<div class="cm-l1-lens"><div class="cm-l1-lens-top"><span>' + name + '</span>' +
+            '<span class="cm-l1-lens-num">' + fmt2(v) + '</span></div>' +
+            '<div class="cm-l1-bar"><span style="width:' + Math.round(v * 100) + '%"></span></div>' +
+            '<p class="cm-l1-note">' + note + '</p></div>';
+    }
+    function cmHbList(items, cls, mark) {
+        if (!items || !items.length) return '';
+        var h = '<ul class="cm-hb-list ' + cls + '">';
+        items.forEach(function (it) {
+            h += '<li><span class="cm-mark" aria-hidden="true">' + mark + '</span><p><b>' + it[0] + '</b> <span>' + it[1] + '</span></p></li>';
+        });
+        return h + '</ul>';
+    }
+    var CM_METHOD_HTML = '<h3>How the score works</h3>' +
+        '<p>Every dish is read through two lenses. <strong>Wholesomeness</strong> — how completely one serving nourishes you: protein, vitamins, minerals and fiber, with added sugar, sodium, saturated fat, processed meat and ultra-processed ingredients counted against it. <strong>Nutrient density</strong> — how much nutrition each calorie carries. The Nutrition Score blends the two: wholesomeness counts twice, density once.</p>' +
+        '<p><strong>The published calibration.</strong> The raw blend is stretched so the deck spreads across the whole scale: multiplied by 1.30 up to 0.70, then rising gently to 1.00 at the top. The bands are read off the displayed score — 0.80 and up is Hard to beat, 0.62 Genuinely healthy, 0.42 Middle of the road, 0.22 Low, and below that Very low.</p>' +
+        '<p><strong>The anchor plate.</strong> The scale is anchored to a constructed plate — salmon (170 g), edamame (150 g), turnip greens (100 g) and olive oil (14 g) — which scores 0.983: near the top, with room above it.</p>';
+    function ensureLayers(render, card, g, dishId) {
+        try {
+            if (cmDeepFor !== dishId) { cmDeepFor = dishId; cmDeepOpen = false; }
+            render.classList.toggle('cm-deep-open', cmDeepOpen);
+            var block = render.querySelector(':scope > .cm-layers');
+            if (!block) {
+                block = document.createElement('div');
+                block.className = 'cm-layers';
+                var zone = render.querySelector(':scope > .cm-topzone');
+                if (zone && zone.nextSibling) render.insertBefore(block, zone.nextSibling);
+                else if (zone) render.appendChild(block);
+                else render.insertBefore(block, card);
+            }
+            var disp = g.unscored ? null : dispOf(g);
+            var key = dishId + '|' + (g.unscored ? 'u' : disp + '|' + g.w + '|' + g.d);
+            if (block._cmK !== key) {
+                block._cmK = key;
+                var h = '';
+                if (g.unscored) {
+                    h += '<p class="cm-l1-none">Not scored — not enough verified data to grade this dish.</p>';
+                } else {
+                    h += '<div class="cm-l1-track" aria-hidden="true"><span style="width:' + Math.round(disp * 100) + '%;background:' + CM_BAND_HEX[cmBandIdx(disp)] + '"></span></div>';
+                    h += '<div class="cm-l1-lenses">' +
+                        cmLensRow('Wholesomeness', g.w, 'How completely one serving nourishes you — counts twice.') +
+                        cmLensRow('Nutrient density', g.d, 'Nutrients packed into each calorie.') + '</div>';
+                    var L = (typeof CM_LAYERS !== 'undefined' && dishId) ? CM_LAYERS[dishId] : null;
+                    if (L) {
+                        h += '<p class="cm-rank"><strong>' + cmOrdinal(L.rank) + ' of ' + L.of + ' dishes</strong> on this site.' + (L.rank === 1 ? ' The highest score in the deck.' : '') + '</p>';
+                        if (L.flag === 'sugar') h += '<p class="cm-flag">\u26A0 High added sugar — no amount of other virtue lifts a serving carrying this much.</p>';
+                        else if (L.flag === 'sodium') h += '<p class="cm-flag">\u26A0 Very high sodium — no amount of other virtue lifts a serving carrying this much.</p>';
+                        if (L.lifts && L.lifts.length) h += '<p class="cm-hb-head">What lifts it</p>' + cmHbList(L.lifts, 'up', '\u2191');
+                        if (L.drags && L.drags.length) h += '<p class="cm-hb-head">What drags it down</p>' + cmHbList(L.drags, 'down', '\u2193');
+                    }
+                }
+                h += '<div class="cm-door"><button type="button" data-cm-door aria-expanded="' + (cmDeepOpen ? 'true' : 'false') + '"><span>Full nutrition & how the score works</span><span aria-hidden="true">\u203A</span></button>' +
+                    '<p>One tap deeper: every nutrient, both lenses in full, and the method — including the published calibration and the exemplar plate the scale is anchored to.</p></div>';
+                block.innerHTML = h;
+                var door = block.querySelector('[data-cm-door]');
+                if (door) door.addEventListener('click', function () {
+                    cmDeepOpen = !cmDeepOpen;
+                    render.classList.toggle('cm-deep-open', cmDeepOpen);
+                    door.setAttribute('aria-expanded', cmDeepOpen ? 'true' : 'false');
+                });
+            } else {
+                var d2 = block.querySelector('[data-cm-door]');
+                if (d2 && d2.getAttribute('aria-expanded') !== (cmDeepOpen ? 'true' : 'false')) d2.setAttribute('aria-expanded', cmDeepOpen ? 'true' : 'false');
+            }
+            if (!render.querySelector(':scope > .cm-method')) {
+                var method = document.createElement('div');
+                method.className = 'cm-method';
+                method.innerHTML = CM_METHOD_HTML;
+                if (card.nextSibling) render.insertBefore(method, card.nextSibling);
+                else render.appendChild(method);
+            }
+        } catch (err) { /* the layers never break the scorecard */ }
     }
     /* One lens pass for every scorecard surface: the deck bubble
        (withPin — its pinned band carries the compact readout), the
@@ -30633,7 +30780,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
        switch, lens value and headline on all of them, all derived
        from the one stored grade. Every write is conditional, so a
        settled pass mutates nothing and the observers settle. */
-    function applyLensPass(render, card, g, withPin) {
+    function applyLensPass(render, card, g, withPin, dishId) {
         var row = render.querySelector('.cm-lens-row');
         if (!row && withPin) {
             /* the band is homed outside the scroller (2026-12-06
@@ -30660,14 +30807,19 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         /* the definition and the lens's value are the row's siblings
            now, not its children: the row alone joins the pinned band,
            and the two lines scroll with the body under it */
+        /* the deck bubble (withPin) no longer carries the switch's
+           def/val lines: its Layer 1 shows both lenses at once (the
+           Option C layers below), and printing the active lens a
+           second time would show every value twice. The cook and
+           combined surfaces keep the lines. */
         var defEl = render.querySelector('.cm-lens-def');
-        if (!defEl) {
+        if (!defEl && !withPin) {
             defEl = document.createElement('p');
             defEl.className = 'cm-lens-def';
             render.insertBefore(defEl, card);
         }
         var valEl = render.querySelector('.cm-lens-val');
-        if (!valEl) {
+        if (!valEl && !withPin) {
             valEl = document.createElement('p');
             valEl.className = 'cm-lens-val';
             render.insertBefore(valEl, card);
@@ -30687,7 +30839,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         var defWant = cmLens === 'w'
             ? 'How completely one serving nourishes you \u2014 protein, vitamins, minerals and fiber, with added sugar and heavy processing counted against it.'
             : 'How much nutrition each calorie carries \u2014 the same nourishment, measured per calorie instead of per serving.';
-        if (defEl.textContent !== defWant) defEl.textContent = defWant;
+        if (defEl && defEl.textContent !== defWant) defEl.textContent = defWant;
         /* the lens's own pure value rides under its definition; the
            card's banner below headlines the Nutrition Score blend,
            so the switch still swaps a number — its own — while the
@@ -30704,8 +30856,8 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
                 '<span class="cm-lens-val-num">' + fmt(lv) + '</span>' +
                 '<span class="cm-lens-val-label">' + labelOf(lv * 100) + '</span>';
         }
-        if (valEl._cmC !== valCls) { valEl.className = valCls; valEl._cmC = valCls; }
-        if (valEl._cmH !== valHTML) { valEl.innerHTML = valHTML; valEl._cmH = valHTML; }
+        if (valEl && valEl._cmC !== valCls) { valEl.className = valCls; valEl._cmC = valCls; }
+        if (valEl && valEl._cmH !== valHTML) { valEl.innerHTML = valHTML; valEl._cmH = valHTML; }
         /* the pinned band's compact readout: the active lens's own
            value at Row B's right end, written with the same
            conditional discipline (it is aria-hidden; the body's own
@@ -30755,12 +30907,13 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
                sort (Johnny, 2026-12-03 07:57). It never swaps with
                the lens; the lens's pure value rides in the lens row. */
             v.classList.remove('cm-unscored', 'good', 'mid', 'bad');
-            v.classList.add(tierOf(g.b * 100));
-            var bs = fmt(g.b), bl = labelOf(g.b * 100);
+            v.classList.add(tierOf(dispOf(g) * 100));
+            var bs = fmt(dispOf(g)), bl = labelOf(dispOf(g) * 100);
             if (scoreEl.textContent !== bs) scoreEl.textContent = bs;
             if (labelEl.textContent !== bl) labelEl.textContent = bl;
         }
         moveTopZone(card, render);
+        if (withPin) ensureLayers(render, card, g, dishId);
     }
     /* ----- the same pass for the cook panel + combined bubble -----
        Their renders carry live steppers, so the dish set and its
@@ -30775,7 +30928,7 @@ body.light-mode #scBubble.cm-scrolling::after { background: rgb(247, 242, 229); 
         if (!ids.length) return null;
         var sh = storedHeadline(ids, mm);
         if (!sh) return null;
-        return sh.scored ? { w: sh.w, d: sh.d, b: sh.b } : { unscored: true, count: sh.count };
+        return sh.scored ? { w: sh.w, d: sh.d, b: sh.b, display: sh.display } : { unscored: true, count: sh.count };
     }
     function applyLensSurfaces() {
         var panel = document.getElementById('cookScorePanel');
@@ -31812,7 +31965,7 @@ body.light-mode #scBubble .sc-controls, body.light-mode #scBubble .cm-lens-row {
       '<div class="hb-score-top">' + (standout ? '<span class="hb-standout">\u2605 Standout recipe</span>' : '<span></span>') +
       '<span class="hb-score-name">Nutrition Score</span></div>' +
       '<div class="hb-score-main"><span class="hb-num">' + esc(h.text) + '</span><span class="hb-verdict">' + esc(h.label) + '</span></div>' +
-      '<div class="hb-track" aria-hidden="true"><span style="width:' + Math.round(h.b * 100) + '%;background:' + tierVar + '"></span></div>' +
+      '<div class="hb-track" aria-hidden="true"><span style="width:' + Math.round((h.display != null ? h.display : h.b) * 100) + '%;background:' + tierVar + '"></span></div>' +
       '<p class="hb-how">The score blends two lenses. <strong>Wholesomeness</strong> \u2014 how completely one serving nourishes you \u2014 counts twice. <strong>Nutrient density</strong> \u2014 how much nutrition each calorie carries \u2014 counts once.</p>' +
       '<button type="button" class="hb-door">See the full scorecard \u203a</button>';
     el.querySelector('.hb-door').addEventListener('click', function () {
@@ -33244,5 +33397,853 @@ body.light-mode .recipe-controls #deckFilterBtn.refine-active .deck-filter-clear
     place();
 })();
 </script>
+<style id="sqStyle">
+/* ================================================================
+   SCORECARD QUESTION BOX (candidate build, 2026-12-06) — the box
+   is the LAST element of the scorecard bubble's fixed band
+   (.sc-bubble-band, flex order 9: the band's own controls carry
+   orders 2 and 3), one compact 36px row adding exactly its own
+   48px to the band; the answer thread is the FIRST element of the
+   scrolling body (.sc-render, flex order -1 wrapper), newest
+   exchange first. Markup, sizing and language are the approved
+   mock's (scorecard-question-mock shoot.py + shoot4.py compact
+   form). Delta colours are the scorecard's own tokens, copied
+   from .sc-card's definitions (--sc-good #22c55e / light #16a34a,
+   --sc-bad #ef4444 / light #dc2626): those variables are scoped
+   to .sc-card / .cm-topzone, which are not ancestors of the band
+   or the thread, so the values are carried here verbatim.
+   ================================================================ */
+.sq-threadwrap{order:-1;flex:none;padding:2px 0 10px}
+#scBubble .sc-bubble-band .sq-box{order:9;display:flex;gap:8px;align-items:stretch;
+ padding:6px 0;margin:0;border:none;background:transparent;line-height:1.25}
+#scBubble .sc-bubble-band .sq-input{height:36px;box-sizing:border-box;
+ padding:.42rem .8rem;line-height:1.25}
+#scBubble .sc-bubble-band .sq-dictate{height:36px;box-sizing:border-box;
+ padding:.42rem .9rem;font-size:.88rem;align-self:center}
+#scBubble .sc-bubble-band .sq-dictate svg{width:16px;height:16px}
+.sq-input{flex:1;min-width:0;font:inherit;font-size:16px;color:var(--text-color);
+ background:var(--hover-bg);border:1px solid var(--border-color);border-radius:14px;
+ padding:.6rem .8rem}
+.sq-input::placeholder{color:var(--muted-color,#888)}
+.sq-dictate{display:inline-flex;align-items:center;gap:.45rem;padding:.55rem .95rem;
+ border-radius:999px;border:1px solid var(--border-color);background:var(--hover-bg);
+ color:var(--link-color);font:inherit;font-size:.92rem;font-weight:600;cursor:pointer}
+.sq-dictate.is-listening{border-color:var(--link-color)}
+#scBubble .sc-bubble-band .sq-dictate-note{order:10;margin:6px 2px 0;font-size:.85rem;color:var(--muted-color,#888);line-height:1.4}
+#scBubble .sc-bubble-band .sq-dictate-note[hidden]{display:none}
+.sq-thread{display:flex;flex-direction:column;gap:8px}
+.sq-q{font-size:.95rem;font-weight:600;color:var(--text-color);margin:0;line-height:1.35}
+.sq-a{border:1px solid var(--border-color);border-radius:16px;padding:10px 12px;
+ background:var(--hover-bg)}
+.sq-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sq-old{color:var(--muted-color,#888);font-size:1.05rem}
+.sq-arrow{color:var(--muted-color,#888)}
+.sq-new{font-size:1.5rem;font-weight:700;color:var(--text-color);line-height:1.15}
+.sq-lenses{font-size:.9rem;color:var(--text-color);margin-top:2px;line-height:1.35}
+.sq-lenses .sq-old{font-size:.9rem}
+.sq-drivers{margin:6px 0 0;padding:0;list-style:none}
+.sq-drivers li{font-size:.9rem;color:var(--text-color);padding:1px 0;line-height:1.4}
+.sq-apply{margin-top:10px;display:inline-flex;align-items:center;gap:.45rem;
+ padding:.5rem 1rem;border-radius:999px;border:1px solid var(--border-color);
+ background:var(--link-color);color:#fff;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer}
+.sq-apply-note{margin:8px 2px 0;font-size:.85rem;color:var(--muted-color,#888);line-height:1.4}
+.sq-compact{display:flex;justify-content:space-between;gap:10px;align-items:baseline;width:100%;
+ text-align:left;font:inherit;border:1px solid var(--border-color);border-radius:14px;padding:7px 12px;background:var(--hover-bg);cursor:pointer}
+.sq-compact .sq-q{font-size:.88rem;font-weight:600}
+.sq-compact .sq-delta{font-size:.88rem;color:var(--text-color);white-space:nowrap}
+.sq-compact .sq-note{font-size:.82rem;color:var(--muted-color,#888)}
+.sq-a p{font-size:.92rem;color:var(--text-color);margin:0 0 8px;line-height:1.45}
+.sq-a p:last-child{margin-bottom:0}
+.sq-line{font-size:.92rem;color:var(--text-color);margin:0;line-height:1.45;
+ border:1px solid var(--border-color);border-radius:14px;padding:9px 12px;background:var(--hover-bg)}
+.sq-pending{font-size:.92rem;color:var(--muted-color,#888);margin:0;line-height:1.45}
+.sq-accept{margin-top:8px;display:inline-flex;align-items:center;gap:.45rem;
+ padding:.5rem 1rem;border-radius:999px;border:1px solid var(--border-color);
+ background:var(--hover-bg);color:var(--link-color);font:inherit;font-size:.92rem;font-weight:600;cursor:pointer}
+.sq-tone-good{color:#22c55e}
+body.light-mode .sq-tone-good{color:#16a34a}
+.sq-tone-bad{color:#ef4444}
+body.light-mode .sq-tone-bad{color:#dc2626}
+/* Option C fold-in (2026-12-06): the score-raiser's steps and the
+   find direction's dish list. */
+.sq-steps{margin:8px 0 0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:10px}
+.sq-step-main{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.sq-step-text{font-size:.92rem;color:var(--text-color);line-height:1.4}
+.sq-step-delta{font-size:.9rem;font-weight:700;white-space:nowrap}
+.sq-step-sub{font-size:.85rem;color:var(--muted-color,#888);margin-top:2px}
+.sq-find{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.sq-find li{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.sq-goto{background:none;border:none;padding:0;font:inherit;font-size:.92rem;font-weight:600;color:var(--link-color);cursor:pointer;text-align:left}
+.sq-find-score{font-size:.9rem;color:var(--text-color);white-space:nowrap}
+</style>
+<script id="sqScript">
+/* ================================================================
+   SCORECARD QUESTION BOX (candidate build, 2026-12-06).
+   One compact row in the scorecard bubble's fixed band; answers
+   are recomputed by the recompute service — no number is ever
+   computed or invented on this page. Apply writes through the
+   page's existing recipe machinery: POST /edit-mine on the
+   recipe Worker + window.__jboLightningSaved for an own recipe;
+   window.__jboLightningSaved (the page's save path for a new My
+   Recipes record) for a published recipe's personal copy.
+   ================================================================ */
+(function () {
+    'use strict';
+    var SQ_ENDPOINT = "https://scorecard-qa.johnbryantoneal.workers.dev/recompute";
+    var SQ_API = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var MINE_LS = 'jbo-my-recipes-v1';
+    var MIC = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
+    /* the (hidden, zero-height) dictation note precedes the box in
+       the DOM so the box stays the band's last element child; its
+       flex order (10) paints it under the box on the rare occasions
+       it is shown */
+    var BOX_HTML = '<p class="sq-dictate-note" id="sqDictateNote" role="status" hidden></p>' +
+        '<div class="sq-box" id="sqBox">' +
+        '<input class="sq-input" type="text" placeholder="What if I use olive oil instead of butter?" aria-label="Ask about this score">' +
+        '<button type="button" class="sq-dictate" aria-pressed="false">' + MIC + '<span>Dictate</span></button></div>';
+
+    var threads = {};   /* dishId -> { entries: [...], open: index } — session only */
+    var currentId = null;
+    var seq = 0;
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function fmt(v, dp) {
+        var n = Number(v);
+        if (!isFinite(n)) return String(v == null ? '' : v);
+        return n.toFixed(dp);
+    }
+    /* The headline score at 1dp, rounded exactly as the card's own
+       derivation rounds it (half-even on the exact value) — a
+       displayed 0.25 reads 0.2 here, exactly as it does on the
+       card face. */
+    function fmtScore(v) {
+        var n = Number(v);
+        if (!isFinite(n)) return String(v == null ? '' : v);
+        var s = Math.abs(n).toFixed(20), dot = s.indexOf('.');
+        var ip = s.slice(0, dot), fp = s.slice(dot + 1);
+        var keep = fp.slice(0, 1), rest = fp.slice(1), half = '5' + '0'.repeat(rest.length - 1);
+        var up = rest > half || (rest === half && parseInt(keep, 10) % 2 === 1);
+        var out = (parseInt(ip, 10) * 10 + parseInt(keep, 10) + (up ? 1 : 0)) / 10;
+        return (n < 0 ? -out : out).toFixed(1);
+    }
+    function toneOfScore(before, after) {
+        var b = Number(fmtScore(before)), a = Number(fmtScore(after));
+        if (a > b) return 'good';
+        if (a < b) return 'bad';
+        return 'flat';
+    }
+    /* Driver display is the PAGE's presentation rule (the service
+       sends raw computed values): 208 calories, 601 cholesterol and
+       307 sodium at 0 decimals, every other code at 1 — reproducing
+       the mock's lines ("Cholesterol 58 → 28 mg", "Calories 469 →
+       385"). Labels and units are likewise presented in the mock's
+       form: sentence-case labels by code, saturated fat and calories
+       carrying "per serving", other drivers their sent unit. */
+    var DRIVER_DP = { '208': 0, '601': 0, '307': 0 };
+    var DRIVER_LABEL = { '208': 'Calories', '203': 'Protein', '204': 'Total fat', '606': 'Saturated fat',
+        '601': 'Cholesterol', '205': 'Carbohydrate', '291': 'Fiber', '269': 'Total sugars', '307': 'Sodium',
+        '301': 'Calcium', '303': 'Iron', '306': 'Potassium', '324': 'Vitamin D', '401': 'Vitamin C', '320': 'Vitamin A' };
+    function fmtDriver(v, d) {
+        var n = Number(v);
+        if (!isFinite(n)) return String(v == null ? '' : v);
+        var dp = Object.prototype.hasOwnProperty.call(DRIVER_DP, String(d.code)) ? DRIVER_DP[String(d.code)] : 1;
+        return n.toFixed(dp);
+    }
+    function driverLabel(d) { return DRIVER_LABEL[String(d.code)] || d.label || ''; }
+    function driverUnit(d) {
+        if (String(d.code) === '606') return 'g per serving';
+        if (String(d.code) === '208') return 'per serving';
+        return d.unit || '';
+    }
+    /* Short dish names for prose (the service's contribution rows
+       carry tally keys and long data descriptions; the mock's prose
+       names the foods plainly). */
+    var FOOD_NAME = { half_half: 'half-and-half', potato_russet: 'potato', whole_milk: 'whole milk',
+        sour_cream: 'sour cream', olive_oil: 'olive oil' };
+    function foodName(key, description) {
+        if (key && FOOD_NAME[key]) return FOOD_NAME[key];
+        if (key) return String(key).replace(/_/g, ' ');
+        return description || '';
+    }
+    /* Colour by the direction of the DISPLAYED values (headline at
+       1dp, lenses at 2dp): equal displayed values are flat. */
+    function toneOf(before, after, dp) {
+        var b = Number(fmt(before, dp)), a = Number(fmt(after, dp));
+        if (a > b) return 'good';
+        if (a < b) return 'bad';
+        return 'flat';
+    }
+    function toneClass(tone) {
+        return tone === 'good' ? 'sq-tone-good' : tone === 'bad' ? 'sq-tone-bad' : '';
+    }
+
+    /* ---------- the recipe's own tally (its nutrition-data sources) ---------- */
+    var deckData = null;
+    function deck() {
+        if (deckData) return deckData;
+        try {
+            var el = document.getElementById('nutrition-data');
+            deckData = el ? JSON.parse(el.textContent) : {};
+        } catch (e) { deckData = {}; }
+        return deckData;
+    }
+    function mineList() {
+        try { return JSON.parse(localStorage.getItem(MINE_LS) || '[]') || []; } catch (e) { return []; }
+    }
+    function slugOf(rec) {
+        if (!rec) return '';
+        if (rec.slug) return rec.slug;
+        try { if (window.__jboSlug) return window.__jboSlug(rec.title || 'Recipe'); } catch (e) {}
+        return 'liveRecipe';
+    }
+    function mineRecFor(id) {
+        var list = mineList();
+        for (var i = 0; i < list.length; i++) if (list[i] && (list[i].id === id || slugOf(list[i]) === id)) return list[i];
+        return null;
+    }
+    function tallyFor(id) {
+        var d = deck(), rec = d.recipes && d.recipes[id];
+        if (!rec) {
+            var mr = mineRecFor(id);
+            if (mr && mr.nutrition && mr.nutrition.data) rec = mr.nutrition.data;
+            else if (appliedCopies[id]) rec = appliedCopies[id];
+        }
+        if (!rec || !rec.sources || !rec.sources.length) return null;
+        var tally = rec.sources.map(function (s) {
+            var e = {};
+            Object.keys(s).forEach(function (k) { e[k] = s[k]; });
+            return e;
+        });
+        return { tally: tally, servings: rec.servings || 1, source: rec };
+    }
+
+    /* ---------- thread rendering (the mock's forms) ---------- */
+    function driverParts(d) {
+        /* A combined two-driver line, however the payload expresses
+           it (a parts/combined/pair array on one entry), renders as
+           one line with each part formatted and toned on its own. */
+        var arr = d.parts || d.combined || d.pair || d.drivers || null;
+        return (arr && arr.length) ? arr : null;
+    }
+    function driverLine(d, withTone) {
+        var parts = driverParts(d);
+        if (parts) return parts.map(function (pd) { return driverLine(pd, withTone); }).join(' · ');
+        if (Array.isArray(d.before) && Array.isArray(d.after)) {
+            var labels = String(d.label || '').split('·');
+            return d.before.map(function (bv, i) {
+                return driverLine({ code: String(d.code || '').split('+')[i] || d.code, label: (labels[i] || '').trim(),
+                    before: bv, after: d.after[i], unit: Array.isArray(d.unit) ? d.unit[i] : d.unit,
+                    tone: Array.isArray(d.tone) ? d.tone[i] : d.tone }, withTone);
+            }).join(' · ');
+        }
+        var after = fmtDriver(d.after, d);
+        var cls = withTone ? toneClass(d.tone) : '';
+        var afterHtml = cls ? '<span class="' + cls + '">' + esc(after) + '</span>' : esc(after);
+        var unit = driverUnit(d);
+        return esc(driverLabel(d)) + ' ' + esc(fmtDriver(d.before, d)) + ' → ' + afterHtml +
+            (unit ? ' ' + esc(unit) : '');
+    }
+    function swapPanel(e) {
+        var p = e.payload;
+        var gb = p.before.grades, ga = p.after.grades;
+        var db = gb.display != null ? gb.display : gb.b;
+        var da = ga.display != null ? ga.display : ga.b;
+        var hTone = toneOfScore(db, da);
+        var wTone = toneOf(gb.w, ga.w, 2);
+        var dTone = toneOf(gb.d, ga.d, 2);
+        var h = '<p class="sq-q">' + esc(e.question) + '</p><div class="sq-a" style="margin-top:8px">';
+        h += '<div class="sq-head"><span class="sq-old">' + esc(fmtScore(db)) + '</span>' +
+            '<span class="sq-arrow">→</span><span class="sq-new ' + toneClass(hTone) + '">' + esc(fmtScore(da)) + '</span></div>';
+        h += '<div class="sq-lenses">Wholesomeness <span class="sq-old">' + esc(fmt(gb.w, 2)) + '</span> → ' +
+            '<strong class="' + toneClass(wTone) + '">' + esc(fmt(ga.w, 2)) + '</strong>' +
+            ' &nbsp;·&nbsp; Nutrient density <span class="sq-old">' + esc(fmt(gb.d, 2)) + '</span> → ' +
+            '<strong class="' + toneClass(dTone) + '">' + esc(fmt(ga.d, 2)) + '</strong></div>';
+        if (p.drivers && p.drivers.length) {
+            h += '<ul class="sq-drivers">';
+            p.drivers.forEach(function (d) { h += '<li>' + driverLine(d, true) + '</li>'; });
+            h += '</ul>';
+        }
+        if (e.applied) {
+            h += '<button type="button" class="sq-apply" data-sq-undo="' + e.n + '">Undo</button>';
+        } else {
+            h += '<button type="button" class="sq-apply" data-sq-apply="' + e.n + '">Apply this change</button>';
+            if (!mineRecFor(e.dishId)) {
+                h += '<p class="sq-apply-note">Saves your version to My Recipes — the published recipe stays as it is.</p>';
+            }
+        }
+        return h + '</div>';
+    }
+    function openPanel(e) {
+        var p = e.payload, a = p.analysis || {};
+        var sf = a.saturatedFat || null;
+        var h = '<p class="sq-q">' + esc(e.question) + '</p><div class="sq-a" style="margin-top:8px">';
+        if (sf) {
+            h += '<p><strong>Saturated fat.</strong> ' +
+                esc(fmt(sf.perServing, 1)) + ' g per serving — ' + esc(fmt(sf.pctDv, 0)) +
+                '% of a day’s worth, and ' + esc(fmt(sf.shareOfCaloriesPct, 0)) +
+                '% of the dish’s calories. It drags the fat-quality part of Wholesomeness down to ' +
+                esc(fmt(a.components ? a.components.E : '', 1)) + ' of 10.</p>';
+            var rows = (sf.contributions && sf.contributions.rows) || [];
+            if (rows.length) {
+                var sorted = rows.slice().sort(function (x, y) { return Number(y.value) - Number(x.value); });
+                var parts = sorted.map(function (c) {
+                    return esc(foodName(c.key, c.description)) + ' ' + esc(fmt(c.value, 1)) + ' g (' + esc(fmt(c.sharePct, 0)) + '%)';
+                });
+                h += '<p>Where it comes from, per serving: ' + parts.join(', ') + '.</p>';
+            }
+        }
+        if (a.components && a.thinMicronutrients) {
+            var tm = a.thinMicronutrients;
+            h += '<p><strong>Thin micronutrient cover</strong> is the other drag: the micronutrient part of Wholesomeness scores ' +
+                esc(fmt(a.components.B, 1)) + ' of 39 — almost no vitamin D, vitamin B12 at ' +
+                esc(fmt(tm.b12Mcg, 2)) + ' µg, choline at ' + esc(fmt(tm.cholineMg, 0)) + ' mg.</p>';
+        }
+        var pens = a.penalties || {};
+        var fired = Object.keys(pens).filter(function (k) { return Number(pens[k]) > 0; });
+        var penNames = { sugar: 'added sugar', alcohol: 'alcohol', procmeat: 'processed meat', industrial: 'ultra-processed ingredients', sodium: 'sodium', satfat: 'saturated fat' };
+        if (fired.length) {
+            h += '<p>Penalised: ' + fired.map(function (k) { return esc(penNames[k] || k); }).join(', ') + '.</p>';
+        } else {
+            var pd = a.penaltyDrivers || {};
+            h += '<p>Nothing is penalised: no added sugar' +
+                (pd.sodiumMg != null ? ', and sodium is ' + esc(fmt(pd.sodiumMg, 0)) + ' mg — ' + esc(fmt(pd.sodiumPctDv, 0)) + '% of a day’s worth' : '') + '.</p>';
+        }
+        return h + '</div>';
+    }
+    function raisePanel(e) {
+        var p = e.payload;
+        var h = '<p class="sq-q">' + esc(e.question) + '</p><div class="sq-a" style="margin-top:8px">';
+        if (p.message) h += '<p>' + esc(p.message) + '</p>';
+        if (p.before && p.after && p.before.display != null && p.after.display != null) {
+            var tone = toneOfScore(p.before.display, p.after.display);
+            h += '<div class="sq-head"><span class="sq-old">' + esc(fmtScore(p.before.display)) + '</span>' +
+                '<span class="sq-arrow">→</span><span class="sq-new ' + toneClass(tone) + '">' + esc(fmtScore(p.after.display)) + '</span></div>';
+        }
+        if (p.steps && p.steps.length) {
+            h += '<ol class="sq-steps">';
+            p.steps.forEach(function (st, i) {
+                var dtone = st.delta > 0 ? 'good' : st.delta < 0 ? 'bad' : 'flat';
+                h += '<li class="sq-step"><div class="sq-step-main"><span class="sq-step-text">' + esc(st.text) + '</span>' +
+                    '<span class="sq-step-delta ' + toneClass(dtone) + '">' + (st.delta > 0 ? '+' : '') + esc(fmt(st.delta, 3)) + '</span></div>' +
+                    '<div class="sq-step-sub">Score after this step: <strong>' + esc(fmtScore(st.after)) + '</strong></div>';
+                if (e.appliedStep === i && e.applied) {
+                    h += '<button type="button" class="sq-apply" data-sq-undo-step="' + e.n + '">Undo</button>';
+                } else if (e.appliedStep == null) {
+                    h += '<button type="button" class="sq-apply" data-sq-apply-step="' + e.n + ':' + i + '">Apply through this step</button>';
+                }
+                h += '</li>';
+            });
+            h += '</ol>';
+            if (e.appliedStep == null && !mineRecFor(e.dishId)) {
+                h += '<p class="sq-apply-note">Saves your version to My Recipes — the published recipe stays as it is.</p>';
+            }
+        }
+        if (p.closestDish) {
+            h += '<p style="margin-top:10px">Closest dish there: <button type="button" class="sq-goto" data-sq-goto="' + esc(p.closestDish.key) + '">' + esc(p.closestDish.name) + '</button> at ' + esc(fmtScore(p.closestDish.display)) + ' · ' + esc(p.closestDish.band) + '.</p>';
+        }
+        return h + '</div>';
+    }
+    function findPanel(e) {
+        var p = e.payload;
+        var h = '<p class="sq-q">' + esc(e.question) + '</p><div class="sq-a" style="margin-top:8px">';
+        if (p.message) h += '<p>' + esc(p.message) + '</p>';
+        if (p.dishes && p.dishes.length) {
+            h += '<ul class="sq-find">';
+            p.dishes.forEach(function (d) {
+                h += '<li><button type="button" class="sq-goto" data-sq-goto="' + esc(d.key) + '">' + esc(d.name) + '</button>' +
+                    '<span class="sq-find-score">' + esc(fmtScore(d.display)) + ' · ' + esc(d.band) + '</span></li>';
+            });
+            h += '</ul>';
+        }
+        return h + '</div>';
+    }
+    function compactEntry(e) {
+        var note = '', delta = '';
+        if (e.kind === 'swap' && e.payload) {
+            var p = e.payload;
+            var cb = p.before.grades.display != null ? p.before.grades.display : p.before.grades.b;
+            var ca = p.after.grades.display != null ? p.after.grades.display : p.after.grades.b;
+            var tone = toneOfScore(cb, ca);
+            delta = '<span class="sq-delta">' + esc(fmtScore(cb)) + ' → <span class="' + toneClass(tone) + '">' + esc(fmtScore(ca)) + '</span></span>';
+            if (p.drivers && p.drivers.length) note = driverLine(p.drivers[0], true);
+        } else if (e.kind === 'raise' && e.payload) {
+            var rp = e.payload;
+            if (rp.before && rp.after && rp.before.display != null && rp.after.display != null) {
+                var rt = toneOfScore(rp.before.display, rp.after.display);
+                delta = '<span class="sq-delta">' + esc(fmtScore(rp.before.display)) + ' → <span class="' + toneClass(rt) + '">' + esc(fmtScore(rp.after.display)) + '</span></span>';
+            }
+            if (rp.steps && rp.steps.length) note = esc(rp.steps[0].text);
+            else if (rp.message) note = esc(rp.message);
+        } else if (e.kind === 'find' && e.payload && e.payload.dishes && e.payload.dishes.length) {
+            var fd = e.payload.dishes[0];
+            note = esc(fd.name + ' ' + fmtScore(fd.display));
+        } else if (e.kind === 'open' && e.payload && e.payload.analysis && e.payload.analysis.saturatedFat) {
+            note = esc('Saturated fat ' + fmt(e.payload.analysis.saturatedFat.perServing, 1) + ' g per serving');
+        }
+        return '<button type="button" class="sq-compact" data-sq-expand="' + e.n + '" aria-expanded="false"><span>' +
+            '<span class="sq-q">' + esc(e.question) + '</span>' +
+            (note ? '<br><span class="sq-note">' + note + '</span>' : '') + '</span>' + delta + '</button>';
+    }
+    function entryHTML(e, isOpen) {
+        if (e.kind === 'pending') return '<p class="sq-q">' + esc(e.question) + '</p><p class="sq-pending">Working it out…</p>';
+        if (e.kind === 'line') {
+            var lineText = e.text || (e.payload && e.payload.message) || '';
+            var h = '<p class="sq-q">' + esc(e.question) + '</p><p class="sq-line" style="margin-top:8px">' + esc(lineText) + '</p>';
+            if (e.payload && e.payload.type === 'honesty' && e.payload.alternative) {
+                var alt = e.payload.alternative;
+                var altName = alt.phrase || alt.name || alt.description || alt.key || '';
+                h += '<button type="button" class="sq-accept" data-sq-accept="' + e.n + '">Use ' + esc(altName) + ' instead</button>';
+            }
+            return h;
+        }
+        if (!isOpen) return compactEntry(e);
+        if (e.kind === 'raise') return raisePanel(e);
+        if (e.kind === 'find') return findPanel(e);
+        return e.kind === 'swap' ? swapPanel(e) : openPanel(e);
+    }
+    function threadSig(th) {
+        if (!th) return '0';
+        return th.entries.map(function (e) { return e.n + ':' + e.kind + ':' + (e.applied ? 'A' : ''); }).join(',') + '|open=' + th.open;
+    }
+    function renderThread() {
+        var b = document.getElementById('scBubble');
+        if (!b || !currentId) return;
+        var render = b.querySelector('.sc-render');
+        if (!render) return;
+        var th = threads[currentId];
+        var wrap = render.querySelector(':scope > .sq-threadwrap');
+        if (!th || !th.entries.length) { if (wrap) wrap.remove(); return; }
+        if (!wrap) {
+            wrap = document.createElement('div');
+            wrap.className = 'sq-threadwrap';
+            render.insertBefore(wrap, render.firstChild);
+        }
+        var sig = threadSig(th);
+        if (wrap.getAttribute('data-sq-sig') === sig) return;
+        wrap.setAttribute('data-sq-sig', sig);
+        var h = '<div class="sq-thread">';
+        th.entries.forEach(function (e, i) { h += entryHTML(e, i === th.open); });
+        wrap.innerHTML = h + '</div>';
+    }
+
+    /* ---------- asking the recompute service ----------
+       The service contract of record (service REPORT): answers are
+       discriminated by `type` — swap / open / honesty / decline /
+       error — never by a `status` field. Snapshots carry their
+       grades at snapshot.grades{w,d,b}; swap answers carry the
+       complete modified tally at `newTally`. */
+    function ask(question, swap) {
+        var id = currentId;
+        if (!id || !question) return;
+        var ctx = tallyFor(id);
+        var th = threads[id] || (threads[id] = { entries: [], open: 0 });
+        var entry = { n: ++seq, kind: 'pending', question: question, dishId: id, payload: null, applied: null };
+        th.entries.unshift(entry);
+        th.open = 0;
+        renderThread();
+        var body = document.querySelector('#scBubble .sc-bubble-body');
+        if (body) body.scrollTop = 0;
+        if (!ctx) {
+            entry.kind = 'line';
+            entry.text = 'This scorecard has no nutrition tally to recompute.';
+            renderThread();
+            return;
+        }
+        entry.ctx = ctx;
+        var payload = swap ? { tally: ctx.tally, servings: ctx.servings, swap: swap, dishKey: id }
+            : { tally: ctx.tally, servings: ctx.servings, question: question, dishKey: id };
+        fetch(SQ_ENDPOINT, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (!data || !data.type || data.type === 'error') throw new Error('bad response');
+            entry.payload = data;
+            if (data.type === 'swap') {
+                /* a swap onto an unscored snapshot has no panel to
+                   show: the pipeline's own reason is the answer */
+                if (!data.before || data.before.status !== 'graded' || !data.after || data.after.status !== 'graded') {
+                    entry.kind = 'line';
+                    entry.text = (data.after && data.after.reason) || (data.before && data.before.reason) ||
+                        'That change couldn’t be scored.';
+                } else entry.kind = 'swap';
+            } else if (data.type === 'open') {
+                if (!data.analysis) {
+                    entry.kind = 'line';
+                    entry.text = (data.before && data.before.reason) || 'This score couldn’t be computed.';
+                } else entry.kind = 'open';
+            } else if (data.type === 'raise') {
+                entry.kind = 'raise';
+            } else if (data.type === 'find') {
+                entry.kind = 'find';
+            } else if (data.type === 'honesty' || data.type === 'decline') {
+                entry.kind = 'line';
+                entry.text = data.message || '';
+            } else {
+                throw new Error('unknown answer type');
+            }
+            /* names for the Apply card/text rewrite, from the
+               service's nested swap.from / swap.to */
+            if (data.swap) {
+                entry.fromName = foodName(data.swap.from && data.swap.from.key, data.swap.from && data.swap.from.description);
+                entry.toName = foodName(data.swap.to && data.swap.to.key, data.swap.to && data.swap.to.description);
+            }
+            renderThread();
+        }).catch(function () {
+            entry.kind = 'line';
+            entry.text = 'That question couldn’t be answered right now — please try again.';
+            entry.payload = null;
+            renderThread();
+        });
+    }
+
+    /* ---------- Apply (the page's existing machinery) ---------- */
+    var appliedCopies = {};  /* slug -> nutrition data for copies saved this session */
+    function swappedTally(entry) {
+        /* The service returns the complete modified tally at
+           `newTally` — Apply consumes it whole (this supersedes the
+           old by-key replacement against a flat swap object). */
+        var nt = entry.payload && entry.payload.newTally;
+        if (!nt || !nt.length) return null;
+        return JSON.parse(JSON.stringify(nt));
+    }
+    function afterData(entry, prev) {
+        var p = entry.payload;
+        var ga = (p.after && p.after.grades) || {};
+        var data = {
+            servings: entry.ctx.servings,
+            perServing: p.after.perServing,
+            sources: swappedTally(entry) || entry.ctx.tally,
+            grades: { w: ga.w, d: ga.d, b: ga.b, display: ga.display, band: ga.band, standout: !!ga.standout }
+        };
+        if (prev) {
+            if (prev.strong) data.strong = prev.strong;
+            if (prev.low) data.low = prev.low;
+            if (prev.servingNote) data.servingNote = prev.servingNote;
+            if (prev.notes) data.notes = prev.notes;
+        }
+        return data;
+    }
+    function replaceLine(text, fromName, toName) {
+        if (!text || !fromName) return text;
+        var idx = text.toLowerCase().indexOf(fromName.toLowerCase());
+        if (idx === -1) return text;
+        return text.slice(0, idx) + toName + text.slice(idx + fromName.length);
+    }
+    function swappedCard(card, entry) {
+        if (!card) return card;
+        var out = JSON.parse(JSON.stringify(card));
+        (out.groups || []).forEach(function (g) {
+            (g.items || []).forEach(function (item, i) {
+                if (typeof item === 'string') g.items[i] = replaceLine(item, entry.fromName, entry.toName);
+            });
+        });
+        return out;
+    }
+    function persistOwn(rec, patch, merged) {
+        var tok = rec.editToken || '';
+        if (!tok && window.__jboBoundIds && window.__jboBoundIds[rec.id]) tok = 'device';
+        if (tok) {
+            var body = { id: rec.id, token: tok, patch: patch };
+            try { if (tok === 'device' && window.__jboDeviceKey) body.deviceKey = window.__jboDeviceKey(); } catch (e) {}
+            return fetch(SQ_API + '/edit-mine', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            }).then(function (r) { return r.json(); }).then(function (data) {
+                if (data && data.ok && data.recipe && window.__jboLightningSaved) {
+                    var saved = Object.assign({}, data.recipe, { id: rec.id, __mineSaved: true });
+                    window.__jboLightningSaved(saved, true);
+                } else if (window.__jboLightningSaved) {
+                    window.__jboLightningSaved(Object.assign({}, merged, { __mineSaved: true }), true);
+                }
+            }).catch(function () {
+                if (window.__jboLightningSaved) window.__jboLightningSaved(Object.assign({}, merged, { __mineSaved: true }), true);
+            });
+        }
+        if (window.__jboLightningSaved) window.__jboLightningSaved(Object.assign({}, merged, { __mineSaved: true }), true);
+        return Promise.resolve();
+    }
+    function applySwap(entry) {
+        var p = entry.payload;
+        var rec = mineRecFor(entry.dishId);
+        if (rec) {
+            var prevData = rec.nutrition && rec.nutrition.data ? rec.nutrition.data : entry.ctx.source;
+            var data = afterData(entry, prevData);
+            var newCard = swappedCard(rec.card, entry);
+            var newText = replaceLine(rec.text || '', entry.fromName, entry.toName);
+            var merged = Object.assign({}, rec, { card: newCard, text: newText, nutrition: { entry: { id: slugOf(rec), name: rec.title }, data: data } });
+            var patch = { card: newCard, text: newText, nutrition: merged.nutrition };
+            entry.applied = { kind: 'own', recId: rec.id, snapshot: JSON.parse(JSON.stringify(rec)) };
+            persistOwn(rec, patch, merged).then(function () { renderThread(); });
+            renderThread();
+            return;
+        }
+        /* published recipe: a personal My version copy; the
+           published card is never modified */
+        var dishName = entry.dishName || 'Recipe';
+        var copyId = 'sq' + Date.now().toString(36) + entry.n;
+        var baseSlug = entry.dishId.replace(/Recipe$/, '');
+        var copySlug = baseSlug + 'MyVersionRecipe';
+        var data2 = afterData(entry, entry.ctx.source);
+        var lines = (data2.sources || []).map(function (s) {
+            return (s.grams != null ? s.grams + ' g ' : '') + (s.description || s.key);
+        });
+        var text = dishName + '\n\nIngredients\n' + lines.join('\n');
+        var card = null;
+        try { if (window.__jboParseCard) card = window.__jboParseCard(text, dishName); } catch (e) {}
+        var copy = {
+            id: copyId, title: dishName, slug: copySlug, status: 'draft', ts: Date.now(),
+            text: text, card: card,
+            nutrition: { entry: { id: copySlug, name: dishName }, data: data2 },
+            sqMyVersionOf: entry.dishId
+        };
+        appliedCopies[copySlug] = data2;
+        entry.applied = { kind: 'copy', copyId: copyId, copySlug: copySlug };
+        if (window.__jboLightningSaved) window.__jboLightningSaved(copy, false, false);
+        renderThread();
+    }
+    /* Applying a raiser step applies the path up to that step:
+       the step's own snapshot and cumulative tally ride the same
+       Apply/Undo machinery as a swap, through a shim entry. */
+    function applyRaiseStep(entry, idx) {
+        var p = entry.payload;
+        if (!p || !p.steps || !p.steps[idx]) return;
+        var step = p.steps[idx];
+        var shim = { n: entry.n, kind: 'swap', dishId: entry.dishId, ctx: entry.ctx,
+            dishName: entry.dishName, question: entry.question,
+            payload: { type: 'swap', before: p.before, after: step.snapshot, newTally: step.newTally },
+            fromName: step.swap ? foodName(step.swap.from && step.swap.from.key, step.swap.from && step.swap.from.description) : null,
+            toName: step.swap ? foodName(step.swap.to && step.swap.to.key, step.swap.to && step.swap.to.description) : null,
+            applied: null };
+        entry.raiseShim = shim;
+        entry.appliedStep = idx;
+        applySwap(shim);
+        entry.applied = shim.applied;
+        renderThread();
+    }
+    function undoRaise(entry) {
+        if (entry.raiseShim) undoSwap(entry.raiseShim);
+        entry.applied = null;
+        entry.appliedStep = null;
+        entry.raiseShim = null;
+        renderThread();
+    }
+    function undoSwap(entry) {
+        var a = entry.applied;
+        if (!a) return;
+        if (a.kind === 'own') {
+            var snap = a.snapshot;
+            var patch = { card: snap.card, text: snap.text, nutrition: snap.nutrition };
+            entry.applied = null;
+            persistOwn(snap, patch, snap).then(function () { renderThread(); });
+            renderThread();
+            return;
+        }
+        /* copy: forget it locally and unregister its nutrition */
+        try {
+            var list = mineList().filter(function (r) { return r.id !== a.copyId; });
+            localStorage.setItem(MINE_LS, JSON.stringify(list.slice(0, 60)));
+        } catch (e) {}
+        try { if (window.__jboUnregisterNutrition) window.__jboUnregisterNutrition(a.copySlug); } catch (e) {}
+        var w = document.querySelector('[data-live-id="' + a.copyId + '"]');
+        if (w) w.remove();
+        delete appliedCopies[a.copySlug];
+        entry.applied = null;
+        renderThread();
+    }
+
+    /* ---------- dictation (the page's own Submit machinery, mirrored) ---------- */
+    var recog = null, dictating = false, dictateBase = '', dictateFinals = '';
+    function dictateGlue(a, b) {
+        if (!a) return b || '';
+        if (!b) return a;
+        if (/\s$/.test(a) || /^\s/.test(b)) return a + b;
+        return a + ' ' + b;
+    }
+    function wireDictation(box) {
+        var btn = box.querySelector('.sq-dictate');
+        var input = box.querySelector('.sq-input');
+        var note = document.getElementById('sqDictateNote');
+        var label = btn.querySelector('span');
+        var SpeechRecog = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+        function noteShow(msg) {
+            if (!note) return;
+            note.textContent = msg || '';
+            note.hidden = !msg;
+        }
+        function ui(on) {
+            dictating = on;
+            btn.classList.toggle('is-listening', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            if (label) label.textContent = on ? 'Listening…' : 'Dictate';
+        }
+        function stop() {
+            if (recog) { try { recog.stop(); } catch (e) {} }
+            if (dictating) ui(false);
+        }
+        btn.addEventListener('click', function () {
+            if (dictating) { stop(); return; }
+            if (!SpeechRecog) {
+                noteShow('This browser can’t take dictation here — tap the microphone key on your keyboard instead; it writes here the same way.');
+                return;
+            }
+            noteShow('');
+            dictateBase = input.value || '';
+            dictateFinals = '';
+            var r = null;
+            try { r = new SpeechRecog(); } catch (e) { r = null; }
+            if (!r) {
+                noteShow('Dictation couldn’t start here — tap the microphone key on your keyboard instead; it writes here the same way.');
+                return;
+            }
+            recog = r;
+            r.interimResults = true;
+            r.continuous = true;
+            try { r.lang = document.documentElement.lang || 'en-US'; } catch (e) {}
+            r.onresult = function (ev) {
+                if (recog !== r) return;
+                var finals = '', interim = '', i, res;
+                for (i = 0; i < ev.results.length; i++) {
+                    res = ev.results[i];
+                    if (!res || !res[0]) continue;
+                    if (res.isFinal) finals = dictateGlue(finals, res[0].transcript);
+                    else interim = dictateGlue(interim, res[0].transcript);
+                }
+                dictateFinals = finals;
+                var spoken = dictateGlue(finals, interim);
+                input.value = dictateBase && spoken && !/\s$/.test(dictateBase) ? dictateBase + ' ' + spoken : dictateBase + spoken;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            };
+            r.onend = function () { if (recog === r) { recog = null; if (dictating) ui(false); } };
+            r.onerror = function () { if (recog === r) { recog = null; if (dictating) ui(false); } };
+            ui(true);
+            try { r.start(); } catch (e) { ui(false); noteShow('Dictation couldn’t start here — tap the microphone key on your keyboard instead; it writes here the same way.'); }
+        });
+        input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                var q = (input.value || '').trim();
+                if (!q) return;
+                input.value = '';
+                ask(q, null);
+            }
+        });
+    }
+
+    /* ---------- placement: last in the band, thread first in the body ---------- */
+    function syncDish(b) {
+        var stepper = b.querySelector('.sc-bubble-band .serv-stepper, .sc-bubble-body .serv-stepper');
+        var id = stepper ? stepper.getAttribute('data-recipe') : null;
+        if (!id) {
+            var grade = document.querySelector('#scBubble .sc-render');
+            id = currentId;
+        }
+        if (id && id !== currentId) currentId = id;
+        if (currentId && threads[currentId]) {
+            threads[currentId].entries.forEach(function (e) {
+                if (!e.dishName) {
+                    var t = b.querySelector('.sc-bubble-dish');
+                    e.dishName = t ? t.textContent.trim() : '';
+                }
+            });
+        }
+    }
+    function ensure() {
+        var b = document.getElementById('scBubble');
+        if (!b || b.hidden) return;
+        var band = b.querySelector(':scope > .sc-bubble-band');
+        if (!band) return;
+        if (!band.querySelector('#sqBox')) {
+            band.insertAdjacentHTML('beforeend', BOX_HTML);
+            wireDictation(band.querySelector('#sqBox'));
+        }
+        syncDish(b);
+        renderThread();
+    }
+    setInterval(ensure, 400);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensure);
+    else ensure();
+
+    /* thread interactions (delegated; the thread re-renders in place) */
+    document.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest ? e.target : null;
+        if (!t || !t.closest || !t.closest('#scBubble')) return;
+        var th = currentId ? threads[currentId] : null;
+        if (!th) return;
+        var find = function (n) {
+            for (var i = 0; i < th.entries.length; i++) if (th.entries[i].n === Number(n)) return th.entries[i];
+            return null;
+        };
+        var ex = t.closest('[data-sq-expand]');
+        if (ex) {
+            var en = find(ex.getAttribute('data-sq-expand'));
+            if (en) { th.open = th.entries.indexOf(en); renderThread(); }
+            return;
+        }
+        var ap = t.closest('[data-sq-apply]');
+        if (ap) {
+            var ae = find(ap.getAttribute('data-sq-apply'));
+            if (ae && ae.kind === 'swap') {
+                var title = document.querySelector('#scBubble .sc-bubble-dish');
+                ae.dishName = title ? title.textContent.trim() : ae.dishName;
+                if (!ae.ctx) ae.ctx = tallyFor(ae.dishId);
+                applySwap(ae);
+            }
+            return;
+        }
+        var as = t.closest('[data-sq-apply-step]');
+        if (as) {
+            var parts = String(as.getAttribute('data-sq-apply-step')).split(':');
+            var se = find(parts[0]);
+            if (se && se.kind === 'raise') {
+                var rtitle = document.querySelector('#scBubble .sc-bubble-dish');
+                se.dishName = rtitle ? rtitle.textContent.trim() : se.dishName;
+                if (!se.ctx) se.ctx = tallyFor(se.dishId);
+                applyRaiseStep(se, Number(parts[1]));
+            }
+            return;
+        }
+        var us = t.closest('[data-sq-undo-step]');
+        if (us) {
+            var ue2 = find(us.getAttribute('data-sq-undo-step'));
+            if (ue2 && ue2.kind === 'raise') undoRaise(ue2);
+            return;
+        }
+        var go = t.closest('[data-sq-goto]');
+        if (go) {
+            var gk = go.getAttribute('data-sq-goto');
+            var srow = document.querySelector('.cm-score-row[data-cm-for="' + gk + '"]');
+            if (srow) srow.click();
+            else {
+                var gbtn = document.querySelector('[data-sc-for="' + gk + '"]');
+                if (gbtn) gbtn.click();
+            }
+            return;
+        }
+        var un = t.closest('[data-sq-undo]');
+        if (un) {
+            var ue = find(un.getAttribute('data-sq-undo'));
+            if (ue) undoSwap(ue);
+            return;
+        }
+        var ac = t.closest('[data-sq-accept]');
+        if (ac) {
+            var ce = find(ac.getAttribute('data-sq-accept'));
+            if (ce && ce.payload && ce.payload.alternative) {
+                /* the service's pin shape: a structured `swap` whose
+                   fromKey comes from the alternative itself and whose
+                   target is pinned by toKey + toFdcId */
+                var alt = ce.payload.alternative;
+                var pin = { toKey: alt.key, toFdcId: alt.fdcId };
+                if (alt.fromKey) pin.fromKey = alt.fromKey;
+                if (alt.description) pin.toDescription = alt.description;
+                ask(ce.question, pin);
+            }
+        }
+    });
+})();
+</script>
+
 </body>
 </html>
