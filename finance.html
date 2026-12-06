@@ -8282,7 +8282,12 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
       var ctx = c.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0);
       return {w:r.width, h:r.height};
     }
-    function X(t){ return plot.x + (t-state.a)/(state.b-state.a)*plot.w; }
+    // Headroom (2026-12-06, Johnny's ruling): the time domain runs 5%
+    // of the span past the data at both ends inside the mapping
+    // itself, so every window — span, pinch, pan, wheel — shows
+    // the first and last points fully inside the plot; the
+    // gesture inversions below use the same mapping.
+    function X(t){ return plot.x + (0.05 + 0.9 * (t-state.a)/(state.b-state.a)) * plot.w; }
     function Y(v){ return plot.y + (1-(v-plot.ymin)/(plot.ymax-plot.ymin))*plot.h; }
 
     function seriesValues(t){
@@ -8636,9 +8641,9 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
           var d = Math.hypot(pv[0].x-pv[1].x, pv[0].y-pv[1].y);
           if (d>0 && pinch.d>0){
             var r = el.getBoundingClientRect();
-            var cxT = pinch.a + ((pinch.cx-r.left-plot.x)/plot.w)*(pinch.b-pinch.a);
+            var cxT = pinch.a + (((pinch.cx-r.left-plot.x)/plot.w - 0.05) / 0.9)*(pinch.b-pinch.a);
             var w = (pinch.b-pinch.a) * (pinch.d/d);
-            state.a = cxT - ((pinch.cx-r.left-plot.x)/plot.w)*w;
+            state.a = cxT - (((pinch.cx-r.left-plot.x)/plot.w - 0.05) / 0.9)*w;
             state.b = state.a + w; clampWin(); render();
           }
           return;
@@ -8650,7 +8655,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
           else if (Math.abs(dy)>10 && Math.abs(dy)>=Math.abs(dx)){ pan.yielded = true; return; }
           else return;
         }
-        var msPerPx = (pan.b-pan.a)/plot.w;
+        var msPerPx = (pan.b-pan.a)/(plot.w*0.9);
         state.a = pan.a - dx*msPerPx; state.b = pan.b - dx*msPerPx;
         clampWin(); render();
       });
@@ -8669,7 +8674,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
       el.addEventListener("wheel", function (e){
         e.preventDefault();
         var r = el.getBoundingClientRect();
-        var fx = Math.min(1, Math.max(0, (e.clientX-r.left-plot.x)/plot.w));
+        var fx = Math.max(-0.0556, Math.min(1.0556, ((e.clientX-r.left-plot.x)/plot.w - 0.05) / 0.9));
         var cT = state.a + fx*(state.b-state.a);
         var w = (state.b-state.a) * Math.exp(e.deltaY*0.0016);
         state.a = cT - fx*w; state.b = state.a + w;
@@ -8684,7 +8689,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
           if (!state.sel.has(s.t)) continue;   // only drawn lines can be tapped
           var f = F[s.t], st = fundStats(s.t); if (!st) continue;
           var lo=st.i0, hi=st.i1, idx=st.i0;
-          var tAt = state.a + (px-plot.x)/plot.w*(state.b-state.a);
+          var tAt = state.a + (((px-plot.x)/plot.w - 0.05) / 0.9)*(state.b-state.a);
           while (lo<=hi){ var m=(lo+hi)>>1; if (f.T[m]<=tAt){ idx=m; lo=m+1; } else hi=m-1; }
           [idx, Math.min(st.i1, idx+1)].forEach(function (i){
             var v = state.view==="perf" ? (f.P[i]/st.base-1)*100
@@ -13247,7 +13252,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (minV < 0) minV *= 1.05;
             var padL = 58, padR = 10, padT = 10, padB = 22;
             var iw = W - padL - padR, ih = H - padT - padB;
-            function X(i) { return padL + (n === 1 ? iw / 2 : (i / (n - 1)) * iw); }
+            // Headroom (2026-12-06, Johnny's ruling): the index domain runs 5% of the plot
+            // width past the first and last points at both ends.
+            function X(i) { return padL + (n === 1 ? iw / 2 : (0.05 + (i / (n - 1)) * 0.9) * iw); }
             function Y(v) { return padT + ih - ((v - minV) / (maxV - minV)) * ih; }
             ctx.strokeStyle = grid; ctx.fillStyle = sub; ctx.lineWidth = 1;
             ctx.textAlign = "right"; ctx.textBaseline = "middle";
@@ -13328,7 +13335,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var rect = canvas.getBoundingClientRect();
             var padL = 58, padR = 10, iw = rect.width - padL - padR;
             var n = chartPts.dates.length;
-            var frac = (clientX - rect.left - padL) / iw;
+            var frac = ((clientX - rect.left - padL) / iw - 0.05) / 0.9;
             var i = Math.round(frac * (n - 1));
             if (i < 0) i = 0; if (i > n - 1) i = n - 1;
             inspectIdx = i;
@@ -14627,7 +14634,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (minV < 0) minV *= 1.05;
             var padL = 58, padR = 10, padT = 10, padB = 22;
             var iw = W - padL - padR, ih = H - padT - padB;
-            function X(i) { return padL + (n === 1 ? iw / 2 : (i / (n - 1)) * iw); }
+            // Headroom (2026-12-06, Johnny's ruling): the index domain runs 5% of the plot
+            // width past the first and last points at both ends.
+            function X(i) { return padL + (n === 1 ? iw / 2 : (0.05 + (i / (n - 1)) * 0.9) * iw); }
             function Y(v) { return padT + ih - ((v - minV) / (maxV - minV)) * ih; }
             ctx.strokeStyle = grid; ctx.fillStyle = sub; ctx.lineWidth = 1;
             ctx.textAlign = "right"; ctx.textBaseline = "middle";
@@ -14694,7 +14703,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var padL = 58, padR = 10, padT = 3, padB = 3;
             var iw = W - padL - padR, ih = H - padT - padB;
             var n = pts.inv.length;
-            function X(i) { return padL + (n === 1 ? iw / 2 : (i / (n - 1)) * iw); }
+            function X(i) { return padL + (n === 1 ? iw / 2 : (0.05 + (i / (n - 1)) * 0.9) * iw); }
             function Y(f) { return padT + ih - f * ih; }
             ctx.font = "9px system-ui, sans-serif";
             ctx.strokeStyle = grid; ctx.lineWidth = 1;
@@ -15065,7 +15074,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var rect = canvas.getBoundingClientRect();
                 var padL = 58, padR = 10, iw = rect.width - padL - padR;
                 var n = pts.dates.length;
-                var frac = (clientX - rect.left - padL) / iw;
+                var frac = ((clientX - rect.left - padL) / iw - 0.05) / 0.9;
                 var i = Math.round(frac * (n - 1));
                 if (i < 0) i = 0; if (i > n - 1) i = n - 1;
                 inspectIdx = i;
@@ -16797,7 +16806,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!W || !H) { hideDotBubble(); return; }
             var ox = cv.offsetLeft, oy = cv.offsetTop;
             var span = layout.end - layout.start;
-            var dx = 6 + (span <= 0 ? layout.plotW / 2 : (idx - layout.start) / span * layout.plotW);
+            var dx = span <= 0 ? 6 + layout.plotW / 2 : layout.hx0 + (idx - layout.start) / span * (layout.hx1 - layout.hx0);
             var dy = layout.priceY + (layout.hi - view.s.bars[idx][4]) / (layout.hi - layout.lo) * layout.priceH;
             var wasHidden = el.hidden;
             el.hidden = false;
@@ -16833,8 +16842,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // dot and the line beside it; away from the dot the
             // line may pass behind the glass — visible through
             // it, softened, by design.
-            var fx0 = Math.max(0, Math.min(1, (dx - 46) / layout.plotW));
-            var fx1 = Math.max(0, Math.min(1, (dx + 34) / layout.plotW));
+            var fx0 = Math.max(0, Math.min(1, (dx - 46 - layout.hx0) / (layout.hx1 - layout.hx0)));
+            var fx1 = Math.max(0, Math.min(1, (dx + 34 - layout.hx0) / (layout.hx1 - layout.hx0)));
             var lMin = Infinity, lMax = -Infinity;
             for (var si = 0; si <= 8; si++) {
                 var ly = lineYAt(fx0 + (fx1 - fx0) * si / 8);
@@ -17300,7 +17309,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var mx = clientX - rect.left, my = clientY - rect.top;
             if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) return null;
             var L = layout;
-            function X(i) { return 6 + (i - L.start) / L.span * L.plotW; }
+            function X(i) { return L.hx0 + (i - L.start) / L.span * (L.hx1 - L.hx0); }
             function YP(p) { return L.priceY + (L.hi - p) / (L.hi - L.lo) * L.priceH; }
             var best = null;
             function consider(kind, date, cx, cy) {
@@ -17567,6 +17576,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var nX = n + (tailPt ? 1 : 0);
             var axisW = 58, axisH = 20, plotW = W - axisW - 12;
             var plotH = H - axisH - CHART_HEAD_H;
+            // Headroom (2026-12-06, Johnny's ruling): the bar domain runs 5% of the plot
+            // width past the first and last bars, so the end bars,
+            // their dots and the live point draw fully inside the
+            // plot with clear space after them. Values, labels and
+            // scales are untouched — the domain reaches into empty
+            // slots only. hx0/hx1 are the first/last bar centres.
+            var hx0 = 6 + plotW * 0.05, hx1 = 6 + plotW * 0.95;
             // Sub-pane heights: the RSI and P/E panes are slimmer
             // than they used to be (each gave up about a third) so
             // the price pane stays clearly dominant; volume keeps
@@ -17641,7 +17657,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (rsiH > 0) { rsiY = yCur + 6; yCur = rsiY + rsiH; }
             if (peH > 0) { peY = yCur + 6; yCur = peY + peH; }
             var botY = peH > 0 ? peY + peH : (rsiH > 0 ? rsiY + rsiH : (polVolH > 0 ? polVolY + polVolH : (volH > 0 ? volY + volH : priceY + priceH)));
-            layout = { plotW: plotW, start: v.start, end: v.end, W: W, H: H, priceY: priceY, priceH: priceH, peY: peY, peH: peH, hi: null, lo: null, span: (v.end - v.start) + (tailPt ? 1 : 0), tail: !!tailPt };
+            layout = { plotW: plotW, hx0: hx0, hx1: hx1, start: v.start, end: v.end, W: W, H: H, priceY: priceY, priceH: priceH, peY: peY, peH: peH, hi: null, lo: null, span: (v.end - v.start) + (tailPt ? 1 : 0), tail: !!tailPt };
             var lo = Infinity, hi = -Infinity;
             for (i = v.start; i <= v.end; i++) {
                 var b = bars[i];
@@ -17712,7 +17728,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             for (var tm = Math.ceil(lo / yStep) * yStep; tm <= hi + 1e-9; tm += yStep) yTicks.push(tm);
             if (!yTicks.length) yTicks = [lo, hi];
             layout.hi = hi; layout.lo = lo;
-            function X(idx) { return 6 + (nX <= 1 ? plotW / 2 : (idx - v.start) / (nX - 1) * plotW); }
+            function X(idx) { return nX <= 1 ? 6 + plotW / 2 : hx0 + (idx - v.start) / (nX - 1) * (hx1 - hx0); }
             function YP(p) { return priceY + (hi - p) / (hi - lo) * priceH; }
             function YR(r) { return rsiY + (100 - r) / 100 * rsiH; }
             // The live endpoint dot (2026-12-04): an HTML button
@@ -17757,7 +17773,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // under the gridlines so every number stays on top.
             if ((v.intra && v.intra.shade) || (v.fine && v.fine.shade)) {
                 ctx.fillStyle = document.body.classList.contains("light-mode") ? "rgba(101, 80, 20, 0.055)" : "rgba(148, 178, 255, 0.055)";
-                var pitch = nX > 1 ? plotW / (nX - 1) : plotW;
+                var pitch = nX > 1 ? (hx1 - hx0) / (nX - 1) : plotW;
                 (v.intra ? v.intra.shade : v.fine.shade).forEach(function (sp) {
                     var sa = Math.max(sp.a, v.start), sb = Math.min(sp.b, v.end);
                     if (sb < sa) return;
@@ -17826,7 +17842,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             ctx.beginPath(); ctx.rect(6, priceY, plotW, priceH); ctx.clip();
             // price: candles or the close line
             if (cur.style === "candles") {
-                var bw = Math.max(1, plotW / nX * 0.7);
+                var bw = Math.max(1, (hx1 - hx0) / nX * 0.7);
                 ctx.lineWidth = 1;
                 for (i = v.start; i <= v.end; i++) {
                     var cb = bars[i], cx = X(i), col = cb[4] >= cb[1] ? upC : downC;
@@ -18071,7 +18087,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 ctx.save();
                 ctx.beginPath(); ctx.rect(6, priceY, plotW + 12, priceH); ctx.clip();
                 if (cur.style === "candles" && !v.intra && !v.fine) {
-                    var tbw2 = Math.max(1, plotW / nX * 0.7);
+                    var tbw2 = Math.max(1, (hx1 - hx0) / nX * 0.7);
                     var tcol = tailPt.price >= tailPt.open ? upC : downC;
                     ctx.strokeStyle = tcol; ctx.lineWidth = 1;
                     ctx.beginPath(); ctx.moveTo(tx, YP(tailPt.hi)); ctx.lineTo(tx, YP(tailPt.lo)); ctx.stroke();
@@ -18099,7 +18115,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 ctx.fillText("Congress volume (est.)", 8, polVolY + 11);
                 var pwk = window.__polWeeks(cur.key, bars, v.start, v.end);
                 if (pwk && pwk.max > 0) {
-                    var pvw2 = Math.max(1.5, plotW / n * 0.7);
+                    var pvw2 = Math.max(1.5, (hx1 - hx0) / n * 0.7);
                     ctx.fillStyle = "#e8590c"; ctx.globalAlpha = 0.75;
                     for (var pwi = 0; pwi < pwk.bars.length; pwi++) {
                         var pb2 = pwk.bars[pwi];
@@ -18141,7 +18157,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         ctx.fillStyle = subC; ctx.textAlign = "left";
                         ctx.fillText(fmtVol(maxV * f), 10 + plotW, axisY(vy + 3, volY, volY + volH));
                     });
-                    var vw = Math.max(1, plotW / nX * 0.7);
+                    var vw = Math.max(1, (hx1 - hx0) / nX * 0.7);
                     ctx.fillStyle = subC; ctx.globalAlpha = 0.55;
                     for (i = v.start; i <= v.end; i++) {
                         if (fbSkip && fbSkip[i]) continue;
@@ -23193,7 +23209,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }
             if (!isFinite(lo) || !isFinite(hi)) { lo = 99; hi = 101; }
             var pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
-            function X(i) { return 6 + (s1 === s0 ? plotW / 2 : (i - s0) / (s1 - s0) * plotW); }
+            // Headroom (2026-12-06, Johnny's ruling): the slice domain runs 5% of the plot
+            // width past its first and last points at both ends.
+            function X(i) { return 6 + (s1 === s0 ? plotW / 2 : (0.05 + 0.9 * (i - s0) / (s1 - s0)) * plotW); }
             function Y(v) { return 6 + topOff + (hi - v) / (hi - lo) * (plotH - 12); }
             ctx.font = "11px system-ui, sans-serif";
             for (var g = 0; g <= 4; g++) {
@@ -23746,7 +23764,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             ctx.clearRect(0, 0, W, H);
             var v = view, bars = v.s.bars, nX = g.nX, i;
             var subC = g.subC, textC = g.textC, gridC = g.gridC;
-            function BX(idx) { return nX <= 1 ? W / 2 : (idx - g.start) / (nX - 1) * W; }
+            function BX(idx) { return nX <= 1 ? W / 2 : (0.05 + 0.9 * (idx - g.start) / (nX - 1)) * W; }
             var hov = (g.hover >= g.start && g.hover <= g.end) ? g.hover : -1;
             var idx = hov >= 0 ? hov : g.end;
             var FONT = "11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
@@ -23916,7 +23934,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var rect = canvas.getBoundingClientRect();
                 if (!rect.width) return;
                 lastPtr = { type: e.pointerType || "mouse", y: e.clientY - rect.top };
-                var frac = (e.clientX - rect.left - 6) / layout.plotW;
+                var frac = (e.clientX - rect.left - layout.hx0) / (layout.hx1 - layout.hx0);
                 var span = (typeof layout.span === "number") ? layout.span : (layout.end - layout.start);
                 var i = layout.start + Math.round(frac * span);
                 // The slot past the last bar is the forming bar's:
@@ -24170,12 +24188,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     // runs the same free transform as every view.
                     d0x: Math.max(1, Math.abs(a.x - b.x)),
                     count: view.end - view.start + 1,
-                    anchor: view.start + cl01(((a.x + b.x) / 2 - rect.left - 6) / layout.plotW) * (view.end - view.start),
+                    anchor: view.start + Math.max(-0.0556, Math.min(1.0556, ((a.x + b.x) / 2 - rect.left - layout.hx0) / (layout.hx1 - layout.hx0))) * (view.end - view.start),
                     yOn: !!manualY
                 };
                 gWin = gest.intra ? null : seedGWin();
                 gest.win0 = gWin;
-                gest.fx0 = cl01(((a.x + b.x) / 2 - rect.left - 6) / layout.plotW);
+                gest.fx0 = Math.max(-0.0556, Math.min(1.0556, ((a.x + b.x) / 2 - rect.left - layout.hx0) / (layout.hx1 - layout.hx0)));
                 gest.fy0 = cl01(((a.y + b.y) / 2 - rect.top - layout.priceY) / layout.priceH);
                 // The Y half's begin state (2026-11-27): the
                 // begin finger distance, the begin price range and
@@ -24425,7 +24443,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     if (mDrag.moved || Math.abs(mdx) + Math.abs(mdy) > 3) {
                         mDrag.moved = true;
                         var mc0 = mDrag.end - mDrag.start + 1;
-                        var msF = mDrag.start - (mdx / layout.plotW) * (mc0 - 1);
+                        var msF = mDrag.start - (mdx / (layout.hx1 - layout.hx0)) * (mc0 - 1);
                         setZoomWindow(msF, msF + mc0 - 1);
                         canvas.style.cursor = "grabbing";
                         return;
@@ -24541,8 +24559,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var dy = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
                 if (!dy) return;
                 var wCount = view.end - view.start + 1;
-                var wf = (e.clientX - rect.left - 6) / layout.plotW;
-                wf = Math.max(0, Math.min(1, wf));
+                var wf = (e.clientX - rect.left - layout.hx0) / (layout.hx1 - layout.hx0);
+                wf = Math.max(-0.0556, Math.min(1.0556, wf));
                 var wAnchor = view.start + wf * (view.end - view.start);
                 var wC = wCount * Math.exp(dy * 0.0016);
                 var wS = wAnchor - wf * (wC - 1);
@@ -25642,7 +25660,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     fs: fsOn,
                     dd: { open: ddOpen, mine: listsOpen.mine, ndx: listsOpen.ndx, value: ddValue },
                     zoom: zoom ? { start: zoom.start, end: zoom.end } : null,
-                    layout: layout ? { start: layout.start, end: layout.end, hi: layout.hi, lo: layout.lo, plotW: layout.plotW, priceY: layout.priceY, priceH: layout.priceH } : null,
+                    layout: layout ? { start: layout.start, end: layout.end, hi: layout.hi, lo: layout.lo, plotW: layout.plotW, hx0: layout.hx0, hx1: layout.hx1, priceY: layout.priceY, priceH: layout.priceH } : null,
                     peNote: view ? peNoteText(view) : "",
                     view: view ? { start: view.start, end: view.end, hasVolume: view.hasVolume, hasPE: !!view.pe, peMedian: view.peMedian, bars: view.s.bars.length } : null
                 };
@@ -27504,6 +27522,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 vMax = Math.min(maxMs, sbWin.max);
                 if (!(vMax - vMin >= 7 * 24 * 3600 * 1000)) { sbWin = null; vMin = minMs; vMax = maxMs; }
             }
+            // Headroom (2026-12-06, Johnny's ruling): the visible domain
+            // runs 5% of its span past the data at both ends, so the
+            // first and last weeks draw fully inside the plot with
+            // clear space after them. The window the visitor picked
+            // (sbWin) and every value stay exactly as they were —
+            // only the drawn domain reaches into empty time, and
+            // the cached geometry below carries the same domain, so
+            // the pointer still reads the week it stands on.
+            var sbSpanMs = vMax - vMin;
+            vMin -= sbSpanMs * 0.05; vMax += sbSpanMs * 0.05;
             var X = function (ms) { return leftPad + ((ms - vMin) / (vMax - vMin)) * plotW; };
             ctx.font = "11px system-ui, sans-serif";
             for (var g = 0; g <= 4; g++) {
@@ -31199,7 +31227,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             min -= pad; max += pad;
             var top = 6, bottom = key === "price" ? 16 : 6;
             var ph = H - top - bottom;
-            function X(i) { return i / (rows.length - 1) * (W - 2) + 1; }
+            // Headroom (2026-12-06, Johnny's ruling): the index domain runs
+            // 5% of the panel width past the first and last days
+            // at both ends, so the end dots draw fully inside.
+            function X(i) { return 1 + (0.05 + (i / (rows.length - 1)) * 0.9) * (W - 2); }
             function Y(v) { return top + (max - v) / (max - min) * ph; }
             var grid = cssVar("--border-color", "#888");
             var sub = cssVar("--subtext-color", "#999");
@@ -31359,7 +31390,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var rows = state.view && state.view.rows;
             if (!rows || rows.length < 2) return;
             var rect = panelsEl.getBoundingClientRect();
-            var f = (clientX - rect.left) / rect.width;
+            var f = ((clientX - rect.left) / rect.width - 0.05) / 0.9;
             f = Math.max(0, Math.min(1, f));
             var idx = Math.round(f * (rows.length - 1));
             if (idx !== state.scrub) {
