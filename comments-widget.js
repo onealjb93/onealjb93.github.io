@@ -2074,20 +2074,43 @@
     };
     function entryName(e) { return ((e && e.name) || '').trim(); }
     function entrySig(e) { return [e && e.age, e && e.sex, e && e.weightLb, e && e.heightFt, e && e.heightIn, e && e.activity].join('|'); }
+    /* The write stamp every editor puts on the entry it saves
+       (u: ms epoch). A profile follows whatever was last put in,
+       wherever it was put in (Johnny, 2026-12-05) — so a merge
+       resolves two copies of the SAME person by the stamp, never
+       by which side of the merge they sat on. An unstamped copy
+       counts as oldest: it yields to any stamped edit, and the
+       account's copy breaks an unstamped tie. */
+    function entryU(e) { return (e && typeof e.u === 'number' && isFinite(e.u)) ? e.u : 0; }
     /* The personal layer's roster merge, carried here for pages
        that have no personal layer: named entries union by name,
        unnamed by signature; the account's active name wins the
-       active slot when both sides name one. */
+       active slot when both sides name one. A named entry held
+       on both sides is one person: the newer-stamped copy's
+       fields win, in place. The two sides' active entries, when
+       both are unnamed, are likewise the same person's own
+       profile: newer stamp wins the slot, an older-stamped local
+       copy is that person's stale copy and is not kept, and an
+       equal-stamp copy with different numbers is kept in the
+       list, never dropped silently. */
     function mergeRosters(local, remote) {
         if (!remote) return local || null;
         if (!local || !local.list || !local.list.length) return remote;
         var list = (remote.list || []).slice();
-        var names = {}, sigs = {};
-        list.forEach(function (e) { var n = entryName(e); if (n) names[n] = true; sigs[entrySig(e)] = true; });
+        var byName = {}, sigs = {};
+        list.forEach(function (e, i) { var n = entryName(e); if (n && !(n in byName)) byName[n] = i; sigs[entrySig(e)] = true; });
         var activeIdx = Math.min(remote.active || 0, Math.max(0, list.length - 1));
+        var localActive = (local.list || [])[Math.min(local.active || 0, Math.max(0, (local.list || []).length - 1))];
         (local.list || []).forEach(function (e) {
             var n = entryName(e);
-            if (n) { if (!names[n]) { list.push(e); names[n] = true; sigs[entrySig(e)] = true; } }
+            if (n) {
+                if (n in byName) { var i = byName[n]; if (entryU(e) > entryU(list[i])) list[i] = e; }
+                else { byName[n] = list.length; list.push(e); }
+            } else if (e === localActive && list[activeIdx] && !entryName(list[activeIdx])) {
+                var lu = entryU(e), ru = entryU(list[activeIdx]);
+                if (lu > ru) list[activeIdx] = e;
+                else if (lu === ru && entrySig(e) !== entrySig(list[activeIdx])) { list.push(e); sigs[entrySig(e)] = true; }
+            }
             else if (!sigs[entrySig(e)]) { list.push(e); sigs[entrySig(e)] = true; }
         });
         return { list: list, active: activeIdx };
@@ -2796,6 +2819,16 @@
             activity: s.activity,
         };
         var r = roster();
+        var prevE = (r && r.list && r.list.length) ? r.list[Math.min(r.active || 0, r.list.length - 1)] : null;
+        /* The write stamp the merges resolve by: a save that
+           changes a field is the newest entry; a save that changes
+           nothing keeps the previous stamp — re-saving is not a
+           newer entry. */
+        entry.u = (prevE && typeof prevE.u === 'number'
+            && prevE.age === entry.age && prevE.sex === entry.sex
+            && prevE.weightLb === entry.weightLb && prevE.heightFt === entry.heightFt
+            && (prevE.heightIn || 0) === entry.heightIn && prevE.activity === entry.activity)
+            ? prevE.u : Date.now();
         if (!r || !r.list || !r.list.length) r = { list: [entry], active: 0 };
         else r.list[Math.min(r.active || 0, r.list.length - 1)] = entry;
         lsSet(ROSTER_KEY, r);
