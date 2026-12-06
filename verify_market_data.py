@@ -156,6 +156,7 @@ Exit 0 = verified. Exit 1 = failures printed, one per line.
 """
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -1241,6 +1242,104 @@ def check_crosscheck(suite, series, through):
 _JOHNNY19_EXCLUDE = set()  # Johnny's 19 ARE eligible for sampling
 
 
+def check_split(suite, base_dir, doc):
+    """The per-symbol daily split (daily/<KEY>.json + manifest,
+    built by split_daily.py in the same run as the monolith) must
+    equal the monolith it was derived from — symbol for symbol and
+    entry for entry, with the manifest's checksums matching the
+    files' actual bytes. The split and the monolith publish
+    together or not at all: any divergence fails the run, the
+    commit step never runs, and yesterday's matched pair stands."""
+    f = "finance-chart-daily-manifest.json"
+    series = doc.get("series") or {}
+    mpath = os.path.join(base_dir, f)
+    if not os.path.exists(mpath):
+        suite.fail("%s: missing — the daily split was not built" % f)
+        return
+    try:
+        manifest = load_json(mpath)
+    except Exception as exc:
+        suite.fail("%s: does not parse (%s)" % (f, exc))
+        return
+    if manifest.get("schema") != "finance-daily-manifest/v1":
+        suite.fail("%s: unexpected schema %r"
+                   % (f, manifest.get("schema")))
+    for field in ("last_updated", "through"):
+        if manifest.get(field) != doc.get(field):
+            suite.fail("%s: %s %r does not match the monolith's %r"
+                       % (f, field, manifest.get(field),
+                          doc.get(field)))
+    symbols = manifest.get("symbols")
+    if not isinstance(symbols, dict):
+        suite.fail("%s: carries no symbols map" % f)
+        return
+    if set(symbols) != set(series):
+        missing = sorted(set(series) - set(symbols))[:5]
+        extra = sorted(set(symbols) - set(series))[:5]
+        suite.fail("%s: symbol set differs from the monolith "
+                   "(%d vs %d; missing %s, extra %s)"
+                   % (f, len(symbols), len(series), missing, extra))
+        return
+    if manifest.get("series_count") != len(series):
+        suite.fail("%s: series_count %r != %d"
+                   % (f, manifest.get("series_count"), len(series)))
+    daily_dir = os.path.join(base_dir, "daily")
+    for key in sorted(series):
+        entry = series[key]
+        info = symbols.get(key) or {}
+        rel = info.get("path") or ("daily/%s.json" % key)
+        path = os.path.join(base_dir, rel)
+        if not os.path.exists(path):
+            suite.fail("%s: listed in the manifest but missing" % rel)
+            continue
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        if len(raw) != info.get("bytes"):
+            suite.fail("%s: %d bytes, manifest says %r"
+                       % (rel, len(raw), info.get("bytes")))
+        if hashlib.sha256(raw).hexdigest() != info.get("sha256"):
+            suite.fail("%s: sha256 does not match the manifest"
+                       % rel)
+        try:
+            env = json.loads(raw)
+        except Exception as exc:
+            suite.fail("%s: does not parse (%s)" % (rel, exc))
+            continue
+        bars = entry.get("bars") or []
+        own_through = bars[-1][0] if bars else None
+        if env.get("schema") != "finance-daily/v1" \
+                or env.get("key") != key:
+            suite.fail("%s: envelope identity is not %s"
+                       % (rel, key))
+        if env.get("symbol") != entry.get("symbol") \
+                or env.get("name") != entry.get("name"):
+            suite.fail("%s: envelope symbol/name differ from the "
+                       "monolith's %s entry" % (rel, key))
+        if env.get("through") != own_through \
+                or info.get("through") != own_through:
+            suite.fail("%s: through %r / %r, the series' own last "
+                       "bar is %r"
+                       % (rel, env.get("through"),
+                          info.get("through"), own_through))
+        if info.get("bars") != len(bars):
+            suite.fail("%s: manifest bar count %r, the monolith "
+                       "carries %d" % (rel, info.get("bars"),
+                                       len(bars)))
+        if env.get("series") != entry:
+            suite.fail("%s: series entry differs from the "
+                       "monolith's %s entry" % (rel, key))
+    if os.path.isdir(daily_dir):
+        extra = sorted(n for n in os.listdir(daily_dir)
+                       if n.endswith(".json")
+                       and n[:-5] not in series)
+        if extra:
+            suite.fail("daily/: carries files the monolith has no "
+                       "series for: %s" % extra[:5])
+    suite.note("split: %d per-symbol files equal the monolith "
+               "entry for entry (manifest checksums verified)"
+               % len(series))
+
+
 # ------------------------------------------------------------- main
 def main():
     args = sys.argv[1:]
@@ -1323,6 +1422,9 @@ def main():
             except Exception:
                 prev_series = None
         check_recompute(suite, daily, series, fcd, prev_series)
+
+    if daily is not None:
+        check_split(suite, base_dir, daily)
 
     btc_path = os.path.join(base_dir, "btc-state.json")
     try:

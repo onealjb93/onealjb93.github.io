@@ -5453,6 +5453,28 @@ def main():
         log("WARNING: first-paint file failed (%s) — previous "
             "finance-chart-first.json stands." % exc)
 
+    # ---- per-symbol daily split: daily/ + manifest (split_daily.py) ----
+    # The same daily document, re-emitted as one small file per
+    # instrument plus a checksummed manifest, so the chart can one
+    # day load a single series instead of the 54 MB monolith. The
+    # monolith above is untouched and stays the chart's source until
+    # the page's loader adopts the split; the two publish side by
+    # side. NOT isolated the way the display layers below are: if
+    # the split fails, the previous split stands next to a NEW
+    # monolith, and the verify step's split proof (monolith vs
+    # split, entry for entry) refuses the run — a mismatched pair
+    # publishes neither file set.
+    try:
+        import split_daily
+        split_daily.build_split_files(
+            d_output, os.path.dirname(os.path.abspath(daily_path)),
+            log=log)
+    except Exception as exc:
+        log("WARNING: daily split failed (%s) — previous daily/ "
+            "files stand; the verify step will refuse this run "
+            "because the split no longer matches the monolith."
+            % exc)
+
     # ---- market context: finance-context.json (market_context.py) ----
     # Insider clusters, universe breadth, high-yield spread — data
     # only, no signal consumes it. Isolated like the share
