@@ -2612,7 +2612,7 @@
 (function () {
     var el = document.createElement('style');
     el.setAttribute('data-jbo-psr', '1');
-    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n/* Scroll-smear class fix (2026-12-05): NO backdrop-filter on .psr-sheet. The sheet rides the scrim's own scroll, so on iOS every scroll frame re-blurred and re-composited the whole sheet and its sections double-painted (the ghosting in Johnny's recording) - the same engine the Finance holdings card's note documents. The sheet's background is 88% opaque card colour over the scrim's dim, so the removal is near-invisible; the scrim keeps its own static blur. Glass blur stays for small transient popups only. */\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:26px 26px 20px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.30)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:34px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:15px 18px 12px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:12px 18px 14px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:10px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:.5rem .95rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:14px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:16px;padding:14px 16px;margin-top:10px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:42px;height:42px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.45rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:10px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.42rem .8rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:12px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .8rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px}\n    .psr-bindnote{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 10px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:14px;padding:10px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:10px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:20px 16px 14px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-tick-price{font-weight:500;color:var(--subtext-color)}\n.psr-addnote{margin:10px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n";
+    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n/* Scroll-smear class fix (2026-12-05): NO backdrop-filter on .psr-sheet. The sheet rides the scrim's own scroll, so on iOS every scroll frame re-blurred and re-composited the whole sheet and its sections double-painted (the ghosting in Johnny's recording) - the same engine the Finance holdings card's note documents. The sheet's background is 88% opaque card colour over the scrim's dim, so the removal is near-invisible; the scrim keeps its own static blur. Glass blur stays for small transient popups only. */\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:26px 26px 20px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.30)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:34px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:15px 18px 12px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:12px 18px 14px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:10px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:.5rem .95rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:14px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:16px;padding:14px 16px;margin-top:10px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:42px;height:42px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.45rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:10px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.42rem .8rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:12px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .8rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px}\n    .psr-bindnote{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 10px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:14px;padding:10px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:10px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:20px 16px 14px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-tick-price{font-weight:500;color:var(--subtext-color)}\n.psr-addnote{margin:10px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n\n.psr-peoplebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 8px}\n.psr-peoplebar .psr-btn{margin-top:0}\n.psr-people-list{max-height:320px;overflow-y:auto;margin-top:6px;-webkit-overflow-scrolling:touch}\n.psr-people-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n.psr-people-tools .psr-btn{margin-top:0}\n.psr-people-q{margin-top:10px;display:flex}";
     document.head.appendChild(el);
 })();
 
@@ -3307,7 +3307,7 @@
         { key: 'politicians', name: 'Politicians\u2019 trades alerts', desc: 'New trades disclosed by members of Congress.' },
         { key: 'insiders', name: 'Insiders\u2019 trades alerts', desc: 'New open-market buys and sells by company insiders, from SEC Form 4 filings.' }
     ];
-    var subsState = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false };
+    var subsState = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false, mutes: null, peopleOpen: '', people: {}, peopleStatus: '', peopleQuery: {}, peopleScroll: 0 };
     function subsApiBase() {
         var tag = document.querySelector('script[data-api]');
         return (tag && tag.getAttribute('data-api')) || 'https://comments.johnbryantoneal.workers.dev';
@@ -3358,6 +3358,9 @@
                     subsState.phase = 'ready';
                     subsState.s = d.s; subsState.t = d.t; subsState.email = d.email || '';
                     subsState.alerts = d.alerts; subsState.unsubscribed_all = !!d.unsubscribed_all;
+                    subsState.mutes = (d.mutes && typeof d.mutes === 'object')
+                        ? { politicians: d.mutes.politicians || [], insiders: d.mutes.insiders || [] }
+                        : null;
                 }
                 else throw new Error('resolve');
                 renderPsr();
@@ -3374,6 +3377,7 @@
             .then(function (res) {
                 if (res.status === 200 && res.data) {
                     subsState.alerts = res.data.alerts; subsState.unsubscribed_all = !!res.data.unsubscribed_all;
+                    if (res.data.mutes) subsState.mutes = res.data.mutes;
                     subsState.status = name + (on ? ' on.' : ' off.');
                 } else {
                     subsState.status = 'That didn\u2019t save \u2014 your ' + name + ' are still ' + (on ? 'off' : 'on') + '. Try again.';
@@ -3412,6 +3416,7 @@
             .then(function (res) {
                 if (res.status === 200 && res.data) {
                     subsState.alerts = res.data.alerts; subsState.unsubscribed_all = true; subsState.confirmOpen = false;
+                    if (res.data.mutes) subsState.mutes = res.data.mutes;
                     subsState.status = 'Unsubscribed from everything.';
                 } else {
                     subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.';
@@ -3419,6 +3424,113 @@
                 renderPsr();
             })
             .catch(function () { subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.'; renderPsr(); });
+    }
+
+    /* ---------- Subscriptions: per-person mutes ----------
+       Johnny, 2026-12-05 23:51 ET: pick and choose who you
+       get alerts from. The model is exclusion — everyone in a
+       feed arrives unless muted here. The mute set lives with
+       the subscription (the alert-prefs service) and is read
+       in exactly two places: this manager, and the email
+       composer. The website itself never reads it (Johnny's
+       boundary, 23:56 ET): every page always shows everyone;
+       only this subscriber's emails change. Bulk presses —
+       Mute all, Mute none (23:55 ET) — write the whole set in
+       one press through the same store. */
+    function subsMutedCount(feed) {
+        var m = subsState.mutes;
+        return (m && m[feed]) ? m[feed].length : 0;
+    }
+    function subsPeopleScrollSave() {
+        var el = scrim ? scrim.querySelector('[data-psr-people-list]') : null;
+        if (el) subsState.peopleScroll = el.scrollTop;
+    }
+    function subsRestorePeopleScroll() {
+        var el = scrim ? scrim.querySelector('[data-psr-people-list]') : null;
+        if (el && subsState.peopleScroll) el.scrollTop = subsState.peopleScroll;
+    }
+    function subsPeopleLoad(feed) {
+        var P = subsState.people[feed] || (subsState.people[feed] = { phase: 'idle', list: [] });
+        P.phase = 'loading'; renderPsr();
+        fetch(PREFS_API + '/people?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t) + '&feed=' + encodeURIComponent(feed), { headers: { 'X-Prefs-Request': '1' } })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
+            .then(function (res) {
+                if (res.status === 200 && res.data && res.data.people) { P.list = res.data.people; P.phase = 'ready'; }
+                else { P.phase = 'error'; }
+                renderPsr(); subsRestorePeopleScroll();
+            })
+            .catch(function () { P.phase = 'error'; renderPsr(); });
+    }
+    function subsMutesPost(body, okStatus, failStatus) {
+        fetch(PREFS_API + '/mutes?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify(body) })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
+            .then(function (res) {
+                if (res.status === 200 && res.data && res.data.mutes) {
+                    subsState.mutes = res.data.mutes;
+                    subsState.peopleStatus = okStatus;
+                } else {
+                    subsState.peopleStatus = failStatus;
+                }
+                renderPsr(); subsRestorePeopleScroll();
+            })
+            .catch(function () {
+                subsState.peopleStatus = failStatus;
+                renderPsr(); subsRestorePeopleScroll();
+            });
+    }
+    function subsPersonToggle(feed, input) {
+        var id = input.getAttribute('data-psr-person-id');
+        var name = input.getAttribute('data-psr-person-name');
+        var muted = !input.checked;
+        subsPeopleScrollSave();
+        subsState.peopleStatus = '';
+        subsMutesPost({ feed: feed, id: id, name: name, muted: muted },
+            name + (muted ? ' is muted \u2014 their trades will not appear in your emails.' : ' is back on.'),
+            'That didn\u2019t save \u2014 ' + name + ' is still ' + (muted ? 'on' : 'muted') + '. Try again.');
+    }
+    function subsPeopleBulk(feed, action) {
+        subsPeopleScrollSave();
+        subsState.peopleStatus = '';
+        subsMutesPost({ feed: feed, action: action },
+            action === 'all' ? 'Everyone in this list is muted.' : 'Nobody is muted \u2014 you hear from everyone in this list.',
+            'That didn\u2019t save \u2014 your list is unchanged. Try again.');
+    }
+    function subsPeopleLine(feed) {
+        var n = subsMutedCount(feed);
+        if (!n) return 'You hear from everyone in this list.';
+        return n + (n === 1 ? ' person is' : ' people are') + ' muted \u2014 their trades will not appear in your emails.';
+    }
+    function psrPeopleHTML() {
+        var st = subsState;
+        var feed = st.peopleOpen;
+        if (!feed || !st.mutes) return '';
+        var def = null;
+        SUBS_DEFS.forEach(function (d) { if (d.key === feed) def = d; });
+        if (!def) return '';
+        var P = st.people[feed] || { phase: 'idle', list: [] };
+        var out = '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">' + def.name.replace(/ alerts$/, '') + ' \u2014 who you hear from</span></div>'
+            + '<div class="psr-sub">Everyone is on. Turn someone off and their trades stop appearing in your emails. Only your emails change \u2014 the website always shows everyone.</div>';
+        if (P.phase === 'loading' || P.phase === 'idle') {
+            out += '<div class="psr-sub" style="margin-top:10px">Loading the list\u2026</div>';
+        } else if (P.phase === 'error') {
+            out += '<div class="psr-sub" style="margin-top:10px">The people list could not be loaded.</div><button type="button" class="psr-btn" data-psr-people-retry="' + feed + '">Try again</button>';
+        } else {
+            out += '<div class="psr-people-tools"><button type="button" class="psr-btn" data-psr-people-bulk="all" data-psr-feed="' + feed + '">Mute all</button><button type="button" class="psr-btn" data-psr-people-bulk="none" data-psr-feed="' + feed + '">Mute none</button></div>';
+            out += '<div class="psr-people-q"><input class="psr-input" type="search" data-psr-people-q="' + feed + '" placeholder="Search names" value="' + escA(st.peopleQuery[feed] || '') + '" autocomplete="off" aria-label="Search names"></div>';
+            var q = (st.peopleQuery[feed] || '').trim().toLowerCase();
+            var mutedIds = {};
+            (st.mutes[feed] || []).forEach(function (e) { mutedIds[e.id] = true; });
+            var rowsHtml = '';
+            P.list.forEach(function (person) {
+                var show = !q || person.name.toLowerCase().indexOf(q) !== -1;
+                rowsHtml += '<div class="psr-subrow" data-psr-person-row' + (show ? '' : ' style="display:none"') + '><div class="psr-rowtext"><div class="psr-rowname">' + esc(person.name) + '</div>' + (person.meta ? '<div class="psr-sub">' + esc(person.meta) + '</div>' : '') + '</div>'
+                    + '<label class="switch"><input type="checkbox" data-psr-person-toggle="' + feed + '" data-psr-person-id="' + escA(person.id) + '" data-psr-person-name="' + escA(person.name) + '"' + (mutedIds[person.id] ? '' : ' checked') + (st.unsubscribed_all ? ' disabled' : '') + '><span class="slider"></span></label></div>';
+            });
+            out += '<div class="psr-people-list" data-psr-people-list="' + feed + '">' + rowsHtml + '</div>';
+            out += '<div class="psr-sub" style="margin-top:8px">' + esc(subsPeopleLine(feed)) + '</div>';
+        }
+        out += '<div class="psr-status" role="status">' + esc(st.peopleStatus) + '</div></div>';
+        return out;
     }
     function psrSubsHTML() {
         var st = subsState;
@@ -3447,8 +3559,13 @@
             SUBS_DEFS.forEach(function (d) {
                 rows += '<div class="psr-subrow"><div class="psr-rowtext"><div class="psr-rowname">' + d.name + '</div><div class="psr-sub">' + d.desc + '</div></div>'
                     + '<label class="switch"><input type="checkbox" data-psr-subs-toggle="' + d.key + '"' + (st.alerts && st.alerts[d.key] ? ' checked' : '') + (st.unsubscribed_all ? ' disabled' : '') + '><span class="slider"></span></label></div>';
+                if ((d.key === 'politicians' || d.key === 'insiders') && st.mutes) {
+                    var mc = subsMutedCount(d.key);
+                    rows += '<div class="psr-peoplebar"><button type="button" class="psr-btn" data-psr-people-open="' + d.key + '">' + (st.peopleOpen === d.key ? 'Close the list' : 'Choose who you hear from') + '</button><span class="psr-sub">' + (mc ? (mc + ' muted') : 'Everyone on') + '</span></div>';
+                }
             });
             body += '<div class="psr-sec">' + rows + '<div class="psr-status" role="status">' + esc(st.status) + '</div></div>';
+            body += psrPeopleHTML();
             if (st.unsubscribed_all) {
                 body += '<div class="psr-sec"><div class="psr-sub">You are unsubscribed from everything. Turn any alert back on above and emails resume.</div></div>';
             } else if (st.confirmOpen) {
@@ -3613,6 +3730,22 @@
         scrim.addEventListener('change', function (e) {
             var tgl = e.target.closest ? e.target.closest('[data-psr-subs-toggle]') : null;
             if (tgl) subsToggle(tgl.getAttribute('data-psr-subs-toggle'), tgl);
+            var ptgl = e.target.closest ? e.target.closest('[data-psr-person-toggle]') : null;
+            if (ptgl) subsPersonToggle(ptgl.getAttribute('data-psr-person-toggle'), ptgl);
+        });
+        scrim.addEventListener('input', function (e) {
+            var q = e.target.closest ? e.target.closest('[data-psr-people-q]') : null;
+            if (!q) return;
+            var feed = q.getAttribute('data-psr-people-q');
+            subsState.peopleQuery[feed] = q.value || '';
+            var needle = (q.value || '').trim().toLowerCase();
+            var list = scrim.querySelector('[data-psr-people-list="' + feed + '"]');
+            if (!list) return;
+            list.querySelectorAll('[data-psr-person-row]').forEach(function (row) {
+                var nm = row.querySelector('.psr-rowname');
+                var show = !needle || (nm && nm.textContent.toLowerCase().indexOf(needle) !== -1);
+                row.style.display = show ? '' : 'none';
+            });
         });
         scrim.addEventListener('click', function (e) {
             if (e.target.closest('[data-psr-done]')) { closeSheet(); return; }
@@ -3640,6 +3773,21 @@
             if (e.target.closest('[data-psr-subs-unsub]')) { subsState.confirmOpen = true; renderPsr(); return; }
             if (e.target.closest('[data-psr-subs-unsubno]')) { subsState.confirmOpen = false; renderPsr(); return; }
             if (e.target.closest('[data-psr-subs-unsubyes]')) { subsUnsubAll(); return; }
+            var po = e.target.closest('[data-psr-people-open]');
+            if (po) {
+                var pf = po.getAttribute('data-psr-people-open');
+                subsState.peopleStatus = '';
+                if (subsState.peopleOpen === pf) { subsState.peopleOpen = ''; renderPsr(); return; }
+                subsState.peopleOpen = pf;
+                var pp = subsState.people[pf];
+                if (!pp || pp.phase === 'idle' || pp.phase === 'error') { subsPeopleLoad(pf); }
+                else { renderPsr(); subsRestorePeopleScroll(); }
+                return;
+            }
+            var pb = e.target.closest('[data-psr-people-bulk]');
+            if (pb) { subsPeopleBulk(pb.getAttribute('data-psr-feed'), pb.getAttribute('data-psr-people-bulk')); return; }
+            var pr = e.target.closest('[data-psr-people-retry]');
+            if (pr) { subsPeopleLoad(pr.getAttribute('data-psr-people-retry')); return; }
             var col = e.target.closest('[data-psr-collapse]');
             if (col) {
                 var k = col.getAttribute('data-psr-collapse');
