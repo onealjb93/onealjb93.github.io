@@ -13956,6 +13956,27 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
             var note = barEl.nextElementSibling;
             if (note && note.classList.contains('dish-size-note')) note.textContent = sizeSentence(f);
             if (c) ingredientLists(c).forEach(function (ul) { pulseRegion(ul); });
+            /* A cook-view pane is a clone of the card: a dish-size
+               press there lands on the original card too, so the
+               card DOM stays the one truth the grocery list is
+               built from — and the size is still set when the
+               cook view closes. */
+            if (w && w.closest && w.closest('#cookView')) {
+                var pane = w.closest('.cook-recipe');
+                var keyEl = pane ? (pane.querySelector('.cook-pane-serv') || pane.querySelector('[data-remove-for]')) : null;
+                var rid = keyEl ? (keyEl.getAttribute('data-recipe') || keyEl.getAttribute('data-remove-for')) : null;
+                var oc = rid ? document.getElementById(rid) : null;
+                var ow = oc ? oc.closest('.recipe-wrapper') : null;
+                if (ow && ow !== w) {
+                    var obar = ow.querySelector('.dish-scaler');
+                    if (obar) {
+                        obar.querySelectorAll('.dish-scale').forEach(function (x) { x.classList.toggle('active', parseFloat(x.getAttribute('data-factor')) === f); });
+                        var onote = obar.nextElementSibling;
+                        if (onote && onote.classList.contains('dish-size-note')) onote.textContent = sizeSentence(f);
+                    }
+                    applyScale(ow, oc, f);
+                }
+            }
         });
 
         
@@ -14143,6 +14164,7 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
                 <h2 id="cookViewTitle">Cook mode</h2>
                 <div class="cook-head-actions">
                     <button type="button" id="cookViewAdd">＋ Add a recipe</button>
+                    <button type="button" id="cookGroceryBtn">Grocery List</button>
                     <button type="button" id="cookViewClear">Clear</button>
                     <button type="button" id="cookViewClose">&times; Close</button>
                 </div>
@@ -16038,6 +16060,10 @@ body.light-mode .pl-save.on svg path { stroke: #ffffff; }
         if (cookViewClose) cookViewClose.addEventListener('click', closeCook);
         if (cookView) cookView.addEventListener('click', function (e) { if (e.target === cookView) closeCook(); });
         if (cookViewClear) cookViewClear.addEventListener('click', function () { clearSelection(); closeCook(); });
+        var cookGroceryBtn = document.getElementById('cookGroceryBtn');
+        if (cookGroceryBtn) cookGroceryBtn.addEventListener('click', function () {
+            if (window.__jboToggleGrocery) window.__jboToggleGrocery(cookGroceryBtn);
+        });
         document.addEventListener('keydown', function (ev) {
             if (ev.key === 'Escape' && cookView && cookView.classList.contains('open')) closeCook();
         });
@@ -31268,14 +31294,15 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
         openShell('pantry', 'Submit a pantry item');
     }
     /* ---------- 3 · Grocery List ---------- */
-    function toggleGrocery() {
-        lastDoor = document.getElementById('groceryListBtn') || lastDoor;
+    function toggleGrocery(door) {
+        lastDoor = (door && door.nodeType === 1) ? door : (document.getElementById('groceryListBtn') || lastDoor);
         if (mode === 'grocery') { closeShell(lastDoor); return; }
         if (mode) closeShell(false);
         renderGrocery();
         groceryEl.hidden = false;
         openShell('grocery', 'Grocery list');
     }
+    window.__jboToggleGrocery = toggleGrocery;
     var segP = document.getElementById('pbPantrySeg');
     if (segP) segP.addEventListener('click', function (e) {
         if (!e.target || !e.target.closest) return;
@@ -31410,6 +31437,11 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
         pickIds.forEach(function (id) {
             var w = wrapperFor(id);
             if (!w) return;
+            /* One scale state: the servings the cook view's stepper
+               holds for this dish (__jboServGet) multiply its
+               contribution here, so the list always prices the
+               quantities the cook view is showing. */
+            var mult = (window.__jboServGet ? window.__jboServGet(id) : 1) || 1;
             Array.prototype.forEach.call(w.querySelectorAll('.recipe-content .recipe-list li'), function (li) {
                 var txt = li.textContent.replace(/\s+/g, ' ').trim();
                 if (!txt) return;
@@ -31418,7 +31450,7 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
                 if (!byKey[p.key]) { byKey[p.key] = { key: p.key, name: p.name, unit: p.unit, qty: 0, hasQty: false, count: 0 }; order.push(p.key); }
                 var it = byKey[p.key];
                 it.count++;
-                if (p.qty != null) { it.qty += p.qty; it.hasQty = true; }
+                if (p.qty != null) { it.qty += p.qty * mult; it.hasQty = true; }
             });
         });
         return order.map(function (k) { return byKey[k]; });
