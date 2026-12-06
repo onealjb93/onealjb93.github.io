@@ -1,3 +1,44 @@
+/* Build fingerprint + self-update (2026-12-06, watchlist round 2):
+   window.__jboBuild names the build that is actually executing, so
+   a live proof can prove which bytes ran. The widget also polls the
+   tiny build.json beside its own script URL (cache: no-store) at
+   load and whenever the tab becomes visible again; if the deployed
+   build differs from the running one, the page reloads ONCE per
+   target build (guard in sessionStorage) and lands on the fresh
+   bytes — a page opened before a push heals itself instead of
+   running stale code inside the HTTP cache's freshness window. */
+(function () {
+    var BUILD_ID = 'wl2-1798867686e4';
+    window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
+    var base = '';
+    try {
+        var tags = document.getElementsByTagName('script');
+        for (var i = 0; i < tags.length; i++) {
+            var src = tags[i].getAttribute('src') || '';
+            if (src.indexOf('comments-widget.js') !== -1) { base = src.split('comments-widget.js')[0]; break; }
+        }
+    } catch (e) {}
+    var lastCheck = 0;
+    function check() {
+        var now = Date.now();
+        if (now - lastCheck < 20000) return;
+        lastCheck = now;
+        try {
+            fetch(base + 'build.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+                if (!j || !j.build || j.build === BUILD_ID) return;
+                var guard = null;
+                try { guard = sessionStorage.getItem('jbo-build-reload'); } catch (e) {}
+                if (guard === j.build) return;
+                try { sessionStorage.setItem('jbo-build-reload', j.build); } catch (e) {}
+                location.reload();
+            }).catch(function () {});
+        } catch (e) {}
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check);
+    else check();
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
+})();
+
 // Comments widget — the drop-in replacement for the giscus embed on
 // Johnny O'Neal's website. Talks to the Comments store Worker
 // (../src/index.js); visitors sign in with Google or X, never GitHub.
@@ -2812,14 +2853,28 @@
            (Johnny's profile law, 2026-12-05): when the stamps
            differ, the newer stamp's list wins WHOLE, so a
            removal propagates instead of being resurrected by a
-           union with a copy that still holds the ticker. Only
-           equal stamps fall back to the union, which keeps
-           legacy unstamped records migrating safely. */
+           union with a copy that still holds the ticker. Equal
+           stamps fall back to the union ONLY when both are
+           unstamped (0); at equal positive stamps the account
+           copy wins whole (round-2 revision, 2026-12-06 — see
+           the equal-stamp rule below). */
+        /* Equal-stamp rule (revised 2026-12-06, round 2): a union
+           at equal stamps can resurrect a removal — the side that
+           dropped a ticker and the stale side that still holds it
+           are indistinguishable to a union, and the stale side
+           always wins it back. So: equal stamps with BOTH stamps
+           unstamped (0) still union — that is the genuine legacy
+           case, neither side carrying edit provenance, and losing
+           a ticker there would be worse. Equal POSITIVE stamps
+           mean both sides claim the same last edit; the account
+           (remote) copy wins WHOLE, because the account record is
+           the single source and a removal recorded there must
+           stand. Newer stamp still wins whole, as before. */
         var lou = local.ou || 0, rou = remote.ou || 0;
-        var own = lou > rou ? (local.own || []) : rou > lou ? (remote.own || []) : unionArr(remote.own, local.own);
+        var own = lou > rou ? (local.own || []) : rou > lou ? (remote.own || []) : (lou === 0 ? unionArr(remote.own, local.own) : (remote.own || []));
         var ou = Math.max(lou, rou);
         var lwu = local.wu || 0, rwu = remote.wu || 0;
-        var watch = lwu > rwu ? (local.watch || []) : rwu > lwu ? (remote.watch || []) : unionArr(remote.watch, local.watch);
+        var watch = lwu > rwu ? (local.watch || []) : rwu > lwu ? (remote.watch || []) : (lwu === 0 ? unionArr(remote.watch, local.watch) : (remote.watch || []));
         var wu = Math.max(lwu, rwu);
         return {
             v: 1,
@@ -3530,6 +3585,15 @@
         lsSet(FIN_LS, st);
         try { finStateRaw = JSON.stringify(st); } catch (e) {}
     }
+    /* Direct adoption signal (2026-12-06, round 2): a sheet write
+       updates the mirror synchronously (finPersistMirror), and this
+       event tells the Finance page's picker to re-read that mirror
+       NOW — the same jbo-profile signal applyFinance dispatches —
+       instead of the picker learning of a sheet edit only through
+       the sync engine's 1.5 s mirror watcher cycle. */
+    function finSignalPicker() {
+        try { document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-watch' } })); } catch (e) {}
+    }
     function finSignedIn() { var S = window.__jboAccountSync; return !!(S && S.signedIn()); }
     /* The finance namespace's transport: the ACCOUNT store while
        signed in (the sync engine in this file's earlier block),
@@ -3589,7 +3653,7 @@
         var wantWatch = st.watch.slice();
         var wantWu = st.wu || 0;
         return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: st.own, watch: st.watch, sig: st.sig || null, wu: st.wu || 0, ou: st.ou || 0 } }).then(function (r) {
-            if (r && r.status === 200 && r.data && r.data.ok) { finVersion = r.data.version || finVersion; return true; }
+            if (r && r.status === 200 && r.data && r.data.ok) { finVersion = r.data.version || finVersion; finSignalPicker(); return true; }
             if (r && r.status === 409) {
                 /* Someone else wrote first: pull their state, keep
                    the list this sheet just set, write on top. */
@@ -3884,6 +3948,7 @@
         st.watch = clean;
         st.wu = Date.now();
         finPersistMirror();
+        finSignalPicker();
         finPut();
         if (scrim && !scrim.hidden) renderPsr();
     }
@@ -3946,7 +4011,7 @@
         if (C && C.has(tick) === false) { psrSetTickNote('Not a stock this site covers.'); return; }
         psrSetTickNote('');
         var st = finMirror();
-        if (st.watch.indexOf(tick) === -1) { st.watch.push(tick); st.wu = Date.now(); finPersistMirror(); }
+        if (st.watch.indexOf(tick) === -1) { st.watch.push(tick); st.wu = Date.now(); finPersistMirror(); finSignalPicker(); }
         renderPsr();
         finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
     }
@@ -3955,6 +4020,7 @@
         st.watch = st.watch.filter(function (t) { return t !== tick; });
         st.wu = Date.now();
         finPersistMirror();
+        finSignalPicker();
         renderPsr();
         finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
     }
