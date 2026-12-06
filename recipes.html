@@ -1408,7 +1408,7 @@
         .submit-panel { background: var(--glass-bg-solid, var(--card-bg)); }
         .hdr-pill { background: var(--glass-bg-solid, var(--card-bg)); }
     }
-    .recipe-controls { background: var(--glass-bg); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5); backdrop-filter: blur(var(--glass-blur)) saturate(1.5); border-left: 1px solid var(--border-color); border-right: 1px solid var(--border-color); margin: 0; padding: 6px 18px; box-shadow: var(--feel-shadow); clip-path: inset(0 -60px 0 -60px); }
+    .recipe-controls { background: var(--glass-bg-solid); -webkit-backdrop-filter: none; backdrop-filter: none; border-left: 1px solid var(--border-color); border-right: 1px solid var(--border-color); margin: 0; padding: 6px 18px; box-shadow: var(--feel-shadow); clip-path: inset(0 -60px 0 -60px); }
     .recipe-controls.is-stuck { clip-path: none; border-left-color: transparent; border-right-color: transparent; }
     .recipe-controls > select { font: inherit; font-size: 1rem; color: var(--text-color); border: 1px solid var(--border-color); border-radius: 999px; background: var(--card-bg); min-height: 44px; padding: 0 0.85rem; }
     .recipe-empty, .recipe-search-empty, .leave-out-empty { background: var(--glass-bg); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5); backdrop-filter: blur(var(--glass-blur)) saturate(1.5); border-left: 1px solid var(--border-color); border-right: 1px solid var(--border-color); margin: 0; padding: 2px 18px; box-shadow: var(--feel-shadow); clip-path: inset(0 -60px 0 -60px); }
@@ -1492,7 +1492,7 @@
     @media (min-width: 600px) {
         .cook-square-bar { box-sizing: border-box; min-height: calc(56px + 0.6rem); padding-top: 0.3rem; padding-bottom: 0.3rem; }
     }
-    .cook-pillbar { display: flex; gap: 4px; align-items: center; height: 58px; box-sizing: border-box; margin-top: 0.55rem; padding: 6px; background: var(--glass-bg); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5); backdrop-filter: blur(var(--glass-blur)) saturate(1.5); border: 1px solid var(--border-color); border-radius: 999px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); }
+    .cook-pillbar { display: flex; gap: 4px; align-items: center; height: 58px; box-sizing: border-box; margin-top: 0.55rem; padding: 6px; background: var(--glass-bg); -webkit-backdrop-filter: none; backdrop-filter: none; border: 1px solid var(--border-color); border-radius: 999px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); }
     body.light-mode .cook-pillbar { box-shadow: 0 14px 30px rgba(74, 60, 25, 0.18); }
     .cook-pill { flex: 1 1 0; min-height: 44px; text-align: center; white-space: nowrap; font: inherit; font-size: 0.86rem; font-weight: 600; color: var(--subtext-color); background: none; border: none; border-radius: 999px; padding: 0.42rem 0.1rem; cursor: pointer; }
     .cook-pill.active { background: #4ae88a; color: #0b1512; font-weight: 700; }
@@ -17638,12 +17638,36 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         var targetsBar = document.getElementById('targetsBar');
         var headUnit = document.getElementById('cookHeadUnit');
         
+        // Scroll-paint repair (2026-12-06): the stack height changes only at pin/state boundaries, so it is computed at boundaries, not per scroll frame — the row list, each row's sticky flag and the expanded wrapper are cached, and rebuilt only when resize or a class change marks them dirty.
+        var stackRows = null, stackSticky = null, stackDirty = true, stackObserver = null, expandedWrap = null, lastStripTop = null;
+        function markStackDirty() { stackDirty = true; }
+        function rebuildStack() {
+            stackRows = document.querySelectorAll('.info-toggle, .recipes-head-row, .tips-outer > summary, .tip-group > summary');
+            stackSticky = [];
+            if (stackObserver) stackObserver.disconnect();
+            stackObserver = window.MutationObserver ? new MutationObserver(markStackDirty) : null;
+            if (stackObserver) {
+                if (headUnit) stackObserver.observe(headUnit, { attributes: true, attributeFilter: ['class'] });
+                var grid = document.querySelector('.recipe-grid');
+                if (grid) stackObserver.observe(grid, { subtree: true, attributes: true, attributeFilter: ['class'] });
+            }
+            for (var i = 0; i < stackRows.length; i++) {
+                stackSticky.push(window.getComputedStyle(stackRows[i]).position === 'sticky');
+                if (stackObserver) stackObserver.observe(stackRows[i], { attributes: true, attributeFilter: ['class'] });
+            }
+            expandedWrap = document.querySelector('.recipe-wrapper.expanded');
+            stackDirty = false;
+        }
+        function cachedExpanded() {
+            if (stackDirty || !stackRows) rebuildStack();
+            return expandedWrap;
+        }
         function stackBottom() {
+            if (stackDirty || !stackRows) rebuildStack();
             var b = headUnit ? Math.round(headUnit.getBoundingClientRect().bottom) : 55;
-            var rows = document.querySelectorAll('.info-toggle, .recipes-head-row, .tips-outer > summary, .tip-group > summary');
-            for (var i = 0; i < rows.length; i++) {
-                if (window.getComputedStyle(rows[i]).position !== 'sticky' && !rows[i].classList.contains('row-pinned')) continue;
-                var r = rows[i].getBoundingClientRect();
+            for (var i = 0; i < stackRows.length; i++) {
+                if (!stackSticky[i] && !stackRows[i].classList.contains('row-pinned')) continue;
+                var r = stackRows[i].getBoundingClientRect();
                 if (r.top <= b + 1.5 && r.bottom > b) b = Math.round(r.bottom);
             }
             return b;
@@ -17872,20 +17896,20 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         function placeStrip() {
             ticking = false;
             if (!recipeCard) return;
-            var expanded = document.querySelector('.recipe-wrapper.expanded');
+            var expanded = cachedExpanded();
             var covered = targetsBar && targetsBar.classList.contains('covered');
             var standDown = !recipeCard.classList.contains('active') || !!expanded || !!covered;
             strip.classList.toggle('no-stick', standDown);
-            if (standDown) { strip.classList.remove('is-stuck'); return; }
+            if (standDown) { strip.classList.remove('is-stuck'); lastStripTop = null; return; }
             var top = stackBottom();
-            strip.style.top = top + 'px';
+            if (lastStripTop !== top) { strip.style.top = top + 'px'; lastStripTop = top; }
             var r = strip.getBoundingClientRect();
             strip.classList.toggle('is-stuck', Math.abs(r.top - top) <= 1.5);
         }
         window.addEventListener('scroll', function () {
             if (!ticking) { ticking = true; window.requestAnimationFrame(placeStrip); }
         }, { passive: true });
-        window.addEventListener('resize', placeStrip);
+        window.addEventListener('resize', function () { markStackDirty(); placeStrip(); });
         window.addEventListener('load', placeStrip);
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(placeStrip);
         placeStrip();
@@ -17955,12 +17979,27 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 if (!viaPantry) recipesFilter = fp.getAttribute('data-filter') || 'all';
             });
         });
+        // Scroll-paint repair (2026-12-06): the stack height changes only at pin/state boundaries, so it is computed at boundaries, not per scroll frame — the row list and each row's sticky flag are cached, and rebuilt only when resize or a class change marks them dirty.
+        var stackRows = null, stackSticky = null, stackDirty = true, stackObserver = null;
+        function markStackDirty() { stackDirty = true; }
+        function rebuildStack() {
+            stackRows = document.querySelectorAll('.info-toggle, .recipes-head-row, .tips-outer > summary, .tip-group > summary');
+            stackSticky = [];
+            if (stackObserver) stackObserver.disconnect();
+            stackObserver = window.MutationObserver ? new MutationObserver(markStackDirty) : null;
+            if (stackObserver && unit) stackObserver.observe(unit, { attributes: true, attributeFilter: ['class'] });
+            for (var i = 0; i < stackRows.length; i++) {
+                stackSticky.push(window.getComputedStyle(stackRows[i]).position === 'sticky');
+                if (stackObserver) stackObserver.observe(stackRows[i], { attributes: true, attributeFilter: ['class'] });
+            }
+            stackDirty = false;
+        }
         function stackBottom() {
+            if (stackDirty || !stackRows) rebuildStack();
             var b = unit ? Math.round(unit.getBoundingClientRect().bottom) : 55;
-            var rows = document.querySelectorAll('.info-toggle, .recipes-head-row, .tips-outer > summary, .tip-group > summary');
-            for (var i = 0; i < rows.length; i++) {
-                if (window.getComputedStyle(rows[i]).position !== 'sticky' && !rows[i].classList.contains('row-pinned')) continue;
-                var r = rows[i].getBoundingClientRect();
+            for (var i = 0; i < stackRows.length; i++) {
+                if (!stackSticky[i] && !stackRows[i].classList.contains('row-pinned')) continue;
+                var r = stackRows[i].getBoundingClientRect();
                 if (r.top <= b + 1.5 && r.bottom > b) b = Math.round(r.bottom);
             }
             return b;
@@ -18042,7 +18081,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         window.addEventListener('scroll', function () {
             if (!tick) { tick = true; window.requestAnimationFrame(function () { tick = false; spy(); }); }
         }, { passive: true });
-        window.addEventListener('resize', spy);
+        window.addEventListener('resize', function () { markStackDirty(); spy(); });
         spy();
     })();
     </script>
