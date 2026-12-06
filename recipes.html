@@ -31775,5 +31775,156 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
 })();
 
 </script>
+<style id="cvnCss">
+/* ===== COOK-VIEW NUTRITION COLLAPSE (Johnny, 2026-12-05 20:14) =====
+   In a cook pane, the Nutrition Score line is the header of one
+   collapsible nutrition section: the score and its band word stay
+   visible at the top of the panel; everything nutrition-detail —
+   the two-lens explainer, See the full scorecard, GOOD FOR YOU,
+   WORTH DOING, and the NUTRITION — 1 SERVING numbers — lives inside
+   the section, which starts collapsed on every fresh open so the
+   ingredients and preparation are the working surface. */
+#cookView .cvn-head { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#cookView .cvn-head:focus-visible { outline: 2px solid var(--link-color); outline-offset: 3px; border-radius: 10px; }
+#cookView .cvn-caret { display: inline-block; margin-left: 7px; font-size: 0.68rem; line-height: 1; opacity: 0.75; transform: rotate(-90deg); transition: transform 0.18s ease; }
+#cookView .hb-score.cvn-open .cvn-caret { transform: rotate(0deg); }
+#cookView .cvn-body[hidden] { display: none; }
+#cookView .cvn-body > .hb { margin-bottom: 2px; }
+#cookView .cvn-body > .nutrition-panel { margin-top: 10px; }
+</style>
+<script id="cvnScript">
+(function () {
+  'use strict';
+  /* COOK-VIEW NUTRITION (Johnny, 2026-12-05 20:14).
+     DEFECT 1 — the dead "See the full scorecard" door: a cook pane is
+     a clone (buildCookPane builds it with cloneNode(true)), and a
+     clone carries no event listeners. The page knows this — it
+     rebinds the pane's Share button by hand ("The clone carries no
+     listener, so bind it with the page's own share binder") — but the
+     score block's door and the pane's score row were never rebound,
+     so both press dead inside the pane. The fix is one delegated
+     listener for the whole class: a press on either control inside
+     the cook view presses the deck card's own score control, which
+     is exactly what the original in-card handler did (the door
+     clicked the row; the row clicks the grade button; the grade
+     button opens the scorecard bubble).
+     DEFECT 2 — nutrition expanded by default: each pane's score
+     block becomes one collapsible section (see the CSS note above).
+     Panes are rebuilt on every open, so processing each fresh pane
+     node as it lands is what makes "collapsed on every fresh open"
+     hold. Nothing is rewritten: the explainer, the lists and the
+     numbers are moved, word for word, into the section body. */
+  /* Esc layering: the cook view's own keydown listener closes the
+     whole view on any Escape, with no guard for a scorecard bubble
+     open inside it — so an Esc meant for the bubble would take the
+     cook view down with it and break the close-returns law. While
+     the single-dish bubble is the open layer inside the cook view,
+     this capture-phase listener takes the Esc first and closes the
+     bubble through its own exit button (the page's own close path:
+     focus return and page unlock included). The targets bubble,
+     when open, keeps its own Esc. */
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' && e.key !== 'Esc') return;
+    var cv = document.getElementById('cookView');
+    if (!cv || !cv.classList.contains('open')) return;
+    var tb = document.getElementById('targetsBubble');
+    if (tb && !tb.hidden) return;
+    var b = document.getElementById('scBubble');
+    if (!b || b.hidden) return;
+    var x = b.querySelector('.sc-exit');
+    if (!x) return;
+    e.stopPropagation();
+    e.preventDefault();
+    x.click();
+  }, true);
+
+  function dishIdOfPane(pane) {
+    var rm = pane.querySelector('[data-remove-for]');
+    if (rm) return rm.getAttribute('data-remove-for');
+    var st = pane.querySelector('.serv-stepper[data-recipe]');
+    if (st) return st.getAttribute('data-recipe');
+    return null;
+  }
+  function deckGrade(id) {
+    if (!id) return null;
+    var grid = document.querySelector('.recipe-grid');
+    if (!grid) return null;
+    return grid.querySelector('[data-sc-for="' + id + '"].sc-grade') ||
+           grid.querySelector('[data-sc-for="' + id + '"]');
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    if (!t) return;
+    var cv = document.getElementById('cookView');
+    if (!cv || !cv.contains(t)) return;
+    if (t.closest('#cookScorePanel, #cookIngPop, #cookPickPop, #cookAddPop')) return;
+    var door = t.closest('.hb-door');
+    var row = door ? null : t.closest('.cm-score-row');
+    if (!door && !row) return;
+    var pane = t.closest('.cook-recipe');
+    if (!pane) return;
+    var g = deckGrade(dishIdOfPane(pane));
+    if (g) { e.preventDefault(); g.click(); }
+  });
+
+  function setOpen(score, body, head, open) {
+    body.hidden = !open;
+    head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    score.classList.toggle('cvn-open', open);
+  }
+  function processPane(pane) {
+    if (!pane || pane.getAttribute('data-cvn-done')) return;
+    var content = pane.querySelector('.recipe-content');
+    if (!content) return;
+    var score = content.querySelector('.hb-score');
+    if (!score) return; /* an unscored dish has no score block to head the section */
+    pane.setAttribute('data-cvn-done', '1');
+    var head = document.createElement('div');
+    head.className = 'cvn-head';
+    head.setAttribute('role', 'button');
+    head.setAttribute('tabindex', '0');
+    head.setAttribute('aria-expanded', 'false');
+    ['.hb-score-top', '.hb-score-main', '.hb-track'].forEach(function (sel) {
+      var n = score.querySelector(':scope > ' + sel);
+      if (n) head.appendChild(n);
+    });
+    var name = head.querySelector('.hb-score-name');
+    if (name) {
+      var caret = document.createElement('span');
+      caret.className = 'cvn-caret';
+      caret.setAttribute('aria-hidden', 'true');
+      caret.textContent = '\u25be';
+      name.appendChild(caret);
+    }
+    var body = document.createElement('div');
+    body.className = 'cvn-body';
+    body.hidden = true;
+    var how = score.querySelector(':scope > .hb-how');
+    if (how) body.appendChild(how);
+    var door = score.querySelector(':scope > .hb-door');
+    if (door) body.appendChild(door);
+    var health = content.querySelector(':scope > .hb, .cook-col-steps > .hb, .cook-col-ing > .hb');
+    if (health) body.appendChild(health);
+    var panel = content.querySelector('.nutrition-panel');
+    if (panel) body.appendChild(panel);
+    score.appendChild(head);
+    score.appendChild(body);
+    head.addEventListener('click', function () { setOpen(score, body, head, body.hidden); });
+    head.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(score, body, head, body.hidden); }
+    });
+  }
+  function processAll() {
+    var host = document.getElementById('cookRecipes');
+    if (!host) return;
+    Array.prototype.forEach.call(host.querySelectorAll('.cook-recipe'), processPane);
+  }
+  var host = document.getElementById('cookRecipes');
+  if (host && window.MutationObserver) {
+    new MutationObserver(processAll).observe(host, { childList: true });
+  }
+  processAll();
+})();
+</script>
 </body>
 </html>
