@@ -10807,40 +10807,61 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         // Daily view draws — fetched once through this shared
         // loader (the chart reuses the same promise, so the file
         // crosses the wire once per visit).
-        // ---- Treasury-class carve-out (2026-11-29) ----
-        // MSTR and ASST are Bitcoin-treasury companies, and study #7
-        // (2026-11-29) graded the production indicator on them: it
-        // is not validated on this class. MSTR's only dots came from
-        // the -40% stand-in door (validation median one-year return
-        // -52%, zero of five swing targets captured), its PEG legs
-        // are computed off Bitcoin fair-value earnings, and ASST has
-        // never produced a dot at all. Johnny's call: the class
-        // leaves the dot system — NO production dot of any kind
-        // (buy, sell, or the ringed 85+ score dots, which ride the
-        // same gate family) prints for these two names, from any
-        // door, so a fair-value-EPS fluke can never print a PEG dot
-        // for them either. Their charts carry the treasury lens
-        // instead (treasury-lens.json, built nightly from the
-        // filings). The carve-out lives here, at the page's single
-        // ingestion point for the daily file, so every consumer —
-        // the chart, the Latest-dots panel, the Indicator Backtest,
-        // the Stock Review overlay — sees the same zero. The stored
-        // file itself is not altered: the nightly verify gate
-        // recomputes the stored dots from the closes, and the alert
-        // emails read the stored file; both are separate systems
-        // with their own rules.
+        // ---- Treasury-class dots (2026-11-29 carve-out, replaced
+        // 2026-12-05) ----
+        // MSTR and ASST are Bitcoin-treasury companies. The
+        // production indicator is not validated on this class
+        // (study #7, 2026-11-29: MSTR's dots came only from the
+        // -40% stand-in door, validation median one-year return
+        // -52%, zero of five swing targets captured; its PEG legs
+        // run off Bitcoin fair-value earnings; ASST never produced
+        // a dot), so from 2026-11-29 to 2026-12-05 no production
+        // dot of any kind printed for these two names. On
+        // 2026-12-05 Johnny ordered a PRELIMINARY formula for the
+        // class instead, built from the treasury signal study's
+        // strongest candidate (C1) and the standing study's
+        // distributions: a buy dot prints when Bitcoin's combined
+        // score is in its buy zone (7.79 or lower) AND the company
+        // is priced at or below the Bitcoin it holds (enterprise
+        // mNAV at or below 1.0 for MSTR; basic mNAV for ASST, the
+        // only series that exists for it); a sell dot prints when
+        // the score is in its sell zone (92.91 or higher) OR the
+        // company's mNAV stands in the top tenth of its own
+        // history, held five straight days. The dots are computed
+        // nightly by build_treasury_dots.py into
+        // treasury-dots.json and applied here, at the page's
+        // single ingestion point for the daily file, so every
+        // consumer \u2014 the chart, the Latest-dots panel, the
+        // Indicator Backtest, the Stock Review overlay \u2014 sees
+        // the same dots. The stored file itself is not altered:
+        // the nightly verify gate recomputes the stored dots from
+        // the closes, and the alert emails read the stored file;
+        // both are separate systems with their own rules. The
+        // ringed 85+ score dots stay suppressed for the class: the
+        // preliminary formula defines buy and sell signals only.
+        // If treasury-dots.json cannot be fetched, the class fails
+        // closed to no dots \u2014 the carve-out's old zero.
         window.JBO_TREASURY_CLASS = { MSTR: 1, ASST: 1 };
-        window.jboCarveTreasury = function (d) {
+        window.jboTreasuryDotsPromise = null;
+        window.jboLoadTreasuryDots = function () {
+            if (!window.jboTreasuryDotsPromise) {
+                window.jboTreasuryDotsPromise = window.jboFetchJson('treasury-dots.json')
+                    .catch(function () { return null; });
+            }
+            return window.jboTreasuryDotsPromise;
+        };
+        window.jboCarveTreasury = function (d, dots) {
             if (!d) return d;
             Object.keys(window.JBO_TREASURY_CLASS).forEach(function (k) {
+                var td = dots && dots.names ? dots.names[k] : null;
                 if (d.series && d.series[k]) {
-                    d.series[k].buy = [];
-                    d.series[k].sell = [];
+                    d.series[k].buy = td ? (td.buy || []) : [];
+                    d.series[k].sell = td ? (td.sell || []) : [];
                     d.series[k].score_buys = [];
                 }
                 if (d.latest && d.latest[k]) {
-                    d.latest[k].buy = [];
-                    d.latest[k].sell = [];
+                    d.latest[k].buy = td ? (td.buy || []) : [];
+                    d.latest[k].sell = td ? (td.sell || []) : [];
                 }
             });
             return d;
@@ -10848,8 +10869,8 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         window.jboDailyDataPromise = null;
         window.jboLoadDailyData = function () {
             if (!window.jboDailyDataPromise) {
-                window.jboDailyDataPromise = window.jboFetchJson('finance-chart-daily.json')
-                    .then(function (d) { return window.jboCarveTreasury(d); })
+                window.jboDailyDataPromise = Promise.all([window.jboFetchJson('finance-chart-daily.json'), window.jboLoadTreasuryDots()])
+                    .then(function (r) { return window.jboCarveTreasury(r[0], r[1]); })
                     .catch(err => { window.jboDailyDataPromise = null; throw err; });
             }
             return window.jboDailyDataPromise;
@@ -10875,8 +10896,8 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         window.jboFirstDataPromise = null;
         window.jboLoadFirstData = function () {
             if (!window.jboFirstDataPromise) {
-                window.jboFirstDataPromise = window.jboFetchJson('finance-chart-first.json')
-                    .then(function (d) { return window.jboCarveTreasury(d); })
+                window.jboFirstDataPromise = Promise.all([window.jboFetchJson('finance-chart-first.json'), window.jboLoadTreasuryDots()])
+                    .then(function (r) { return window.jboCarveTreasury(r[0], r[1]); })
                     .catch(err => { window.jboFirstDataPromise = null; throw err; });
             }
             return window.jboFirstDataPromise;
@@ -32836,6 +32857,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             return key;
         }
         var lens = null, lensFailed = false;
+        var tdots = null;
         function notePara(html) {
             var p = document.createElement("p");
             p.className = "sa-note"; p.innerHTML = html;
@@ -32900,7 +32922,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 treasEl.appendChild(notePara("<b>Bitcoin per share, one-year comparison:</b> not shown — " + esc(satsNote.charAt(0).toLowerCase() + satsNote.slice(1))));
             }
             if (e.stack_note) treasEl.appendChild(notePara(esc(e.stack_note)));
-            treasEl.appendChild(notePara("As of " + fmtDate(e.as_of) + " — from the company’s SEC filings."));
+            treasEl.appendChild(notePara("As of " + fmtDate(e.as_of) + " \u2014 from the company\u2019s SEC filings."));
+            var td = tdots && tdots.names ? tdots.names[key] : null;
+            if (td && td.label) {
+                treasEl.appendChild(notePara(esc(td.label)));
+                treasEl.appendChild(notePara("Today (" + fmtDate(td.as_of) + "): buy signal " + (td.buy_on ? "ON" : "off") + " \u00b7 sell signal " + (td.sell_on ? "ON" : "off") + " \u2014 Bitcoin's score " + (td.score != null ? td.score.toFixed(2) : "\u2014") + ", " + (key === "MSTR" ? "enterprise mNAV " : "basic mNAV ") + (td.mnav != null ? td.mnav.toFixed(2) : "\u2014") + "."));
+            }
             var cr = e.company_report;
             if (cr && cr.btc != null && cr.as_of) {
                 var rec = document.createElement("p");
@@ -33042,6 +33069,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             window.jboFetchJson("treasury-lens.json")
                 .then(function (d) { lens = d; if (openKey) fill(openKey); refresh(); })
                 .catch(function () { lensFailed = true; });
+            window.jboFetchJson("treasury-dots.json")
+                .then(function (d) { tdots = d; if (openKey) fill(openKey); })
+                .catch(function () { /* no label; the loaders fail closed */ });
         } else { lensFailed = true; }
         document.addEventListener("jbo:chart-key", function () { setTimeout(refresh, 0); });
         if (typeof window.jboLoadChartSymbol === "function") {
