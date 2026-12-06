@@ -31443,6 +31443,36 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
         });
         return order.map(function (k) { return byKey[k]; });
     }
+    /* ---------- grocery store sections ----------
+       The to-buy list renders grouped by store section, in the order
+       you walk the store (Produce first, Frozen last before Other).
+       Classification is deterministic: an ordered keyword table over
+       the ingredient name, first match wins — no per-item judgement
+       at runtime. Early rules exist only where a name borrows another
+       section's words (chicken broth is a shelf staple, not meat;
+       egg noodles are a dry good, not dairy). */
+    var GROCERY_ORDER = ['Produce', 'Bakery', 'Meat & Seafood', 'Dairy & Eggs', 'Pantry', 'Spices & Seasonings', 'Frozen', 'Other'];
+    var GROCERY_RULES = [
+        ['Meat & Seafood', /\bsalt pork\b/],
+        ['Bakery', /\btortillas?\b/],
+        ['Dairy & Eggs', /\bpepper jack\b/],
+        ['Produce', /\b(bell peppers?|jalapeños?|jalapenos?|poblanos?|serranos?|habaneros?|anaheim|fresno|green beans?|snap peas?|snow peas?|sugar snap peas?|garlic cloves?|butter lettuce|butterhead)\b/],
+        ['Pantry', /\b(canned|broth|stock|bouillon|fish sauce|oyster sauce|coconut milk|peanut butter|almond butter|cashew butter|tahini|sardines?|anchov\w*|lemon juice|lime juice|orange juice|pineapple juice|tomato juice|apple juice|apple butter|condensed soup|cream of (chicken|mushroom|celery) soup)\b/],
+        ['Frozen', /\b(frozen|puff pastry|phyllo|filo|ice cream|sorbet|gelato|whipped topping)\b/],
+        ['Spices & Seasonings', /\b(dried (oregano|basil|thyme|rosemary|sage|dill|marjoram|tarragon|parsley|chives|cilantro)|garlic powder|onion powder|chili powder|curry powder|chipotle powder|ancho powder|mustard powder|mustard seeds?|dry mustard|ground (ginger|mustard|coriander|cumin|turmeric|cinnamon|cloves|nutmeg|allspice|cardamom|pepper)|smoked paprika|paprika|cayenne|cumin|turmeric|cinnamon|nutmeg|allspice|cardamom|cloves|fenugreek|fennel seeds?|caraway|anise|garam masala|five[- ]spice|italian seasoning|cajun seasoning|taco seasoning|poultry seasoning|pumpkin pie spice|apple pie spice|seasoning (blend|salt|mix)|seasoned salt|old bay|za'?atar|sumac|saffron|cream of tartar|bay (leaf|leaves)|peppercorns?|black pepper|white pepper|red pepper flakes|crushed red pepper|celery (seed|salt)|garlic salt|onion flakes|herbes de provence|kosher salt|sea salt|table salt|salt|pepper|coriander)\b/],
+        ['Meat & Seafood', /\b(beef|pork|chicken|turkey|lamb|veal|duck|bacon|pancetta|prosciutto|ham|sausage|kielbasa|chorizo|andouille|bratwurst|pepperoni|salami|capicola|mortadella|hot dogs?|steaks?|chuck|brisket|short ribs|ribs|tenderloin|meatballs?|shrimp|prawns?|salmon|cod|haddock|halibut|sea bass|trout|tilapia|catfish|swordfish|mahi|snapper|flounder|sole|tuna|crab|lobster|scallops?|clams?|mussels?|oysters?|squid|calamari|octopus|fish)\b/],
+        ['Pantry', /\b(canned|tomato sauce|tomato paste|tomato purée|tomato puree|crushed tomatoes|diced tomatoes|stewed tomatoes|sun-dried tomatoes|sundried tomatoes|marinara|pasta sauce|pizza sauce|enchilada sauce|alfredo sauce|pesto|soy sauce|tamari|hoisin sauce|worcestershire|hot sauce|tabasco|sriracha|chili crisp|sambal|gochujang|bbq sauce|barbecue sauce|ketchup|mayonnaise|mayo|mustard|salad dressing|ranch dressing|honey|maple syrup|agave|molasses|corn syrup|brown sugar|granulated sugar|powdered sugar|confectioners|raw sugar|cane sugar|coconut sugar|sugar|flour|cornstarch|cornmeal|polenta|grits|baking powder|baking soda|yeast|gelatin|cocoa|chocolate chips|baking chocolate|dark chocolate|milk chocolate|white chocolate|bittersweet chocolate|chocolate|vanilla extract|almond extract|extract|breadcrumbs|panko|crackers|graham crackers|tortilla chips|potato chips|olive oil|vegetable oil|canola oil|avocado oil|sesame oil|grapeseed oil|peanut oil|sunflower oil|safflower oil|coconut oil|cooking spray|shortening|lard|vinegar|miso|curry paste|harissa|tapenade|olives|capers|pickles|pickled|pepperoncini|sauerkraut|kimchi|jam|jelly|preserves|marmalade|nutella|hazelnut spread|rice paper|spring roll wrappers?|wonton wrappers?|egg roll wrappers?|dumpling wrappers?|gyoza wrappers?|noodles?|spaghetti|penne|rigatoni|ziti|fusilli|rotini|farfalle|orecchiette|gemelli|macaroni|elbow|fettuccine|linguine|angel hair|lasagna|manicotti|shells|orzo|ramen|udon|soba|couscous|quinoa|bulgur|farro|barley|millet|oats|oatmeal|wild rice|rice|beans|chickpeas|garbanzo|lentils|split peas|black-eyed peas|refried beans|almonds|walnuts|pecans|cashews|pistachios|hazelnuts|macadamia|pine nuts|peanuts|chestnuts|sesame seeds|sunflower seeds|pumpkin seeds|pepitas|poppy seeds|flax ?seeds?|chia seeds|hemp seeds|raisins|currants|dried cranberries|dried apricots|dried cherries|dried figs|dried mango|prunes|coconut flakes|shredded coconut|desiccated coconut|wine|beer|bourbon|marsala|espresso|matcha|coffee|soy)\b/],
+        ['Dairy & Eggs', /\b(buttermilk|half-and-half|heavy cream|whipping cream|sour cream|cream cheese|cottage cheese|ricotta|mascarpone|crème fraîche|creme fraiche|yogurt|milk|cream|butter|ghee|eggs?|egg yolks?|egg whites?|cheese|cheddar|mozzarella|parmesan|parmigiano|pecorino|romano|gruyère|gruyere|provolone|fontina|gouda|brie|camembert|feta|halloumi|manchego|asiago|monterey jack|colby|muenster|havarti|burrata|gorgonzola|stilton|emmental|swiss)\b/],
+        ['Bakery', /\b(bread|baguette|ciabatta|sourdough|brioche|challah|focaccia|pita|naan|flatbread|lavash|bagels?|croissants?|buns?|rolls?|english muffins?|pizza dough|pizza crust|pie crust|pie dough|ladyfingers|biscuits?|cornbread)\b/],
+        ['Produce', /\b(onions?|shallots?|garlic|scallions?|green onions?|leeks?|chives|celery|carrots?|potato(?:es)?|sweet potato(?:es)?|yams?|parsnips?|turnips?|rutabaga|beets?|radish|daikon|fennel|cabbage|bok choy|broccoli|broccolini|cauliflower|romanesco|brussels sprouts?|kale|chard|spinach|lettuce|romaine|arugula|endive|radicchio|watercress|mixed greens|spring mix|cucumbers?|zucchini|yellow squash|butternut squash|acorn squash|spaghetti squash|delicata|squash|eggplant|mushrooms?|portobello|cremini|shiitake|tomato(?:es)?|tomatillos?|okra|plantains?|yuca|cassava|jicama|kohlrabi|celeriac|sunchokes?|ginger|lemongrass|tofu|tempeh|edamame|asparagus|artichokes?|avocados?|corn|peas|bean sprouts|sprouts|basil|cilantro|parsley|mint|dill|rosemary|thyme|sage|oregano|tarragon|marjoram|chervil|sorrel|apples?|bananas?|lemons?|limes?|oranges?|grapefruit|tangerines?|clementines?|mandarins?|mangoes|mango|papaya|pineapple|coconut|peaches|nectarines?|plums?|pears?|grapes|strawberr\w+|blueberr\w+|raspberr\w+|blackberr\w+|cranberr\w+|cherries|cherry|melon|watermelon|cantaloupe|honeydew|kiwi|figs?|dates|pomegranate|persimmon|rhubarb|quince)\b/]
+    ];
+    function gSection(name) {
+        var low = ' ' + String(name || '').toLowerCase().replace(/\s+/g, ' ') + ' ';
+        for (var i = 0; i < GROCERY_RULES.length; i++) {
+            if (GROCERY_RULES[i][1].test(low)) return GROCERY_RULES[i][0];
+        }
+        return 'Other';
+    }
     function renderGrocery() {
         var st = gLoad();
         st.checks = st.checks || {}; st.extra = st.extra || []; st.picks = st.picks || [];
@@ -31460,30 +31490,33 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
         Object.keys(st.checks).forEach(function (k) { if (!seen[k] && k.indexOf('extra:') !== 0) delete st.checks[k]; });
         gSave(st);
         var names = st.picks.map(function (id) { var w = wrapperFor(id); return { id: id, name: w ? cardName(w) : id }; });
+        var buyCount = toBuy.length + st.extra.length;
         var html = '<h3 class="gb-g-title">Grocery List</h3>';
         if (!st.picks.length && !st.extra.length) {
             html += '<p class="gb-g-sub">Nothing on the list yet. Tap <strong>Cook</strong> on two or three recipe cards and the list builds itself from their ingredients — anything your Pantry already holds comes off the list on its own.</p>';
         } else {
-            html += '<p class="gb-g-sub">From ' + names.length + (names.length === 1 ? ' recipe' : ' recipes') + ' · ' + toBuy.length + (toBuy.length === 1 ? ' thing' : ' things') + ' to buy' + (covered.length ? ' · ' + covered.length + ' already in the Pantry' : '') + '.</p>';
+            html += '<p class="gb-g-sub">From ' + names.length + (names.length === 1 ? ' recipe' : ' recipes') + ' · ' + buyCount + (buyCount === 1 ? ' thing' : ' things') + ' to buy' + (covered.length ? ' · ' + covered.length + ' already in the Pantry' : '') + '.</p>';
             if (names.length) {
                 html += '<div class="gb-g-recipes">' + names.map(function (n) {
                     return '<span class="gb-g-chip">' + esc(n.name) + '<button type="button" data-gb-remove="' + esc(n.id) + '" aria-label="Remove ' + esc(n.name) + ' from the list">&times;</button></span>';
                 }).join('') + '</div>';
             }
-            if (toBuy.length) {
-                html += '<ul class="gb-g-list">' + toBuy.map(function (it) {
-                    var qty = it.hasQty ? fmtQty(it.qty) + (it.unit ? ' ' + it.unit : '') : (it.count > 1 ? '×' + it.count : '');
-                    var checked = !!st.checks[it.key];
-                    return '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + esc(it.key) + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(it.name) + '"><span class="gb-g-name">' + (qty ? '<span class="gb-g-qty">' + esc(qty) + '</span> ' : '') + esc(it.name) + '</span></li>';
-                }).join('') + '</ul>';
-            }
-            if (st.extra.length) {
-                html += '<div class="gb-g-group">Added by you</div><ul class="gb-g-list">' + st.extra.map(function (x, i) {
-                    var key = 'extra:' + i;
-                    var checked = !!st.checks[key];
-                    return '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + key + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(x) + '"><span class="gb-g-name">' + esc(x) + '</span><button type="button" class="gb-g-rm" data-gb-rmextra="' + i + '" aria-label="Remove ' + esc(x) + '">&times;</button></li>';
-                }).join('') + '</ul>';
-            }
+            var gEntries = [];
+            toBuy.forEach(function (it) {
+                var qty = it.hasQty ? fmtQty(it.qty) + (it.unit ? ' ' + it.unit : '') : (it.count > 1 ? '×' + it.count : '');
+                var checked = !!st.checks[it.key];
+                gEntries.push({ sec: gSection(it.name), html: '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + esc(it.key) + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(it.name) + '"><span class="gb-g-name">' + (qty ? '<span class="gb-g-qty">' + esc(qty) + '</span> ' : '') + esc(it.name) + '</span></li>' });
+            });
+            st.extra.forEach(function (x, i) {
+                var key = 'extra:' + i;
+                var checked = !!st.checks[key];
+                gEntries.push({ sec: gSection(parseQty(x).name || x), html: '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + key + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(x) + '"><span class="gb-g-name">' + esc(x) + '</span><button type="button" class="gb-g-rm" data-gb-rmextra="' + i + '" aria-label="Remove ' + esc(x) + '">&times;</button></li>' });
+            });
+            GROCERY_ORDER.forEach(function (sec) {
+                var rows = gEntries.filter(function (e) { return e.sec === sec; });
+                if (!rows.length) return;
+                html += '<div class="gb-g-group">' + esc(sec) + ' · ' + rows.length + '</div><ul class="gb-g-list">' + rows.map(function (e) { return e.html; }).join('') + '</ul>';
+            });
             if (covered.length) {
                 html += '<div class="gb-g-group">Already in the Pantry</div><ul class="gb-g-list">' + covered.map(function (c) {
                     var it = c.item;
