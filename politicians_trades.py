@@ -54,6 +54,21 @@ Honesty rules:
   counts, by a dedupe twin that is itself accounted, or by an
   accounted superseding document. Any unexplained document FAILS
   the run and nothing is published.
+- Shrink guard (2026-12-06): the window is anchored to the newest
+  filing, so a jump in the newest filing date used to slide the
+  window start forward by the same jump and silently eject every
+  filing at the trailing edge — on 2026-12-05 the newest filing
+  moved 2026-12-01 -> 2026-12-03, the window start moved
+  2025-12-01 -> 2025-12-03, and 22 rows filed 2025-12-01/02
+  (5 documents, incl. the only in-window row of one member) left
+  the file while only 11 newer rows entered: 5,254 -> 5,243 rows,
+  108 -> 107 members, published because the only count guard was
+  the 3,000-row tripwire. Now the builder reads the previously
+  published file before building: the window start never advances
+  past the previous file's window start, and a finished file whose
+  row or member count falls below the previously published file
+  FAILS the run and is never written. A deliberate contraction is
+  a re-baseline decision, never a side effect of a refresh.
 - Superseded filings (amendments replace originals) are excluded;
   exchanges and non-stock assets are excluded and counted in the log.
 
@@ -574,7 +589,35 @@ def main():
 
     rows_all = house_rows + senate_rows
     as_of = max(r["filed"] for r in rows_all)
+
+    # --- shrink guard (2026-12-06): read the previously published
+    # file before anything is windowed. The window start never
+    # advances past the previous file's window start, so a jump in
+    # the newest filing date cannot silently eject the trailing
+    # edge; and the finished file is checked against the previous
+    # file's counts before it is written (see the write-out below).
+    prev_counts = {}
+    prev_window = None
+    if os.path.exists(OUT):
+        try:
+            with open(OUT) as fh:
+                prev_doc = json.load(fh)
+            prev_counts = prev_doc.get("counts") or {}
+            if prev_doc.get("windowFrom"):
+                prev_window = date.fromisoformat(prev_doc["windowFrom"])
+            log("shrink guard: previously published file has %s rows, "
+                "%s members, window from %s"
+                % (prev_counts.get("rows"), prev_counts.get("members"),
+                   prev_doc.get("windowFrom")))
+        except Exception as e:  # noqa: BLE001
+            log("shrink guard: previous file unreadable (%s) — "
+                "proceeding without a floor" % e)
     window_start = as_of - timedelta(days=365)
+    if prev_window and prev_window < window_start:
+        log("shrink guard: window start %s would eject the trailing "
+            "edge of the previously published window — keeping %s"
+            % (window_start, prev_window))
+        window_start = prev_window
     rows = [r for r in rows_all if r["filed"] >= window_start]
     log("window: filed %s .. %s — %d rows" % (window_start, as_of, len(rows)))
     if len(rows) < MIN_ROWS:
@@ -1004,6 +1047,18 @@ def main():
     if bad_tickers:
         fail("regression guard: %d output rows carry a missing-value ticker (first: %r) — refusing to publish"
              % (len(bad_tickers), bad_tickers[0][1]))
+    # Shrink guard (2026-12-06), final check: a finished file that
+    # carries fewer rows or fewer members than the previously
+    # published file is a truncated file, whatever the cause —
+    # fail the run and leave the previous file untouched.
+    if prev_counts.get("rows") and (
+            len(out_rows) < prev_counts["rows"]
+            or len(members) < (prev_counts.get("members") or 0)):
+        fail("shrink guard: new file has %d rows / %d members, below "
+             "the previously published %d rows / %d members — "
+             "refusing to publish a shrunken file"
+             % (len(out_rows), len(members),
+                prev_counts["rows"], prev_counts.get("members") or 0))
     with open(OUT, "w") as f:
         json.dump(out, f, separators=(",", ":"), ensure_ascii=False)
     log("wrote %s — %d rows, %d members, as-of %s, %.0f KB" % (
