@@ -33153,6 +33153,14 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         s.className = 'pin-spacer';
         s.style.height = el.offsetHeight + 'px';
         s.style.width = '100%';
+        /* The spacer also carries the element's own vertical margins,
+           so the document is exactly as tall pinned as unpinned. A
+           height change at the hand-off moves the scroll position
+           itself, which fed the pin/unpin oscillation cured in
+           onScroll below (glitch fix, 2026-12-05). */
+        var cs = window.getComputedStyle(el);
+        s.style.marginTop = cs.marginTop;
+        s.style.marginBottom = cs.marginBottom;
         el.parentNode.insertBefore(s, el);
         spacers.push(s);
         return s;
@@ -33258,8 +33266,21 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             if (!pinned) {
                 if (anchor.getBoundingClientRect().top < -4 && frameRect.bottom > stripH + 60) pin();
             } else {
-                var home = spacers[0] ? spacers[0].getBoundingClientRect().top : 0;
-                if (home >= -4 || frameRect.bottom <= stripH + 60) unpin();
+                /* Unpin tests the SAME marker that pinned — the anchor,
+                   which never leaves the home slot. The old test read
+                   the first spacer's top against the same -4 line: the
+                   spacer sits 8px below the anchor (the controls' top
+                   margin and the gap above them), so the unpin
+                   condition was already true the moment the strip
+                   engaged, and the strip flickered off and on at the
+                   threshold for as long as the scroll lingered there
+                   (measured on the served page: 17 class toggles in
+                   ~0.4s, each one moving the real controls in and out
+                   and firing a chart redraw — Johnny's "glitching
+                   header", 2026-12-05). The +6 line gives the hand-off
+                   a real hysteresis band: the strip releases only once
+                   the home slot is plainly back in view. */
+                if (anchor.getBoundingClientRect().top > 6 || frameRect.bottom <= stripH + 60) unpin();
             }
             if (pinned) stripRect();
         });
