@@ -10527,7 +10527,8 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
 
     <!-- Global shared script handling theme toggle & interactions -->
     <script src="script.js"></script>
-    <script src="comments-widget.js" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+    <script>window.__jboBuildFinance = 'wl2-1798867686e4';</script>
+    <script src="comments-widget.js?v=wl2-1798867686e4" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
     <script>
         // Stock table data comes from finance-data.json (written weekdays by the
         // GitHub Action from Alpha Vantage closes and SEC EDGAR / Alpha Vantage
@@ -19623,10 +19624,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var msRowRecs = [];       // this group's ddRows records
         window.__msBridge = "not-signed-in";
         function msIsTicker(k) { return typeof k === "string" && /^[A-Z0-9.\-]{1,12}$/.test(k); }
+        var msHadLocal = false;
         (function msLoadLocal() {
             try {
                 var raw = window.localStorage.getItem(MS_LS);
                 if (!raw) return;
+                msHadLocal = true;
                 var d = JSON.parse(raw);
                 if (d && Array.isArray(d.own)) msLists.own = d.own.filter(msIsTicker);
                 if (d && Array.isArray(d.watch)) msLists.watch = d.watch.filter(msIsTicker);
@@ -19690,6 +19693,59 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             (b || []).forEach(function (k) { if (out.indexOf(k) < 0) out.push(k); });
             return out;
         }
+        /* First-load seed bound (2026-12-06, round 2 — checker
+           finding folded in): the seed below is the one path the
+           msHadLocal guard intentionally leaves open, because it
+           IS the first-run migration. It is bounded by sign-in:
+           when the visitor is signed in, the ACCOUNT record is
+           the source and the device store never seeds — a
+           divergent device copy (even one carrying a NEWER stamp
+           than the account's last edit) cannot re-add a ticker
+           the account record does not hold. msPull runs before
+           /me has answered, so the decision waits for the page's
+           own /me read (msUserKnown) or the widget's account-sync
+           state, whichever settles first. Known signed-out: the
+           seed applies — that is the migration Leg E tests. If
+           neither read settles within 5 s the comments Worker is
+           unreachable, account sync cannot run this visit either,
+           and the seed applies as a signed-out visit; nothing it
+           plants can reach the account until a later signed-in
+           visit merges the mirror under the normal stamp rules. */
+        function msApplyDeviceSeed(remote) {
+            var rOwn = (Array.isArray(remote.own) ? remote.own : []).filter(msIsTicker);
+            var rWatch = (Array.isArray(remote.watch) ? remote.watch : []).filter(msIsTicker);
+            var rWu = typeof remote.wu === "number" ? remote.wu : 0;
+            var rOu = typeof remote.ou === "number" ? remote.ou : 0;
+            if (rOu > msOwnU) { msLists.own = rOwn; msOwnU = rOu; }
+            else if (rOu === msOwnU) { msLists.own = msUnion(msLists.own, rOwn); }
+            if (rWu > msWatchU) { msLists.watch = rWatch; msWatchU = rWu; }
+            else if (rWu === msWatchU) { msLists.watch = msUnion(msLists.watch, rWatch); }
+            msSaveLocal();
+            msAdoptSig(remote.sig);
+            renderPersGroup();
+            // What this device added while away joins the
+            // record now, under the version just read.
+            if (JSON.stringify(msLists.own) !== JSON.stringify(rOwn) ||
+                JSON.stringify(msLists.watch) !== JSON.stringify(rWatch)) msPushNow();
+        }
+        function msSeedFromDevice(remote) {
+            var decided = false;
+            function decide() {
+                if (decided) return true;
+                if (msUser || msAccountSignedIn()) { decided = true; return true; }
+                if (msUserKnown) { decided = true; msApplyDeviceSeed(remote); return true; }
+                return false;
+            }
+            if (decide()) return;
+            var tries = 0;
+            var iv = window.setInterval(function () {
+                tries++;
+                if (decide() || tries >= 25) {
+                    window.clearInterval(iv);
+                    if (!decided) { decided = true; msApplyDeviceSeed(remote); }
+                }
+            }, 200);
+        }
         function msPull() {
             var dk = msDeviceKey();
             if (!dk) return;
@@ -19698,22 +19754,25 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 msVersion = res.data.version || 0;
                 msPulled = true;
                 var remote = res.data.data;
-                if (remote) {
-                    var rOwn = (Array.isArray(remote.own) ? remote.own : []).filter(msIsTicker);
-                    var rWatch = (Array.isArray(remote.watch) ? remote.watch : []).filter(msIsTicker);
-                    var rWu = typeof remote.wu === "number" ? remote.wu : 0;
-                    var rOu = typeof remote.ou === "number" ? remote.ou : 0;
-                    if (rOu > msOwnU) { msLists.own = rOwn; msOwnU = rOu; }
-                    else if (rOu === msOwnU) { msLists.own = msUnion(msLists.own, rOwn); }
-                    if (rWu > msWatchU) { msLists.watch = rWatch; msWatchU = rWu; }
-                    else if (rWu === msWatchU) { msLists.watch = msUnion(msLists.watch, rWatch); }
-                    msSaveLocal();
-                    msAdoptSig(remote.sig);
-                    renderPersGroup();
-                    // What this device added while away joins the
-                    // record now, under the version just read.
-                    if (JSON.stringify(msLists.own) !== JSON.stringify(rOwn) ||
-                        JSON.stringify(msLists.watch) !== JSON.stringify(rWatch)) msPushNow();
+                /* Device-store guard (2026-12-06, round 2): the
+                   device-key inbox store is the SIGNED-OUT store.
+                   When this browser already carries a local lists
+                   record, that record (and, signed in, the account
+                   record behind it) is the source — the device
+                   store is never merged into it. Round 1 merged it
+                   unconditionally at picker init: a device copy
+                   still holding a removed ticker re-added it at an
+                   equal stamp (union) or overwrote the list at a
+                   newer stamp, resurrecting removals into the
+                   mirror and from there into the account. The pull
+                   now only SEEDS a browser that has no local record
+                   at all (first visit / cleared storage), which is
+                   the legacy migration it exists for — and the seed
+                   itself is bounded by sign-in (msSeedFromDevice
+                   above): signed in, the account record is the
+                   source and the device store never seeds. */
+                if (remote && !msHadLocal) {
+                    msSeedFromDevice(remote);
                 } else if (msLists.own.length || msLists.watch.length) {
                     msPushNow();
                 }
