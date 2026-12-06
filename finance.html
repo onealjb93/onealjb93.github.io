@@ -22645,10 +22645,28 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (!chartData || !chartData.series || !chartData.series[key]) return false;
                 if (curveMode) exitCurveMode();
                 var who = (spec.who || []).filter(function (w) { return !!w; });
-                var tries = 0;
+                var tries = 0, landLoadStarted = false;
                 function position() {
                     var s = (dailyData && dailyData.series) ? dailyData.series[key] : null;
                     if (!s || !s.bars || !s.bars.length) {
+                        // The landing starts the named key's own
+                        // load (2026-12-06): ensureDaily() loads
+                        // only the SELECTED key, and this selection
+                        // is what position() waits to make — a door
+                        // for any stock not already selected waited
+                        // on a load nothing had started, and the
+                        // chart stood on the boot stock forever.
+                        // ensureDailyKey loads the key's per-symbol
+                        // file through the shared loader (hash and
+                        // envelope verified before a bar is used),
+                        // with its one monolith fallback; while that
+                        // load is in flight the wait does not spend
+                        // its budget, because the load always
+                        // settles — as the entry, or as the key's
+                        // failed state, which the budget then
+                        // counts down as before.
+                        if (!landLoadStarted) { landLoadStarted = true; ensureDailyKey(key); }
+                        if (dailyState[key] === "loading") { setTimeout(position, 150); ensureDaily(); return; }
                         if (tries++ < 60) { setTimeout(position, 150); ensureDaily(); }
                         return;
                     }
@@ -22703,6 +22721,40 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                             render();
                         }
                     }, 900);
+                    // A cold landing stands while the page's own
+                    // settle cascade is still arriving (fine
+                    // rungs, layer files): any window change
+                    // retires the hover to the latest bar — the
+                    // readout's settled rule — which quietly
+                    // un-stands the day after goToTrade has stood
+                    // on it, as the capture pass proved by
+                    // re-landing once settled. Defend the
+                    // standing for a few seconds: while the chart
+                    // is still on this landing's stock and the
+                    // hover sits retired (-1) instead of on the
+                    // landing's day, stand again. A visitor's own
+                    // hover is a real bar index other than the
+                    // day's, which stops the defence at once, so
+                    // it never fights a person; it also stops the
+                    // moment the stock changes.
+                    var landDefends = 0;
+                    (function defendLand() {
+                        if (cur.key !== key) return;
+                        if (landDefends++ >= 10) return;
+                        var s3 = (dailyData && dailyData.series) ? dailyData.series[key] : null;
+                        if (!s3 || !s3.bars || !s3.bars.length) return;
+                        if (hover === -1) {
+                            goToTrade(key, spec.day);
+                            if (zoom && fi < zoom.start) {
+                                var w3 = zoom.end - zoom.start + 1;
+                                zoom.start = fi;
+                                zoom.end = Math.min(s3.bars.length - 1, fi + w3 - 1);
+                                if (zoom.end - zoom.start + 1 < w3) zoom.start = Math.max(0, zoom.end - w3 + 1);
+                            }
+                            render();
+                        } else if (hover !== ai) { return; }
+                        setTimeout(defendLand, 800);
+                    })();
                 }
                 function finderSync() {
                     try { syncFinderChecks(); } catch (e) {}
