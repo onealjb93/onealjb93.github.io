@@ -308,12 +308,19 @@
       'border-radius:0;height:32px;padding:0}' +
       '.jbo-chip3 .site-nav-toggle:hover{' +
       'color:var(--link-color,#7db4e8)}' +
+      // Solid menu material (2026-12-05, header ghost fix): the
+      // account menu wears the opaque form of the site's glass
+      // (--glass-bg-solid), never the translucent glass itself,
+      // and carries no backdrop-filter — a translucent backdrop
+      // layer lets page text show through the panel and, on
+      // phones, ghosts against the pages menu mid-swap. The two
+      // header menus are the only surfaces that sit one tap
+      // apart in the same corner, so they are solid by rule.
       '.jbo-acct-menu{position:absolute;left:0;' +
       'top:calc(100% + 12px);min-width:190px;z-index:1200;' +
       'border-radius:14px;' +
       'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
-      'background:var(--glass-bg,rgba(46,44,38,.97));' +
-      'backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);' +
+      'background:var(--glass-bg-solid,#2e2c26);' +
       'box-shadow:0 12px 32px rgba(0,0,0,.35);padding:.5rem;' +
       'color:var(--text-color,#e8e4da);font-size:.92rem;' +
       'font-family:-apple-system,BlinkMacSystemFont,"Inter",' +
@@ -1825,6 +1832,14 @@
     }
 
     btn.addEventListener('click', function () {
+      // Two-doors exclusivity at press time (2026-12-05, header
+      // ghost fix): EVERY avatar press closes the pages menu in
+      // the same frame, before any branch runs — including the
+      // unsettled branch below, whose /me read can take seconds,
+      // and the sign-in bubble branches. The pages menu never
+      // waits open behind an account decision, and the two
+      // header surfaces never coexist.
+      closePages();
       if (Auth.user === undefined) {
         // A press on the unsettled door is a decision point
         // (2026-12-05, header avatar repair): read /me fresh
