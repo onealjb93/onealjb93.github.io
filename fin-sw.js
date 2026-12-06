@@ -39,11 +39,17 @@
    from the head of the network text, where the pipeline writes
    it as a top-level key ahead of the series block.
 
-   Cache name is versioned: bump it to kill a bad cache. */
+   Cache name is versioned: bump it to kill a bad cache.
+   v3 (2026-12-05): store() can no longer reject — a failed
+   cache write (quota, memory pressure) used to reject
+   refresh() itself, so the daily file "didn't arrive" on
+   phones where the download succeeded but the 54 MB cache
+   write failed. The bump also retires every v2 entry sight
+   unseen, so no possibly-bad cached daily body survives. */
 'use strict';
 
-var CACHE = 'fin-data-v2';
-var META = 'fin-data-v2-meta';
+var CACHE = 'fin-data-v3';
+var META = 'fin-data-v3-meta';
 var HANDLED = ['finance-chart-first.json', 'finance-chart-daily.json', 'finance-chart-data.json'];
 var MAX_AGE_MS = 26 * 60 * 60 * 1000;
 
@@ -95,7 +101,11 @@ function store(name, request, response, through) {
     var copy = response.clone();
     return caches.open(CACHE).then(function (c) {
         return c.put(request, copy);
-    }).then(function () { return writeMeta(name, through); });
+    }).then(function () { return writeMeta(name, through); })
+    .catch(function () { /* the cache is an optimisation: a write
+        that fails must never take the network response down with
+        it — refresh() already holds the fresh copy, and the
+        cache simply stays a miss for next time. */ });
 }
 
 /* Fetch the network copy; if its `through` moved, replace the

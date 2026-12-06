@@ -10874,7 +10874,23 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         window.jboDailyDataPromise = null;
         window.jboLoadDailyData = function () {
             if (!window.jboDailyDataPromise) {
-                window.jboDailyDataPromise = Promise.all([window.jboFetchJson('finance-chart-daily.json'), window.jboLoadTreasuryDots()])
+                // One automatic retry (2026-12-05): the daily file
+                // is a single large download, and one dropped fetch
+                // used to end every non-SPX series for the whole
+                // visit — the file had published fine and the phone
+                // simply never got it. A second attempt a breath
+                // later recovers the common transient case; a
+                // genuine failure still rejects, and the callers'
+                // own honest error states speak.
+                var fetchDaily = function (attempt) {
+                    return window.jboFetchJson('finance-chart-daily.json')
+                        .catch(function (err) {
+                            if (attempt >= 2) throw err;
+                            return new Promise(function (res) { setTimeout(res, 1200); })
+                                .then(function () { return fetchDaily(attempt + 1); });
+                        });
+                };
+                window.jboDailyDataPromise = Promise.all([fetchDaily(1), window.jboLoadTreasuryDots()])
                     .then(function (r) { return window.jboCarveTreasury(r[0], r[1]); })
                     .catch(err => { window.jboDailyDataPromise = null; throw err; });
             }
@@ -15879,25 +15895,64 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             return v.s.name + " has " + n + " " + per + "s of trading history — the 200-" + per + " line appears once it reaches 200 " + per + "s.";
         }
 
+        // The honest empty state (2026-12-05): whenever no view
+        // can be computed for the selected instrument — a file
+        // still loading, a file that failed, a series the daily
+        // file doesn't carry — the frame must not keep showing
+        // the PREVIOUS instrument's drawing under the new name
+        // (a served recording caught the S&P 500's series, its
+        // volume scale and its P/E note standing under an ASST
+        // header after the daily file failed to arrive). The
+        // frame is wiped — canvas, span label, under-chart note —
+        // and the status line speaks for the selected instrument
+        // by name. Another instrument's series never wears the
+        // selected instrument's label.
+        function curSeriesName() {
+            var s = (chartData && chartData.series && chartData.series[cur.key])
+                || (dailyData && dailyData.series && dailyData.series[cur.key])
+                || (firstData && firstData.series && firstData.series[cur.key]);
+            return (s && s.name) || cur.key;
+        }
+        function clearChartSurface() {
+            view = null;
+            var frame = document.getElementById("jboChartFrame");
+            var cv = document.getElementById("jboChartCanvas");
+            if (frame && cv) {
+                var W = frame.clientWidth, H = frame.clientHeight;
+                if (W && H) {
+                    var dpr = window.devicePixelRatio || 1;
+                    var pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+                    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+                    var ctx = null;
+                    try { ctx = cv.getContext && cv.getContext("2d"); } catch (e) { ctx = null; }
+                    if (ctx) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); }
+                }
+            }
+            var ind = document.getElementById("finSpanInd");
+            if (ind) ind.textContent = "";
+            var note = document.getElementById("jboChartNote");
+            if (note) { note.textContent = ""; note.hidden = true; }
+        }
         function render() {
             // A member's rebuilt curve, when one is loaded, owns
             // the canvas outright (see enterCurveMode below).
             if (curveMode) { drawCurveMode(); return; }
             var note = document.getElementById("jboChartNote");
             if (loadFailed) {
+                clearChartSurface();
                 showTipStatus("The chart data couldn’t be loaded — the chart data file didn’t arrive. The rest of the page is unaffected.");
                 return;
             }
-            if (!chartData && !firstServes()) { showTipStatus("Loading chart data…"); return; }
-            if (dailyFailed && !dailyData && !firstServes()) { showTipStatus("Daily data couldn’t be loaded — the daily data file didn’t arrive. The rest of the page is unaffected."); return; }
-            if (!dailyData && !firstServes()) { showTipStatus("Loading daily data…"); return; }
+            if (!chartData && !firstServes()) { clearChartSurface(); showTipStatus("Loading chart data…"); return; }
+            if (dailyFailed && !dailyData && !firstServes()) { clearChartSurface(); showTipStatus(curSeriesName() + " — daily data couldn’t be loaded: the daily data file didn’t arrive. The rest of the page is unaffected."); return; }
+            if (!dailyData && !firstServes()) { clearChartSurface(); showTipStatus("Loading daily data…"); return; }
             // A window zoomed into the last few days waits for
             // the intraday file the same way the daily view waits
             // for the daily file; if the file failed to arrive,
             // the daily bars below render instead.
             if (intraWanted() && !intraData && !intraFailed) { ensureIntra(); showTipStatus("Loading intraday data…"); return; }
             view = computeView();
-            if (!view) { showTipStatus("No chart data for this instrument yet."); return; }
+            if (!view) { clearChartSurface(); showTipStatus("No chart data for " + curSeriesName() + " yet."); return; }
             rangeStart = view.start; rangeEnd = view.end;
             // A pinch-zoomed window displays a slice of the range
             // window. The view's indicators were computed over the
@@ -24278,7 +24333,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     // No weekly fallback remains (2026-11-23): the
                     // chart says plainly that its data didn't
                     // arrive — never a blank or half-switched chart.
-                    showTipStatus("Daily data couldn’t be loaded — the daily data file didn’t arrive. The rest of the page is unaffected.");
+                    // render() speaks for the selected instrument
+                    // by name and wipes any previous instrument's
+                    // drawing from the frame (2026-12-05).
+                    render();
                 });
             render(); // the loading status, while the file is on its way
         }
@@ -33153,14 +33211,6 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         s.className = 'pin-spacer';
         s.style.height = el.offsetHeight + 'px';
         s.style.width = '100%';
-        /* The spacer also carries the element's own vertical margins,
-           so the document is exactly as tall pinned as unpinned. A
-           height change at the hand-off moves the scroll position
-           itself, which fed the pin/unpin oscillation cured in
-           onScroll below (glitch fix, 2026-12-05). */
-        var cs = window.getComputedStyle(el);
-        s.style.marginTop = cs.marginTop;
-        s.style.marginBottom = cs.marginBottom;
         el.parentNode.insertBefore(s, el);
         spacers.push(s);
         return s;
@@ -33266,21 +33316,8 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             if (!pinned) {
                 if (anchor.getBoundingClientRect().top < -4 && frameRect.bottom > stripH + 60) pin();
             } else {
-                /* Unpin tests the SAME marker that pinned — the anchor,
-                   which never leaves the home slot. The old test read
-                   the first spacer's top against the same -4 line: the
-                   spacer sits 8px below the anchor (the controls' top
-                   margin and the gap above them), so the unpin
-                   condition was already true the moment the strip
-                   engaged, and the strip flickered off and on at the
-                   threshold for as long as the scroll lingered there
-                   (measured on the served page: 17 class toggles in
-                   ~0.4s, each one moving the real controls in and out
-                   and firing a chart redraw — Johnny's "glitching
-                   header", 2026-12-05). The +6 line gives the hand-off
-                   a real hysteresis band: the strip releases only once
-                   the home slot is plainly back in view. */
-                if (anchor.getBoundingClientRect().top > 6 || frameRect.bottom <= stripH + 60) unpin();
+                var home = spacers[0] ? spacers[0].getBoundingClientRect().top : 0;
+                if (home >= -4 || frameRect.bottom <= stripH + 60) unpin();
             }
             if (pinned) stripRect();
         });
