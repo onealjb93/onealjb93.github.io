@@ -105,37 +105,6 @@
 // asked to sign in; and the stream surface re-checks the session
 // when its tab returns to the front, like every other surface.
 //
-// The chat room (2026-12-06, Johnny's ruling on his recording of
-// the board): the square's furniture shrinks to the conversation.
-// The filter chip row is RETIRED — the feed is the conversation
-// in order, and categories leave the reader's face entirely. A
-// category now arrives one way only: while a visitor types, the
-// composer quietly recognises a likely page from the words
-// themselves (transparent keyword signals, scored conservatively
-// — a clear winner or no offer, a tie offers neither) and offers
-// it once, as one dismissible line: "Post under Finance?" Accept
-// and the post files there; dismiss, ignore, or never be offered,
-// and it stands on the board itself. Never assigned silently,
-// never required, never offered twice for the same draft. The
-// tag still shows on the post once posted — what disappeared is
-// the picking, not the information. A ?tag= landing still opens
-// under that page's lens (other pages link that way), now named
-// by one slim line with its own way back to everything — never a
-// chip row, never a trap. The presence line is retired as a
-// standing element: it restated the newest post standing directly
-// under it (his word: redundant); it survives only as the empty
-// square's invitation, when there is no post below to speak.
-// Each post's loose Delete button becomes one quiet "···" at the
-// head of the post, opening a small glass menu of the actions
-// that post truly offers this reader — today, Delete where the
-// Worker's canDelete says so (the same glass confirm as before).
-// Heart and Respond are NOT in the menu: the comments model has
-// no reaction store and no parent column (the Worker's own
-// delete handler says so), and this build invents neither —
-// both wait on a Worker decision, reported as a fork. A post's
-// name stands on one line now (the two-line wrap was a defect),
-// the date quiet beside it, the tag chip once, compact.
-//
 // The header account chip (2026-12-03): account state has ONE home
 // on every page. Johnny picked Style D3 — Two Doors, One Chip:
 // the avatar lives inside the Explore pages chip itself, at its
@@ -206,70 +175,30 @@
       '.jbo-comments .jc-cavatar-fallback svg{width:20px;height:20px}' +
       '.jbo-comments .jc-postbtn{flex:none;margin-bottom:2px;' +
       'font-weight:600}' +
-      // === ONE STREAM: the tag on the post, nothing at the head ==
-      // (2026-12-06, the chat room: the filter chip row is
-      // retired. A post's tag survives as one compact chip in its
-      // own head line; a landed lens is one slim line, below.)
+      // === ONE STREAM: the one tag set, at the head ==============
+      '.jbo-comments .jc-filters{display:flex;flex-wrap:wrap;gap:.4rem;' +
+      'margin:.9rem 0 .2rem}' +
+      '.jbo-comments .jc-fchip{padding:.3rem .8rem;font-size:.85rem;' +
+      'border-radius:999px}' +
+      '.jbo-comments .jc-fchip.on{border-color:var(--link-color,#7db4e8);' +
+      'color:var(--link-color,#7db4e8);font-weight:600}' +
       '.jbo-comments .jc-tagchip{display:inline-block;font-size:.72rem;' +
       'font-weight:600;letter-spacing:.02em;padding:.08rem .5rem;' +
       'border-radius:999px;margin-left:.5rem;vertical-align:1px;' +
-      'flex:none;' +
       'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
       'color:var(--subtext-color,#9a958a)}' +
       '.jbo-comments.jc-stream .jc-compose{margin-top:0}' +
-      // The landed lens, named once: what is being shown, and the
-      // one tap back to everything. Never a row of chips.
-      '.jbo-comments .jc-lens{display:flex;align-items:center;' +
-      'gap:.55rem;margin:.6rem 0 .1rem;font-size:.86rem;' +
+      '.jbo-comments.jc-stream .jc-filters{margin-top:.65rem}' +
+      // === DELETING A POST (2026-12-04) ==========================
+      // A quiet Delete at the head of the reader's own posts (and
+      // of every post for the owner); the confirm is the glass
+      // bubble, the site's one language for a question.
+      '.jbo-comments .jc-head{display:flex;align-items:center}' +
+      '.jbo-comments .jc-del{margin-left:auto;flex:none;' +
+      'padding:.14rem .6rem;font-size:.78rem;' +
       'color:var(--subtext-color,#9a958a)}' +
-      '.jbo-comments .jc-lens[hidden]{display:none}' +
-      '.jbo-comments .jc-lens b{color:var(--text-color,#e8e4da);' +
-      'font-weight:600}' +
-      '.jbo-comments .jc-lens button{padding:.16rem .65rem;' +
-      'font-size:.8rem}' +
-      // === THE COMPOSER'S ONE SUGGESTION (2026-12-06) ============
-      // One quiet line under the composer, only while it has
-      // something to offer or something accepted to name.
-      '.jbo-comments .jc-suggest{display:flex;align-items:center;' +
-      'gap:.5rem;flex-wrap:wrap;margin:.5rem 0 0 .2rem;' +
-      'font-size:.86rem;color:var(--subtext-color,#9a958a)}' +
-      '.jbo-comments .jc-suggest[hidden]{display:none}' +
-      '.jbo-comments .jc-suggest button{padding:.2rem .7rem;' +
-      'font-size:.82rem}' +
-      '.jbo-comments .jc-sug-yes{' +
-      'border-color:var(--link-color,#7db4e8);' +
-      'color:var(--link-color,#7db4e8);font-weight:600}' +
-      '.jbo-comments .jc-sug-no{border:none;background:none;' +
-      'padding:.2rem .35rem;color:var(--subtext-color,#9a958a)}' +
-      // === A POST'S ACTIONS (2026-12-06) ==========================
-      // One quiet "···" at the head of a post that offers this
-      // reader an action; the menu is a small glass popover in the
-      // site's language. The confirm for Delete stays the glass
-      // bubble, as before.
-      '.jbo-comments .jc-head{display:flex;align-items:center;' +
-      'min-width:0}' +
-      '.jbo-comments .jc-main{flex:1;min-width:0}' +
-      '.jbo-comments .jc-name{white-space:nowrap;overflow:hidden;' +
-      'text-overflow:ellipsis}' +
-      '.jbo-comments .jc-when{flex:none}' +
-      '.jbo-comments .jc-menu-btn{margin-left:auto;flex:none;' +
-      'padding:.12rem .55rem;font-size:.95rem;line-height:1.1;' +
-      'color:var(--subtext-color,#9a958a)}' +
-      '.jc-postmenu{position:fixed;z-index:1500;min-width:158px;' +
-      'border-radius:16px;padding:.35rem;' +
-      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
-      'background:var(--glass-bg,rgba(46,44,38,.94));' +
-      'backdrop-filter:blur(14px) saturate(1.5);' +
-      '-webkit-backdrop-filter:blur(14px) saturate(1.5);' +
-      'box-shadow:0 14px 36px rgba(0,0,0,.38);' +
-      'font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif}' +
-      '.jc-postmenu button{display:flex;width:100%;' +
-      'align-items:center;gap:.5rem;border:none;background:none;' +
-      'border-radius:11px;padding:.5rem .65rem;font:inherit;' +
-      'font-size:.9rem;cursor:pointer;text-align:left;' +
-      'color:var(--text-color,#e8e4da)}' +
-      '.jc-postmenu button:hover{background:rgba(125,180,232,.13)}' +
-      '.jc-postmenu .jc-mi-del{color:#e0685a}' +
+      '.jbo-comments .jc-del:hover{color:#e0685a;' +
+      'border-color:#e0685a}' +
       '.jc-bubble .jc-excerpt{color:var(--subtext-color,#9a958a);' +
       'font-size:.9rem;white-space:pre-wrap;word-break:break-word}' +
       '.jc-bubble .jc-btnrow{display:flex;gap:.5rem;' +
@@ -277,14 +206,20 @@
       '.jc-bubble .jc-delbtn{background:#9c3226;border-color:#9c3226;' +
       'color:#fff;font-weight:600}' +
       '.jc-bubble .jc-delbtn:hover{border-color:#c0452f}' +
-      // === THE SQUARE: the empty invitation, the pill, motion ===
-      // Presence survives only as the empty square's invitation
-      // (2026-12-06): with posts on the board the line restated
-      // the post standing under it, so it stands down.
+      // === THE SQUARE: presence, the new-posts pill, motion ====
+      // Presence is a quiet line, not a banner: the recent
+      // voices' faces and one true sentence about the record.
       '.jbo-comments .jc-presence{display:flex;align-items:center;' +
       'gap:.55rem;margin:.55rem 0 .1rem;font-size:.86rem;' +
       'color:var(--subtext-color,#9a958a)}' +
       '.jbo-comments .jc-presence[hidden]{display:none}' +
+      '.jbo-comments .jc-pfaces{display:flex;flex:none}' +
+      '.jbo-comments .jc-pfaces img{width:24px;height:24px;' +
+      'border-radius:50%;border:2px solid var(--card-bg,#26241f);' +
+      'margin-left:-7px;object-fit:cover}' +
+      '.jbo-comments .jc-pfaces img:first-child{margin-left:0}' +
+      '.jbo-comments .jc-presence b{color:var(--text-color,#e8e4da);' +
+      'font-weight:600}' +
       // The new-posts pill: offered, never imposed — a press
       // merges what arrived and brings the square back into view.
       '.jbo-comments .jc-newpill{margin:.6rem 0 .1rem;' +
@@ -433,6 +368,18 @@
     var d = new Date(ts);
     return d.toLocaleDateString(undefined,
       { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  // A relative time for the presence line: "just now", minutes,
+  // hours, days — then the plain date, the same when() the posts
+  // themselves carry.
+  function ago(ts) {
+    var s = Math.max(0, (Date.now() - ts) / 1000);
+    if (s < 90) return 'just now';
+    if (s < 5400) return Math.round(s / 60) + 'm ago';
+    if (s < 129600) return Math.round(s / 3600) + 'h ago';
+    if (s < 86400 * 6.5) return Math.round(s / 86400) + 'd ago';
+    return when(ts);
   }
 
   // A sign-in return lands on this page with its one-time token in
@@ -984,81 +931,14 @@
     }
   });
 
-  // --- a post's actions menu (2026-12-06) -------------------------
-  // One menu at a time, a small glass popover under the post's
-  // "···". It carries only the actions the Worker's read flags
-  // truly offer this reader on this post — today that is Delete,
-  // where canDelete stands (the menu's Delete raises the same
-  // glass confirm as ever). Exits are structural: the button
-  // again, a press anywhere else, Esc (focus returns to the
-  // button), a scroll, or choosing the action — the page never
-  // moves, and nothing is ever trapped under it.
-  var postMenu = null;
-
-  function closePostMenu(refocus) {
-    if (!postMenu) return;
-    var m = postMenu;
-    postMenu = null;
-    if (m.pop.parentNode) m.pop.parentNode.removeChild(m.pop);
-    m.btn.setAttribute('aria-expanded', 'false');
-    if (refocus && m.btn.focus) m.btn.focus();
-  }
-
-  function togglePostMenu(owner, c, li, btn) {
-    if (postMenu && postMenu.btn === btn) {
-      closePostMenu(true);
-      return;
-    }
-    closePostMenu(false);
-    injectStyle();
-    var pop = el('div', 'jc-postmenu');
-    pop.setAttribute('role', 'menu');
-    pop.setAttribute('aria-label', 'Actions for this post');
-    var del = el('button', 'jc-mi-del', 'Delete this post');
-    del.type = 'button';
-    del.setAttribute('role', 'menuitem');
-    del.addEventListener('click', function () {
-      closePostMenu(false);
-      raiseDeleteConfirm(owner, c, li);
-    });
-    pop.appendChild(del);
-    document.body.appendChild(pop);
-    var r = btn.getBoundingClientRect();
-    var pw = pop.offsetWidth;
-    pop.style.left = Math.max(8, Math.min(r.right - pw,
-      window.innerWidth - pw - 8)) + 'px';
-    pop.style.top = (r.bottom + 6) + 'px';
-    btn.setAttribute('aria-expanded', 'true');
-    postMenu = { pop: pop, btn: btn };
-    del.focus();
-  }
-
-  document.addEventListener('pointerdown', function (ev) {
-    if (postMenu && !postMenu.pop.contains(ev.target) &&
-        !postMenu.btn.contains(ev.target)) {
-      closePostMenu(false);
-    }
-  });
-  document.addEventListener('keydown', function (ev) {
-    if ((ev.key === 'Escape' || ev.keyCode === 27) && postMenu) {
-      closePostMenu(true);
-    }
-  });
-  window.addEventListener('scroll', function () {
-    if (postMenu) closePostMenu(false);
-  }, true);
-  window.addEventListener('resize', function () {
-    if (postMenu) closePostMenu(false);
-  });
-
-  // ONE tag set for the whole square (2026-12-04; the rendering
-  // of it changed 2026-12-06): the stream's tags — the Worker's
-  // TAGS, in its order. They are no longer rendered as a row
-  // anywhere: a tag reaches a post through the lens a reader
-  // landed under (?tag=, seeded below) or through the composer's
-  // one recognised suggestion, and it shows on the post itself.
-  // No choice is ever required, and none is ever displayed as a
-  // wall of chips again.
+  // ONE tag set for the whole square, rendered ONCE (2026-12-04,
+  // front-door redesign): the stream's tags — the Worker's TAGS,
+  // in its order — are the reader's filter lenses at the head of
+  // the stream, and that row is the only place they appear. The
+  // composer carries no tag row: a post takes the lens's
+  // currently selected tag, through the thread the Worker
+  // derives that tag from, or the board itself (General) when
+  // the lens is on All. No choice is ever required.
   var STREAM_TAGS = ['Finance', 'Health', 'Sustainability',
     'Cooking', "Johnny's View", 'Message Board'];
   var TAG_THREADS = {
@@ -1069,94 +949,6 @@
     "Johnny's View": 'board/johnnys-view',
     'Message Board': 'board/general',
   };
-
-  // --- recognising a post's page from its own words -------------
-  // (2026-12-06) Transparent signals only: each page's rule is a
-  // list of words and phrases that mean that page on this site —
-  // strong signals (a phrase that names the topic outright) count
-  // two, plain words one, each distinct signal once, plus a
-  // $TICKER for Finance. An offer is made only on a clear win:
-  // at least three points AND strictly ahead of every other page
-  // (a tie offers neither). 'Message Board' has no rule — it is
-  // where a post stands when nothing is recognised, never an
-  // offer. No service, no model, nothing leaves the page.
-  function sugRe(signal) {
-    return new RegExp('\\b' + signal.replace(
-      /[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
-  }
-  var SUGGEST_RULES = [
-    { tag: 'Finance',
-      strong: ['bitcoin', 's&p 500', 'nasdaq', 'stock market',
-        'interest rate', 'interest rates', 'federal reserve'],
-      words: ['stock', 'stocks', 'shares', 'invest', 'investing',
-        'investment', 'investor', 'dividend', 'dividends',
-        'earnings', 'portfolio', 'market', 'etf', 'bond', 'bonds',
-        'yield', 'trading', 'ticker', '401k', 'ira', 'crypto',
-        'btc', 'bull', 'bear', 'price', 'prices'] },
-    { tag: 'Health',
-      strong: ['mental health', 'cold plunge', 'blood pressure',
-        'weight loss'],
-      words: ['health', 'healthy', 'workout', 'workouts',
-        'exercise', 'gym', 'run', 'running', 'sleep', 'sleeping',
-        'protein', 'diet', 'doctor', 'vitamin', 'vitamins',
-        'sauna', 'fasting', 'cardio', 'muscle', 'muscles',
-        'steps', 'walk', 'walks', 'walking', 'yoga', 'meditation',
-        'sore', 'recovery'] },
-    { tag: 'Sustainability',
-      strong: ['solar panel', 'solar panels', 'climate change',
-        'carbon emissions', 'electric vehicle', 'wind farm'],
-      words: ['climate', 'carbon', 'emissions', 'solar',
-        'renewable', 'renewables', 'recycle', 'recycling',
-        'environment', 'sustainable', 'sustainability',
-        'pollution', 'compost', 'trees', 'forest', 'energy',
-        'grid', 'battery', 'drought', 'flood'] },
-    { tag: 'Cooking',
-      strong: ['recipe', 'recipes', 'ingredients', 'grocery list'],
-      words: ['cook', 'cooking', 'cooked', 'bake', 'baking',
-        'baked', 'oven', 'skillet', 'sauce', 'dinner', 'lunch',
-        'breakfast', 'meal', 'meals', 'kitchen', 'flour',
-        'butter', 'garlic', 'chicken', 'soup', 'salad', 'bread',
-        'pasta', 'groceries', 'grocery', 'pantry', 'delicious',
-        'taste', 'tastes', 'tomatoes', 'seasoning'] },
-    { tag: "Johnny's View",
-      strong: ['quote', 'quotes', 'photograph'],
-      words: ['photo', 'picture', 'painting', 'sunset', 'stars',
-        'galaxy', 'universe', 'cosmos', 'animal', 'animals',
-        'bridge', 'architecture', 'sci-fi', 'poem', 'sky'] },
-  ].map(function (r) {
-    return { tag: r.tag,
-      strong: r.strong.map(sugRe), words: r.words.map(sugRe) };
-  });
-  var TICKER_RE = /\$[a-z]{1,5}\b/;
-
-  function suggestTag(text) {
-    var t = String(text || '').toLowerCase();
-    if (t.trim().length < 8) return '';
-    var best = '', bestScore = 0, secondScore = 0;
-    SUGGEST_RULES.forEach(function (r) {
-      var s = 0;
-      r.strong.forEach(function (re) { if (re.test(t)) s += 2; });
-      r.words.forEach(function (re) { if (re.test(t)) s += 1; });
-      if (r.tag === 'Finance' && TICKER_RE.test(t)) s += 2;
-      if (s > bestScore) { secondScore = bestScore; bestScore = s; best = r.tag; }
-      else if (s > secondScore) { secondScore = s; }
-    });
-    return (bestScore >= 3 && bestScore > secondScore) ? best : '';
-  }
-
-  // A dismissed suggestion stays dismissed for the same draft:
-  // the draft is the same while the words the reader dismissed
-  // still stand at its head — clear the box, and it is a new
-  // draft that may be offered to again.
-  function sameDraft(dismissed, current) {
-    var a = String(dismissed || '').trim();
-    var b = String(current || '').trim();
-    if (!a || !b) return false;
-    if (a === b) return true;
-    var headA = a.slice(0, Math.min(80, a.length));
-    var headB = b.slice(0, Math.min(80, b.length));
-    return b.indexOf(headA) !== -1 || a.indexOf(headB) !== -1;
-  }
 
   function Widget(root) {
     this.root = root;
@@ -1178,15 +970,6 @@
     this._firstRender = true;
     this._squareTopId = null;
     this._pendingNew = 0;
-    // The composer's suggestion (stream only): the tag currently
-    // offered, the tag accepted for this draft, and the words of
-    // a draft whose offer was dismissed — a dismissal holds for
-    // that draft and no longer (see watchSuggest).
-    this._sugOffered = null;
-    this._sugAccepted = null;
-    this._sugDismissedText = null;
-    this.suggest = null;
-    this.lens = null;
     if (this.stream) {
       // A reader may land with a lens already chosen: ?tag=<name>,
       // or the old board deep links (?category=finance and its
@@ -1351,12 +1134,11 @@
   };
 
   // --- presence --------------------------------------------------
-  // The bookkeeping half survives (the poll's arrival test reads
-  // the square's top id from here); the standing line does not
-  // (2026-12-06): "X posted Nh ago · N posts · N voices here"
-  // restated the post standing directly under it. What remains
-  // visible is the empty square's invitation — with no post
-  // below, there is nothing for it to repeat.
+  // The square shows it is alive with the record's own facts:
+  // the recent voices' faces, who posted last and when, and the
+  // counts of the record the stream serves. Every figure comes
+  // from the payload in hand — nothing is estimated, rounded
+  // into existence, or carried from anywhere else.
   Widget.prototype.renderPresence = function (comments) {
     if (!this.presence) return;
     if (comments.length && comments[0]) {
@@ -1369,7 +1151,32 @@
       this.presence.hidden = false;
       return;
     }
-    this.presence.hidden = true;
+    var seen = {};
+    var voices = [];
+    comments.forEach(function (c) {
+      if (!seen[c.name]) { seen[c.name] = c; voices.push(c); }
+    });
+    var faces = el('span', 'jc-pfaces');
+    voices.slice(0, 5).forEach(function (c) {
+      if (!c.avatar) return;
+      var img = document.createElement('img');
+      img.src = c.avatar;
+      img.alt = '';
+      img.title = c.name;
+      faces.appendChild(img);
+    });
+    if (faces.childNodes.length) this.presence.appendChild(faces);
+    var latest = comments[0];
+    var text = el('span');
+    var b = el('b', null, latest.name);
+    text.appendChild(b);
+    text.appendChild(document.createTextNode(
+      ' posted ' + ago(latest.created_at) + ' · ' +
+      comments.length + (comments.length === 1 ? ' post' : ' posts') +
+      ' · ' + voices.length +
+      (voices.length === 1 ? ' voice' : ' voices') + ' here'));
+    this.presence.appendChild(text);
+    this.presence.hidden = false;
   };
 
   Widget.prototype.loadPresence = function () {
@@ -1428,13 +1235,13 @@
     this.note.hidden = true;
     this.compose = el('div', 'jc-compose');
     if (this.stream) {
-      // The global square (2026-12-06 shape): the composer is
-      // the front door; under it, at most one slim line naming a
-      // landed lens; then the stream itself — real posts, real
-      // names — is the invitation. No chip row stands here.
+      // The global square: the composer is the front door, the
+      // tag filters are the reader's lenses, the presence line
+      // names the voices already here, and the stream itself —
+      // real posts, real names — is the invitation.
       this.root.classList.add('jc-stream');
-      this.lens = el('div', 'jc-lens');
-      this.renderLens();
+      this.filters = el('div', 'jc-filters');
+      this.renderFilters();
       this.presence = el('div', 'jc-presence');
       this.presence.hidden = true;
       this.newPill = el('button', 'jc-newpill');
@@ -1448,7 +1255,7 @@
         self.root.scrollIntoView({ block: 'start' });
       });
       this.root.appendChild(this.compose);
-      this.root.appendChild(this.lens);
+      this.root.appendChild(this.filters);
       this.root.appendChild(this.presence);
       this.root.appendChild(this.newPill);
       this.root.appendChild(this.note);
@@ -1465,33 +1272,33 @@
     // signed-in visitor never sees the signed-out box flash.
   };
 
-  // The landed lens, named once (2026-12-06): a reader who
-  // arrived under ?tag= is reading one page's posts, and the
-  // board says so on one slim line with its own way back —
-  // "Showing Finance posts · Show everything". There is no
-  // other filter control; the unfiltered board shows no line at
-  // all. Clearing the lens also returns the composer's standing
-  // tag to the board itself (the one-instrument rule, kept).
-  Widget.prototype.renderLens = function () {
-    if (!this.lens) return;
+  // The reader's lenses on the one stream: All, then one chip per
+  // tag. Pressing one narrows the reading; it never changes what
+  // the board is, and posting never depends on it.
+  Widget.prototype.renderFilters = function () {
+    if (!this.filters) return;
     var self = this;
-    this.lens.textContent = '';
-    if (!this.tag) { this.lens.hidden = true; return; }
-    var text = el('span');
-    text.appendChild(document.createTextNode('Showing '));
-    text.appendChild(el('b', null, this.tag));
-    text.appendChild(document.createTextNode(' posts'));
-    this.lens.appendChild(text);
-    var all = el('button', null, 'Show everything');
-    all.type = 'button';
-    all.addEventListener('click', function () {
-      self.tag = '';
-      self.setPostTag('Message Board');
-      self.renderLens();
-      self.loadComments();
+    this.filters.textContent = '';
+    [{ tag: '', label: 'All' }].concat(STREAM_TAGS.map(function (t) {
+      return { tag: t, label: t };
+    })).forEach(function (f) {
+      var b = el('button', 'jc-fchip' + (self.tag === f.tag ? ' on' : ''),
+        f.label);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', self.tag === f.tag ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        if (self.tag === f.tag) return;
+        self.tag = f.tag;
+        self.renderFilters();
+        // One instrument: the lens IS the composer's tag —
+        // reading under a lens files the next post under that
+        // lens's tag. The All lens returns the composer to the
+        // board itself. There is no second picker anywhere.
+        self.setPostTag(f.tag || 'Message Board');
+        self.loadComments();
+      });
+      self.filters.appendChild(b);
     });
-    this.lens.appendChild(all);
-    this.lens.hidden = false;
   };
 
   // --- drafts ------------------------------------------------------
@@ -1602,7 +1409,6 @@
     ta.addEventListener('input', function () {
       grow();
       self.saveDraft(ta);
-      if (self.stream) self.watchSuggest(ta);
       if (!Auth.user && !self._bubbleArmed) {
         self._bubbleArmed = true;
         // The bubble decision reads the real session, fresh
@@ -1633,103 +1439,13 @@
     });
     row.appendChild(post);
     box.appendChild(row);
-    if (this.stream) {
-      // The one suggestion line lives under the composer row,
-      // hidden until recognition has something to offer (or an
-      // accepted tag to name). Rebuilt boxes repaint it from the
-      // standing state, so a sign-in settling mid-draft never
-      // loses an accepted tag.
-      this.suggest = el('div', 'jc-suggest');
-      this.suggest.hidden = true;
-      box.appendChild(this.suggest);
-      this.paintSuggest();
-    }
     return box;
   };
 
-  // --- the composer's suggestion (stream only) -------------------
-  // watchSuggest runs on every keystroke: an emptied box is a
-  // new draft (all suggestion state resets); an accepted tag
-  // stands until the draft posts or empties; a dismissed draft
-  // is never offered to again. Otherwise the words are scored
-  // and the offer follows the score — appearing, changing, or
-  // withdrawing as the words do.
-  Widget.prototype.watchSuggest = function (ta) {
-    var text = ta.value;
-    if (!text.trim()) {
-      this._sugOffered = null;
-      this._sugAccepted = null;
-      this._sugDismissedText = null;
-      this.paintSuggest();
-      return;
-    }
-    if (this._sugAccepted) { this.paintSuggest(); return; }
-    if (this._sugDismissedText !== null &&
-        sameDraft(this._sugDismissedText, text)) {
-      this._sugOffered = null;
-      this.paintSuggest();
-      return;
-    }
-    this._sugOffered = suggestTag(text) || null;
-    this.paintSuggest();
-  };
-
-  Widget.prototype.paintSuggest = function () {
-    if (!this.suggest) return;
-    var self = this;
-    var box = this.suggest;
-    box.textContent = '';
-    if (this._sugAccepted) {
-      box.appendChild(el('span', null,
-        'Posting under ' + this._sugAccepted));
-      var undo = el('button', 'jc-sug-no', 'Undo');
-      undo.type = 'button';
-      undo.setAttribute('aria-label',
-        'Post on the board itself instead');
-      undo.addEventListener('click', function () {
-        self._sugAccepted = null;
-        self.paintSuggest();
-        var ta = self.compose.querySelector('textarea');
-        if (ta) ta.focus();
-      });
-      box.appendChild(undo);
-      box.hidden = false;
-      return;
-    }
-    if (this._sugOffered) {
-      box.appendChild(el('span', null,
-        'Post under ' + this._sugOffered + '?'));
-      var yes = el('button', 'jc-sug-yes', 'Yes');
-      yes.type = 'button';
-      yes.addEventListener('click', function () {
-        self._sugAccepted = self._sugOffered;
-        self._sugOffered = null;
-        self.paintSuggest();
-        var ta = self.compose.querySelector('textarea');
-        if (ta) ta.focus();
-      });
-      box.appendChild(yes);
-      var no = el('button', 'jc-sug-no', 'Not now');
-      no.type = 'button';
-      no.addEventListener('click', function () {
-        var ta = self.compose.querySelector('textarea');
-        self._sugDismissedText = ta ? ta.value : '';
-        self._sugOffered = null;
-        self.paintSuggest();
-        if (ta) ta.focus();
-      });
-      box.appendChild(no);
-      box.hidden = false;
-      return;
-    }
-    box.hidden = true;
-  };
-
-  // The composer's standing tag: the landed lens's tag, nothing
-  // else. The constructor seeds it from the landing lens, and
-  // clearing the lens (renderLens) returns it here. General —
-  // the board itself — is the standing default with no lens. An
-  // accepted suggestion overrides it for one post, in post().
+  // The composer's standing tag: the lens's tag, nothing else.
+  // The filters drive it (renderFilters); the constructor seeds
+  // it from the landing lens. General — the board itself — is
+  // the standing default under the All lens.
   Widget.prototype.setPostTag = function (tag) {
     this.postTag = tag;
     this.postThread = TAG_THREADS[tag] || 'board/general';
@@ -1772,14 +1488,7 @@
     var text = ta.value.trim();
     if (!text) return;
     this.note.hidden = true;
-    // An accepted suggestion files this one post under its page;
-    // otherwise the standing thread rules (the landed lens's tag,
-    // or the board itself).
-    var thread = this.stream
-      ? (this._sugAccepted
-          ? (TAG_THREADS[this._sugAccepted] || this.postThread)
-          : this.postThread)
-      : this.thread;
+    var thread = this.stream ? this.postThread : this.thread;
     this.call('/comments', {
       method: 'POST',
       body: JSON.stringify({ thread: thread, body: text }),
@@ -1788,14 +1497,6 @@
         ta.value = '';
         self.clearDraft();
         self.clearPending();
-        if (self.stream) {
-          // The draft is posted; the next one starts clean —
-          // no accepted tag or dismissal carries over.
-          self._sugOffered = null;
-          self._sugAccepted = null;
-          self._sugDismissedText = null;
-          self.paintSuggest();
-        }
         self.loadComments();
         // Under a reader's lens that excludes the new post's tag,
         // the stream correctly does not show it — say where it
@@ -1825,7 +1526,6 @@
     // Thread surfaces render exactly as they always have.
     var ever = this.stream ? (this._everIds || {}) : null;
     var first = this.stream && this._firstRender;
-    closePostMenu(false); // a re-paint retires any open menu
     this.list.textContent = '';
     var self = this;
     var next = {};
@@ -1848,31 +1548,26 @@
         img.alt = '';
         li.appendChild(img);
       }
-      var main = el('div', 'jc-main');
+      var main = el('div');
       var head = el('div', 'jc-head');
       head.appendChild(el('span', 'jc-name', c.name));
       head.appendChild(el('span', 'jc-when', when(c.created_at)));
       if (withTags && c.tag) {
         head.appendChild(el('span', 'jc-tagchip', c.tag));
       }
-      // A post's actions stand only where the Worker's read
-      // offers this reader one — today, Delete where canDelete
-      // stands (the author, or the owner on any post). One quiet
-      // "···" opens the menu; the Worker checks again on the
-      // delete call itself — the menu is a door, not the lock.
-      // A post with nothing to offer this reader carries no
-      // button at all: no dead controls.
+      // Deleting: the control stands only where the Worker's
+      // read said this reader may delete (the author, or the
+      // owner on any post). The Worker checks again on the
+      // delete call itself — this button is a door, not the lock.
       if (c.canDelete) {
-        var menuBtn = el('button', 'jc-menu-btn', '···');
-        menuBtn.type = 'button';
-        menuBtn.setAttribute('aria-haspopup', 'menu');
-        menuBtn.setAttribute('aria-expanded', 'false');
-        menuBtn.setAttribute('aria-label',
-          'Actions for the post by ' + c.name);
-        menuBtn.addEventListener('click', function () {
-          togglePostMenu(self, c, li, menuBtn);
+        var del = el('button', 'jc-del', 'Delete');
+        del.type = 'button';
+        del.setAttribute('aria-label',
+          'Delete the post by ' + c.name);
+        del.addEventListener('click', function () {
+          raiseDeleteConfirm(self, c, li);
         });
-        head.appendChild(menuBtn);
+        head.appendChild(del);
       }
       main.appendChild(head);
       main.appendChild(el('div', 'jc-body', c.body));
@@ -2612,7 +2307,7 @@
 (function () {
     var el = document.createElement('style');
     el.setAttribute('data-jbo-psr', '1');
-    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:26px 26px 20px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.30)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:34px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:15px 18px 12px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:12px 18px 14px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:10px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:.5rem .95rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:14px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:16px;padding:14px 16px;margin-top:10px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:42px;height:42px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.45rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:10px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.42rem .8rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:12px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .8rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px}\n    .psr-bindnote{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 10px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:14px;padding:10px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:10px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:20px 16px 14px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-tick-price{font-weight:500;color:var(--subtext-color)}\n.psr-addnote{margin:10px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n";
+    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n/* Scroll-smear class fix (2026-12-05): NO backdrop-filter on .psr-sheet. The sheet rides the scrim's own scroll, so on iOS every scroll frame re-blurred and re-composited the whole sheet and its sections double-painted (the ghosting in Johnny's recording) - the same engine the Finance holdings card's note documents. The sheet's background is 88% opaque card colour over the scrim's dim, so the removal is near-invisible; the scrim keeps its own static blur. Glass blur stays for small transient popups only. */\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:26px 26px 20px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.30)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:34px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:15px 18px 12px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:12px 18px 14px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:10px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:.5rem .95rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:14px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:16px;padding:14px 16px;margin-top:10px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:42px;height:42px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.45rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:10px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.42rem .8rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:12px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .8rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px}\n    .psr-bindnote{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 10px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:14px;padding:10px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:10px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:20px 16px 14px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-tick-price{font-weight:500;color:var(--subtext-color)}\n.psr-addnote{margin:10px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n";
     document.head.appendChild(el);
 })();
 
