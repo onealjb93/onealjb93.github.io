@@ -27747,6 +27747,13 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (missingFields().length) return; /* blocked upstream; nothing saved */
         var f = readForm();
         var entry = cleanEntry(f, f.name);
+        /* The write stamp the merges resolve by (Johnny,
+           2026-12-05: the profile follows the last entry, wherever
+           it was put in); where the fold lands on an existing entry
+           with identical fields, that entry's stamp is kept below —
+           a re-save, including the activation path pressing Apply,
+           is not a newer entry. */
+        entry.u = Date.now();
         var target = -1;
         if (editing >= 0 && roster.list[editing]) {
             target = editing;
@@ -27756,6 +27763,13 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             }
         }
         if (target < 0) { roster.list.push(entry); target = roster.list.length - 1; }
+        else {
+            var prevE = roster.list[target];
+            if (prevE && typeof prevE.u === 'number'
+                && prevE.age === entry.age && prevE.sex === entry.sex
+                && prevE.weightLb === entry.weightLb && prevE.heightFt === entry.heightFt
+                && (prevE.heightIn || 0) === entry.heightIn && prevE.activity === entry.activity) entry.u = prevE.u;
+        }
         roster.list[target] = entry;
         roster.active = target;
         editing = target;
@@ -28406,12 +28420,16 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
      layer dispatches on every state change.
 
    Sync rules: Saved sets UNION, always — a save on any device is a
-   save everywhere. The roster merges by name; an unnamed local
-   profile yields to the linked one (an unnamed local whose numbers
-   differ is kept in the list, never dropped silently); two
-   DIFFERENT named profiles are both kept and the visitor chooses
-   the active one in the open. Writes are version-checked — a 409
-   pulls and reconciles rather than overwriting.
+   save everywhere. The roster merges by name; two copies of the
+   SAME person resolve by the write stamp every editor puts on the
+   entry it saves (u) — the last entry put in wins, wherever it was
+   put in (Johnny, 2026-12-05) — and an unstamped copy counts as
+   oldest. An unnamed local profile yields to the linked one (an
+   unnamed local whose numbers differ is kept in the list, never
+   dropped silently); two DIFFERENT named profiles are both kept
+   and the visitor chooses the active one in the open. Writes are
+   version-checked — a 409 pulls and reconciles rather than
+   overwriting.
    ===================================================================== */
 (function () {
     'use strict';
@@ -28560,15 +28578,24 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         var ui = lsGet(UI_LS) || {};
         return { v: 1, tint: ui.tint || 'forest', roster: lsGet(ROSTER_KEY), saved: savedList() };
     }
+    function entryU(e) { return (e && typeof e.u === 'number' && isFinite(e.u)) ? e.u : 0; }
     function mergeLists(local, remote) {
         var list = (remote.list || []).slice();
-        var names = {}, sigs = {};
-        list.forEach(function (e) { var n = entryName(e); if (n) names[n] = true; sigs[entrySig(e)] = true; });
+        var byName = {}, sigs = {};
+        list.forEach(function (e, i) { var n = entryName(e); if (n && !(n in byName)) byName[n] = i; sigs[entrySig(e)] = true; });
         var activeIdx = Math.min(remote.active || 0, Math.max(0, list.length - 1));
         var ra = list[activeIdx];
+        var localActive = (local.list || [])[Math.min(local.active || 0, Math.max(0, (local.list || []).length - 1))];
         (local.list || []).forEach(function (e) {
             var n = entryName(e);
-            if (n) { if (!names[n]) { list.push(e); names[n] = true; sigs[entrySig(e)] = true; } }
+            if (n) {
+                if (n in byName) { var i = byName[n]; if (entryU(e) > entryU(list[i])) list[i] = e; }
+                else { byName[n] = list.length; list.push(e); }
+            } else if (e === localActive && ra && !entryName(ra)) {
+                var lu = entryU(e), ru = entryU(ra);
+                if (lu > ru) list[activeIdx] = e;
+                else if (lu === ru && entrySig(e) !== entrySig(ra)) { list.push(e); sigs[entrySig(e)] = true; }
+            }
             else if (!sigs[entrySig(e)]) { list.push(e); sigs[entrySig(e)] = true; }
         });
         var la = (local.list || [])[Math.min(local.active || 0, Math.max(0, (local.list || []).length - 1))];
