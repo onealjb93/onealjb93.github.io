@@ -1333,6 +1333,30 @@ body.light-mode .pk-opt .pk-check{color:#2e7d4f}
     @media (prefers-reduced-motion: reduce) {
         .fut-strip, .fut-cell, .fut-price { transition: none; }
     }
+    /* Whole-cell pass (2026-12-06, browser-circuit fix): the
+       fractional per-view sizing always left one cell sliced
+       at the strip's right edge -- at desktop widths a price
+       read cut mid-number (Gold's, in the circuit's run), and
+       the hidden scrollbar left no sign the band went on.
+       The band now fits a WHOLE number of cells at every
+       width -- four on the phone (its settled count), stepping
+       up as the strip widens -- so no figure is clipped at
+       rest, and the head row carries a chevron at each end:
+       the way on, stated in the open. A chevron rests dimmed
+       at its end of the scroll. Snap, drag and swipe are
+       untouched, and the phone keeps its sizes below. */
+    .fut-cell { flex-basis: calc((100% + var(--fut-gap)) / 8 - var(--fut-gap)); }
+    @media (max-width: 1100px) { .fut-cell { flex-basis: calc((100% + var(--fut-gap)) / 6 - var(--fut-gap)); } }
+    @media (min-width: 1441px) { .fut-cell { flex-basis: calc((100% + var(--fut-gap)) / 10 - var(--fut-gap)); } }
+    @media (min-width: 1751px) { .fut-cell { flex-basis: calc((100% + var(--fut-gap)) / 12 - var(--fut-gap)); } }
+    @media (max-width: 768px) { .fut-cell { flex-basis: calc((100% + var(--fut-gap)) / 4 - var(--fut-gap)); } }
+    .fut-head { display: flex; align-items: center; gap: 8px; }
+    .fut-head .fut-mode { flex: 1 1 auto; min-width: 0; }
+    .fut-nav { flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--subtext-color); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .fut-nav:hover { color: var(--text-color); }
+    .fut-nav[disabled] { opacity: 0.3; cursor: default; }
+    .fut-nav[disabled]:hover { color: var(--subtext-color); }
+    .fut-nav svg { width: 15px; height: 15px; display: block; }
     .jbo-chart-note { margin-top: 0.75rem; font-size: 0.85rem; color: var(--subtext-color); }
     .jbo-chart-datanote { margin-top: 0.5rem; font-size: 0.85rem; line-height: 1.5; color: var(--subtext-color); }
     /* Johnny's indicator switch (2026-11-22): the Bitcoin overlay
@@ -4542,7 +4566,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
      pipeline carries — one fixed set of long-term gauges -->
     <div id="pinStrip" role="region" aria-label="Pinned chart controls"><div id="pinInner"></div></div>
         <div class="fut-strip" id="futStrip" aria-label="Live indexes and futures — tap one to chart it">
-            <div class="fut-mode" id="futMode">Futures</div>
+            <div class="fut-head"><button type="button" class="fut-nav" id="futPrev" aria-label="Scroll the futures band back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><div class="fut-mode" id="futMode">Futures</div><button type="button" class="fut-nav" id="futNext" aria-label="Scroll the futures band forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button></div>
             <div class="fut-cells" id="futCells"></div>
         </div>
         <div class="chart-section collapsible-section" id="chart">
@@ -21384,8 +21408,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function ffFmt0(v) { return "$" + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
         function ffAriaText(e) {
             var t = e.name + ", " + e.meta + ". " + ffFmt0(e.money) + (e.kind === "pol" ? " disclosed" : "") + ", " +
-                e.total + " trades: " + fmtMoney(e.buy) + " bought, " + fmtMoney(e.sell) + " sold.";
-            if (e.inN > 0) t += " " + e.inN + " trades in " + cur.key + ": " + fmtMoney(e.inBuy) + " bought, " + fmtMoney(e.inSell) + " sold.";
+                e.total + (e.total === 1 ? " trade: " : " trades: ") + fmtMoney(e.buy) + " bought, " + fmtMoney(e.sell) + " sold.";
+            if (e.inN > 0) t += " " + e.inN + (e.inN === 1 ? " trade in " : " trades in ") + cur.key + ": " + fmtMoney(e.inBuy) + " bought, " + fmtMoney(e.inSell) + " sold.";
             return t;
         }
         // The person's figures as labelled lines (2026-12-04):
@@ -28456,6 +28480,36 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         LINEUP.forEach(function (pair) {
             makeCell(pair[0], pair[1]);
         });
+        // Band nav chevrons (2026-12-06, whole-cell pass): the
+        // head row's two buttons page the band one full view at
+        // a time, and each rests disabled at its own end of the
+        // scroll -- so the band always shows whether more rides
+        // either way, and the way to move it. The state re-reads
+        // on scroll and on resize; the skeleton's cells already
+        // fix the scroll width, so the first read is true.
+        var futPrevBtn = document.getElementById('futPrev');
+        var futNextBtn = document.getElementById('futNext');
+        var futNavTick = null;
+        function futNavState() {
+            if (!futPrevBtn || !futNextBtn) return;
+            var max = cellsEl.scrollWidth - cellsEl.clientWidth;
+            futPrevBtn.disabled = cellsEl.scrollLeft <= 1;
+            futNextBtn.disabled = cellsEl.scrollLeft >= max - 1;
+        }
+        if (futPrevBtn && futNextBtn) {
+            futPrevBtn.addEventListener('click', function () {
+                cellsEl.scrollBy({ left: -cellsEl.clientWidth, behavior: reduceMotion ? 'auto' : 'smooth' });
+            });
+            futNextBtn.addEventListener('click', function () {
+                cellsEl.scrollBy({ left: cellsEl.clientWidth, behavior: reduceMotion ? 'auto' : 'smooth' });
+            });
+            cellsEl.addEventListener('scroll', function () {
+                if (futNavTick) return;
+                futNavTick = requestAnimationFrame(function () { futNavTick = null; futNavState(); });
+            }, { passive: true });
+            window.addEventListener('resize', futNavState);
+            futNavState();
+        }
         // Drag to pan (2026-11-23, Johnny: "need to be able
         // to easily select a future, or drag to scroll"): a
         // mouse or pen press that travels past a few pixels
@@ -32022,8 +32076,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function renderAll() {
             var a = D.analytics;
             var pulse = $("polPulse");
-            if (pulse) { pulse.hidden = false; pulse.textContent = D.counts.rows.toLocaleString("en-US") + " trades from " + D.counts.members + " members · filings through " + dstr(dayOf(D.asOf)) + ". First, what stands out:"; }
-            $("polFresh").textContent = D.counts.rows.toLocaleString("en-US") + " disclosed trades · " + D.counts.members + " members.";
+            if (pulse) { pulse.hidden = false; pulse.textContent = D.counts.rows.toLocaleString("en-US") + (D.counts.rows === 1 ? " trade from " : " trades from ") + D.counts.members + (D.counts.members === 1 ? " member · filings through " : " members · filings through ") + dstr(dayOf(D.asOf)) + ". First, what stands out:"; }
+            $("polFresh").textContent = D.counts.rows.toLocaleString("en-US") + (D.counts.rows === 1 ? " disclosed trade · " : " disclosed trades · ") + D.counts.members + (D.counts.members === 1 ? " member." : " members.");
             $("polFsStamp").textContent = "Filings through " + dstr(dayOf(D.asOf));
             var staleDays = Math.floor(Date.now() / 86400000) - dayOf(D.asOf);
             if (staleDays > 10) {
@@ -32037,7 +32091,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var sellsShare = Math.round(100 * yrSells / Math.max(1, yrBuys + yrSells));
             $("polBand").innerHTML =
                 '<span class="pol-band-stat"><b>' + big(a.volEst) + '</b><span>disclosed in ' + MON[+ym[1] - 1] + ' (est.)</span></span>'
-                + '<span class="pol-band-stat"><b class="pol-band-top">' + a.buys + ' buys · ' + a.sells + ' sells</b><span>filed this month</span></span>'
+                + '<span class="pol-band-stat"><b class="pol-band-top">' + a.buys + (a.buys === 1 ? ' buy · ' : ' buys · ') + a.sells + (a.sells === 1 ? ' sell</b><span>filed this month</span></span>' : ' sells</b><span>filed this month</span></span>')
                 + '<span class="pol-band-stat"><b>' + sellsShare + '% sells</b><span>of the year&rsquo;s trades</span></span>'
                 + '<span class="pol-band-stat"><b class="pol-band-top">' + a.hot30.slice(0, 3).map(function (h) { return esc(h[0]); }).join(' · ') + '</b><span>most traded, 30 days</span></span>';
             // committee + member selects
@@ -32050,7 +32104,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             $("polMemberSel").value = String(scopeMember);
             $("polSource").textContent = "The page rebuilds every trade from the official filing itself — House Clerk Financial Disclosure reports and Senate eFD records — and our own parser scans and reads the filings submitted on paper, so a trade is never missing just because it wasn't filed electronically. Committees: the public unitedstates/congress-legislators dataset. Prices: this page's own price file, through " + dstr(dayOf(D.priceThrough)) + ".";
             var doorTitle = $("polDoorTitle");
-            if (doorTitle) doorTitle.textContent = "See all " + D.counts.rows.toLocaleString("en-US") + " trades";
+            if (doorTitle) doorTitle.textContent = "See all " + D.counts.rows.toLocaleString("en-US") + (D.counts.rows === 1 ? " trade" : " trades");
             renderStandouts();
             renderCards();
             renderClusters();
@@ -32100,12 +32154,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (ms > mb) {
                 var ratioS = mb > 0 ? ms / mb : 0;
                 out.push(standHtml("sell", esc(monF) + " is a selling month",
-                    "<b>" + ms + " sales</b> have been filed against " + (mb * 4 <= ms ? "just " : "") + "<b>" + mb + (mb === 1 ? " buy" : " buys") + "</b> since " + monS + " 1"
+                    "<b>" + ms + (ms === 1 ? " sale</b> has been filed against " : " sales</b> have been filed against ") + (mb * 4 <= ms ? "just " : "") + "<b>" + mb + (mb === 1 ? " buy" : " buys") + "</b> since " + monS + " 1"
                     + (mb === 0 ? " — not one buy." : (ratioS >= 2 ? " — more than " + numWord(Math.floor(ratioS)) + " sales for every buy." : "."))));
             } else if (mb > ms) {
                 var ratioB = ms > 0 ? mb / ms : 0;
                 out.push(standHtml("buy", esc(monF) + " is a buying month",
-                    "<b>" + mb + " buys</b> have been filed against " + (ms * 4 <= mb ? "just " : "") + "<b>" + ms + (ms === 1 ? " sell" : " sells") + "</b> since " + monS + " 1"
+                    "<b>" + mb + (mb === 1 ? " buy</b> has been filed against " : " buys</b> have been filed against ") + (ms * 4 <= mb ? "just " : "") + "<b>" + ms + (ms === 1 ? " sell" : " sells") + "</b> since " + monS + " 1"
                     + (ms === 0 ? " — not one sale." : (ratioB >= 2 ? " — more than " + numWord(Math.floor(ratioB)) + " buys for every sale." : "."))));
             } else if (mb + ms > 0) {
                 out.push(standHtml("neut", "Buying and selling are level in " + esc(monF),
@@ -32142,7 +32196,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var split = hot.b > 0 && hot.s > 0 && Math.abs(hot.b - hot.s) <= 1;
                 var g3 = split ? "neut" : (hot.b > hot.s ? "buy" : "sell");
                 out.push(standHtml(g3, esc(coBare(hotT)) + " is the most-traded name",
-                    "<b>" + hot.n + " trades in the last 30 days</b> — " + hot.b + (hot.b === 1 ? " buy" : " buys") + " and " + hot.s + (hot.s === 1 ? " sell" : " sells") + "."
+                    "<b>" + hot.n + (hot.n === 1 ? " trade in the last 30 days</b> — " : " trades in the last 30 days</b> — ") + hot.b + (hot.b === 1 ? " buy" : " buys") + " and " + hot.s + (hot.s === 1 ? " sell" : " sells") + "."
                     + (split ? " Congress is active on it, and split down the middle." : (hot.b > hot.s * 2 ? " The buying is one-sided." : (hot.s > hot.b * 2 ? " The selling is one-sided." : "")))));
             }
             // 4 — the most active trader of the twelve months: the
@@ -32152,7 +32206,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (top) {
                 out.push(standHtml(top.buys > top.sells ? "buy" : (top.sells > top.buys ? "sell" : "neut"),
                     "The most active trader: " + esc(dispName(top.m)),
-                    "<b>" + top.trades + " trades in twelve months</b> — " + top.buys + " buys, " + top.sells + " sells — about <b>" + big(top.volMid) + "</b> disclosed, estimated from the filed ranges."));
+                    "<b>" + top.trades + (top.trades === 1 ? " trade in twelve months</b> — " : " trades in twelve months</b> — ") + top.buys + (top.buys === 1 ? " buy, " : " buys, ") + top.sells + (top.sells === 1 ? " sell — about <b>" : " sells — about <b>") + big(top.volMid) + "</b> disclosed, estimated from the filed ranges."));
             }
             // 5 — the widest cluster: the most members moving on one
             // name inside one 45-day window of trade dates.
@@ -32165,7 +32219,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     " Those buys are <b>" + (cl.perf > 0 ? "up " : "down ") + Math.abs(cl.perf).toFixed(1) + "% since</b> (est.).";
                 out.push(standHtml("neut",
                     cap1(numWord(cl.n)) + " members moved on " + esc(coBare(cl.t)) + " together",
-                    "<b>" + cl.trades + " trades " + span + "</b> (" + shortDate(dayOf(cl.from), asOfDay) + " – " + shortDate(dayOf(cl.to), asOfDay) + ")." + perfBit));
+                    "<b>" + cl.trades + (cl.trades === 1 ? " trade " : " trades ") + span + "</b> (" + shortDate(dayOf(cl.from), asOfDay) + " – " + shortDate(dayOf(cl.to), asOfDay) + ")." + perfBit));
             }
             if (!out.length) { panel.hidden = true; return; }
             list.innerHTML = out.join("");
@@ -32196,7 +32250,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     + '<button type="button" class="pol-name-btn" data-profile="' + e.m + '">' + esc(m.name) + '</button>'
                     + '<span class="pol-meta">' + metaLine(m) + '</span>'
                     + perf + perfLineHtml(e.m)
-                    + '<span class="pol-line">' + big(e.volMid) + ' disclosed (est.) · ' + e.trades + ' trades · ' + e.buys + ' buys / ' + e.sells + ' sells · files in about ' + Math.round(e.avgLag) + ' days</span>'
+                    + '<span class="pol-line">' + big(e.volMid) + ' disclosed (est.) · ' + e.trades + (e.trades === 1 ? ' trade · ' : ' trades · ') + e.buys + (e.buys === 1 ? ' buy / ' : ' buys / ') + e.sells + (e.sells === 1 ? ' sell · files in about ' : ' sells · files in about ') + Math.round(e.avgLag) + (Math.round(e.avgLag) === 1 ? ' day</span>' : ' days</span>')
                     + '<span class="pol-tickers">' + chips + '</span>'
                     + '<span class="pol-card-actions"><button type="button" class="filter-pill" data-chartmember="' + e.m + '">See their trades on the chart</button><button type="button" class="filter-pill" data-copy="' + e.m + '">Copy ' + esc(m.name.split(" ").slice(-1)[0]) + '</button></span></article>';
             }).join("");
@@ -32259,7 +32313,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (sortKey.latest === "traded") rows.sort(function (a, b) { return b[7] - a[7] || b[8] - a[8]; });
             else if (sortKey.latest === "amount") rows.sort(function (a, b) { return mid(b) - mid(a) || b[8] - a[8]; });
             $("polFeedBody").innerHTML = rows.slice(0, feedShown).map(rowHtml).join("");
-            $("polCount").textContent = "Showing " + Math.min(feedShown, rows.length).toLocaleString("en-US") + " of " + feedOrder.length.toLocaleString("en-US") + " filings";
+            $("polCount").textContent = "Showing " + Math.min(feedShown, rows.length).toLocaleString("en-US") + " of " + feedOrder.length.toLocaleString("en-US") + (feedOrder.length === 1 ? " filing" : " filings");
             $("polFsCount").textContent = Math.min(feedShown, rows.length).toLocaleString("en-US") + " of " + feedOrder.length.toLocaleString("en-US");
             $("polMore").hidden = rows.length <= feedShown;
             var chip = $("polPersonChip");
@@ -32304,11 +32358,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             p.innerHTML = '<div class="pol-panel-head"><h4>' + esc(m.name) + '</h4><button type="button" class="filter-pill pol-close" id="polProfileClose">Close</button></div>'
                 + '<p class="pol-meta">' + metaLine(m) + (m.committees.length ? ' &middot; Committees: ' + m.committees.map(esc).join(", ") : ' &middot; No committee assignments in the current dataset') + '</p>'
                 + '<div class="pol-stats">'
-                + '<div class="pol-stat"><b>' + rows.length + '</b><span>trades disclosed in the window</span></div>'
+                + '<div class="pol-stat"><b>' + rows.length + '</b><span>' + (rows.length === 1 ? "trade disclosed in the window" : "trades disclosed in the window") + '</span></div>'
                 + '<div class="pol-stat"><b>' + buys + ' / ' + (rows.length - buys) + '</b><span>buys / sells</span></div>'
                 + '<div class="pol-stat"><b>' + big(vol) + '</b><span>disclosed volume (est.)</span></div>'
-                + '<div class="pol-stat"><b>' + lagAvg + ' days</b><span>average time to file</span></div>'
-                + '<div class="pol-stat"><b>' + lateN + '</b><span>filings past the 45-day deadline</span></div>'
+                + '<div class="pol-stat"><b>' + lagAvg + (lagAvg === 1 ? ' day</b><span>average time to file</span></div>' : ' days</b><span>average time to file</span></div>')
+                + '<div class="pol-stat"><b>' + lateN + '</b><span>' + (lateN === 1 ? "filing past the 45-day deadline" : "filings past the 45-day deadline") + '</span></div>'
                 + (lb && lb.buyPerf !== null && lb.buyPerf !== undefined ? '<div class="pol-stat"><b>' + pct(lb.buyPerf) + '</b><span>covered buys since they bought (est.)</span></div>' : "")
                 + '</div>'
                 + perfLineHtml(mi)
@@ -32521,7 +32575,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var has = !!(D.curves && D.curves[e.m]);
                 return '<button type="button" class="pol-copy-row" data-copy="' + e.m + '">'
                     + '<span class="pol-copy-name">' + esc(m.name) + '</span>'
-                    + '<span class="pol-copy-meta">' + esc(m.party) + ' · ' + esc(m.state) + ' · ' + e.trades + ' trades</span>'
+                    + '<span class="pol-copy-meta">' + esc(m.party) + ' · ' + esc(m.state) + ' · ' + e.trades + (e.trades === 1 ? ' trade</span>' : ' trades</span>')
                     + (has ? '<span class="pol-copy-figs">' + esc(perfLineText(e.m)) + '</span>' : "")
                     + '<span class="pol-copy-go">' + (has ? "Copy &rarr;" : "Too few covered buys") + '</span></button>';
             }).join("");
