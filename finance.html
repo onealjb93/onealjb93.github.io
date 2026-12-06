@@ -10924,6 +10924,68 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
             return d;
         };
         window.jboDailyDataPromise = null;
+        // finance-chart-daily split (2026-12-06): the daily file
+        // also publishes as one small file per symbol under
+        // daily/<KEY>.json, indexed by
+        // finance-chart-daily-manifest.json. This loader fetches
+        // ONE symbol's file and proves it before handing it over:
+        // the SHA-256 of the exact bytes must equal the manifest's
+        // record for the key, and the parsed envelope must name
+        // the requested key, the manifest's symbol and through
+        // date, and carry a non-empty bars array. Any failure
+        // rejects — a wrong or altered file is never returned.
+        // The treasury carve is applied to the single entry
+        // exactly as the monolith path applies it, so MSTR/ASST
+        // dots match the monolith path in effect. The monolith
+        // loader below is unchanged; other page modules keep
+        // using it exactly as before.
+        window.jboDailyManifestPromise = null;
+        window.jboLoadDailyManifest = function () {
+            if (!window.jboDailyManifestPromise) {
+                window.jboDailyManifestPromise = window.jboFetchJson('finance-chart-daily-manifest.json')
+                    .catch(function (err) { window.jboDailyManifestPromise = null; throw err; });
+            }
+            return window.jboDailyManifestPromise;
+        };
+        window.jboDailySymbolCache = {};
+        window.jboLoadDailySymbol = function (key) {
+            var cached = window.jboDailySymbolCache[key];
+            if (cached) return cached;
+            var p = window.jboLoadDailyManifest()
+                .then(function (man) {
+                    var rec = man && man.symbols ? man.symbols[key] : null;
+                    if (!rec || !rec.path) throw new Error('daily split: no manifest entry for ' + key);
+                    return fetch(rec.path).then(function (r) {
+                        if (!r.ok) throw new Error('daily split: HTTP ' + r.status + ' for ' + key);
+                        return r.text();
+                    }).then(function (text) {
+                        var verifyHash = (window.crypto && window.crypto.subtle && window.crypto.subtle.digest)
+                            ? window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+                                .then(function (buf) {
+                                    var hex = Array.prototype.map.call(new Uint8Array(buf), function (b) {
+                                        return ('0' + b.toString(16)).slice(-2);
+                                    }).join('');
+                                    if (hex !== rec.sha256) throw new Error('daily split: sha256 mismatch for ' + key);
+                                })
+                            : Promise.resolve();
+                        return verifyHash.then(function () {
+                            var env = JSON.parse(text);
+                            if (!env || env.schema !== 'finance-daily/v1') throw new Error('daily split: bad envelope schema for ' + key);
+                            if (env.key !== key) throw new Error('daily split: envelope key mismatch for ' + key);
+                            if (env.symbol !== rec.symbol) throw new Error('daily split: envelope symbol mismatch for ' + key);
+                            if (env.through !== rec.through) throw new Error('daily split: envelope through mismatch for ' + key);
+                            if (!env.series || !env.series.bars || !env.series.bars.length) throw new Error('daily split: envelope has no bars for ' + key);
+                            var doc = { series: {} };
+                            doc.series[key] = env.series;
+                            return Promise.all([Promise.resolve(doc), window.jboLoadTreasuryDots()])
+                                .then(function (r) { return window.jboCarveTreasury(r[0], r[1]).series[key]; });
+                        });
+                    });
+                });
+            window.jboDailySymbolCache[key] = p;
+            p.catch(function () { if (window.jboDailySymbolCache[key] === p) delete window.jboDailySymbolCache[key]; });
+            return p;
+        };
         window.jboLoadDailyData = function () {
             if (!window.jboDailyDataPromise) {
                 // One automatic retry (2026-12-05): the daily file
@@ -15511,6 +15573,17 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // dropdowns populate from it — and the daily file
         // supplies the bars the chart draws.
         var dailyData = null, dailyStarted = false, dailyFailed = false;
+        // Per-symbol adoption (2026-12-06): dailyData is an
+        // ASSEMBLED document — {series:{}} created on the first
+        // per-symbol arrival, one entry inserted per loaded key.
+        // dailyState tracks each key's own load ("loading" while
+        // its file or its monolith fallback is in flight,
+        // "failed" when both paths failed for that key);
+        // dailyMonoTried bounds the monolith fallback to once per
+        // key. dailyStarted / dailyFailed remain as compat flags
+        // only — render()'s honest states are per-key now.
+        var dailyState = {};
+        var dailyMonoTried = {};
         // The first-paint split of the daily file, when it has
         // arrived and the full file hasn't: it honestly serves the
         // opening Daily view for the one series it carries in full
@@ -15785,9 +15858,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // can serve the view for the one series it carries in
             // full — the same bars from the same run, replaced
             // wholesale when the full daily file lands.
-            var dsrc = dailyData || firstData;
-            if (!dsrc) return null;
-            s = dsrc.series[key];
+            // Per-key source (2026-12-06): the assembled daily
+            // document wins for the keys it carries; a key it
+            // lacks falls back to the first-paint entry for THAT
+            // key alone (SPX in full, stubs elsewhere — the bars
+            // check below refuses a stub, exactly as before).
+            s = (dailyData && dailyData.series) ? dailyData.series[key] : null;
+            if (!s && firstData && firstData.series) s = firstData.series[key];
             if (!s || !s.bars || !s.bars.length) return null;
             // Intraday (2026-11-23, gesture-keyed): when the
             // gesture-set window ends at the latest bar and spans
@@ -15824,7 +15901,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // down. The daily bars stand instead, with the tail
             // on the daily series, exactly as the view renders
             // when the intraday file never arrives.
-            if (dailyData && !(intraWanted() && intraStaleRefusal)) {
+            if (dailyData && dailyData.series && dailyData.series[key] && !(intraWanted() && intraStaleRefusal)) {
                 var fview = fineViewFor(key);
                 if (fview) { fview.key = key; return fview; }
             }
@@ -16083,8 +16160,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 return;
             }
             if (!chartData && !firstServes()) { honestState("Loading chart data…"); return; }
-            if (dailyFailed && !dailyData && !firstServes()) { honestState(curSeriesName() + " — daily data couldn’t be loaded: the daily data file didn’t arrive. The rest of the page is unaffected."); return; }
-            if (!dailyData && !firstServes()) { honestState("Loading daily data…"); return; }
+            // Per-key honest states (2026-12-06): the SELECTED
+            // key's own entry decides. A loaded key never shows a
+            // loading or error state because another key is
+            // absent; a failed key names itself; a key still in
+            // flight says so only while its own file is coming.
+            var curEntry = (dailyData && dailyData.series) ? dailyData.series[cur.key] : null;
+            if (!curEntry && dailyState[cur.key] === "failed" && !firstServes()) { honestState(curSeriesName() + " — daily data couldn’t be loaded: the daily data file didn’t arrive. The rest of the page is unaffected."); return; }
+            if (!curEntry && !firstServes()) { honestState("Loading daily data…"); return; }
             // A window zoomed into the last few days waits for
             // the intraday file the same way the daily view waits
             // for the daily file; if the file failed to arrive,
@@ -18350,9 +18433,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (typeof c !== "number" || typeof p !== "number" || !(p > 0)) return null;
             return { price: c, pct: (c / p - 1) * 100, decimals: 2, unit: null };
         }
+        // Per-key entry (2026-12-06): the assembled document's
+        // entry for this key, else the first-paint entry for this
+        // key — never another key's data under this key's name.
+        function ddSeriesFor(k) {
+            var s = (dailyData && dailyData.series) ? dailyData.series[k] : null;
+            if (!s && firstData && firstData.series) s = firstData.series[k];
+            return s || null;
+        }
         function ddPublishedQuote(k) {
-            var dsrc = dailyData || firstData;
-            var s = dsrc && dsrc.series ? dsrc.series[k] : null;
+            var s = ddSeriesFor(k);
             return s ? ddQuoteFromBars(s.bars) : null;
         }
         // The live layer's base (2026-11-24): a /quote row's day
@@ -18370,8 +18460,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // forward on its own. No bar before today -> the last
         // bar stands.
         function ddDailyBase(k) {
-            var dsrc = dailyData || firstData;
-            var s = dsrc && dsrc.series ? dsrc.series[k] : null;
+            var s = ddSeriesFor(k);
             if (!s || !s.bars || !s.bars.length) return null;
             var today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
             var base = null;
@@ -20137,7 +20226,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             indOn = !indOn;
             storePane(IND_KEY, indOn);
             syncInd();
-            if (indOn && !dailyData) ensureDaily(); else render();
+            if (indOn) ensureDaily(); else render();
         });
         syncInd();
         // Politicians layer switch (2026-11-27): same switch
@@ -22430,10 +22519,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // latest dates, so the panel is honest before the
             // full daily file lands; the full file replaces them
             // wholesale on arrival (same dates, same panel).
-            var dotsSrc = dailyData || firstData;
-            if (!dotsSrc || !dotsSrc.series) return { ready: false, buys: [], sells: [] };
-            Object.keys(dotsSrc.series).forEach(function (k) {
-                var s = dotsSrc.series[k];
+            // Union (2026-12-06): the first-paint stubs cover
+            // every series; each loaded per-symbol entry replaces
+            // its own stub. Neither source alone is the panel's
+            // truth once the daily document assembles per key.
+            var dotsKeys = {};
+            if (firstData && firstData.series) Object.keys(firstData.series).forEach(function (k) { dotsKeys[k] = 1; });
+            if (dailyData && dailyData.series) Object.keys(dailyData.series).forEach(function (k) { dotsKeys[k] = 1; });
+            if (!Object.keys(dotsKeys).length) return { ready: false, buys: [], sells: [] };
+            Object.keys(dotsKeys).forEach(function (k) {
+                var s = (dailyData && dailyData.series && dailyData.series[k]) || (firstData && firstData.series ? firstData.series[k] : null);
                 if (!s) return;
                 var i, d;
                 if (s.buy && s.buy.length) { d = s.buy[0]; for (i = 1; i < s.buy.length; i++) if (s.buy[i] > d) d = s.buy[i]; all.push({ key: k, date: d, side: "buy" }); }
@@ -22511,7 +22606,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             dotsOpen = open;
             if (dotsPanel) dotsPanel.hidden = !open;
             if (dotsBtn) dotsBtn.setAttribute("aria-expanded", open ? "true" : "false");
-            if (open) { populateDots(); if (!dailyData) ensureDaily(); }
+            if (open) { populateDots(); ensureDaily(); }
         }
         function goToDot(key, dateStr) {
             if (!chartData || !chartData.series[key]) return;
@@ -24469,36 +24564,114 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             else syncModeText();
         }
 
-        // ---- loading the daily file (lazy: first Daily switch) ----
-        function ensureDaily() {
-            if (dailyData) { render(); return; }
-            if (dailyStarted && !dailyFailed) { render(); return; }
-            dailyStarted = true; dailyFailed = false;
-            // The shared daily-data loader fetches this same file;
-            // reuse its promise so the file
-            // crosses the wire once per visit.
-            var dailyPromise = (typeof window.jboLoadDailyData === "function")
-                ? window.jboLoadDailyData()
-                : fetch("finance-chart-daily.json").then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
-            dailyPromise
-                .then(function (d) {
-                    dailyData = d;
-                    if (typeof populateDots === "function") populateDots();
-                    paintDdRows();
-                    render();
-                    scheduleFinePrefetch();
-                })
+        // ---- loading the daily series (per-symbol, 2026-12-06) ----
+        // The chart no longer waits on the ~54 MB daily monolith.
+        // ensureDaily() ensures the SELECTED key's own per-symbol
+        // file through the shared loader window.jboLoadDailySymbol
+        // (SHA-256 + envelope identity verified against the
+        // manifest before a bar is handed over). dailyData
+        // assembles per key: {series:{}} with one entry per
+        // loaded key. A rejected or missing per-symbol file falls
+        // back ONCE per key to the shared monolith promise — the
+        // other page modules' loader, unchanged, so repeat
+        // fallbacks cost no extra fetch. If the monolith also
+        // fails or lacks the key, the key alone is marked failed
+        // and render() speaks the honest error for that key; a
+        // later selection of the key retries the per-symbol path.
+        function insertDailyEntry(key, entry) {
+            if (!entry || !entry.bars || !entry.bars.length) { dailyState[key] = "failed"; dailyFailed = true; return false; }
+            if (!dailyData) dailyData = { series: {} };
+            if (!dailyData.series) dailyData.series = {};
+            dailyData.series[key] = entry;
+            delete dailyState[key];
+            return true;
+        }
+        function onDailyArrival(key) {
+            // The monolith arrival's effects, per symbol: the
+            // Latest-dots panel, the dropdown rows, the render,
+            // the fine prefetch — and the remembered span, which
+            // finMemTick applies from the assembled document the
+            // moment the wanted key's entry exists.
+            if (typeof populateDots === "function") populateDots();
+            paintDdRows();
+            render();
+            scheduleFinePrefetch();
+            if (typeof finMemTick === "function") finMemTick();
+        }
+        // A span gesture made while the selected key's file is
+        // in flight belongs to the view that is about to paint:
+        // ssApplySpan cannot act mid-flight (ssDaily has no
+        // entry for the key yet), so the slider's standing
+        // position is captured here, BEFORE the arrival render's
+        // thumb mirror can reset it, and re-applied after the
+        // arrival when the painted window is not that span. A
+        // position the chart already paints (the remembered
+        // span finMemTick restored, or the previous view's own
+        // span) compares equal and is left alone.
+        function arriveWithGesture(key, entry) {
+            var gSnap = (key === cur.key) ? ssSnap : -1;
+            var gU = (key === cur.key) ? ssU : 1;
+            if (!insertDailyEntry(key, entry)) { render(); return; }
+            onDailyArrival(key);
+            if (key !== cur.key || (gSnap < 0 && gU >= 1)) return;
+            var ds = (dailyData && dailyData.series) ? dailyData.series[cur.key] : null;
+            if (!ds || !ds.bars || !ds.bars.length) return;
+            if (gSnap >= 0) {
+                var wantRange = SS_TICKS[gSnap].k === "All" ? "ALL" : SS_TICKS[gSnap].k;
+                if (litRangeName() !== wantRange) { ssShow(gU, gSnap); ssApplySpan(); }
+            } else {
+                var wantDays = ssSpanOf(gU), haveDays = Math.round((Date.parse(ds.bars[ds.bars.length - 1][0]) - Date.parse(ds.bars[0][0])) / 86400000);
+                if (zoom && ds.bars[zoom.start] && ds.bars[zoom.end]) haveDays = Math.round((Date.parse(ds.bars[zoom.end][0]) - Date.parse(ds.bars[zoom.start][0])) / 86400000);
+                if (Math.abs(wantDays - haveDays) > 2) { ssShow(gU, -1); ssApplySpan(); }
+            }
+        }
+        function ensureDailyKey(key) {
+            if (!key) return;
+            if (dailyData && dailyData.series && dailyData.series[key] && dailyData.series[key].bars && dailyData.series[key].bars.length) { render(); return; }
+            if (dailyState[key] === "loading") { render(); return; }
+            dailyState[key] = "loading"; dailyStarted = true;
+            var symPromise = (typeof window.jboLoadDailySymbol === "function")
+                ? window.jboLoadDailySymbol(key)
+                : Promise.reject(new Error("per-symbol daily loader missing"));
+            symPromise
+                .then(function (entry) { arriveWithGesture(key, entry); })
                 .catch(function () {
-                    dailyFailed = true;
-                    // No weekly fallback remains (2026-11-23): the
-                    // chart says plainly that its data didn't
-                    // arrive — never a blank or half-switched chart.
-                    // render() speaks for the selected instrument
-                    // by name and wipes any previous instrument's
-                    // drawing from the frame (2026-12-05).
-                    render();
+                    if (dailyMonoTried[key]) { dailyState[key] = "failed"; dailyFailed = true; render(); return; }
+                    dailyMonoTried[key] = true;
+                    var monoPromise = (typeof window.jboLoadDailyData === "function")
+                        ? window.jboLoadDailyData()
+                        : fetch("finance-chart-daily.json").then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+                    monoPromise
+                        .then(function (d) {
+                            var entry = (d && d.series) ? d.series[key] : null;
+                            arriveWithGesture(key, entry);
+                        })
+                        .catch(function () {
+                            // No weekly fallback remains (2026-11-23):
+                            // the chart says plainly that its data
+                            // didn't arrive — never a blank or
+                            // half-switched chart. render() speaks
+                            // for the selected instrument by name and
+                            // wipes any previous instrument's drawing
+                            // from the frame (2026-12-05).
+                            dailyState[key] = "failed"; dailyFailed = true;
+                            render();
+                        });
                 });
             render(); // the loading status, while the file is on its way
+        }
+        function ensureDaily() {
+            ensureDailyKey(cur.key);
+            // sigAttrFor reads the VIX entry from the same
+            // assembled document: with Johnny's indicator on, VIX
+            // rides along in the background so attribution never
+            // waits on a second selection. Its arrival re-renders
+            // through onDailyArrival like any other key.
+            if (indOn && cur.key !== "VIX") ensureDailyKey("VIX");
+            // A remembered key that differs from the boot key is
+            // wanted by finMemTick, which can only apply it once
+            // its entry exists in the assembled document.
+            if (finMemWantedKey && finMemWantedKey !== cur.key) ensureDailyKey(finMemWantedKey);
         }
 
         // ---- loading (lazy: first time the section opens) ----
@@ -24516,7 +24689,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     populateNdxSelect();
                     populateAllSelect();
                     renderPersGroup();
-                    if (pendingKey && chartData.series[pendingKey]) { cur.key = pendingKey; pickerKey = pendingKey; document.dispatchEvent(new CustomEvent("jbo:chart-key", { detail: { key: pendingKey, band: false } })); pendingKey = null; zoom = null; manualY = null; }
+                    // Zoom guard (2026-12-06): pendingKey is
+                    // seeded from the remembered key at boot, so
+                    // this branch also fires for the key the chart
+                    // already sits on. With per-symbol loads that
+                    // key's file — and finMemTick's application of
+                    // the remembered span — can land BEFORE this
+                    // registry, and the old unconditional wipe then
+                    // destroyed the just-restored span with nothing
+                    // left to re-apply it. A pending key that names
+                    // another stock keeps the wipe exactly as
+                    // before; the same key is no selection change.
+                    if (pendingKey && chartData.series[pendingKey]) { var pkSame = (pendingKey === cur.key); cur.key = pendingKey; pickerKey = pendingKey; document.dispatchEvent(new CustomEvent("jbo:chart-key", { detail: { key: pendingKey, band: false } })); pendingKey = null; if (!pkSame) zoom = null; manualY = null; }
                     else if (pendingKey) { pendingKey = null; if (!chartData.series[cur.key]) { cur.key = "SPX"; pickerKey = "SPX"; } }
                     syncControls();
                     ensureDaily();
@@ -24607,7 +24791,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             state: function () {
                 return {
                     key: cur.key, range: cur.range, style: cur.style, pe: peOn, vol: volOn, rsi: rsiOn,
-                    mode: "daily", dailyLoaded: !!dailyData, modeNote: modeNote,
+                    mode: "daily", dailyLoaded: !!dailyData, dailyKeys: dailyData && dailyData.series ? Object.keys(dailyData.series) : [], modeNote: modeNote,
                     loaded: !!chartData, failed: loadFailed, hover: hover,
                     tipOpen: hover >= 0,
                     fs: fsOn,
