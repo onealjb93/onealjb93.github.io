@@ -2031,6 +2031,18 @@ def valuation_sentence(series, band, halving_iso, all_four_buy,
         else:
             break
 
+    # The day count every surface states (Johnny's ruling,
+    # 2026-12-03; extended to every surface 2026-12-06): the
+    # completed closes in the band, plus the running day when
+    # today's live reading stands in the same band and the
+    # series does not already carry today as a close.
+    run_day = streak
+    if live_value is not None and band in ("buy", "sell") \
+            and band_of(live) == band \
+            and series[-1][0] != datetime.now(timezone.utc) \
+            .date().isoformat():
+        run_day = streak + 1
+
     # The story leads with the LIVE reading (the gauge's own
     # number) and what it means against the closes on record.
     if live < min_close:
@@ -2062,14 +2074,14 @@ def valuation_sentence(series, band, halving_iso, all_four_buy,
                      "last close, %s, is the lowest of this "
                      "halving cycle, and the buy-zone run "
                      "reaches day %d."
-                     % (live_txt, _fmt_score(last), streak))
+                     % (live_txt, _fmt_score(last), run_day))
         elif cyc and band == "sell" and last == max(cyc) \
                 and streak > 1:
             story = ("The indicator reads %s right now. Its "
                      "last close, %s, is the highest of this "
                      "halving cycle, and the sell-zone run "
                      "reaches day %d."
-                     % (live_txt, _fmt_score(last), streak))
+                     % (live_txt, _fmt_score(last), run_day))
         elif streak == 1 and band in ("buy", "sell"):
             story = ("The indicator reads %s right now — it "
                      "entered the %s zone with its last close, "
@@ -2078,7 +2090,7 @@ def valuation_sentence(series, band, halving_iso, all_four_buy,
         elif band in ("buy", "sell") and streak > 1:
             story = ("The indicator reads %s right now. The "
                      "%s-zone run reaches day %d."
-                     % (live_txt, band, streak))
+                     % (live_txt, band, run_day))
         elif len(values) >= 8 and abs(last - values[-8]) >= 5:
             delta = last - values[-8]
             story = ("The indicator reads %s right now. The "
