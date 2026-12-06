@@ -14018,5 +14018,318 @@ window.BTC_FINE = (function () {
     })();
 </script>
 
+
+<script>
+/* Place-keeper (2026-12-05): a refresh keeps the visitor exactly where they
+   were — scroll position, open liquid-glass bubbles, expanded sections and
+   chart state — in one first-party localStorage key per page. */
+(function () {
+  "use strict";
+  var KEY = "jbo-place-v1:index";
+  var ADAPTER = 
+(function () {
+  var base = 
+{
+  collect: function () {
+    var c = {};
+    try {
+      var act = document.querySelector(".btc-pick-opt.active");
+      c.view = act ? act.getAttribute("data-view") : null;
+      var th = document.getElementById("bsThumb");
+      c.span = th ? parseInt(th.getAttribute("aria-valuenow"), 10) : null;
+      /* Per-view span windows: the slider mirrors the visible view's frame,
+         so the latent windows of the other views live in BTC_FRAMES state. */
+      c.spans = {};
+      try {
+        var F = window.BTC_FRAMES || {};
+        ["powerlaw", "cost", "mayer", "mvrv"].forEach(function (v) {
+          var a = F[v];
+          if (a && a.state) { var st = a.state(); if (st) c.spans[v] = st.full ? { f: 1 } : { d: Math.round(st.spanDays) }; }
+        });
+      } catch (e) {}
+      var panel = document.getElementById("btcPickPanel");
+      c.pickPanel = panel ? !panel.hidden : false;
+      var gb = document.querySelector("[data-zone-glyph][aria-expanded='true'], [data-glyph][aria-expanded='true']");
+      if (gb) {
+        var attr = gb.hasAttribute("data-zone-glyph") ? "data-zone-glyph" : "data-glyph";
+        var val = gb.getAttribute(attr);
+        var same = document.querySelectorAll("[" + attr + "='" + val + "']");
+        var idx = 0; same.forEach(function (el, i) { if (el === gb) idx = i; });
+        c.glyph = { a: attr, v: val, i: idx };
+      } else c.glyph = null;
+      var pressed = function (id) { var el = document.getElementById(id); return el ? el.getAttribute("aria-pressed") === "true" : false; };
+      c.spiralTa = pressed("spiralTaBtn");
+      c.taUnit = pressed("spiralTaUnitUsd") ? "spiralTaUnitUsd" : (pressed("spiralTaUnitMult") ? "spiralTaUnitMult" : null);
+      c.taMode = pressed("spiralTaModeDates") ? "spiralTaModeDates" : (pressed("spiralTaModeDays") ? "spiralTaModeDays" : null);
+      var chip = document.querySelector(".ta-chip.sel");
+      c.taChip = chip ? chip.getAttribute("data-tac") : null;
+      c.details = [];
+      document.querySelectorAll("details").forEach(function (d) { c.details.push(!!d.open); });
+      var nav = document.getElementById("nav-toggle");
+      c.nav = nav ? nav.getAttribute("aria-expanded") === "true" : false;
+    } catch (e) {}
+    return c;
+  },
+  restore: function (s) {
+    if (!s) return;
+    /* 1 — span slider FIRST (the Spiral view collapses the slider row to
+       width 0, so set the span while the default view still shows it) */
+    try {
+      var th = document.getElementById("bsThumb"), row = document.getElementById("btcRanges"), zone = document.getElementById("bsZone");
+      if (th && row && zone && s.span !== null && s.span !== undefined) {
+        var now = parseInt(th.getAttribute("aria-valuenow"), 10);
+        if (now !== s.span) {
+          var r = zone.getBoundingClientRect();
+          if (r.width) {
+            var x = r.left + (s.span / 100) * r.width;
+            var y = r.top + r.height / 2;
+            var opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true };
+            row.dispatchEvent(new PointerEvent("pointerdown", opts));
+            row.dispatchEvent(new PointerEvent("pointerup", opts));
+          }
+        }
+      }
+    } catch (e) {}
+    /* 2 — picker view (page's own option click) */
+    try {
+      if (s.view) {
+        var act = document.querySelector(".btc-pick-opt.active");
+        if (!act || act.getAttribute("data-view") !== s.view) {
+          var opt = document.querySelector(".btc-pick-opt[data-view='" + s.view + "']");
+          if (opt) opt.click();
+        }
+      }
+    } catch (e) {}
+    /* 2b — per-view span windows through each frame's own apply() */
+    try {
+      if (s.spans) {
+        var applySpans = function () {
+          try {
+            var F = window.BTC_FRAMES || {};
+            Object.keys(s.spans).forEach(function (v) {
+              var a = F[v];
+              if (!a || !a.apply || !a.state) return;
+              var st = a.state(); if (!st) return;
+              var want = s.spans[v];
+              var ok = want.f ? !!st.full : (!st.full && Math.abs(st.spanDays - want.d) <= 1.5);
+              if (!ok) a.apply(want.f ? null : want.d);
+            });
+          } catch (e) {}
+        };
+        applySpans();
+        /* Frames load lazily; re-apply as they arrive (idempotent). */
+        setTimeout(applySpans, 2000);
+        setTimeout(applySpans, 3500);
+      }
+    } catch (e) {}
+    /* 3 — spiral sub-controls (pressed-state buttons) */
+    try {
+      var clickIf = function (id, want) { var el = document.getElementById(id); if (el && (el.getAttribute("aria-pressed") === "true") !== !!want) el.click(); };
+      if (s.spiralTa) clickIf("spiralTaBtn", true);
+      else if (s.spiralTa === false) clickIf("spiralTiltBtn", true);
+      if (s.taUnit) clickIf(s.taUnit, true);
+      if (s.taMode) clickIf(s.taMode, true);
+      if (s.taChip !== null && s.taChip !== undefined) {
+        var chip = document.querySelector(".ta-chip[data-tac='" + s.taChip + "']");
+        if (chip && !chip.classList.contains("sel")) chip.click();
+      }
+    } catch (e) {}
+    /* 4 — expandable <details> sections */
+    try {
+      if (Array.isArray(s.details)) {
+        var ds = document.querySelectorAll("details");
+        s.details.forEach(function (open, i) { if (ds[i] && ds[i].open !== !!open) ds[i].open = !!open; });
+      }
+    } catch (e) {}
+    /* 5 — nav menu */
+    try {
+      var nav = document.getElementById("nav-toggle");
+      if (nav && (nav.getAttribute("aria-expanded") === "true") !== !!s.nav) nav.click();
+    } catch (e) {}
+    /* 6 — chart picker panel open state */
+    try {
+      var panel = document.getElementById("btcPickPanel"), face = document.getElementById("btcPickFace");
+      if (panel && face && (!panel.hidden) !== !!s.pickPanel) face.click();
+    } catch (e) {}
+    /* 7 — zone / glyph liquid-glass bubble, on the same content */
+    try {
+      if (s.glyph) {
+        var cur = document.querySelector("[data-zone-glyph][aria-expanded='true'], [data-glyph][aria-expanded='true']");
+        var same = document.querySelectorAll("[" + s.glyph.a + "='" + s.glyph.v + "']");
+        var target = same[s.glyph.i] || same[0];
+        if (target && target !== cur) target.click();
+      }
+    } catch (e) {}
+    
+  }
+}
+;
+  var baseCollect = base.collect, baseRestore = base.restore;
+  base.collect = function () {
+    var c = baseCollect();
+    try {
+      c.selects = {};
+      ["genre-filter", "sort-order", "podcast-show-filter", "podcast-sort"].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) c.selects[id] = el.value;
+      });
+      c.expandAll = {};
+      ["books-toggle", "podcasts-toggle"].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) c.expandAll[id] = el.getAttribute("aria-expanded") === "true";
+      });
+      var sheet = document.getElementById("btcSheet");
+      c.sheet = sheet ? !sheet.hidden : false;
+    } catch (e) {}
+    return c;
+  };
+  base.restore = function (s) {
+    baseRestore(s);
+    if (!s) return;
+    try {
+      if (s.selects) Object.keys(s.selects).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el && el.value !== s.selects[id]) { el.value = s.selects[id]; el.dispatchEvent(new Event("change", { bubbles: true })); }
+      });
+    } catch (e) {}
+    try {
+      if (s.expandAll) Object.keys(s.expandAll).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el && (el.getAttribute("aria-expanded") === "true") !== !!s.expandAll[id]) el.click();
+      });
+    } catch (e) {}
+    try {
+      if (s.sheet) {
+        var sheet = document.getElementById("btcSheet"), qr = document.getElementById("btcQrLink");
+        if (sheet && qr && sheet.hidden) {
+          var st = null;
+          try { st = JSON.parse(window.localStorage.getItem("jbo-place-v1:index") || "null"); } catch (e) {}
+          if (st && st.y) { try { window.scrollTo(0, st.y); } catch (e) {} }
+          qr.click();
+          if (st && st.y) { var y = st.y; requestAnimationFrame(function () { try { window.scrollTo(0, y); } catch (e) {} }); setTimeout(function () { try { window.scrollTo(0, y); } catch (e) {} }, 300); }
+        }
+      }
+    } catch (e) {}
+  };
+  return base;
+})()
+;
+  function load() {
+    try {
+      var raw = window.localStorage.getItem(KEY);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (!s || s.v !== 1) return null;
+      return s;
+    } catch (e) { return null; }
+  }
+  var stored = load();
+  var restoreDone = !stored;           /* fresh visitor: nothing to restore */
+  var restoreStart = Date.now();
+  var userCancelled = false;
+  try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
+  function docH() { return Math.max(document.documentElement ? document.documentElement.scrollHeight : 0, document.body ? document.body.scrollHeight : 0); }
+  var hAtDone = 0;
+  function tryScroll() {
+    if (!stored || userCancelled) return;
+    if (lateCancel && Date.now() - restoreStart > 4000) return;
+    if (Date.now() - restoreStart > 10000) { restoreDone = true; return; }
+    var y = +stored.y || 0;
+    try { window.scrollTo(0, y); } catch (e) {}
+    if (Math.abs(window.scrollY - y) <= 2 && docH() >= (+stored.h || 0)) { restoreDone = true; hAtDone = docH(); }
+  }
+  /* Late layout growth (images/fonts landing above the viewport) makes the
+     browser's scroll anchoring shift scrollY after the loop ends. A height
+     change is the tell: re-assert the saved position then — a user's own
+     scroll never changes the document height, so this never fights them. */
+  function reassert() {
+    if (!stored || userCancelled || lateCancel || !hAtDone) return;
+    if (docH() === hAtDone) return;
+    hAtDone = docH();
+    var y = +stored.y || 0;
+    if (Math.abs(window.scrollY - y) > 2) { try { window.scrollTo(0, y); } catch (e) {} }
+  }
+  function cancelOnUser(e) {
+    if (e && e.isTrusted === false) return;   /* ignore synthetic events */
+    userCancelled = true; restoreDone = true;
+  }
+  ["wheel", "touchmove"].forEach(function (t) {
+    window.addEventListener(t, cancelOnUser, { passive: true, capture: true });
+  });
+  /* A press doesn't cancel the spec-window restore, but it ends the late
+     re-assertion phase: someone touching the page owns the scroll now. */
+  var lateCancel = false;
+  ["pointerdown", "mousedown"].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (e && e.isTrusted !== false) lateCancel = true; }, { passive: true, capture: true });
+  });
+  window.addEventListener("keydown", function (e) {
+    if (e.isTrusted === false) return;
+    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].indexOf(e.key) >= 0) cancelOnUser(e);
+  }, true);
+  function scrollLoop() {
+    tryScroll();
+    if (!userCancelled) {
+      if (Date.now() - restoreStart < 1000) requestAnimationFrame(scrollLoop);
+      [300, 800, 1500, 2500, 3900].forEach(function (ms) { setTimeout(tryScroll, ms); });
+      setTimeout(function () { restoreDone = true; }, 4000);
+      /* Settle guard: on media-heavy pages the browser's own scroll
+         anchoring can re-apply its (slightly different) restored position
+         after the loop above ends. Re-assert every 2 s until the saved
+         position is seen holding twice in a row; any user input ends it. */
+      var guardHits = 0;
+      var guard = setInterval(function () {
+        if (userCancelled || lateCancel || Date.now() - restoreStart > 30000) { clearInterval(guard); return; }
+        var y = +stored.y || 0;
+        if (Math.abs(window.scrollY - y) <= 2) { if (++guardHits >= 2) clearInterval(guard); return; }
+        guardHits = 0;
+        try { window.scrollTo(0, y); } catch (e) {}
+      }, 2000);
+    }
+  }
+  if (stored) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scrollLoop);
+    else scrollLoop();
+    window.addEventListener("load", tryScroll);
+    try {
+      if (window.ResizeObserver && document.body) {
+        var ro = new ResizeObserver(function () { tryScroll(); reassert(); });
+        ro.observe(document.body);
+        setTimeout(function () { try { ro.disconnect(); } catch (e) {} }, 12000);
+      }
+    } catch (e) {}
+  }
+  setTimeout(function () { restoreDone = true; }, 3000);  /* saves unblock by 3 s regardless */
+  function save() {
+    if (!restoreDone && !userCancelled) return;
+    try {
+      var y = window.scrollY || 0;
+      var max = Math.max(1, docH() - window.innerHeight);
+      var custom = null;
+      try { custom = ADAPTER.collect(); } catch (e) { custom = null; }
+      window.localStorage.setItem(KEY, JSON.stringify({ v: 1, y: Math.round(y), frac: +(y / max).toFixed(4), h: docH(), custom: custom }));
+    } catch (e) {}
+  }
+  var scrollT = 0;
+  window.addEventListener("scroll", function () {
+    var now = Date.now();
+    if (now - scrollT < 150) return;
+    scrollT = now; save();
+  }, { passive: true });
+  var clickT = null;
+  document.addEventListener("click", function () {
+    if (clickT) clearTimeout(clickT);
+    clickT = setTimeout(save, 400);
+  }, true);
+  window.addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") save(); });
+  if (stored && stored.custom) {
+    var restoreAdapter = function () { try { ADAPTER.restore(stored.custom); } catch (e) {} };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", restoreAdapter);
+    else restoreAdapter();
+    window.addEventListener("load", restoreAdapter);
+    setTimeout(restoreAdapter, 900);
+  }
+})();
+</script>
 </body>
 </html>
