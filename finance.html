@@ -760,6 +760,54 @@
        ride static for exactly the search's lifetime, as they
        already do in the expanded sheet. */
     #chartStockPanel.dd-searching .stock-dd-head { position: static; }
+/* ---- picker refine mock: header stack + footer (surgery only) ---- */
+#chartStockPanel .stock-dd-closebar.pk-head{flex-wrap:wrap;height:auto;row-gap:8px;
+ padding:10px 12px 2px;background:transparent;position:static}
+#chartStockPanel .pk-head #chartStockLabel{order:1;font-size:.78rem}
+#chartStockPanel .pk-head .dd-bar-btns{order:2;margin-left:auto}
+#chartStockPanel .pk-head .ch-search{order:3;flex:1 1 100%;min-width:0}
+.pk-refine{flex:none;display:flex;padding:4px;margin:6px 12px 8px;border-radius:999px;
+ background:rgba(127,127,127,.10);border:1px solid var(--border-color)}
+.pk-half{flex:1 1 0;min-width:0;height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center}
+button.pk-half{border:none;background:transparent;color:var(--text-color);font:inherit;
+ font-size:.95rem;cursor:pointer;padding:0 8px;gap:7px}
+.pk-half .pk-caret{opacity:.65;font-size:.8rem;flex:none}
+.pk-half .pk-half-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.pk-half.pk-sorted{color:#4ae88a;font-weight:700}
+body.light-mode button.pk-half.pk-sorted{color:#2e7d4f}
+#pkFilterHalf{border-left:1px solid var(--border-color);margin-left:4px;padding-left:4px}
+#pkFilterHalf.pk-active{background:#4ae88a;color:#0b1512;border-left-color:transparent}
+body.light-mode #pkFilterHalf.pk-active{background:#2e7d4f;color:#fff}
+.pk-halfmain{flex:1 1 0;min-width:0;height:44px;border:none;background:transparent;color:inherit;
+ font:inherit;font-size:.95rem;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 4px}
+.pk-halfmain .pk-half-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pkFilterHalf.pk-active .pk-halfmain{font-weight:700}
+.pk-clear{flex:none;width:38px;height:44px;border:none;background:transparent;color:inherit;
+ font:inherit;font-size:1.02rem;font-weight:700;line-height:1;cursor:pointer;border-radius:999px}
+.pk-clear[hidden]{display:none}
+.pk-menu{position:absolute;left:12px;right:12px;z-index:60;padding:6px;border-radius:18px;
+ background:var(--glass-bg-solid);border:1px solid var(--border-color);box-shadow:var(--glass-shadow)}
+.pk-menu[hidden]{display:none}
+.pk-menu-head{font-size:.68rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+ color:var(--subtext-color);padding:8px 12px 4px}
+.pk-opt{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
+ min-height:44px;padding:6px 12px;border:none;border-radius:12px;background:transparent;
+ color:var(--text-color);font:inherit;font-size:.95rem;text-align:left;cursor:pointer}
+.pk-opt:hover,.pk-opt:focus-visible{background:var(--hover-bg)}
+.pk-opt .pk-opt-sub{color:var(--subtext-color);font-size:.82rem;white-space:nowrap}
+.pk-opt .pk-check{color:#4ae88a;font-weight:700;flex:none}
+body.light-mode .pk-opt .pk-check{color:#2e7d4f}
+.pk-opt.pk-current{font-weight:700}
+.pk-foot{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;
+ border-top:1px solid var(--border-color)}
+#chartStockPanel .pk-foot .ts-door{width:100%;height:44px;font-size:.95rem;justify-content:center;
+ display:flex;align-items:center}
+#chartStockPanel .pk-foot .ts-queue-door{margin-top:0}
+.stock-dd-opt{position:relative}
+.stock-dd-opt.pk-hasmetric{padding-right:.45rem}
+.pk-metric{position:absolute;right:.45rem;bottom:.5rem;font-size:.82rem;font-weight:600;
+ color:var(--text-color);font-variant-numeric:tabular-nums;white-space:nowrap}
+#chartStockPers .pk-metric{right:52px}
     .stock-dd-opt[hidden] { display: none; }
     .stock-dd-empty { color: var(--subtext-color); font-size: 0.92rem; margin: 0; padding: 0.7rem 0.8rem; }
     .stock-dd-empty[hidden] { display: none; }
@@ -19007,6 +19055,456 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             });
         }
         if (ddSearchClear) ddSearchClear.addEventListener("click", function () { clearDdSearch(); });
+        // ---- Picker refine: sort + filter (2026-12-06) ------------
+        // Johnny's stack for this bubble (ruled 2026-12-06 11:44;
+        // the mock was approved the same day): the title row, the
+        // page's own search on its own full-width row, one segmented
+        // refine bar — Sort · <current> | Filter · <current> — in
+        // the Cooking V3 language, and Submit a ticker as a
+        // full-width button pinned at the bubble's foot with the
+        // Ticker queue line under it. The foot's doors are the
+        // ticker script's own elements, moved — never copied — so
+        // their behaviour (sign-in first, the queue count) is the
+        // settled behaviour untouched. The title keeps the served
+        // word: "Stock".
+        //
+        // Every number the sorts show comes from the pipeline's own
+        // published files, computed the way the approved mock's
+        // build_data.py computed them: market cap = the dilution
+        // file's latest diluted share step × the daily file's
+        // latest close; P/E = the daily file's own pe series, last
+        // value; RSI and the Buy Opportunity Score are this page's
+        // own sigRsi / sigScore mathematics read at the last bar;
+        // sector is the About facts' Sector field (the map below
+        // carries those facts beside the picker, because the About
+        // block keeps its own scope). A symbol missing a key shows
+        // "—" in the metric slot and sorts last under that key —
+        // nothing is invented to fill a gap. Change today adds no
+        // slot: the row's own quote line already carries the move.
+        //
+        // While a filter stands, the panel wears the search's own
+        // flat-list state — dd-searching, whose CSS parks the group
+        // heads static — and the group heads rest: the search's
+        // rules, reused, never a parallel mechanism. Clearing the
+        // filter hands the lists back to the accordion and the
+        // search exactly as they stood.
+        (function () {
+            var panel = ddPanel;
+            if (!panel) return;
+            var bar = panel.querySelector(".stock-dd-closebar");
+            var scrollEl = ddScrollEl;
+            if (!bar || !scrollEl) return;
+            bar.classList.add("pk-head");
+
+            var PK_SECTOR = {"AAOI":"Technology","AAPL":"Technology","ABNB":"Consumer Discretionary","ABT":"Healthcare","ACN":"Technology","ADBE":"Technology","ADI":"Technology","ADP":"Technology","ADSK":"Technology","AEP":"Utilities","ALAB":"Technology","ALNY":"Healthcare","AMAT":"Technology","AMD":"Technology","AMGN":"Healthcare","AMZN":"Consumer Discretionary","ANT":"Technology","APP":"Communication Services","ARM":"Technology","ASML":"Technology","ASST":"Financials","AVGO":"Technology","AXON":"Industrials","BA":"Industrials","BE":"Industrials","BKNG":"Consumer Discretionary","BKR":"Energy","BRK.B":"Financials","BRO":"Financials","BSX":"Healthcare","C":"Financials","CARR":"Industrials","CCEP":"Consumer Staples","CDNS":"Technology","CEG":"Utilities","CHRW":"Industrials","CIFR":"Technology","CMCSA":"Communication Services","CNSWF":"Technology","COST":"Consumer Staples","CPRT":"Industrials","CRM":"Technology","CRWD":"Technology","CRWV":"Technology","CSCO":"Technology","CSX":"Industrials","CTAS":"Industrials","CVS":"Healthcare","CVX":"Energy","DASH":"Consumer Discretionary","DDOG":"Technology","DUOL":"Technology","DXCM":"Healthcare","ENTG":"Technology","ETN":"Industrials","EXC":"Utilities","FANG":"Energy","FAST":"Industrials","FER":"Industrials","FLEX":"Technology","FTNT":"Technology","GEHC":"Healthcare","GILD":"Healthcare","GOOG":"Communication Services","GOOGL":"Communication Services","GS":"Financials","HD":"Consumer Discretionary","HIMS":"Healthcare","HON":"Industrials","HONA":"Industrials","HUBB":"Industrials","IBM":"Technology","IDXX":"Healthcare","ILMN":"Healthcare","INTC":"Technology","INTU":"Technology","IREN":"Financials","ISRG":"Healthcare","JNJ":"Healthcare","JPM":"Financials","KDP":"Consumer Staples","KLAC":"Technology","LIN":"Materials","LITE":"Technology","LLY":"Healthcare","LRCX":"Technology","LTH":"Consumer Discretionary","MAR":"Consumer Discretionary","MAYS":"Real Estate","MCD":"Consumer Discretionary","MCHP":"Technology","MDLZ":"Consumer Staples","MELI":"Consumer Discretionary","META":"Communication Services","MIDD":"Industrials","MLM":"Materials","MNST":"Consumer Staples","MPWR":"Technology","MRK":"Healthcare","MRNA":"Healthcare","MRVL":"Technology","MSFT":"Technology","MSTR":"Technology","MU":"Technology","NAUT":"Healthcare","NBIS":"Communication Services","NEE":"Utilities","NFLX":"Communication Services","NOW":"Technology","NVDA":"Technology","NXPI":"Technology","ODFL":"Industrials","ORCL":"Technology","ORLY":"Consumer Discretionary","PANW":"Technology","PAYX":"Industrials","PCAR":"Industrials","PDD":"Consumer Discretionary","PEP":"Consumer Staples","PFE":"Healthcare","PG":"Consumer Staples","PLTR":"Technology","PYPL":"Financials","QCOM":"Technology","REGN":"Healthcare","RKLB":"Industrials","ROP":"Technology","ROST":"Consumer Discretionary","SATS":"Financials","SBUX":"Consumer Discretionary","SCI":"Consumer Discretionary","SHOP":"Technology","SNDK":"Technology","SNPS":"Technology","SPCX":"Industrials","STE":"Healthcare","STRC":"Technology","STX":"Technology","T":"Communication Services","TDG":"Industrials","TER":"Technology","TKNO":"Healthcare","TMUS":"Communication Services","TRI":"Industrials","TSCO":"Consumer Discretionary","TSLA":"Consumer Discretionary","TSM":"Technology","TTD":"Communication Services","TTWO":"Communication Services","TXN":"Technology","UBER":"Technology","UNH":"Healthcare","V":"Financials","VIK":"Consumer Discretionary","VRSK":"Industrials","VRTX":"Healthcare","VZ":"Communication Services","WAB":"Industrials","WDAY":"Technology","WDC":"Technology","WFC":"Financials","WM":"Industrials","WMT":"Consumer Staples","XEL":"Utilities","ZTS":"Healthcare"};
+
+            var SORTS = [
+                ["default", "Default order", ""],
+                ["cap", "Market cap", "high to low"],
+                ["pe", "P/E", "low to high"],
+                ["rsi", "RSI", "high to low"],
+                ["chg", "Change today", "high to low"],
+                ["score", "Johnny's indicator score", "cheap to dear"],
+                ["name", "Name", "A-Z"]
+            ];
+            var SORT_FACE = { default: "Sort \u00b7 Default", cap: "Sort \u00b7 Market cap", pe: "Sort \u00b7 P/E",
+                rsi: "Sort \u00b7 RSI", chg: "Sort \u00b7 Change today", score: "Sort \u00b7 Score", name: "Sort \u00b7 Name A\u2013Z" };
+            // An active filter's face carries the value alone: the
+            // filled half and its clear are what say "filter", and
+            // "Filter \u00b7 Technology" / "Filter \u00b7 Buy today"
+            // both ellipsized at 393px in the mock shoot (measured,
+            // not guessed). The resting face keeps "Filter \u00b7 All".
+            var FILTER_FACE = { all: "Filter \u00b7 All", buy: "Buy today", sell: "Sell today",
+                tech: "Technology" };
+            var pkState = { sort: "default", filter: "all", menuFor: null };
+            window.__pk = pkState;
+
+            // ---------- data ----------
+            var pkDailyDoc = null, pkDailyLoading = false;
+            var pkDilution = null, pkDilutionStarted = false;
+            var pkCache = {};
+            function pkFmtCap(v) {
+                if (v === null || v === undefined) return null;
+                if (v >= 1e12) return "$" + (v / 1e12).toFixed(2) + "T";
+                if (v >= 1e9) return "$" + (v / 1e9).toFixed(1) + "B";
+                if (v >= 1e6) return "$" + (v / 1e6).toFixed(1) + "M";
+                return "$" + Math.round(v).toLocaleString("en-US");
+            }
+            // The Buy Opportunity Score at the last bar: sigScore's
+            // own tier mathematics (it records only the >= 85 days;
+            // the value at the last bar is read with the same tiers,
+            // the same helpers, the same VIX alignment).
+            function pkScoreTotal(key, s, vixS, closes, rsiArr) {
+                if (SIG_PREF_KEYS[key]) return null;
+                if (!vixS || !vixS.bars || !vixS.bars.length) return null;
+                var bars = s.bars, n = closes.length, i = n - 1;
+                var ma = sigMa200w(closes), dd = sigDrawdown(closes);
+                if (ma[i] === null || rsiArr[i] === null) return null;
+                var noPeg = !!SIG_NO_PEG_KEYS[key];
+                var peg = noPeg ? null : sigPeg(bars, s.pe || null);
+                var depth = -dd[i], pDd, pRsi, pVal, pDev, pVix;
+                if (depth >= 0.40) pDd = 30; else if (depth >= 0.35) pDd = 25; else if (depth >= 0.30) pDd = 20;
+                else if (depth >= 0.25) pDd = 15; else if (depth >= 0.20) pDd = 10; else if (depth >= 0.15) pDd = 5; else pDd = 0;
+                var r = rsiArr[i];
+                if (r <= 25) pRsi = 20; else if (r <= 30) pRsi = 17; else if (r <= 35) pRsi = 13;
+                else if (r <= 40) pRsi = 8; else if (r <= 50) pRsi = 4; else pRsi = 0;
+                if (noPeg || peg[i] === null) pVal = depth >= 0.40 ? 22 : 0;
+                else if (peg[i] <= 0.75) pVal = 25; else if (peg[i] <= 1.00) pVal = 22; else if (peg[i] <= 1.25) pVal = 18;
+                else if (peg[i] <= 1.50) pVal = 14; else if (peg[i] <= 2.00) pVal = 8; else pVal = 3;
+                var dev = closes[i] / ma[i] - 1;
+                if (dev <= -0.30) pDev = 15; else if (dev <= -0.20) pDev = 13; else if (dev <= -0.10) pDev = 10;
+                else if (dev <= 0.10) pDev = 5; else if (dev <= 0.25) pDev = 2; else pDev = 0;
+                var vixDates = vixS.bars.map(function (b) { return b[0]; });
+                var vixCloses = vixS.bars.map(function (b) { return parseFloat(b[4]); });
+                var j = sigBisectRight(vixDates, bars[i][0]) - 1;
+                if (j < 0) pVix = 0;
+                else { var v = vixCloses[j]; pVix = v >= 30 ? 10 : v >= 25 ? 8 : v >= 20 ? 5 : v >= 15 ? 2 : 0; }
+                return pDd + pRsi + pVal + pDev + pVix;
+            }
+            function pkFillCap(key, d) {
+                var e = pkDilution ? pkDilution[key] : null;
+                var shares = null;
+                if (e && e.diluted && e.diluted.length) shares = e.diluted[e.diluted.length - 1][1];
+                d.cap = (shares && d.lastClose) ? shares * d.lastClose : null;
+                d.capStr = pkFmtCap(d.cap);
+            }
+            function pkData(key) {
+                if (Object.prototype.hasOwnProperty.call(pkCache, key)) return pkCache[key];
+                var d = null;
+                var s = (pkDailyDoc && pkDailyDoc.series) ? pkDailyDoc.series[key] : null;
+                if (s && s.bars && s.bars.length) {
+                    var bars = s.bars, n = bars.length;
+                    var closes = bars.map(function (b) { return parseFloat(b[4]); });
+                    var last = closes[n - 1], prev = n > 1 ? closes[n - 2] : null;
+                    var rsiArr = sigRsi(closes);
+                    var peArr = s.pe || null;
+                    var lastDate = bars[n - 1][0];
+                    d = {
+                        name: s.name || key,
+                        cap: null, capStr: null,
+                        pe: peArr && peArr.length ? peArr[peArr.length - 1] : null,
+                        rsi: rsiArr[n - 1],
+                        chg: (prev !== null && prev > 0) ? (last / prev - 1) * 100 : null,
+                        score: pkScoreTotal(key, s, pkDailyDoc.series.VIX, closes, rsiArr),
+                        sector: PK_SECTOR[key] || null,
+                        buyToday: (s.buy || []).indexOf(lastDate) !== -1,
+                        sellToday: (s.sell || []).indexOf(lastDate) !== -1,
+                        lastDate: lastDate,
+                        lastClose: last
+                    };
+                    if (pkDilution) pkFillCap(key, d);
+                }
+                pkCache[key] = d;
+                return d;
+            }
+            function pkEnsureDaily() {
+                if (pkDailyDoc || pkDailyLoading) return;
+                pkDailyLoading = true;
+                // The stored file itself, fetched directly — NOT
+                // through the shared loader, which applies the
+                // treasury carve for the chart's display. The
+                // mock's computation (and the nightly verify, and
+                // the alert emails) reads the stored dots; the
+                // sorts and signal filters here read the same.
+                // One retry, mirroring the shared loader's rule.
+                var fetchDaily = function (attempt) {
+                    return fetch("finance-chart-daily.json").then(function (r) {
+                        if (!r.ok) throw new Error("HTTP " + r.status);
+                        return r.json();
+                    }).catch(function (err) {
+                        if (attempt >= 2) throw err;
+                        return new Promise(function (res) { setTimeout(res, 1200); })
+                            .then(function () { return fetchDaily(attempt + 1); });
+                    });
+                };
+                fetchDaily(1).then(function (doc) {
+                    pkDailyDoc = doc; pkDailyLoading = false; pkCache = {};
+                    pkEnsureDilution();
+                    if (pkState.sort !== "default") pkApplySort();
+                    if (pkState.filter !== "all") pkApplyFilter();
+                }).catch(function () { pkDailyLoading = false; });
+            }
+            function pkEnsureDilution() {
+                if (pkDilutionStarted) return;
+                pkDilutionStarted = true;
+                fetch("dilution-data.json").then(function (r) { return r.json(); }).then(function (j) {
+                    pkDilution = (j && j.series) || {};
+                    Object.keys(pkCache).forEach(function (k) { var d = pkCache[k]; if (d) pkFillCap(k, d); });
+                    if (pkState.sort === "cap") pkApplySort();
+                }).catch(function () { pkDilution = {}; });
+            }
+            function pkLatestBarDate() {
+                if (!pkDailyDoc || !pkDailyDoc.series) return null;
+                var s = pkDailyDoc.series.SPX || null;
+                if (!s || !s.bars || !s.bars.length) {
+                    var keys = Object.keys(pkDailyDoc.series);
+                    for (var i = 0; i < keys.length; i++) {
+                        var c = pkDailyDoc.series[keys[i]];
+                        if (c && c.bars && c.bars.length) { s = c; break; }
+                    }
+                }
+                return (s && s.bars && s.bars.length) ? s.bars[s.bars.length - 1][0] : null;
+            }
+            function pkMonDay(dateStr) {
+                var parts = String(dateStr).split("-");
+                if (parts.length !== 3) return String(dateStr);
+                return (MONTHS[parseInt(parts[1], 10) - 1] || "") + " " + parseInt(parts[2], 10);
+            }
+            // The filter menu states the signal truth itself, dated
+            // the latest bar — computed from the file, never staged.
+            function pkSignalSub(which) {
+                var date = pkLatestBarDate();
+                var when = date ? (", " + pkMonDay(date)) : "";
+                if (!pkDailyDoc || !pkDailyDoc.series) return "dated the latest bar" + when;
+                var n = 0;
+                Object.keys(pkDailyDoc.series).forEach(function (k) {
+                    if (k === "BTC") return; // not this page's picker universe (the mock's dataset excludes it too)
+                    var s = pkDailyDoc.series[k];
+                    if (!s || !s.bars || !s.bars.length) return;
+                    var list = (which === "buy") ? (s.buy || []) : (s.sell || []);
+                    if (list.indexOf(s.bars[s.bars.length - 1][0]) !== -1) n++;
+                });
+                return (n ? (n + " on the latest bar") : "none on the latest bar") + when;
+            }
+            function pkFilters() {
+                return [
+                    ["all", "No filter", "everything shows"],
+                    ["buy", "Buy signal today", pkSignalSub("buy")],
+                    ["sell", "Sell signal today", pkSignalSub("sell")],
+                    ["tech", "Technology", "sector"]
+                ];
+            }
+
+            // ---------- the bar, the menu, the foot ----------
+            var refine = document.createElement("div");
+            refine.className = "pk-refine";
+            refine.setAttribute("role", "group");
+            refine.setAttribute("aria-label", "Sort and filter the stock list");
+            refine.innerHTML =
+                '<button type="button" class="pk-half" id="pkSortBtn" aria-haspopup="true" aria-expanded="false">' +
+                  '<span class="pk-half-label" id="pkSortLabel">Sort \u00b7 Default</span><span class="pk-caret" aria-hidden="true">\u25be</span></button>' +
+                '<div class="pk-half" id="pkFilterHalf">' +
+                  '<button type="button" class="pk-halfmain" id="pkFilterBtn" aria-haspopup="true" aria-expanded="false">' +
+                    '<span class="pk-half-label" id="pkFilterLabel">Filter \u00b7 All</span><span class="pk-caret" aria-hidden="true">\u25be</span></button>' +
+                  '<button type="button" class="pk-clear" id="pkFilterClear" aria-label="Clear the filter" hidden>\u2715</button>' +
+                '</div>';
+            bar.parentNode.insertBefore(refine, bar.nextSibling);
+
+            var menu = document.createElement("div");
+            menu.className = "pk-menu"; menu.id = "pkMenu"; menu.hidden = true;
+            panel.appendChild(menu);
+
+            var foot = document.createElement("div");
+            foot.className = "pk-foot"; foot.id = "pkFoot";
+            scrollEl.parentNode.insertBefore(foot, scrollEl.nextSibling);
+            function pkMoveDoors() {
+                var door = document.getElementById("tsDoor");
+                if (door && door.parentNode !== foot) foot.appendChild(door);
+                var q = document.getElementById("tsQueueDoor");
+                if (q && q.parentNode !== foot) foot.appendChild(q);
+            }
+            pkMoveDoors();
+            if (window.MutationObserver) {
+                var pkMo = new MutationObserver(function () { pkMoveDoors(); });
+                pkMo.observe(panel, { childList: true, subtree: true });
+            }
+
+            // ---------- sort ----------
+            function pkMetricText(kind, d) {
+                if (!d) return "\u2014";
+                if (kind === "cap") return d.capStr || "\u2014";
+                if (kind === "pe") return (d.pe === null || d.pe === undefined) ? "\u2014" : d.pe.toFixed(1);
+                if (kind === "rsi") return (d.rsi === null || d.rsi === undefined) ? "\u2014" : String(Math.round(d.rsi));
+                if (kind === "score") return (d.score === null || d.score === undefined) ? "\u2014" : String(d.score);
+                return "";
+            }
+            function pkApplySort() {
+                var kind = pkState.sort;
+                DD_GROUPS.forEach(function (pair) {
+                    var list = document.getElementById(pair[1]);
+                    if (!list) return;
+                    var rows = Array.prototype.slice.call(list.querySelectorAll(".stock-dd-opt"));
+                    rows.forEach(function (r, i) { if (r.dataset.pkOrig === undefined) r.dataset.pkOrig = i; });
+                    var val = function (r) { var d = pkData(r.getAttribute("data-key")); return d ? d[kind] : null; };
+                    var sorted = rows.slice();
+                    if (kind === "default") sorted.sort(function (a, b) { return a.dataset.pkOrig - b.dataset.pkOrig; });
+                    else if (kind === "name") sorted.sort(function (a, b) {
+                        var ka = a.getAttribute("data-key"), kb = b.getAttribute("data-key");
+                        var da = pkData(ka), db = pkData(kb);
+                        var na = (da && da.name) || (stockLabels[ka] || ka), nb = (db && db.name) || (stockLabels[kb] || kb);
+                        return na.localeCompare(nb);
+                    });
+                    else if (kind === "pe") sorted.sort(function (a, b) { var x = val(a), y = val(b);
+                        if (x == null && y == null) return a.dataset.pkOrig - b.dataset.pkOrig;
+                        if (x == null) return 1; if (y == null) return -1; return x - y; });
+                    else sorted.sort(function (a, b) { var x = val(a), y = val(b);
+                        if (x == null && y == null) return a.dataset.pkOrig - b.dataset.pkOrig;
+                        if (x == null) return 1; if (y == null) return -1; return y - x; });
+                    sorted.forEach(function (r) { list.appendChild(r); });
+                    rows.forEach(function (r) {
+                        var m = r.querySelector(".pk-metric");
+                        if (kind === "cap" || kind === "pe" || kind === "rsi" || kind === "score") {
+                            if (!m) { m = document.createElement("span"); m.className = "pk-metric"; r.appendChild(m); }
+                            m.textContent = pkMetricText(kind, pkData(r.getAttribute("data-key")));
+                            r.classList.add("pk-hasmetric");
+                        } else { if (m) m.remove(); r.classList.remove("pk-hasmetric"); }
+                    });
+                });
+                document.getElementById("pkSortLabel").textContent = SORT_FACE[pkState.sort];
+                document.getElementById("pkSortBtn").classList.toggle("pk-sorted", pkState.sort !== "default");
+            }
+
+            // ---------- filter ----------
+            function pkFilterMatch(key) {
+                if (pkState.filter === "all") return true;
+                var d = pkData(key);
+                if (!d) return false;
+                if (pkState.filter === "buy") return !!d.buyToday;
+                if (pkState.filter === "sell") return !!d.sellToday;
+                if (pkState.filter === "tech") return d.sector === "Technology";
+                return true;
+            }
+            var pkEmptyEl = ddEmptyEl;
+            var pkEmptyTextNode = pkEmptyEl ? pkEmptyEl.firstChild : null;
+            var pkEmptyOrig = pkEmptyTextNode ? pkEmptyTextNode.textContent : "";
+            function pkSearchVisible(row) { return !ddSearchOn || row.dataset.pkSearchHidden !== "1"; }
+            function pkApplyFilter() {
+                var on = pkState.filter !== "all";
+                document.getElementById("pkFilterLabel").textContent = FILTER_FACE[pkState.filter];
+                document.getElementById("pkFilterHalf").classList.toggle("pk-active", on);
+                document.getElementById("pkFilterClear").hidden = !on;
+                if (!on) {
+                    // Hand the lists back: the accordion and the
+                    // search own them again, exactly as they stood.
+                    panel.classList.toggle("dd-searching", !!ddSearchOn);
+                    if (pkEmptyTextNode) pkEmptyTextNode.textContent = pkEmptyOrig;
+                    var td0 = document.getElementById("tsEmptyDoor"); if (td0) td0.hidden = false;
+                    applyLists();
+                    DD_GROUPS.forEach(function (pair) {
+                        var head = document.getElementById(pair[0]);
+                        if (head) head.hidden = false;
+                    });
+                    if (ddSearchOn) applyDdFilter();
+                    else {
+                        DD_GROUPS.forEach(function (pair) {
+                            var list = document.getElementById(pair[1]);
+                            if (list) list.querySelectorAll(".stock-dd-opt").forEach(function (r) { r.hidden = false; });
+                        });
+                        if (pkEmptyEl) pkEmptyEl.hidden = true;
+                    }
+                    return;
+                }
+                // Applying a filter re-presents the list from the
+                // top, and while it stands the panel takes the
+                // search's own flat-list state (see the head note).
+                if (scrollEl) scrollEl.scrollTop = 0;
+                panel.classList.add("dd-searching");
+                var anyVisible = false;
+                DD_GROUPS.forEach(function (pair) {
+                    var head = document.getElementById(pair[0]);
+                    var list = document.getElementById(pair[1]);
+                    if (!head || !list) return;
+                    var n = 0;
+                    list.querySelectorAll(".stock-dd-opt").forEach(function (r) {
+                        var show = pkFilterMatch(r.getAttribute("data-key")) && pkSearchVisible(r);
+                        r.hidden = !show;
+                        if (show) n++;
+                    });
+                    if (n > 0) { anyVisible = true; list.hidden = false; head.hidden = false; }
+                    else { list.hidden = true; head.hidden = true; }
+                });
+                if (pkEmptyEl) {
+                    pkEmptyEl.hidden = anyVisible;
+                    if (!anyVisible && pkEmptyTextNode) pkEmptyTextNode.textContent =
+                        "No stocks match this filter. Clear the filter to bring them all back.";
+                    var td = document.getElementById("tsEmptyDoor"); if (td) td.hidden = !anyVisible;
+                }
+            }
+            // Compose with the page's own search: its pass runs
+            // first (its listener was registered first); this one
+            // records which rows it hid, then re-applies the filter
+            // on top — search + sort + filter narrow together.
+            function pkAfterSearch() {
+                DD_GROUPS.forEach(function (pair) {
+                    var list = document.getElementById(pair[1]);
+                    if (!list) return;
+                    list.querySelectorAll(".stock-dd-opt").forEach(function (r) {
+                        r.dataset.pkSearchHidden = r.hidden ? "1" : "";
+                    });
+                });
+                if (pkState.filter !== "all") pkApplyFilter();
+            }
+            if (ddSearchInput) ddSearchInput.addEventListener("input", function () { setTimeout(pkAfterSearch, 0); });
+            // Every path that resets the search (its clear button,
+            // Esc, a fresh open) goes through resetDdSearch by name;
+            // wrap it so a standing filter is re-applied after the
+            // reset hands the rows back.
+            var pkOrigResetDdSearch = resetDdSearch;
+            resetDdSearch = function (restore) {
+                pkOrigResetDdSearch(restore);
+                if (pkState.filter !== "all") pkApplyFilter();
+            };
+            // A fresh open starts the data the sorts read, moves
+            // the doors if the ticker script built them late, and
+            // re-applies a standing sort to any rows built since.
+            var pkOrigSetDdOpen = setDdOpen;
+            setDdOpen = function (open) {
+                pkOrigSetDdOpen(open);
+                if (open) {
+                    pkEnsureDaily();
+                    pkMoveDoors();
+                    if (pkState.sort !== "default") pkApplySort();
+                }
+            };
+            // While a filter stands, group heads rest (the search's
+            // own rule while it stands).
+            panel.addEventListener("click", function (e) {
+                if (pkState.filter !== "all" && e.target.closest && e.target.closest(".stock-dd-head")) {
+                    e.preventDefault(); e.stopImmediatePropagation();
+                }
+            }, true);
+
+            // ---------- the menus ----------
+            function pkCloseMenu() {
+                menu.hidden = true; pkState.menuFor = null;
+                document.getElementById("pkSortBtn").setAttribute("aria-expanded", "false");
+                document.getElementById("pkFilterBtn").setAttribute("aria-expanded", "false");
+            }
+            function pkOpenMenu(which) {
+                if (pkState.menuFor === which) { pkCloseMenu(); return; }
+                pkEnsureDaily();
+                pkState.menuFor = which;
+                var items = which === "sort" ? SORTS : pkFilters();
+                var cur = which === "sort" ? pkState.sort : pkState.filter;
+                menu.innerHTML = '<div class="pk-menu-head">' + (which === "sort" ? "Sort the list" : "Filter the list") + '</div>' +
+                    items.map(function (it) {
+                        var v = it[0], name = it[1], sub = it[2];
+                        return '<button type="button" class="pk-opt' + (v === cur ? ' pk-current' : '') + '" data-v="' + v + '">' +
+                            '<span>' + name + '</span>' +
+                            (v === cur ? '<span class="pk-check">\u2713</span>' : (sub ? '<span class="pk-opt-sub">' + sub + '</span>' : '')) +
+                            '</button>';
+                    }).join('');
+                menu.querySelectorAll(".pk-opt").forEach(function (b) {
+                    b.addEventListener("click", function () {
+                        var v = b.getAttribute("data-v"); pkCloseMenu();
+                        if (which === "sort") { pkState.sort = v; pkApplySort(); }
+                        else { pkState.filter = v; pkApplyFilter(); }
+                    });
+                });
+                var r = refine.getBoundingClientRect(), p = panel.getBoundingClientRect();
+                menu.style.top = (r.bottom - p.top + 6) + "px";
+                menu.hidden = false;
+                document.getElementById(which === "sort" ? "pkSortBtn" : "pkFilterBtn").setAttribute("aria-expanded", "true");
+            }
+            document.getElementById("pkSortBtn").addEventListener("click", function () { pkOpenMenu("sort"); });
+            document.getElementById("pkFilterBtn").addEventListener("click", function () { pkOpenMenu("filter"); });
+            document.getElementById("pkFilterClear").addEventListener("click", function () { pkState.filter = "all"; pkApplyFilter(); });
+            panel.addEventListener("pointerdown", function (e) {
+                if (!menu.hidden && !menu.contains(e.target) && !refine.contains(e.target)) pkCloseMenu();
+            });
+            window.__pkApplySort = pkApplySort;
+            window.__pkApplyFilter = pkApplyFilter;
+        })();
         // The dropdown's expanded sheet: same panel, same state —
         // search text, group states and scroll ride through the
         // grow and the shrink, and the page never moves.
