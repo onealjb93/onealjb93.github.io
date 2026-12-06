@@ -75,15 +75,18 @@ Checks (each failure prints one plain line and fails the run):
              night is not a silent night.
   HOLIDAY    (Johnny, 2026-11-26): when the run date is not
              an NYSE session day, the intraday file and the
-             BTC/VIX fine rungs may sit exactly one calendar
-             day ahead of the daily through — BTC trades
-             through the holiday and the VIX rung stamps
-             follow the intraday build, while the daily file
-             correctly ends at the last session. Every other
-             bound is unchanged: on session days the equality
-             is exact, a lead of two days fails, a lag fails,
-             and any other series ahead of the daily through
-             fails.
+             BTC/VIX fine rungs may sit ahead of the daily
+             through — BTC trades through the holiday and the
+             VIX rung stamps follow the intraday build, while
+             the daily file correctly ends at the last
+             session. The lead may span several calendar days
+             when every day inside it is a non-session day
+             (a Sunday run: Saturday + Sunday past Friday's
+             session — amended 2026-12-06, see _holiday_lead);
+             a lead spanning a session day fails, a lag
+             fails, and any other series ahead of the daily
+             through fails. Every other bound is unchanged:
+             on session days the equality is exact.
              DAILY LEAD (2026-11-28): the same shape inside the
              daily file itself — on the Thanksgiving 2026 run
              the daily `through` itself was the holiday (BTC's
@@ -729,20 +732,30 @@ def check_btc(suite, doc, now_utc):
 # ------------------------------------------------------- holiday lead
 # BTC trades 24/7 and the VIX rungs' stamps follow the intraday
 # build, so on a non-session run day (a holiday) those series
-# legitimately carry the run date — exactly one calendar day
-# past the daily file's last session — while the daily file
-# correctly ends at that session. Johnny approved accepting
-# exactly that shape (2026-11-26); every other lead still fails.
+# legitimately carry the run date — past the daily file's last
+# session — while the daily file correctly ends at that session.
+# Johnny approved accepting exactly that shape (2026-11-26);
+# every other lead still fails. The lead may span more than
+# one calendar day when every day inside it is a non-session
+# day — a Sunday run sits TWO days past Friday's session
+# (Saturday + Sunday), and the one-day form of this rule failed
+# every Sunday build's verify step (reproduced 2026-12-06:
+# intraday through, the intraday BTC session, and all four BTC
+# fine rungs, six failures, all this shape). This mirrors the
+# daily file's own CALENDAR lead rule in check_daily (a lead
+# is accepted only over non-session days); a lead spanning a
+# session day is a missing session and still fails.
 _ALWAYS_ON_KEYS = {"BTC", "VIX"}
 
 
 def _holiday_lead(day, through, run_day):
     """True only for the approved holiday shape: the run date
     is not an NYSE session day (this module's own calendar,
-    is_session) and `day` is exactly one calendar day past the
-    daily through."""
+    is_session) and `day` leads the daily through only over
+    non-session days (no session day inside the lead)."""
     return (not is_session(run_day)
-            and day == through + timedelta(days=1))
+            and day > through
+            and sessions_between(through, day) == 0)
 
 
 def _inprogress_lead(day, through, run_day):
@@ -764,8 +777,9 @@ def check_intraday(suite, doc, through, run_day):
     iday = d(doc.get("through") or "1970-01-01")
     if iday != through:
         if _holiday_lead(iday, through, run_day):
-            suite.note("%s: through %s is one day past daily "
-                       "through %s — the accepted holiday lead "
+            suite.note("%s: through %s leads daily "
+                       "through %s over non-session days only — "
+                       "the accepted holiday lead "
                        "(non-session run day %s)"
                        % (f, iday, through, run_day))
         elif _inprogress_lead(iday, through, run_day):
