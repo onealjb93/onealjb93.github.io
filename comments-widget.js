@@ -2803,11 +2803,28 @@
            devices never blend halves of two switch settings. */
         var ls = local.sig, rs = remote.sig;
         var sig = !ls ? (rs || null) : !rs ? ls : (((rs.t || 0) > (ls.t || 0)) ? rs : ls);
+        /* Stamped lists (2026-12-06): each list carries the ms
+           stamp of its last edit (watch: wu, own: ou; an absent
+           stamp counts as 0). The last value entered wins, whole
+           (Johnny's profile law, 2026-12-05): when the stamps
+           differ, the newer stamp's list wins WHOLE, so a
+           removal propagates instead of being resurrected by a
+           union with a copy that still holds the ticker. Only
+           equal stamps fall back to the union, which keeps
+           legacy unstamped records migrating safely. */
+        var lou = local.ou || 0, rou = remote.ou || 0;
+        var own = lou > rou ? (local.own || []) : rou > lou ? (remote.own || []) : unionArr(remote.own, local.own);
+        var ou = Math.max(lou, rou);
+        var lwu = local.wu || 0, rwu = remote.wu || 0;
+        var watch = lwu > rwu ? (local.watch || []) : rwu > lwu ? (remote.watch || []) : unionArr(remote.watch, local.watch);
+        var wu = Math.max(lwu, rwu);
         return {
             v: 1,
-            own: coveredOnly(unionArr(remote.own, local.own)),
-            watch: coveredOnly(unionArr(remote.watch, local.watch)),
+            own: coveredOnly(own),
+            watch: coveredOnly(watch),
             sig: sig,
+            wu: wu,
+            ou: ou,
         };
     }
     /* ---------- the covered-ticker universe (2026-12-05) ----------
@@ -2914,13 +2931,15 @@
     /* ---------- local reads + applies ---------- */
     function finLocal() {
         var m = lsGet(FIN_LS) || {};
-        return { v: 1, own: m.own || [], watch: m.watch || [], sig: (m.sig && typeof m.sig === "object") ? m.sig : null };
+        return { v: 1, own: m.own || [], watch: m.watch || [], sig: (m.sig && typeof m.sig === "object") ? m.sig : null, wu: m.wu || 0, ou: m.ou || 0 };
     }
     function applyFinance(p) {
         var m = lsGet(FIN_LS) || {};
         m.own = p.own || []; m.watch = p.watch || [];
+        m.wu = p.wu || 0; m.ou = p.ou || 0;
         if (p.sig) m.sig = p.sig;
         lsSet(FIN_LS, m);
+        document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'account-sync' } }));
     }
     function cookingLocal() {
         var ui = lsGet(UI_LS) || {};
@@ -2954,7 +2973,41 @@
     function layerPresent() { return !!document.getElementById('jboProfileLayer'); }
 
     var lastSynced = {};   // ns -> JSON of the payload last reconciled with the account
+    /* Per-namespace cycle serialization (2026-12-06): at most one
+       cycle per namespace runs at a time. A call that arrives while
+       a cycle for that namespace is in flight does not start a
+       second, racing cycle (the source of the 409 storms the
+       checker observed); it marks a pending re-run and returns the
+       in-flight promise. When the running cycle settles, exactly
+       one more cycle runs if a re-run is pending, and that cycle
+       reads the then-current local state, so no write is lost. */
+    var cycleInFlight = {};   // ns -> Promise<boolean> of the running cycle
+    var cyclePending = {};    // ns -> true when a re-run is owed
     function cycle(ns) {
+        if (!ADAPTERS[ns]) return Promise.resolve(true);
+        if (cycleInFlight[ns]) {
+            cyclePending[ns] = true;
+            return cycleInFlight[ns];
+        }
+        var tracked = cycleOnce(ns).then(function (result) {
+            delete cycleInFlight[ns];
+            if (cyclePending[ns]) {
+                cyclePending[ns] = false;
+                return cycle(ns);
+            }
+            return result;
+        }, function () {
+            delete cycleInFlight[ns];
+            if (cyclePending[ns]) {
+                cyclePending[ns] = false;
+                return cycle(ns);
+            }
+            return false;
+        });
+        cycleInFlight[ns] = tracked;
+        return tracked;
+    }
+    function cycleOnce(ns) {
         var ad = ADAPTERS[ns];
         if (!ad) return Promise.resolve(true);
         return syncGet(ns).then(function (r) {
@@ -2971,10 +3024,20 @@
             }
             var merged = ad.merge(local, r.data);
             ad.apply(merged);
-            lastSynced[ns] = JSON.stringify(merged);
-            if (JSON.stringify(merged) === JSON.stringify(r.data)) return true;
+            /* lastSynced honesty (2026-12-06): lastSynced[ns] is
+               recorded ONLY when the namespace is genuinely
+               reconciled with the account — here, when the merged
+               payload already equals the remote row's data (no put
+               needed), and below only when a syncPut returns 200
+               (including the 409-retry path's second put). On ANY
+               failure return it is left at its previous value, so
+               the 1.5 s mirror watcher still sees finLocal()
+               differ from lastSynced and re-triggers changed(),
+               retrying the write until it lands, instead of the
+               write being silently dropped. */
+            if (JSON.stringify(merged) === JSON.stringify(r.data)) { lastSynced[ns] = JSON.stringify(merged); return true; }
             return syncPut(ns, merged, r.version).then(function (res) {
-                if (res.status === 200) return true;
+                if (res.status === 200) { lastSynced[ns] = JSON.stringify(merged); return true; }
                 if (res.status === 409) {
                     /* Someone wrote between read and write: one
                        more cycle against the fresh row. */
@@ -2982,8 +3045,10 @@
                         if (r2.state !== 'ok') return false;
                         var m2 = ad.merge(ad.local(), r2.data);
                         ad.apply(m2);
-                        lastSynced[ns] = JSON.stringify(m2);
-                        return syncPut(ns, m2, r2.version).then(function (res2) { return res2.status === 200; });
+                        return syncPut(ns, m2, r2.version).then(function (res2) {
+                            if (res2.status === 200) lastSynced[ns] = JSON.stringify(m2);
+                            return res2.status === 200;
+                        });
                     });
                 }
                 return false;
@@ -3269,7 +3334,7 @@
     var MINE_KEY = 'jbo-my-recipes-v1';
     var FIN_NS = 'finance', FIN_LS = 'jbo-finance-lists-v1';
     var PSR_RESUME_KEY = 'jbo-psr-resume-v1';
-    var finState = null, finVersion = 0;
+    var finState = null, finVersion = 0, finStateRaw = null;
     var psrEdHome = null, psrEditorOpen = false;
     var psrCollapsed = {};
     var psrLastFocus = null;
@@ -3441,12 +3506,27 @@
 
     /* ---------- the watch list: shared store, finance namespace ---------- */
     function finMirror() {
-        if (finState) return finState;
-        var m = lsGet(FIN_LS);
-        finState = { own: (m && m.own) || [], watch: (m && m.watch) || [], sig: (m && m.sig) || null };
+        /* No forever cache (2026-12-06): the mirror is rebuilt
+           whenever the stored record's raw string no longer
+           matches the one finState was built (or last persisted)
+           from, so a write by another surface — the Finance
+           page's own store, the account sync engine — is seen
+           on the next read instead of being masked by the copy
+           this sheet first read. */
+        var raw = null;
+        try { raw = localStorage.getItem(FIN_LS); } catch (e) {}
+        if (finState && raw === finStateRaw) return finState;
+        var m = null;
+        try { m = raw ? JSON.parse(raw) : null; } catch (e) { m = null; }
+        finState = { own: (m && m.own) || [], watch: (m && m.watch) || [], sig: (m && m.sig) || null, wu: (m && m.wu) || 0, ou: (m && m.ou) || 0 };
+        finStateRaw = raw;
         return finState;
     }
-    function finPersistMirror() { lsSet(FIN_LS, finMirror()); }
+    function finPersistMirror() {
+        var st = finMirror();
+        lsSet(FIN_LS, st);
+        try { finStateRaw = JSON.stringify(st); } catch (e) {}
+    }
     function finSignedIn() { var S = window.__jboAccountSync; return !!(S && S.signedIn()); }
     /* The finance namespace's transport: the ACCOUNT store while
        signed in (the sync engine in this file's earlier block),
@@ -3476,10 +3556,24 @@
         return finApi('/profile-get', { deviceKey: dk, ns: FIN_NS }).then(function (r) {
             if (r && r.status === 200 && r.data && r.data.data) {
                 var d = r.data.data;
-                var keepSig = finMirror().sig;
-                finState = { own: d.own || [], watch: d.watch || [], sig: (d.sig && (!keepSig || (d.sig.t || 0) > (keepSig.t || 0))) ? d.sig : keepSig };
+                var local = finMirror();
+                var keepSig = local.sig;
+                /* Stamp-aware adoption (2026-12-06): per list,
+                   a local stamp newer than the server's means
+                   this device holds the last value entered — it
+                   is kept whole (removals included) and a push
+                   back to the account is owed; otherwise the
+                   server's list and stamp are adopted. */
+                var pushOwed = false;
+                var own, ou, watch, wu;
+                if ((local.ou || 0) > (d.ou || 0)) { own = local.own; ou = local.ou || 0; pushOwed = true; }
+                else { own = d.own || []; ou = d.ou || 0; }
+                if ((local.wu || 0) > (d.wu || 0)) { watch = local.watch; wu = local.wu || 0; pushOwed = true; }
+                else { watch = d.watch || []; wu = d.wu || 0; }
+                finState = { own: own, watch: watch, sig: (d.sig && (!keepSig || (d.sig.t || 0) > (keepSig.t || 0))) ? d.sig : keepSig, wu: wu, ou: ou };
                 finVersion = r.data.version || 0;
                 finPersistMirror();
+                if (pushOwed) return finPut().then(function () { return true; });
                 return true;
             }
             return false;
@@ -3490,7 +3584,8 @@
         if (!dk && !finSignedIn()) return Promise.resolve(false);
         var st = finMirror();
         var wantWatch = st.watch.slice();
-        return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: st.own, watch: st.watch, sig: st.sig || null } }).then(function (r) {
+        var wantWu = st.wu || 0;
+        return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: st.own, watch: st.watch, sig: st.sig || null, wu: st.wu || 0, ou: st.ou || 0 } }).then(function (r) {
             if (r && r.status === 200 && r.data && r.data.ok) { finVersion = r.data.version || finVersion; return true; }
             if (r && r.status === 409) {
                 /* Someone else wrote first: pull their state, keep
@@ -3498,8 +3593,9 @@
                 return finFetch().then(function (ok) {
                     if (!ok) return false;
                     finState.watch = wantWatch;
+                    finState.wu = wantWu;
                     finPersistMirror();
-                    return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: finState.own, watch: finState.watch, sig: finState.sig || null } }).then(function (r2) {
+                    return finApi('/profile-put', { deviceKey: dk, ns: FIN_NS, baseVersion: finVersion, data: { v: 1, own: finState.own, watch: finState.watch, sig: finState.sig || null, wu: finState.wu || 0, ou: finState.ou || 0 } }).then(function (r2) {
                         if (r2 && r2.status === 200 && r2.data && r2.data.ok) { finVersion = r2.data.version || finVersion; return true; }
                         return false;
                     });
@@ -3783,6 +3879,7 @@
         var clean = (st.watch || []).filter(function (t) { return C.has(t) === true; });
         if (clean.length === (st.watch || []).length) return;
         st.watch = clean;
+        st.wu = Date.now();
         finPersistMirror();
         finPut();
         if (scrim && !scrim.hidden) renderPsr();
@@ -3846,13 +3943,14 @@
         if (C && C.has(tick) === false) { psrSetTickNote('Not a stock this site covers.'); return; }
         psrSetTickNote('');
         var st = finMirror();
-        if (st.watch.indexOf(tick) === -1) { st.watch.push(tick); finPersistMirror(); }
+        if (st.watch.indexOf(tick) === -1) { st.watch.push(tick); st.wu = Date.now(); finPersistMirror(); }
         renderPsr();
         finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
     }
     function psrWatchRemove(tick) {
         var st = finMirror();
         st.watch = st.watch.filter(function (t) { return t !== tick; });
+        st.wu = Date.now();
         finPersistMirror();
         renderPsr();
         finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });

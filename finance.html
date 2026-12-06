@@ -3270,21 +3270,8 @@
     .sr-dd .stock-dd-face { height: 52px; min-height: 52px; padding: 0 14px; gap: 10px; border-radius: 14px; background: var(--badge-bg); font-size: 1rem; box-sizing: border-box; }
     .sr-dd .stock-dd-face-text { flex: 1 1 auto; min-width: 0; }
     #chartStockFace .stock-dd-face-text { flex: none; }
-    #chartStockFace .stock-dd-chev { margin-left: 0; }
+    #chartStockFace .stock-dd-chev { margin-left: auto; }
     #chartStockFacePrice .stock-dd-pct { margin-left: 0; margin-right: 0.45rem; }
-    /* Readout chips: one right-justified group, page chip scale
-       (2026-12-06, Johnny): the ⓘ and the heart ride together at
-       the row's right end, ahead of the chevron — the auto margin
-       moves from the chevron to the group's first chip (the heart
-       takes it when the ⓘ is hidden, an instrument keeps the ⓘ
-       alone at the right, and with both hidden the face's
-       space-between keeps the chevron at the edge). Both chips
-       grow 21px to 30px, glyphs with them, toward the source
-       bar's 34/36px chip family; the row itself does not grow. */
-    #chartStockFace .sa-info-chip { width: 30px; height: 30px; margin-left: auto; font-size: 16px; }
-    #chartStockFace .sa-info-chip[hidden] + .ms-heart { margin-left: auto; }
-    #chartStockFace .ms-heart { width: 30px; height: 30px; margin-left: 0; }
-    #chartStockFace .ms-heart svg { width: 16px; height: 16px; }
     /* Phone fit (2026-12-05, Johnny's phone verdict): the face no
        longer carries the STOCK word — the bar always shows the
        current selection, and for an index the word was wrong
@@ -19091,6 +19078,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var MS_LS = "jbo-finance-lists-v1";
         var MS_PENDING_LS = "jbo-ms-pending";
         var msLists = { own: [], watch: [] };
+        var msWatchU = 0;
+        var msOwnU = 0;
         var msVersion = 0;
         var msPulled = false;
         var msPushing = false;
@@ -19110,13 +19099,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (d && Array.isArray(d.own)) msLists.own = d.own.filter(msIsTicker);
                 if (d && Array.isArray(d.watch)) msLists.watch = d.watch.filter(msIsTicker);
                 if (d && typeof d.ver === "number") msVersion = d.ver;
+                if (d && typeof d.wu === "number") msWatchU = d.wu;
+                if (d && typeof d.ou === "number") msOwnU = d.ou;
             } catch (e) { /* an unreadable copy is no copy */ }
         })();
         function msSaveLocal() {
             try {
                 var cur = {};
                 try { cur = JSON.parse(window.localStorage.getItem(MS_LS) || "{}") || {}; } catch (e) {}
-                var out = { own: msLists.own, watch: msLists.watch, ver: msVersion };
+                var out = { own: msLists.own, watch: msLists.watch, ver: msVersion, wu: msWatchU, ou: msOwnU };
                 if (cur.sig) out.sig = cur.sig;
                 window.localStorage.setItem(MS_LS, JSON.stringify(out));
             } catch (e) { /* storage unavailable */ }
@@ -19138,6 +19129,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 window.localStorage.setItem(MS_LS, JSON.stringify(o));
             } catch (e) { return; }
             try { window.dispatchEvent(new CustomEvent("jbo-sig-sync")); } catch (e) {}
+        }
+        function msAccountSignedIn() {
+            try { return !!(window.__jboAccountSync && window.__jboAccountSync.signedIn()); } catch (e) { return false; }
         }
         function msDeviceKey() {
             try { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ""; } catch (e) { return ""; }
@@ -19175,8 +19169,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (remote) {
                     var rOwn = (Array.isArray(remote.own) ? remote.own : []).filter(msIsTicker);
                     var rWatch = (Array.isArray(remote.watch) ? remote.watch : []).filter(msIsTicker);
-                    msLists.own = msUnion(msLists.own, rOwn);
-                    msLists.watch = msUnion(msLists.watch, rWatch);
+                    var rWu = typeof remote.wu === "number" ? remote.wu : 0;
+                    var rOu = typeof remote.ou === "number" ? remote.ou : 0;
+                    if (rOu > msOwnU) { msLists.own = rOwn; msOwnU = rOu; }
+                    else if (rOu === msOwnU) { msLists.own = msUnion(msLists.own, rOwn); }
+                    if (rWu > msWatchU) { msLists.watch = rWatch; msWatchU = rWu; }
+                    else if (rWu === msWatchU) { msLists.watch = msUnion(msLists.watch, rWatch); }
                     msSaveLocal();
                     msAdoptSig(remote.sig);
                     renderPersGroup();
@@ -19190,17 +19188,24 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }).catch(function () { /* the local copy carries the visit */ });
         }
         function msPushNow() {
+            if (msAccountSignedIn()) {
+                if (msPushing) return;
+                msPushing = true;
+                try { window.__jboAccountSync.changed("finance"); } catch (e) { /* the mirror still carries the visit */ }
+                msPushing = false;
+                return;
+            }
             var dk = msDeviceKey();
             if (!dk || msPushing) return;
             msPushing = true;
-            msInbox("/profile-put", { deviceKey: dk, ns: MS_NS, baseVersion: msVersion, data: { v: 1, own: msLists.own, watch: msLists.watch, sig: msLocalSig() } }).then(function (res) {
+            msInbox("/profile-put", { deviceKey: dk, ns: MS_NS, baseVersion: msVersion, data: { v: 1, own: msLists.own, watch: msLists.watch, sig: msLocalSig(), wu: msWatchU, ou: msOwnU } }).then(function (res) {
                 msPushing = false;
                 if (res.status === 200 && res.data && res.data.ok) { msVersion = res.data.version; msSaveLocal(); }
                 else if (res.status === 409) { msPulled = false; msPull(); }
             }).catch(function () { msPushing = false; });
         }
         function msSchedulePush() {
-            if (!msPulled) return;
+            if (!msPulled && !msAccountSignedIn()) return;
             if (msPushTimer) window.clearTimeout(msPushTimer);
             msPushTimer = window.setTimeout(msPushNow, 600);
         }
@@ -19363,12 +19368,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         function msAddToWatch(k) {
             if (!msInWatch(k)) msLists.watch.push(k);
+            msWatchU = Date.now();
             msSaveLocal();
             renderPersGroup();
             msSchedulePush();
         }
         function msRemoveFromWatch(k) {
             msLists.watch = msLists.watch.filter(function (x) { return x !== k; });
+            msWatchU = Date.now();
             msSaveLocal();
             renderPersGroup();
             msSchedulePush();
@@ -19559,6 +19566,54 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             msPull();
             msSyncHeart();
         })();
+        // External changes to the shared lists record (the profile
+        // sheet's account sync, the ticker-submit module, another
+        // tab) land in the localStorage mirror without touching
+        // this module's in-memory copy. Re-read the mirror on every
+        // such signal and adopt per list under the stamp rule: a
+        // newer stored stamp wins whole, and differing content at
+        // an equal-or-newer stamp is adopted too, so a removal made
+        // anywhere reaches this picker. Adopting identical content
+        // is a no-op, and msSaveLocal never dispatches these
+        // events, so this cannot loop.
+        function msAdoptExternal() {
+            var d = null;
+            try {
+                var raw = window.localStorage.getItem(MS_LS);
+                if (!raw) return;
+                d = JSON.parse(raw);
+            } catch (e) { return; }
+            if (!d) return;
+            var changed = false;
+            if (Array.isArray(d.watch)) {
+                var sWatch = d.watch.filter(msIsTicker);
+                var sWu = typeof d.wu === "number" ? d.wu : 0;
+                if (sWu > msWatchU) {
+                    if (JSON.stringify(sWatch) !== JSON.stringify(msLists.watch)) { msLists.watch = sWatch; changed = true; }
+                    msWatchU = sWu;
+                } else if (JSON.stringify(sWatch) !== JSON.stringify(msLists.watch) && sWu >= msWatchU) {
+                    msLists.watch = sWatch; msWatchU = sWu; changed = true;
+                }
+            }
+            if (Array.isArray(d.own)) {
+                var sOwn = d.own.filter(msIsTicker);
+                var sOu = typeof d.ou === "number" ? d.ou : 0;
+                if (sOu > msOwnU) {
+                    if (JSON.stringify(sOwn) !== JSON.stringify(msLists.own)) { msLists.own = sOwn; changed = true; }
+                    msOwnU = sOu;
+                } else if (JSON.stringify(sOwn) !== JSON.stringify(msLists.own) && sOu >= msOwnU) {
+                    msLists.own = sOwn; msOwnU = sOu; changed = true;
+                }
+            }
+            if (!changed) return;
+            renderPersGroup();
+            msSyncHeart();
+        }
+        document.addEventListener("jbo-profile", msAdoptExternal);
+        window.addEventListener("jbo-fin-lists", msAdoptExternal);
+        window.addEventListener("storage", function (e) {
+            if (e.key === MS_LS) msAdoptExternal();
+        });
         // The chart key's wording follows the mode: the approved
         // weekly descriptions, and their day-for-week forms in
         // Daily. The weekly originals are captured from the page
@@ -35434,16 +35489,25 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             var d = JSON.parse(window.localStorage.getItem(LS_LISTS) || 'null');
             if (d && Array.isArray(d.own) && Array.isArray(d.watch)) {
                 return { own: d.own.slice(), watch: d.watch.slice(),
-                         ver: typeof d.ver === 'number' ? d.ver : 0 };
+                         ver: typeof d.ver === 'number' ? d.ver : 0,
+                         sig: d.sig || null,
+                         wu: typeof d.wu === 'number' ? d.wu : 0,
+                         ou: typeof d.ou === 'number' ? d.ou : 0 };
             }
         } catch (e) { /* an unreadable copy is no copy */ }
-        return { own: [], watch: [], ver: 0 };
+        return { own: [], watch: [], ver: 0, sig: null, wu: 0, ou: 0 };
     }
     function writeLists(l) {
         try {
-            window.localStorage.setItem(LS_LISTS, JSON.stringify(
-                { own: l.own, watch: l.watch, ver: l.ver }));
+            var out = { own: l.own, watch: l.watch, ver: l.ver,
+                        wu: l.wu || 0, ou: l.ou || 0 };
+            if (l.sig) out.sig = l.sig;
+            window.localStorage.setItem(LS_LISTS, JSON.stringify(out));
         } catch (e) { /* storage blocked */ }
+    }
+    function notifyListsChanged() {
+        try { window.dispatchEvent(new CustomEvent('jbo-fin-lists')); } catch (e) { /* no listener yet */ }
+        try { if (window.__jboAccountSync) window.__jboAccountSync.changed('finance'); } catch (e) { /* the mirror still carries the visit */ }
     }
     function deviceKey() {
         try { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ''; }
@@ -35467,10 +35531,12 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         var remove = lists._remove || null;
         delete lists._remove;
         writeLists(lists);
+        notifyListsChanged();
         if (!dk) return Promise.resolve();
         return inbox('/profile-put', {
             deviceKey: dk, ns: 'finance', baseVersion: lists.ver,
-            data: { v: 1, own: lists.own, watch: lists.watch },
+            data: { v: 1, own: lists.own, watch: lists.watch,
+                    wu: lists.wu || 0, ou: lists.ou || 0 },
         }).then(function (res) {
             if (res.status === 200 && res.data && res.data.ok) {
                 lists.ver = res.data.version;
@@ -35486,6 +35552,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                             own: lists.own.slice(),
                             watch: lists.watch.slice(),
                             ver: got.data.version || 0,
+                            sig: lists.sig || remote.sig || null,
+                            wu: lists.wu || 0,
+                            ou: Math.max(lists.ou || 0,
+                                         typeof remote.ou === 'number' ? remote.ou : 0),
                         };
                         (remote.own || []).forEach(function (k) {
                             if (merged.own.indexOf(k) < 0) merged.own.push(k);
@@ -35500,6 +35570,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                                 return remove.indexOf(k) < 0;
                             });
                         }
+                        merged.wu = Date.now();
                         return pushLists(merged, true);
                     });
             }
@@ -35509,12 +35580,14 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         var lists = readLists();
         if (lists.watch.indexOf(sym) >= 0) { writeLists(lists); return; }
         lists.watch.push(sym);
+        lists.wu = Date.now();
         pushLists(lists, false);
     }
     function removeWatchEntry(sym) {
         var lists = readLists();
         if (lists.watch.indexOf(sym) < 0) return;
         lists.watch = lists.watch.filter(function (k) { return k !== sym; });
+        lists.wu = Date.now();
         lists._remove = [sym];
         pushLists(lists, false);
     }
