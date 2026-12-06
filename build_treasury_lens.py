@@ -853,6 +853,7 @@ def build_name(sym, cfg, daily, asof, state):
 
     updates = {}
     notes = {}
+    bps_steps = None
     held_as_of = None
     stack_note = None
     stack_filed = None
@@ -945,6 +946,32 @@ def build_name(sym, cfg, daily, asof, state):
                 "preferred": pref_filed,
                 "liquid": liquid_filed,
             }
+        # Filed Bitcoin-per-share step series (2026-12-05) — the
+        # treasury dots builder's G3 sell leg reads the accretion
+        # state of every day from this series. A step lands on each
+        # filed date where the (holdings, diluted shares) pair in
+        # force changes; the value is holdings / diluted shares at
+        # that step. Built from the same steps this lens prices
+        # from — the holdings steps and the (rolled) diluted share
+        # steps — so the series is the filings' own, never derived
+        # from prices.
+        bps_steps = []
+        ev = sorted(set([s[0] for s in steps])
+                    | set([s[0] for s in shares_steps]))
+        last_pair = None
+        for d in ev:
+            hv = None
+            for f, v in steps:
+                if f <= d:
+                    hv = v
+            sh = in_force(shares_steps, d)
+            sv = sh[2] if sh is not None else None
+            if hv is None or sv is None:
+                continue
+            pair = (hv, sv)
+            if pair != last_pair:
+                bps_steps.append([d, hv / sv])
+                last_pair = pair
         # lag holdings for the sats/share 1y leg, from the step series
         lag = lag_year(asof)
         h_lag = None
@@ -989,6 +1016,8 @@ def build_name(sym, cfg, daily, asof, state):
         "breakeven_arr_pct": None, "coverage_years": None,
         "sats_per_share_yoy_pct": None, "notes": {},
     }
+    if bps_steps is not None:
+        entry["bps_steps"] = bps_steps
     shares_val = shares_now[2] if shares_now else None
     if btc_held is not None:
         entry["btc_held"] = (round(btc_held, 2) if sym == "ASST"
