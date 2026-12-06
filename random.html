@@ -10125,5 +10125,259 @@ html.jv-framed body { padding-top: 0 !important; }
     }, true);
 })();
 </script>
+<script>
+/* jbo-place-v1 — place-keeper (2026-12-05): a refresh keeps the visitor
+   exactly where they were — scroll position plus this page's own view
+   state, restored through the page's own controls. First-party
+   localStorage, one key per page. Fullscreen is never re-entered. */
+(function () {
+    'use strict';
+    var PAGE = 'random';
+    var KEY = 'jbo-place-v1:' + PAGE;
+    var ADAPTER = {
+    collect: function () {
+        var out = { sel: null, loved: false, pool: null, entry: null, deep: false, notes: false, gal: false, fs: false };
+        var row = document.querySelector('#gen-cat-menu .gen-cat-row[aria-checked="true"]');
+        out.sel = row ? row.getAttribute('data-sel') : null;
+        var lt = document.getElementById('loved-toggle');
+        out.loved = lt ? lt.getAttribute('aria-pressed') === 'true' : false;
+        var sec = document.querySelector('.gen-section:not([hidden])');
+        out.pool = sec ? sec.id.replace(/^gen-/, '') : null;
+        try {
+            if (out.pool && window.__rgShareCurrent) {
+                var c = window.__rgShareCurrent(out.pool);
+                if (c && c.id != null) { out.entry = String(c.id); }
+            }
+        } catch (e) {}
+        var deep = out.pool ? document.getElementById(out.pool + '-deep') : null;
+        out.deep = deep ? !!deep.open : false;
+        var ns = document.getElementById('notes-scrim');
+        out.notes = ns ? !ns.hidden : false;
+        var gal = document.getElementById('gen-gallery');
+        out.gal = gal ? !gal.hidden : false;
+        if (out.gal) {
+            var pa = document.getElementById('gen-part-alltime');
+            out.gpart = (pa && pa.getAttribute('aria-pressed') === 'true') ? 'alltime' : 'personal';
+            var gf = document.getElementById('gen-gallery-filter'); out.gf = gf ? gf.value : null;
+            var gs = document.getElementById('gen-gallery-sortsel'); out.gs = gs ? gs.value : null;
+            var gq = document.getElementById('gen-gallery-search'); out.gq = gq ? gq.value : '';
+        }
+        var fs = document.getElementById('gen-fs');
+        out.fs = fs ? !fs.hidden : false;
+        return out;
+    },
+    restore: function (s) {
+        if (!s) { return; }
+        if (s.sel) {
+            var row = document.querySelector('#gen-cat-menu .gen-cat-row[aria-checked="true"]');
+            var cur = row ? row.getAttribute('data-sel') : null;
+            if (cur !== s.sel) {
+                var target = document.querySelector('#gen-cat-menu .gen-cat-row[data-sel="' + s.sel + '"]');
+                if (target) { target.click(); }
+            }
+        }
+        var lt = document.getElementById('loved-toggle');
+        if (lt && (lt.getAttribute('aria-pressed') === 'true') !== !!s.loved) { lt.click(); }
+        var self = this;
+        function entryOk() {
+            if (!s.pool || s.entry == null || !window.__rgShareCurrent) { return true; }
+            var sec = document.querySelector('.gen-section:not([hidden])');
+            var curPool = sec ? sec.id.replace(/^gen-/, '') : null;
+            if (curPool !== s.pool) { return false; }
+            try {
+                var c = window.__rgShareCurrent(s.pool);
+                return !!(c && c.id != null && String(c.id) === String(s.entry));
+            } catch (e) { return false; }
+        }
+        if (s.pool && s.entry != null && window.__rgSharePresent && !entryOk()) {
+            var ok = false;
+            try { ok = window.__rgSharePresent(s.pool, s.entry); } catch (e) { ok = false; }
+            if (!ok && !window.__jboPlaceEntryRetry) {
+                // Lazy pools land their data after the first restore
+                // passes; retry the page's own present path until it
+                // takes or ~3.5 s pass.
+                window.__jboPlaceEntryRetry = true;
+                var tries = 0;
+                var iv = setInterval(function () {
+                    tries++;
+                    if (entryOk() || tries > 7) {
+                        clearInterval(iv);
+                        window.__jboPlaceEntryRetry = false;
+                        if (entryOk()) { self.restoreTail(s); }
+                        return;
+                    }
+                    try { window.__rgSharePresent(s.pool, s.entry); } catch (e) {}
+                }, 500);
+            }
+        }
+        this.restoreTail(s);
+    },
+    restoreTail: function (s) {
+        // Deep Overview and Notes are bubbles that lock the page and
+        // (Deep) capture the scroll position at open as their return
+        // point. Open them only once the core's scroll restore has
+        // landed (within 2 px of the stored y), or after ~2.5 s —
+        // never mid-restore, or the bubble would capture a wrong
+        // return point and its lock would fight the restore loop.
+        var self = this;
+        function scrollLanded() {
+            try {
+                var st = JSON.parse(localStorage.getItem('jbo-place-v1:random') || 'null');
+                if (!st || typeof st.y !== 'number') { return true; }
+                return Math.abs(window.scrollY - st.y) <= 2;
+            } catch (e) { return true; }
+        }
+        function openBubbles() {
+            if (s.deep && s.pool) {
+                var deep = document.getElementById(s.pool + '-deep');
+                if (deep && !deep.open) {
+                    var sum = deep.querySelector('.gen-deep-summary');
+                    if (sum) { sum.click(); }
+                }
+            }
+            if (s.notes && s.pool) {
+                var ns = document.getElementById('notes-scrim');
+                if (ns && ns.hidden) {
+                    var chip = document.getElementById(s.pool + '-notes');
+                    if (chip) { chip.click(); }
+                }
+            }
+        }
+        if (s.deep || s.notes) {
+            if (scrollLanded()) {
+                openBubbles();
+            } else if (!window.__jboPlaceBubbleRetry) {
+                window.__jboPlaceBubbleRetry = true;
+                var tries = 0;
+                var iv = setInterval(function () {
+                    tries++;
+                    if (scrollLanded() || tries > 10) {
+                        clearInterval(iv);
+                        window.__jboPlaceBubbleRetry = false;
+                        openBubbles();
+                    }
+                }, 250);
+            }
+        }
+        if (s.gal) {
+            var gal = document.getElementById('gen-gallery');
+            if (gal && gal.hidden && window.__rgOpenGallery) {
+                try { window.__rgOpenGallery(); } catch (e) {}
+            }
+            gal = document.getElementById('gen-gallery');
+            if (gal && !gal.hidden) {
+                var partBtn = document.getElementById(s.gpart === 'alltime' ? 'gen-part-alltime' : 'gen-part-personal');
+                if (partBtn && partBtn.getAttribute('aria-pressed') !== 'true') { partBtn.click(); }
+                var gf = document.getElementById('gen-gallery-filter');
+                if (gf && s.gf != null && gf.value !== s.gf) {
+                    gf.value = s.gf;
+                    gf.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                var gs = document.getElementById('gen-gallery-sortsel');
+                if (gs && s.gs != null && gs.value !== s.gs) {
+                    gs.value = s.gs;
+                    gs.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                var gq = document.getElementById('gen-gallery-search');
+                if (gq && typeof s.gq === 'string' && gq.value !== s.gq) {
+                    gq.value = s.gq;
+                    gq.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            }
+        }
+    }
+};
+    var stored = null;
+    try { stored = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { stored = null; }
+    var has = !!(stored && stored.v === 1 && typeof stored.y === 'number');
+    var t0 = Date.now();
+    var settled = false, cancelled = false, saveOK = !has;
+    var rafId = 0, timers = [], ro = null;
+    try { if ('scrollRestoration' in history) { history.scrollRestoration = 'manual'; } } catch (e) {}
+    function docH() { return document.documentElement ? document.documentElement.scrollHeight : 0; }
+    function maxY() { return Math.max(0, docH() - window.innerHeight); }
+    function stopLoop() {
+        if (rafId) { try { cancelAnimationFrame(rafId); } catch (e) {} rafId = 0; }
+        for (var i = 0; i < timers.length; i++) { clearTimeout(timers[i]); }
+        timers = [];
+        if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
+    }
+    function finish() { if (!settled) { settled = true; saveOK = true; stopLoop(); } }
+    function attempt() {
+        if (settled || cancelled || !has) { return; }
+        var target = Math.min(stored.y, maxY());
+        if (Math.abs(window.scrollY - target) > 2) { try { window.scrollTo(0, target); } catch (e) {} }
+        if (Math.abs(window.scrollY - stored.y) <= 2 && docH() >= (stored.h || 0)) { finish(); return; }
+        if (Date.now() - t0 > 4000) { finish(); }
+    }
+    function rafLoop() {
+        if (settled || cancelled) { return; }
+        attempt();
+        if (!settled && Date.now() - t0 < 1000) { rafId = requestAnimationFrame(rafLoop); }
+    }
+    function startRestore() {
+        if (!has) { return; }
+        attempt();
+        rafId = requestAnimationFrame(rafLoop);
+        [300, 800, 1500, 2500].forEach(function (ms) { timers.push(setTimeout(attempt, ms)); });
+        try {
+            if ('ResizeObserver' in window && document.body) {
+                var lastH = docH();
+                ro = new ResizeObserver(function () {
+                    var h = docH();
+                    if (h !== lastH) { lastH = h; attempt(); }
+                });
+                ro.observe(document.body);
+            }
+        } catch (e) {}
+        setTimeout(function () { saveOK = true; }, 3000);
+        setTimeout(attempt, 3900);
+    }
+    function onUserScroll() { if (!settled) { cancelled = true; finish(); } }
+    ['wheel', 'touchmove'].forEach(function (ev) {
+        window.addEventListener(ev, onUserScroll, { passive: true });
+    });
+    window.addEventListener('keydown', function (e) {
+        var k = e.key || '';
+        if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'PageUp' || k === 'PageDown' ||
+            k === 'Home' || k === 'End' || k === ' ' || k === 'Spacebar') { onUserScroll(); }
+    }, true);
+    function save() {
+        if (!saveOK) { return; }
+        try {
+            var custom = null;
+            if (ADAPTER && ADAPTER.collect) { try { custom = ADAPTER.collect(); } catch (e) { custom = null; } }
+            var y = window.scrollY || 0, m = maxY();
+            localStorage.setItem(KEY, JSON.stringify({
+                v: 1, y: y, frac: m > 0 ? y / m : 0, h: docH(), custom: custom
+            }));
+        } catch (e) {}
+    }
+    var scrollT = 0, clickT = 0;
+    window.addEventListener('scroll', function () {
+        var now = Date.now();
+        if (now - scrollT >= 150) { scrollT = now; save(); }
+    }, { passive: true });
+    document.addEventListener('click', function () {
+        if (clickT) { clearTimeout(clickT); }
+        clickT = setTimeout(function () { clickT = 0; save(); }, 400);
+    }, true);
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') { save(); }
+    });
+    function restoreCustom() {
+        if (has && stored.custom && ADAPTER && ADAPTER.restore) {
+            try { ADAPTER.restore(stored.custom); } catch (e) {}
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { startRestore(); restoreCustom(); });
+    } else { startRestore(); restoreCustom(); }
+    window.addEventListener('load', function () { attempt(); restoreCustom(); });
+    setTimeout(function () { attempt(); restoreCustom(); }, 900);
+})();
+</script>
+
 </body>
 </html>

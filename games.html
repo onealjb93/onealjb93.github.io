@@ -10722,5 +10722,107 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
     if (window.__roomReady && !roomOpen && backFrom !== 'threads') showRoom(null);
 })();
 </script>
+<script>
+/* jbo-place-v1 — place-keeper (2026-12-05): a refresh keeps the visitor
+   exactly where they were — scroll position plus this page's own view
+   state, restored through the page's own controls. First-party
+   localStorage, one key per page. Fullscreen is never re-entered. */
+(function () {
+    'use strict';
+    var PAGE = 'games';
+    var KEY = 'jbo-place-v1:' + PAGE;
+    var ADAPTER = null;
+    var stored = null;
+    try { stored = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { stored = null; }
+    var has = !!(stored && stored.v === 1 && typeof stored.y === 'number');
+    var t0 = Date.now();
+    var settled = false, cancelled = false, saveOK = !has;
+    var rafId = 0, timers = [], ro = null;
+    try { if ('scrollRestoration' in history) { history.scrollRestoration = 'manual'; } } catch (e) {}
+    function docH() { return document.documentElement ? document.documentElement.scrollHeight : 0; }
+    function maxY() { return Math.max(0, docH() - window.innerHeight); }
+    function stopLoop() {
+        if (rafId) { try { cancelAnimationFrame(rafId); } catch (e) {} rafId = 0; }
+        for (var i = 0; i < timers.length; i++) { clearTimeout(timers[i]); }
+        timers = [];
+        if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
+    }
+    function finish() { if (!settled) { settled = true; saveOK = true; stopLoop(); } }
+    function attempt() {
+        if (settled || cancelled || !has) { return; }
+        var target = Math.min(stored.y, maxY());
+        if (Math.abs(window.scrollY - target) > 2) { try { window.scrollTo(0, target); } catch (e) {} }
+        if (Math.abs(window.scrollY - stored.y) <= 2 && docH() >= (stored.h || 0)) { finish(); return; }
+        if (Date.now() - t0 > 4000) { finish(); }
+    }
+    function rafLoop() {
+        if (settled || cancelled) { return; }
+        attempt();
+        if (!settled && Date.now() - t0 < 1000) { rafId = requestAnimationFrame(rafLoop); }
+    }
+    function startRestore() {
+        if (!has) { return; }
+        attempt();
+        rafId = requestAnimationFrame(rafLoop);
+        [300, 800, 1500, 2500].forEach(function (ms) { timers.push(setTimeout(attempt, ms)); });
+        try {
+            if ('ResizeObserver' in window && document.body) {
+                var lastH = docH();
+                ro = new ResizeObserver(function () {
+                    var h = docH();
+                    if (h !== lastH) { lastH = h; attempt(); }
+                });
+                ro.observe(document.body);
+            }
+        } catch (e) {}
+        setTimeout(function () { saveOK = true; }, 3000);
+        setTimeout(attempt, 3900);
+    }
+    function onUserScroll() { if (!settled) { cancelled = true; finish(); } }
+    ['wheel', 'touchmove'].forEach(function (ev) {
+        window.addEventListener(ev, onUserScroll, { passive: true });
+    });
+    window.addEventListener('keydown', function (e) {
+        var k = e.key || '';
+        if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'PageUp' || k === 'PageDown' ||
+            k === 'Home' || k === 'End' || k === ' ' || k === 'Spacebar') { onUserScroll(); }
+    }, true);
+    function save() {
+        if (!saveOK) { return; }
+        try {
+            var custom = null;
+            if (ADAPTER && ADAPTER.collect) { try { custom = ADAPTER.collect(); } catch (e) { custom = null; } }
+            var y = window.scrollY || 0, m = maxY();
+            localStorage.setItem(KEY, JSON.stringify({
+                v: 1, y: y, frac: m > 0 ? y / m : 0, h: docH(), custom: custom
+            }));
+        } catch (e) {}
+    }
+    var scrollT = 0, clickT = 0;
+    window.addEventListener('scroll', function () {
+        var now = Date.now();
+        if (now - scrollT >= 150) { scrollT = now; save(); }
+    }, { passive: true });
+    document.addEventListener('click', function () {
+        if (clickT) { clearTimeout(clickT); }
+        clickT = setTimeout(function () { clickT = 0; save(); }, 400);
+    }, true);
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') { save(); }
+    });
+    function restoreCustom() {
+        if (has && stored.custom && ADAPTER && ADAPTER.restore) {
+            try { ADAPTER.restore(stored.custom); } catch (e) {}
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { startRestore(); restoreCustom(); });
+    } else { startRestore(); restoreCustom(); }
+    window.addEventListener('load', function () { attempt(); restoreCustom(); });
+    setTimeout(function () { attempt(); restoreCustom(); }, 900);
+})();
+</script>
+
 </body>
 </html>
