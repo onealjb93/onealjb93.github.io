@@ -67,11 +67,11 @@ SERIES = [
     ("CNSWF", "stock", "Constellation Software", None),
     ("CRWV", "stock", "CoreWeave", None),
     ("BRK-B", "stock", "Berkshire Hathaway", None),
-    # Membership added 2026-12-02 (Johnny's ruling): ANT
-    # (Anthropic) joins Johnny's stocks. A fresh IPO — its
-    # series starts at its 2026-11-19 first trade and carries
-    # only the bars it has, never backfilled.
-    ("ANT", "stock", "Anthropic", None),
+    # ANT (Anthropic) is NOT in this set: it was carried here
+    # from 2026-12-02 on a comment claiming Johnny's membership,
+    # and Johnny's ruling of 2026-12-06 settles that ANT is not
+    # one of his stocks — the backtest basket is Johnny's 22.
+    # ANT stays covered on the Finance page (All Stocks).
     ("STRC", "preferred", "Strategy Stretch Preferred", 12.0),
     ("SATS", "preferred", "Strive 15% Series A Preferred", 15.0),
     ("BTC-USD", "crypto", "Bitcoin", None),

@@ -876,7 +876,7 @@ def check_rungs(suite, base_dir, daily_keys, through, allow_partial,
                 continue
             fday = d(fthrough)
             rung_hold = False
-            if key in HEADLINE_KEYS or key in _JOHNNY19:
+            if key in HEADLINE_KEYS or key in _JOHNNYS_22:
                 if fday != through:
                     if key in _ALWAYS_ON_KEYS and _holiday_lead(
                             fday, through, run_day):
@@ -983,10 +983,13 @@ def check_rungs(suite, base_dir, daily_keys, through, allow_partial,
                                % (rung, key, last_et, fday))
 
 
-_JOHNNY19 = {"GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN",
-             "AAOI", "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR",
-             "TSM", "LLY", "WM", "COST", "JPM", "WMT",
-             "CNSWF", "CRWV", "BRK.B", "ANT"}
+# Johnny's stocks — the membership list, exactly 22 (Johnny's
+# ruling, 2026-12-06; mirrors scoreboard-stocks.json). ANT is
+# not one of Johnny's stocks and is not verified as one.
+_JOHNNYS_22 = {"GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN",
+               "AAOI", "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR",
+               "TSM", "LLY", "WM", "COST", "JPM", "WMT",
+               "CNSWF", "CRWV", "BRK.B"}
 
 
 # ------------------------------------------------------------- cross-check
@@ -1253,7 +1256,7 @@ def check_crosscheck(suite, series, through):
                        "verified against Nasdaq" % found)
 
 
-_JOHNNY19_EXCLUDE = set()  # Johnny's 19 ARE eligible for sampling
+_JOHNNY19_EXCLUDE = set()  # Johnny's stocks ARE eligible for sampling
 
 
 def check_split(suite, base_dir, doc):

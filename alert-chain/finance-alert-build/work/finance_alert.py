@@ -112,13 +112,16 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_STATE = os.path.join(SCRIPT_DIR, "finance_alert_state.json")
 CHART_URL = "https://johnny-oneal.com/finance.html#chart"
 
-# Johnny's 23 stocks
-HIS_23 = ("GOOGL", "JPM", "WMT", "WM", "COST", "LLY", "TSLA",
+# Johnny's 22 stocks — the membership list (Johnny's ruling,
+# 2026-12-06): exactly these, mirroring scoreboard-stocks.json.
+# ANT is not one of Johnny's stocks; it left this scope with the
+# membership fix and stays covered on the site (All Stocks).
+HIS_22 = ("GOOGL", "JPM", "WMT", "WM", "COST", "LLY", "TSLA",
           "NVDA", "AMD", "MU", "TSM", "MSTR", "PLTR", "AAOI",
           "IREN", "CIFR", "ASST", "SPCX", "NBIS", "CNSWF", "CRWV",
-          "BRK.B", "ANT")
+          "BRK.B")
 BENCHMARKS = ("SPX", "IXIC", "GOLD", "BTC")
-WATCHED = HIS_23 + BENCHMARKS
+WATCHED = HIS_22 + BENCHMARKS
 # The pipeline never calculates a PEG for these four (no earnings
 # exist); their emails never show one.
 NO_PEG_KEYS = frozenset(BENCHMARKS)

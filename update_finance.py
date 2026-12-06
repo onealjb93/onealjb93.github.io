@@ -166,22 +166,29 @@ import requests
 CORE_TICKERS = [
     "GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN", "AAOI",
     "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR", "TSM",
-    "LLY", "WM", "COST", "JPM", "WMT", "CNSWF", "CRWV", "BRK.B", "ANT",
+    "LLY", "WM", "COST", "JPM", "WMT", "CNSWF", "CRWV", "BRK.B",
 ]
 
-# The scoreboard's grading set lives in scoreboard-stocks.json:
-# the workflow's sync step merges the owner's filed add/remove
-# requests into it, and everything graded — the scoreboard data,
-# the fundamentals rotation, grades-history — follows the file.
-# A missing or malformed file falls back to the core set above,
-# so a bad edit can never empty the scoreboard.
+# Johnny's stocks — the membership list — lives in
+# scoreboard-stocks.json: exactly the 22 above, graded into the
+# scoreboard data, the fundamentals rotation and grades-history.
+# Membership changes only on Johnny's explicit word (ruling,
+# 2026-12-06), and the workflow's sync step never writes this
+# file. Owner-requested additions live in the separate graded
+# universe, scoreboard-universe.json, maintained by the sync
+# step: those names are graded as universe names alongside the
+# 22, and a universe grade never implies Johnny's membership.
+# A missing or malformed membership file falls back to the core
+# set above, so a bad edit can never empty the scoreboard.
 SCOREBOARD_FILE = "scoreboard-stocks.json"
+UNIVERSE_FILE = "scoreboard-universe.json"
 
 
-def load_scoreboard_tickers():
+def _load_ticker_file(name):
+    """The validated ticker list from a set file, or None."""
     import re
     paths = [os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                          SCOREBOARD_FILE), SCOREBOARD_FILE]
+                          name), name]
     for path in paths:
         try:
             with open(path) as fh:
@@ -199,14 +206,27 @@ def load_scoreboard_tickers():
                 out.append(t)
         if out:
             return out
-    # The fallback keeps the scoreboard from emptying, but it must
-    # never be silent (2026-11-23 rule): an unreadable set file
-    # means every owner-added ticker drops out of tonight's run.
-    print("update_finance: WARNING: %s unreadable or empty — "
-          "falling back to the %d core tickers; owner-added "
-          "tickers are NOT graded this run."
-          % (SCOREBOARD_FILE, len(CORE_TICKERS)), file=sys.stderr)
-    return list(CORE_TICKERS)
+    return None
+
+
+def load_scoreboard_tickers():
+    out = _load_ticker_file(SCOREBOARD_FILE)
+    if out is None:
+        # The fallback keeps the scoreboard from emptying, but it
+        # must never be silent (2026-11-23 rule): an unreadable
+        # set file means every owner-added ticker drops out of
+        # tonight's run.
+        print("update_finance: WARNING: %s unreadable or empty — "
+              "falling back to the %d core tickers; owner-added "
+              "tickers are NOT graded this run."
+              % (SCOREBOARD_FILE, len(CORE_TICKERS)),
+              file=sys.stderr)
+        out = list(CORE_TICKERS)
+    # The graded universe rides along — graded, never members.
+    for t in _load_ticker_file(UNIVERSE_FILE) or []:
+        if t not in out:
+            out.append(t)
+    return out
 
 
 TICKERS = load_scoreboard_tickers()

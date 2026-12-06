@@ -347,10 +347,14 @@ INSTRUMENTS = [
     ("CRWV", "CRWV", "CoreWeave"),
     ("BRK.B", "BRK-B", "Berkshire Hathaway"),
     # Anthropic (added 2026-12-02, Johnny's direct instruction:
-    # "we need to add ANT to the finance page stocks"). A full
-    # member: the scoreboard set, the alert watch list, the
-    # backtest set and EARNINGS_KEYS all carry it, and it stands
-    # in the page's Johnny's-stocks group. ANT is a fresh IPO —
+    # "we need to add ANT to the finance page stocks") — a
+    # covered name, NOT one of Johnny's stocks (Johnny's ruling,
+    # 2026-12-06): the scoreboard set, the alert watch list, the
+    # backtest set and EARNINGS_KEYS keep their own definitions
+    # and do not carry it, and in the page's dropdown its home is
+    # the All stocks group only. (An earlier version of this
+    # comment read the coverage instruction as full membership;
+    # that reading was wrong and is corrected.) ANT is a fresh IPO —
     # first trade 2026-11-19, nine trading days of history — so
     # its series carries the bars it has and no more, never
     # backfilled (the XLRE/XLC rule); doors that need long
@@ -2444,7 +2448,7 @@ def compute_pe(bars, facts, splits):
 EARNINGS_KEYS = ["GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN",
                  "AAOI", "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR",
                  "TSM", "LLY", "WM", "COST", "JPM", "WMT",
-                 "CNSWF", "CRWV", "BRK.B", "ANT"]
+                 "CNSWF", "CRWV", "BRK.B"]
 
 # Earnings for a member with no EDGAR record, carried in a
 # committed companyfacts-shaped file that build_earnings_events
@@ -4199,9 +4203,21 @@ def render_finance_snapshot(key, entry, out_path):
     }
 
 
+# Johnny's stocks — the membership list, exactly 22 (Johnny's
+# ruling, 2026-12-06). Mirrors scoreboard-stocks.json; membership
+# changes only on Johnny's explicit word. Surfaces that present
+# names AS Johnny's stocks (share snapshots here, the page's
+# Johnny's-stocks group) read membership from this positive
+# list, never from the absence of chart-only flags.
+JOHNNYS_KEYS = {"GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN",
+                "AAOI", "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR",
+                "TSM", "LLY", "WM", "COST", "JPM", "WMT",
+                "CNSWF", "CRWV", "BRK.B"}
+
+
 def render_finance_snapshots(chart_output, out_dir):
     """Render og-finance.jpg (the S&P 500, the page's own opening
-    view) and one og-finance-<TICKER>.jpg per stock of Johnny's 19,
+    view) and one og-finance-<TICKER>.jpg per stock of Johnny's 22,
     from the weekly output dict. Each render is isolated: a failure
     leaves that image's previous copy standing and is logged, never
     raised — the data files are already written."""
@@ -4210,9 +4226,9 @@ def render_finance_snapshots(chart_output, out_dir):
     if series.get("SPX", {}).get("bars"):
         jobs.append(("SPX", os.path.join(out_dir, "og-finance.jpg")))
     for key in sorted(series):
-        entry = series[key]
-        if key in _FIN_BENCH or entry.get("ndx") or entry.get("cgx"):
+        if key not in JOHNNYS_KEYS:
             continue
+        entry = series[key]
         if entry.get("bars"):
             jobs.append((key, os.path.join(
                 out_dir, "og-finance-%s.jpg" % key)))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync the scoreboard's grading set with the owner's requests.
+"""Sync the graded universe with the owner's requests.
 
 The scoreboard page's "Add a stock" control opens a prefilled
 GitHub issue titled "Scoreboard add: <TICKER>" (or "Scoreboard
@@ -8,14 +8,23 @@ update_finance.py: it reads the open issues, keeps only the ones
 authored by the repository owner, validates each ticker against
 the Nasdaq-100 list the repo already carries
 (finance-chart-data.json), merges the change into
-scoreboard-stocks.json, and closes the issue with a comment
-saying what happened.
+scoreboard-universe.json — the graded universe — and closes the
+issue with a comment saying what happened.
+
+This step NEVER writes scoreboard-stocks.json. That file is
+Johnny's stocks — the membership list, exactly 22 — and
+membership changes only on Johnny's explicit word (ruling,
+2026-12-06). A request naming one of the 22 is answered as a
+no-op: the name is already graded as a member, and no request
+can add it to, or remove it from, the membership list. Universe
+names are graded alongside the 22 by update_finance.py, and a
+universe grade never implies Johnny's membership.
 
 Safety: the author check is the security boundary — anyone can
 open an issue on a public repo, so an issue counts only when its
 author's login is the repo owner's. Tickers are validated against
-the Nasdaq-100 list, never trusted from the title. The core 19
-stocks can never be removed by request. Every failure path logs
+the Nasdaq-100 list, never trusted from the title. Johnny's 22
+stocks can never be added or removed by request. Every failure path logs
 and exits 0 without touching the issues, so a bad night retries
 on the next run and this step can never break the data refresh.
 Idempotent: re-running over the same issues changes nothing —
@@ -29,18 +38,25 @@ import sys
 
 import requests
 
-SET_FILE = "scoreboard-stocks.json"
+SET_FILE = "scoreboard-universe.json"
+MEMBERSHIP_FILE = "scoreboard-stocks.json"
 CHART_DATA_FILE = "finance-chart-data.json"
 TITLE_RE = re.compile(
     r"^Scoreboard (add|remove):\s*([A-Z][A-Z0-9.\-]{0,9})\s*$")
 
-# The original 19 — removal requests can never touch these.
-# Mirrors CORE_TICKERS in update_finance.py; keep the two in sync.
-CORE_TICKERS = [
+# Johnny's stocks — the membership list, exactly 22. Requests
+# naming one of these are no-ops: membership changes only on
+# Johnny's explicit word, never through this sync. Mirrors
+# CORE_TICKERS in update_finance.py; keep the two in sync.
+JOHNNYS_TICKERS = [
     "GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN", "AAOI",
     "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR", "TSM",
-    "LLY", "WM", "COST", "JPM", "WMT", "CNSWF", "CRWV", "BRK.B", "ANT",
+    "LLY", "WM", "COST", "JPM", "WMT", "CNSWF", "CRWV", "BRK.B",
 ]
+
+# The live membership set: scoreboard-stocks.json when it can be
+# read (the file is the record), the constant above as fallback.
+MEMBERS = set(JOHNNYS_TICKERS)
 
 
 def log(msg):
@@ -66,7 +82,7 @@ def load_set(path=SET_FILE):
     except (OSError, ValueError):
         return None, None
     raw = doc.get("tickers") if isinstance(doc, dict) else doc
-    if not isinstance(raw, list) or not raw:
+    if not isinstance(raw, list):
         return None, None
     tickers = []
     for t in raw:
@@ -103,31 +119,34 @@ def decide(tickers, ndx, action, ticker):
     comment). new_tickers is None when the set doesn't change.
     Every outcome closes the issue — each is a definitive answer,
     not a failure."""
+    if ticker in MEMBERS:
+        return None, "member-protected", (
+            "%s is one of Johnny's stocks — the membership list "
+            "changes only on Johnny's explicit word, so a request "
+            "can't add it or remove it. It stays graded as a "
+            "member either way." % ticker)
     if action == "add":
         if ticker not in ndx:
             return None, "not-ndx", (
                 "%s isn't in the Nasdaq-100 list this site carries, "
-                "so it can't be added to the scoreboard." % ticker)
+                "so it can't be added to the graded universe."
+                % ticker)
         if ticker in tickers:
             return None, "already", (
-                "%s is already on the scoreboard — no change."
+                "%s is already in the graded universe — no change."
                 % ticker)
         return tickers + [ticker], "added", (
-            "Added %s to the scoreboard's grading set. Tonight's "
-            "data run grades it — until the first grades land, the "
-            "scoreboard shows it as added, with no score invented "
-            "for it." % ticker)
+            "Added %s to the graded universe. Tonight's data run "
+            "grades it as a universe name — a universe grade "
+            "never makes a stock one of Johnny's stocks." % ticker)
     # remove
-    if ticker in CORE_TICKERS:
-        return None, "core-protected", (
-            "%s is one of the original 19 core stocks, which "
-            "can't be removed by request." % ticker)
     if ticker not in tickers:
         return None, "not-on", (
-            "%s wasn't on the scoreboard — no change." % ticker)
+            "%s wasn't in the graded universe — no change."
+            % ticker)
     return [t for t in tickers if t != ticker], "removed", (
-        "Removed %s from the scoreboard's grading set. Tonight's "
-        "data run stops grading it." % ticker)
+        "Removed %s from the graded universe. Tonight's data "
+        "run stops grading it." % ticker)
 
 
 def main(session=None):
@@ -174,6 +193,10 @@ def main(session=None):
             % exc)
         return 0
     doc, tickers = load_set()
+    _mdoc, members = load_set(MEMBERSHIP_FILE)
+    if members:
+        global MEMBERS
+        MEMBERS = set(members)
     ndx = load_ndx()
     if tickers is None or ndx is None:
         log("scoreboard sync: %s or %s unreadable; nothing done"
