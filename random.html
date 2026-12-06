@@ -10136,7 +10136,7 @@ html.jv-framed body { padding-top: 0 !important; }
     var KEY = 'jbo-place-v1:' + PAGE;
     var ADAPTER = {
     collect: function () {
-        var out = { sel: null, loved: false, pool: null, entry: null, deep: false, notes: false, gal: false, fs: false };
+        var out = { sel: null, loved: false, pool: null, entry: null };
         var row = document.querySelector('#gen-cat-menu .gen-cat-row[aria-checked="true"]');
         out.sel = row ? row.getAttribute('data-sel') : null;
         var lt = document.getElementById('loved-toggle');
@@ -10149,21 +10149,11 @@ html.jv-framed body { padding-top: 0 !important; }
                 if (c && c.id != null) { out.entry = String(c.id); }
             }
         } catch (e) {}
-        var deep = out.pool ? document.getElementById(out.pool + '-deep') : null;
-        out.deep = deep ? !!deep.open : false;
-        var ns = document.getElementById('notes-scrim');
-        out.notes = ns ? !ns.hidden : false;
-        var gal = document.getElementById('gen-gallery');
-        out.gal = gal ? !gal.hidden : false;
-        if (out.gal) {
-            var pa = document.getElementById('gen-part-alltime');
-            out.gpart = (pa && pa.getAttribute('aria-pressed') === 'true') ? 'alltime' : 'personal';
-            var gf = document.getElementById('gen-gallery-filter'); out.gf = gf ? gf.value : null;
-            var gs = document.getElementById('gen-gallery-sortsel'); out.gs = gs ? gs.value : null;
-            var gq = document.getElementById('gen-gallery-search'); out.gq = gq ? gq.value : '';
-        }
-        var fs = document.getElementById('gen-fs');
-        out.fs = fs ? !fs.hidden : false;
+        /* Deep Overview, Notes, the gallery and fullscreen are
+           chrome or capture surfaces (2026-12-06): their open
+           state is never collected, so it can never be restored.
+           What place keeps here is the work: the category, the
+           Loved filter, the pool and the entry on screen. */
         return out;
     },
     restore: function (s) {
@@ -10213,82 +10203,34 @@ html.jv-framed body { padding-top: 0 !important; }
         this.restoreTail(s);
     },
     restoreTail: function (s) {
-        // Deep Overview and Notes are bubbles that lock the page and
-        // (Deep) capture the scroll position at open as their return
-        // point. Open them only once the core's scroll restore has
-        // landed (within 2 px of the stored y), or after ~2.5 s —
-        // never mid-restore, or the bubble would capture a wrong
-        // return point and its lock would fight the restore loop.
-        var self = this;
-        function scrollLanded() {
-            try {
-                var st = JSON.parse(localStorage.getItem('jbo-place-v1:random') || 'null');
-                if (!st || typeof st.y !== 'number') { return true; }
-                return Math.abs(window.scrollY - st.y) <= 2;
-            } catch (e) { return true; }
-        }
-        function openBubbles() {
-            if (s.deep && s.pool) {
-                var deep = document.getElementById(s.pool + '-deep');
-                if (deep && !deep.open) {
-                    var sum = deep.querySelector('.gen-deep-summary');
-                    if (sum) { sum.click(); }
-                }
-            }
-            if (s.notes && s.pool) {
-                var ns = document.getElementById('notes-scrim');
-                if (ns && ns.hidden) {
-                    var chip = document.getElementById(s.pool + '-notes');
-                    if (chip) { chip.click(); }
-                }
-            }
-        }
-        if (s.deep || s.notes) {
-            if (scrollLanded()) {
-                openBubbles();
-            } else if (!window.__jboPlaceBubbleRetry) {
-                window.__jboPlaceBubbleRetry = true;
-                var tries = 0;
-                var iv = setInterval(function () {
-                    tries++;
-                    if (scrollLanded() || tries > 10) {
-                        clearInterval(iv);
-                        window.__jboPlaceBubbleRetry = false;
-                        openBubbles();
-                    }
-                }, 250);
-            }
-        }
-        if (s.gal) {
-            var gal = document.getElementById('gen-gallery');
-            if (gal && gal.hidden && window.__rgOpenGallery) {
-                try { window.__rgOpenGallery(); } catch (e) {}
-            }
-            gal = document.getElementById('gen-gallery');
-            if (gal && !gal.hidden) {
-                var partBtn = document.getElementById(s.gpart === 'alltime' ? 'gen-part-alltime' : 'gen-part-personal');
-                if (partBtn && partBtn.getAttribute('aria-pressed') !== 'true') { partBtn.click(); }
-                var gf = document.getElementById('gen-gallery-filter');
-                if (gf && s.gf != null && gf.value !== s.gf) {
-                    gf.value = s.gf;
-                    gf.dispatchEvent(new Event('change', { bubbles: true }));
-                }
-                var gs = document.getElementById('gen-gallery-sortsel');
-                if (gs && s.gs != null && gs.value !== s.gs) {
-                    gs.value = s.gs;
-                    gs.dispatchEvent(new Event('change', { bubbles: true }));
-                }
-                var gq = document.getElementById('gen-gallery-search');
-                if (gq && typeof s.gq === 'string' && gq.value !== s.gq) {
-                    gq.value = s.gq;
-                    gq.dispatchEvent(new Event('input', { bubbles: true }));
-                }
-            }
-        }
+        /* Chrome reopening lived here until 2026-12-06 (Deep
+           Overview, Notes, the gallery). Deleted, not gated: an
+           overlay opens only from its own door, on this page, in
+           this visit — never from a remembered snapshot. */
     }
 };
     var stored = null;
-    try { stored = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { stored = null; }
+    /* Leave-and-return, rebuilt on the platform pattern (2026-12-06):
+       place is kept in sessionStorage — this tab's session only, so
+       nothing stale can be waiting days later — and restored only
+       when this load IS a return: a reload, or a back/forward
+       arrival (Navigation Timing type). A fresh arrival by
+       navigation starts clean, and the remembered place is
+       discarded so it can never surface later. The legacy
+       localStorage copy is deleted on sight: it outlived sessions
+       and carried chrome across pages (the 2026-12-06 leak). */
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    try { stored = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { stored = null; }
+    var NAVT = 'navigate';
+    try {
+        var nent = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+        if (nent && nent.type) { NAVT = nent.type; }
+        else if (performance.navigation) { NAVT = performance.navigation.type === 1 ? 'reload' : (performance.navigation.type === 2 ? 'back_forward' : 'navigate'); }
+    } catch (e) {}
+    if (NAVT !== 'reload' && NAVT !== 'back_forward') {
+        stored = null;
+        try { sessionStorage.removeItem(KEY); } catch (e) {}
+    }
     var has = !!(stored && stored.v === 1 && typeof stored.y === 'number');
     var t0 = Date.now();
     var settled = false, cancelled = false, saveOK = !has;
@@ -10348,7 +10290,7 @@ html.jv-framed body { padding-top: 0 !important; }
             var custom = null;
             if (ADAPTER && ADAPTER.collect) { try { custom = ADAPTER.collect(); } catch (e) { custom = null; } }
             var y = window.scrollY || 0, m = maxY();
-            localStorage.setItem(KEY, JSON.stringify({
+            sessionStorage.setItem(KEY, JSON.stringify({
                 v: 1, y: y, frac: m > 0 ? y / m : 0, h: docH(), custom: custom
             }));
         } catch (e) {}
