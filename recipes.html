@@ -31642,8 +31642,29 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
     var KEY = 'jbo-place-v1:recipes';
     try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}
     var saved = null;
-    try { var raw = localStorage.getItem(KEY); if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
+    /* Leave-and-return, rebuilt on the platform pattern (2026-12-06).
+       Place is kept in sessionStorage: it lives for this tab's
+       session only, so nothing stale can be waiting days later.
+       And it is restored only when this load IS a return — a
+       reload, or a back/forward arrival (Navigation Timing type).
+       A fresh arrival by navigation starts clean, and any
+       remembered place is discarded so it can never surface on a
+       later page. The legacy localStorage copy is deleted on
+       sight: it outlived sessions and carried chrome — open menus
+       and bubbles — across pages (the 2026-12-06 leak). */
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    try { var raw = sessionStorage.getItem(KEY); if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
     if (!saved || saved.v !== 1) saved = null;
+    var NAVT = 'navigate';
+    try {
+      var nent = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+      if (nent && nent.type) NAVT = nent.type;
+      else if (performance.navigation) NAVT = performance.navigation.type === 1 ? 'reload' : (performance.navigation.type === 2 ? 'back_forward' : 'navigate');
+    } catch (e) {}
+    if (saved && NAVT !== 'reload' && NAVT !== 'back_forward') {
+      saved = null;
+      try { sessionStorage.removeItem(KEY); } catch (e) {}
+    }
     /* A recipe deep link is an explicit destination: the hash
        names a recipe card (a static content id, or a live slug
        — both end in "Recipe" by the deck's own convention),
@@ -31678,21 +31699,47 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
       try { return document.querySelector(p); } catch (e) { return null; }
     }
     function txt(el) { return el ? (el.textContent || '').trim() : ''; }
+    /* Chrome is never cargo (2026-12-06): a control that owns a
+       floating layer — the Explore menu, the account menu, a
+       dialog or glass-bubble door, anything whose panel floats
+       (position fixed/absolute) — is not place. Its open state is
+       never collected, so it can never be restored open on any
+       arrival. In-flow content controls keep their state: that
+       is the visitor's work, and the work is what place means. */
+    function isChromeDoor(el) {
+      if (!el) return false;
+      if (el.id === 'nav-toggle' || el.classList.contains('jbo-acct-btn')) return true;
+      if (el.hasAttribute('aria-haspopup') || el.hasAttribute('data-sc-for')) return true;
+      if (el.closest && el.closest('[role="dialog"]')) return true;
+      var cid = el.getAttribute('aria-controls');
+      if (cid) {
+        var t = document.getElementById(cid);
+        if (t) {
+          if (t.getAttribute('role') === 'dialog' || t.getAttribute('aria-modal') === 'true' || t.classList.contains('glass-bubble')) return true;
+          try { var pos = window.getComputedStyle(t).position; if (pos === 'fixed' || pos === 'absolute') return true; } catch (e) {}
+        }
+      }
+      return false;
+    }
 
     var ADAPTER = {
       collect: function () {
         var c = { exp: [], prs: [], selT: [], det: [], sel: [], srch: [] };
         try {
           document.querySelectorAll('button[aria-expanded],[role="button"][aria-expanded],[onclick][aria-expanded]').forEach(function (el) {
+            if (isChromeDoor(el)) return;
             c.exp.push([path(el), el.getAttribute('aria-expanded')]);
           });
           document.querySelectorAll('[aria-pressed]').forEach(function (el) {
+            if (el.closest && el.closest('[role="dialog"]')) return;
             c.prs.push([path(el), el.getAttribute('aria-pressed')]);
           });
           document.querySelectorAll('[aria-selected="true"]').forEach(function (el) {
+            if (el.closest && el.closest('[role="dialog"]')) return;
             c.selT.push(path(el));
           });
           document.querySelectorAll('[aria-checked="true"]').forEach(function (el) {
+            if (el.closest && el.closest('[role="dialog"]')) return;
             c.selT.push(path(el));
           });
           document.querySelectorAll('details').forEach(function (d, i) { if (d.open) c.det.push(i); });
@@ -31742,29 +31789,13 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
     };
 
     
-    function EXTRA_COLLECT(c) {
-      var fp = document.getElementById('filterPop');
-      if (fp && !fp.hidden) c.filterOpen = 1;
-      var dish = document.querySelector('.sc-bubble:not([hidden]) .sc-bubble-dish');
-      if (dish) c.scDish = txt(dish);
-      var combo = document.getElementById('scComboBubble');
-      if (combo && !combo.hidden) c.comboOpen = 1;
-    }
-    function EXTRA_RESTORE(c) {
-      if (c.filterOpen) {
-        var fp = document.getElementById('filterPop');
-        if (fp && fp.hidden) { var ob = document.getElementById('filterOpenBtn') || document.getElementById('deckFilterBtn'); if (ob) ob.click(); }
-      }
-      if (c.scDish) {
-        var open = document.querySelector('.sc-bubble:not([hidden]) .sc-bubble-dish');
-        if (!open || txt(open) !== c.scDish) {
-          var btns = document.querySelectorAll('button[data-sc-for]');
-          for (var i = 0; i < btns.length; i++) {
-            if ((btns[i].getAttribute('aria-label') || '').indexOf(c.scDish) >= 0 && btns[i].getAttribute('aria-expanded') !== 'true') { btns[i].click(); break; }
-          }
-        }
-      }
-    }
+    /* The Filter pop, the scorecard bubble and the combo bubble
+       are chrome (2026-12-06): their open state is no longer
+       collected or restored at all. A bubble opens only from its
+       own door, on this page, in this visit — never from a
+       remembered snapshot. */
+    function EXTRA_COLLECT(c) {}
+    function EXTRA_RESTORE(c) {}
 
     /* ---------- core: scroll place-keeping ---------- */
     var targetY = saved ? saved.y : null;
@@ -31798,7 +31829,7 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
       try {
         var max = heightNow() - window.innerHeight;
         var st = { v: 1, y: window.scrollY, frac: max > 0 ? window.scrollY / max : 0, h: heightNow(), custom: ADAPTER.collect() };
-        localStorage.setItem(KEY, JSON.stringify(st));
+        sessionStorage.setItem(KEY, JSON.stringify(st));
       } catch (e) {}
     }
     var scrollTimer = null;
