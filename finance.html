@@ -35018,5 +35018,119 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
 })();
 </script>
 
+<script>
+/* jbo-place-keeper v1 — finance (2026-12-05): refresh keeps your place.
+   Scroll, open sections, chart symbol/span/toggles, backtest span,
+   and the three source bubbles are stored first-party in localStorage
+   and restored through the page's own controls after a refresh.
+   Fresh visitors (nothing stored) get today's defaults untouched. */
+(function () {
+    var KEY = "jbo-place-v1:finance";
+    var store = null;
+    try { store = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { store = null; }
+    if (store && store.v !== 1) store = null;
+    var restoring = !!store, userMoved = false, restoreDone = false;
+    try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
+    function $(id) { return document.getElementById(id); }
+    function vis(el) { if (!el) return false; var s = getComputedStyle(el); return s.display !== "none" && s.visibility !== "hidden" && !el.hidden; }
+    /* ---------- collect ---------- */
+    var SEC = ["chart", "stockreview", "scoreboard", "screener", "politicians", "committee", "backtest", "resources", "legend"];
+    function collect() {
+        var c = {};
+        try {
+            var face = $("chartStockFaceText"); c.sym = face ? face.textContent.trim() : null;
+            var th = $("ssThumb"); c.spanU = th ? parseInt(th.getAttribute("aria-valuenow") || "100", 10) / 100 : null;
+            c.togs = [null, null, null];
+            document.querySelectorAll(".or-tog").forEach(function (e) {
+                var l = e.getAttribute("aria-label") || "";
+                var v = e.getAttribute("aria-checked") === "true";
+                if (/Johnny/.test(l)) c.togs[0] = v; else if (/Politicians/.test(l)) c.togs[1] = v; else if (/Insiders/.test(l)) c.togs[2] = v;
+            });
+            c.sections = SEC.filter(function (id) { var b = $(id + "-body"); return b && !b.hidden; });
+            var bk = $("bkThumb"); c.bkU = bk ? parseInt(bk.getAttribute("aria-valuenow") || "4", 10) / 4 : null; c.bkText = bk ? bk.getAttribute("aria-valuetext") : null;
+            var dlg = document.querySelector('.or-bubble[role="dialog"]');
+            c.bubble = (dlg && vis(dlg)) ? (dlg.getAttribute("aria-label") || null) : null;
+        } catch (e) { /* partial state is fine */ }
+        return c;
+    }
+    function save() {
+        if (restoring && !restoreDone) return;
+        try {
+            var max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+            localStorage.setItem(KEY, JSON.stringify({ v: 1, y: scrollY, frac: scrollY / max, h: document.documentElement.scrollHeight, custom: collect() }));
+        } catch (e) { /* storage blocked: page works as before */ }
+    }
+    var saveT = null;
+    function saveSoon() { if (saveT) return; saveT = setTimeout(function () { saveT = null; save(); }, 150); }
+    addEventListener("scroll", saveSoon, { passive: true });
+    document.addEventListener("click", function () { setTimeout(save, 400); }, true);
+    addEventListener("pagehide", save);
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") save(); });
+    if (!store) return; /* fresh visitor: nothing to restore, saves begin normally */
+    restoring = true;
+    setTimeout(function () { restoreDone = true; }, 3000);
+    ["wheel", "touchmove"].forEach(function (ev) { addEventListener(ev, function () { userMoved = true; restoreDone = true; }, { passive: true }); });
+    document.addEventListener("keydown", function (e) { if (/^(Page|Arrow|Home|End| )/.test(e.key) && !/ssThumb|bkThumb/.test((e.target && e.target.id) || "")) { userMoved = true; restoreDone = true; } });
+    /* ---------- scroll restore ---------- */
+    function tryScroll() {
+        if (userMoved || restoreDone && Math.abs(scrollY - store.y) <= 2) return;
+        if (Math.abs(scrollY - store.y) > 2) { try { scrollTo(0, store.y); } catch (e) {} }
+        if (Math.abs(scrollY - store.y) <= 2 && document.documentElement.scrollHeight >= (store.h || 0) - 2) restoreDone = true;
+    }
+    var t0 = Date.now();
+    (function loop() { tryScroll(); if (!restoreDone && Date.now() - t0 < 4000) requestAnimationFrame(loop); })();
+    if (window.ResizeObserver) { var ro = new ResizeObserver(function () { tryScroll(); }); try { ro.observe(document.body); } catch (e) {} setTimeout(function () { try { ro.disconnect(); } catch (e) {} }, 4500); }
+    addEventListener("load", tryScroll); [300, 800, 1500, 2500].forEach(function (ms) { setTimeout(tryScroll, ms); });
+    /* ---------- custom restore ---------- */
+    function driveSlider(zoneId, thumbId, u) {
+        var z = $(zoneId), t = $(thumbId); if (!z || !t) return false;
+        var cur = parseInt(t.getAttribute("aria-valuenow") || "0", 10);
+        var max = parseInt(t.getAttribute("aria-valuemax") || "100", 10);
+        if (Math.abs(cur / max - u) < 0.005) return true;
+        var r = z.getBoundingClientRect(); if (r.width < 10) return false;
+        var x = r.left + Math.min(0.999, Math.max(0.001, u)) * r.width, y = r.top + r.height / 2;
+        var opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 7, isPrimary: true };
+        try {
+            z.dispatchEvent(new PointerEvent("pointerdown", opts));
+            z.dispatchEvent(new PointerEvent("pointermove", opts));
+            z.dispatchEvent(new PointerEvent("pointerup", opts));
+            t.dispatchEvent(new PointerEvent("pointerup", opts));
+        } catch (e) { return false; }
+        return true;
+    }
+    function restoreCustom() {
+        var c = store.custom || {};
+        try {
+            if (c.sections) SEC.forEach(function (id) {
+                var b = $(id + "-body"); if (!b) return;
+                var want = c.sections.indexOf(id) !== -1, open = !b.hidden;
+                if (want !== open) { var btn = document.querySelector('.section-toggle[data-section="' + id + '"]'); if (btn) btn.click(); }
+            });
+            if (c.sym) {
+                var face = $("chartStockFaceText");
+                if (face && face.textContent.trim() !== c.sym && typeof window.jboLoadChartSymbol === "function") { try { window.jboLoadChartSymbol(c.sym); } catch (e) {} }
+            }
+            if (typeof c.spanU === "number") driveSlider("ssZone", "ssThumb", c.spanU);
+            if (typeof c.bkU === "number") driveSlider("bkZone", "bkThumb", c.bkU);
+            if (c.togs) document.querySelectorAll(".or-tog").forEach(function (e) {
+                var l = e.getAttribute("aria-label") || "", i = /Johnny/.test(l) ? 0 : /Politicians/.test(l) ? 1 : /Insiders/.test(l) ? 2 : -1;
+                if (i >= 0 && typeof c.togs[i] === "boolean" && (e.getAttribute("aria-checked") === "true") !== c.togs[i]) e.click();
+            });
+            if (c.bubble) {
+                var cur = document.querySelector('.or-bubble[role="dialog"]');
+                if (!cur || !vis(cur) || cur.getAttribute("aria-label") !== c.bubble) {
+                    var srcMap = { "Johnny\u2019s indicator": "ind", "Politicians": "pol", "Insiders": "ins" };
+                    var src = srcMap[c.bubble];
+                    var nm = src && document.querySelector('.or-chip[data-src="' + src + '"] .or-name');
+                    if (nm) nm.click();
+                }
+            }
+        } catch (e) { /* restore is best-effort; page defaults remain valid */ }
+    }
+    document.addEventListener("DOMContentLoaded", restoreCustom);
+    addEventListener("load", restoreCustom);
+    [900, 2000].forEach(function (ms) { setTimeout(restoreCustom, ms); });
+})();
+</script>
 </body>
 </html>
