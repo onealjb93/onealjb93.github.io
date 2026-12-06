@@ -26418,6 +26418,14 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 .bs-stage .recipe-list li, .bs-stage .recipe-steps li { padding-top: 0.14rem; padding-bottom: 0.14rem; }
 .bs-stage .bs-sc { margin-top: 0.8rem; padding: 0.7rem 0.9rem 0.8rem; }
 .bs-stage .bs-sc-rows { grid-template-columns: 1fr 1fr; }
+/* Reserved space (2026-12-06 speed rework): inside the show the
+   scorecard's sub line and grades line hold their full height
+   from the first frame — the sub wraps to two lines while
+   counting and one line ("Per serving") when settled, and the
+   grades line is empty until the score lands; without the
+   reservation each landing pushed everything below it down. */
+.bs-stage .bs-sc-sub { min-height: 2.5em; }
+.bs-stage .bs-sc-grades { min-height: 1.4em; }
 /* The settled card's own nutrition panel steps aside inside the
    show: the show's scorecard panel is the scorecard region here,
    and the card keeps its full panel in the deck. */
@@ -27367,8 +27375,14 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     function buildSkeleton(rec) {
         var card = cardOf(rec), slug = slugFor(rec);
         cardHost.innerHTML = '';
-        scEl.innerHTML = ''; scEl.hidden = true;
+        scEl.innerHTML = '';
         S.slots = []; S.skelSlug = slug; S.scBuilt = false;
+        /* Reserved space (2026-12-06 speed rework): the scorecard
+           skeleton is rebuilt and the section stays un-hidden at
+           every skeleton build, so its box never leaves the
+           layout between the show's open and its landing. */
+        buildScoreSkeleton();
+        scEl.hidden = false;
         var w = document.createElement('div');
         w.className = 'recipe-wrapper live-recipe expanded';
         w.setAttribute('data-live-id', rec.id);
@@ -27445,7 +27459,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         }
     }
     function buildScoreSkeleton() {
-        var h = '<div class="bs-sc-title">Nutrition Scorecard</div><div class="bs-sc-sub"></div><div class="bs-sc-count" hidden></div><div class="bs-sc-rows">';
+        var h = '<div class="bs-sc-title">Nutrition Scorecard</div><div class="bs-sc-sub">Counting so far — the whole dish, as each ingredient lands</div><div class="bs-sc-count" style="visibility:hidden" aria-hidden="true">Ingredients counted — 0 of 0</div><div class="bs-sc-rows">';
         DV_ORDER.forEach(function (c) {
             h += '<div class="bs-sc-row bs-wait" data-bs-slot="sc:' + c + '"><span class="bs-sc-name">' + esc(DV_LABEL[c]) + '</span><span class="bs-sc-val"></span></div>';
         });
@@ -27459,7 +27473,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         var nut = (rec.nutrition && rec.nutrition.data) || null;
         var nr = nutrientRows(rec);
         var sums = tallySums(rec);
-        if (!sums && !nr && !nut) { scEl.hidden = true; return; }
+        if (!sums && !nr && !nut) { if (!S.scBuilt) buildScoreSkeleton(); scEl.hidden = false; return; }
         if (!S.scBuilt) buildScoreSkeleton();
         scEl.hidden = false;
         var subEl = scEl.querySelector('.bs-sc-sub');
@@ -27491,7 +27505,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                 countEl.removeAttribute('aria-hidden');
                 var ct = 'Ingredients counted — ' + (wk.matched || 0) + ' of ' + wk.total;
                 if (countEl.textContent !== ct) countEl.textContent = ct;
-            } else countEl.hidden = true;
+            } else { countEl.hidden = false; countEl.style.visibility = 'hidden'; countEl.setAttribute('aria-hidden', 'true'); }
             DV_ORDER.forEach(function (c) {
                 var el = slotEl('sc:' + c);
                 if (!el) return;
@@ -27898,7 +27912,16 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (S.goneTimer) { clearTimeout(S.goneTimer); S.goneTimer = 0; }
         if (S.playTimer) { clearTimeout(S.playTimer); S.playTimer = 0; }
         cardHost.innerHTML = '';
-        scEl.innerHTML = ''; scEl.hidden = true;
+        scEl.innerHTML = '';
+        /* Reserved space (2026-12-06 speed rework): the scorecard
+           block's box exists from the show's first frame — the
+           skeleton is built and the section un-hidden here, at
+           open — so when its numbers land, nothing already shown
+           moves. The old flow un-hid the section at the first
+           tally sums and pushed the card down by the block's
+           whole height (~264–330 px). */
+        buildScoreSkeleton();
+        scEl.hidden = false;
         scrollEl.scrollTop = 0;
         stageEl.hidden = false;
         /* The stage carries its timer, status line and percentage
