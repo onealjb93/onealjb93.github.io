@@ -11042,6 +11042,53 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
         });
         return h + '</div>';
     }
+    var NOTE_FR = { '\u00bc': .25, '\u00bd': .5, '\u00be': .75, '\u2153': 1 / 3, '\u2154': 2 / 3, '\u215b': .125, '\u215c': .375, '\u215d': .625, '\u215e': .875 };
+    function noteQty(s) {
+        var g = s.slice(-1), v = parseFloat(s);
+        if (NOTE_FR[g] != null) return (isNaN(v) ? 0 : v) + NOTE_FR[g];
+        return v;
+    }
+    function noteFmtVol(v) {
+        var whole = Math.floor(v + 1e-9), frac = v - whole;
+        if (frac < 0.02) return String(whole);
+        for (var g in NOTE_FR) if (Math.abs(frac - NOTE_FR[g]) < 0.02) return (whole ? String(whole) : '') + g;
+        return String(Math.round(v * 10) / 10);
+    }
+    var NOTE_UNITS = { servings: 'serving', rolls: 'roll', cookies: 'cookie', halves: 'half' };
+    function servingNoteFor(recipeId, data) {
+        var note = data.servingNote || '';
+        if (!data.servings || !note) return note;
+        var c = document.getElementById(recipeId);
+        var w = c && c.closest ? c.closest('.recipe-wrapper') : null;
+        var b = w ? w.querySelector('.dish-scaler .dish-scale.active') : null;
+        var f = b ? parseFloat(b.getAttribute('data-factor')) : 1;
+        if (!f || isNaN(f) || f === 1) return note;
+        function sc(n) { return Math.max(1, Math.round(n * f)); }
+        var out = note.replace(/\(\s*(about\s+)?(\d+)\s*[\u2013-]\s*(\d+)\s+(servings|rolls|cookies|halves)\s*(?:,\s*midpoint\s+(\d+(?:\.\d+)?))?\s*\)/i, function (m, ab, a, b2, u, md) {
+            var na = sc(+a), nb = sc(+b2);
+            if (na === +a && nb === +b2) return m;
+            var ul = u.toLowerCase();
+            if (na === nb) return '(' + (ab || '') + na + ' ' + (na === 1 ? NOTE_UNITS[ul] : ul) + ')';
+            var s = '(' + (ab || '') + na + '\u2013' + nb + ' ' + (nb === 1 ? NOTE_UNITS[ul] : ul);
+            if (md) s += ', midpoint ' + String((na + nb) / 2);
+            return s + ')';
+        });
+        if (out !== note) return out;
+        out = note.replace(/\(\s*(\d+(?:\.\d+)?|\d*[\u00bc\u00bd\u00be\u2153\u2154\u215b\u215c\u215d\u215e])\s*(quarts?)\s*=\s*(\d+)\s+servings?\s*\)/i, function (m, q, qu, a) {
+            var n = sc(+a);
+            if (n === +a) return m;
+            var qv = noteQty(q) * f;
+            return '(' + noteFmtVol(qv) + ' ' + (qv <= 1 ? 'quart' : 'quarts') + ' = ' + n + ' ' + (n === 1 ? 'serving' : 'servings') + ')';
+        });
+        if (out !== note) return out;
+        out = note.replace(/\(\s*(about\s+|assumed\s+|estimated\s+)?(\d+)\s+(servings?|rolls|cookies|halves)\b/i, function (m, pre, a, u) {
+            var n = sc(+a);
+            if (n === +a) return m;
+            var ul = u.toLowerCase(); if (ul === 'serving') ul = 'servings';
+            return '(' + (pre || '') + n + ' ' + (n === 1 ? NOTE_UNITS[ul] : ul);
+        });
+        return out;
+    }
     function panelHTML(recipeId) {
         var data = NUTRI.recipes[dataKey(recipeId)];
         if (!data) return '';
@@ -11052,7 +11099,7 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                 '<button type="button" data-variant="peach"' + (iceVariant === 'peach' ? ' class="active"' : '') + '>Peach</button>' +
                 '<button type="button" data-variant="strawberry"' + (iceVariant === 'strawberry' ? ' class="active"' : '') + '>Strawberry</button></div>';
         }
-        h += '<p class="nutrition-serving">' + esc(data.servingNote) + '</p>';
+        h += '<p class="nutrition-serving">' + esc(servingNoteFor(recipeId, data)) + '</p>';
         h += '<div class="nutrition-summary">' + summaryHTML(data) + '</div>';
         h += pairsHTML(recipeId, true);
         h += notesHTML(data) + estimatesHTML(data) + '</div>';
@@ -11073,7 +11120,7 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                 '<button type="button" data-variant="peach"' + (iceVariant === 'peach' ? ' class="active"' : '') + '>Peach</button>' +
                 '<button type="button" data-variant="strawberry"' + (iceVariant === 'strawberry' ? ' class="active"' : '') + '>Strawberry</button></div>';
         }
-        h += '<p class="nutrition-serving">' + esc(data.servingNote) + '</p>';
+        h += '<p class="nutrition-serving">' + esc(servingNoteFor(recipeId, data)) + '</p>';
         h += '<div class="nutrition-summary">' + summaryHTML(scaled) + '</div>';
         h += notesHTML(scaled) + estimatesHTML(scaled) + '</div>';
         return h;
@@ -11116,6 +11163,7 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
             if (panelWraps[r.id]) panelWraps[r.id].innerHTML = panelHTML(r.id);
         });
     }
+    window.__jboRenderPanels = renderAllPanels;
     function renderIcePanel() {
         if (icePanelWrap) icePanelWrap.innerHTML = panelHTML('iceCreamRecipe');
     }
@@ -13889,15 +13937,15 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                 out = fmtQty(q1 * factor) + tail1;
             }
             
-            out = out.replace(new RegExp('\\((' + QTY_SRC + ')\\s+([A-Za-z]+)\\)'), function (m, num, unit) {
+            out = out.replace(new RegExp('\\((\\s*(?:~|about|approximately)\\s*)?(' + QTY_SRC + ')\\s+([A-Za-z]+)'), function (m, pre, num, unit) {
                 var pv = parseQtyToken(num);
                 if (pv === null) return m;
                 var low = unit.toLowerCase();
                 var grams = (low === 'g' || low === 'kg' || low === 'ml' || low === 'l');
                 var nv = pv * factor;
                 var nq = fmtQty(nv, grams);
-                if (grams) return '(' + nq + ' ' + unit + ')';
-                return '(' + nq + adjustNoun(' ' + unit, pv, nv) + ')';
+                if (grams) return '(' + (pre || '') + nq + ' ' + unit;
+                return '(' + (pre || '') + nq + adjustNoun(' ' + unit, pv, nv);
             });
             return label + out;
         }
@@ -13986,11 +14034,55 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
             if (em && /Serves\s/i.test(em.textContent) && !em.hasAttribute('data-orig')) em.setAttribute('data-orig', em.textContent);
         }
         
+        var PROSE_UNITS = 'cups?|tablespoons?|tbsp|teaspoons?|tsp|ounces?|oz|lbs?|pounds?|grams?|kg|ml|quarts?|pints?';
+        var reProseQty = new RegExp('(' + QTY_SRC + ')(\\s*(?:to|[\\u2013-])\\s*(' + QTY_SRC + '))?\\s+(' + PROSE_UNITS + ')\\b', 'g');
+        function scaleProseText(text, factor) {
+            if (factor === 1) return text;
+            return text.replace(reProseQty, function (m, q1s, rangePart, q2s, unit) {
+                var q1 = parseQtyToken(q1s);
+                if (q1 === null) return m;
+                var low = unit.toLowerCase();
+                var grams = (low === 'g' || low === 'kg' || low === 'ml');
+                if (rangePart && q2s) {
+                    var q2 = parseQtyToken(q2s);
+                    if (q2 === null) return m;
+                    var sep = rangePart.slice(0, rangePart.length - q2s.length);
+                    return fmtQty(q1 * factor, grams) + sep + fmtQty(q2 * factor, grams) + adjustNoun(' ' + unit, q2, q2 * factor);
+                }
+                return fmtQty(q1 * factor, grams) + adjustNoun(' ' + unit, q1, q1 * factor);
+            });
+        }
         function scaleSteps(content, factor) {
+            content.querySelectorAll('.recipe-steps > li').forEach(function (li) {
+                if (li.classList.contains('recipe-tip-li')) return;
+                if (!li.hasAttribute('data-sorig')) {
+                    var cl = li.cloneNode(true);
+                    cl.querySelectorAll('.health-tip').forEach(function (x) { x.remove(); });
+                    li.setAttribute('data-sorig', cl.innerHTML);
+                }
+                else if (li.innerHTML !== li.getAttribute('data-sorig')) li.innerHTML = li.getAttribute('data-sorig');
+            });
             content.querySelectorAll('.recipe-steps .sq').forEach(function (sp) {
                 var orig = sp.getAttribute('data-sq');
                 if (orig === null) return;
                 sp.textContent = factor === 1 ? orig : scaleSegment(orig, factor);
+            });
+            if (factor === 1) return;
+            content.querySelectorAll('.recipe-steps > li').forEach(function (li) {
+                if (li.classList.contains('recipe-tip-li')) return;
+                var walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT, {
+                    acceptNode: function (node) {
+                        var p = node.parentNode;
+                        while (p && p !== li) {
+                            if (p.classList && (p.classList.contains('sq') || p.classList.contains('health-tip'))) return NodeFilter.FILTER_REJECT;
+                            p = p.parentNode;
+                        }
+                        return NodeFilter.FILTER_ACCEPT;
+                    }
+                });
+                var nodes = [];
+                while (walker.nextNode()) nodes.push(walker.currentNode);
+                nodes.forEach(function (n) { n.textContent = scaleProseText(n.textContent, factor); });
             });
         }
         
@@ -14007,6 +14099,7 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                 });
                 var em = content.querySelector('em');
                 if (em && em.hasAttribute('data-orig')) em.textContent = em.getAttribute('data-orig');
+                if (window.__jboRenderPanels) window.__jboRenderPanels();
                 return;
             }
             ingredientLists(content).forEach(function (ul) {
@@ -14019,6 +14112,7 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
             });
             var em2 = content.querySelector('em');
             if (em2 && em2.hasAttribute('data-orig')) em2.textContent = scaleServesText(em2.getAttribute('data-orig'), factor);
+            if (window.__jboRenderPanels) window.__jboRenderPanels();
         }
         function sizeSentence(f) {
             return f === 2 ? 'The recipe doubled' : f === 0.5 ? 'The recipe halved' : f === 1.5 ? 'The recipe at one and a half times' : 'The recipe as written';
@@ -14209,7 +14303,7 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                     li.innerHTML = li.getAttribute('data-qorig');
                 }
             });
-            if (on && window.__jboScaleSteps) window.__jboScaleSteps(content, currentFactor(content.closest('.recipe-wrapper')));
+            if (window.__jboScaleSteps) window.__jboScaleSteps(content, currentFactor(content.closest('.recipe-wrapper')));
             content.setAttribute('data-qty', on ? 'on' : 'off');
             document.querySelectorAll('.qty-toggle[data-qty-for="' + id + '"]').forEach(function (b) {
                 b.classList.toggle('active', on);
@@ -14303,6 +14397,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
        so the gate can audit the split. */
 
     var STORE = new WeakMap();
+    var ONBYKEY = {};
     var BYKEY = {};
 
     var STOP = {};
@@ -14480,6 +14575,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         var st = STORE.get(content);
         if (!st) return;
         st.on = !!on;
+        if (st.key) ONBYKEY[st.key] = st.on;
         content.querySelectorAll('.health-tip').forEach(function (x) { x.remove(); });
         if (on) {
             st.tips.forEach(function (tip, i) {
@@ -14556,7 +14652,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             content.setAttribute('data-health-tips-init', '1');
             return;
         }
-        if (STORE.has(content)) { applyTips(content, false); return; }
+        if (STORE.has(content)) { var stH = STORE.get(content); applyTips(content, !!(stH && stH.key && ONBYKEY[stH.key])); return; }
         var existing = content.querySelector('.health-tips-toggle') || wrapper.querySelector('.health-tips-toggle');
         if (existing) {
             var key2 = existing.getAttribute('data-tips-for') || content.id || wrapper.getAttribute('data-live-id') || '';
@@ -14566,7 +14662,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 var st2 = { key: key2, tips: templates, stepLis: steps2, on: false, toggleTries: 0 };
                 STORE.set(content, st2);
                 ensureToggle(content, st2);
-                applyTips(content, false);
+                applyTips(content, !!ONBYKEY[key2]);
                 observeSteps(content, st2);
                 content.setAttribute('data-health-tips-init', '1');
             }
@@ -14607,6 +14703,13 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         if (!st) { initCard(wrap); st = STORE.get(content); }
         if (!st) return;
         applyTips(content, !st.on);
+        if (st.key) {
+            document.querySelectorAll('.recipe-content').forEach(function (c2) {
+                if (c2 === content) return;
+                var st2 = STORE.get(c2);
+                if (st2 && st2.key === st.key && st2.on !== st.on) applyTips(c2, st.on);
+            });
+        }
     });
     /* Details inside a tip belongs to the tip: the page's own deep
        handler keys off the nearest <li>, which is the step — claim
@@ -16575,7 +16678,15 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             if (window.__jboToggleGrocery) window.__jboToggleGrocery(cookGroceryBtn);
         });
         document.addEventListener('keydown', function (ev) {
-            if (ev.key === 'Escape' && cookView && cookView.classList.contains('open')) closeCook();
+            if (ev.key !== 'Escape' || !cookView || !cookView.classList.contains('open')) return;
+            var scB = document.getElementById('scBubble');
+            if (scB && !scB.hidden) return;
+            var tB = document.getElementById('targetsBubble');
+            if (tB && !tB.hidden) return;
+            var gbR = document.getElementById('gbRoot');
+            if (gbR && !gbR.hidden) return;
+            if (scoreOpen) { setCookScore(false); return; }
+            closeCook();
         });
     })();
     </script>
@@ -23554,6 +23665,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var on = tog.classList.contains('selected');
         ring.classList.toggle('on', on);
         ring.setAttribute('aria-pressed', on ? 'true' : 'false');
+        ring.textContent = on ? 'Cooking' : 'Cook';
+        ring.setAttribute('aria-label', on
+            ? 'Remove ' + recipeName(wrapper) + ' from the cook-together picks'
+            : 'Select ' + recipeName(wrapper) + ' to cook together');
         wrapper.classList.toggle('sc-picked', on);
     }
 
@@ -24116,6 +24231,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         anchor = btn; anchorId = id;
         var w = btn.closest('.recipe-wrapper');
         var name = w ? recipeName(w) : 'this recipe';
+        var deckC = id ? document.getElementById(id) : null;
+        var deckW = deckC && deckC.closest ? deckC.closest('.recipe-wrapper') : null;
+        if (deckW) { var dn = recipeName(deckW); if (dn && dn !== 'this recipe') name = dn; }
         var dishEl = bubble.querySelector('.sc-bubble-dish');
         if (dishEl) dishEl.textContent = name;
         bubble.setAttribute('aria-label', 'Nutrition Scorecard \u2014 ' + name);
@@ -24254,8 +24372,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     });
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' && e.key !== 'Esc') return;
-        if (tBubble && !tBubble.hidden) { closeTargets(); return; }
-        close();
+        if (tBubble && !tBubble.hidden) { closeTargets(); e.stopImmediatePropagation(); return; }
+        if (bubble && !bubble.hidden) { close(); e.stopImmediatePropagation(); }
     });
     window.addEventListener('resize', function () { place(); placeTargets(); });
     cmChipSync();
@@ -24726,6 +24844,8 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
     });
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' && e.key !== 'Esc') return;
+        var tb = document.getElementById('targetsBubble');
+        if (tb && !tb.hidden) return;
         if (bubble && !bubble.hidden) close();
     });
     window.addEventListener('resize', place);
@@ -32202,7 +32322,18 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
         Object.keys(st.checks).forEach(function (k) { if (!seen[k] && k.indexOf('extra:') !== 0) delete st.checks[k]; });
         gSave(st);
         var names = st.picks.map(function (id) { var w = wrapperFor(id); return { id: id, name: w ? cardName(w) : id }; });
-        var buyCount = toBuy.length + st.extra.length;
+        var gEntries = [];
+        toBuy.forEach(function (it) {
+            var qty = it.hasQty ? fmtQty(it.qty) + (it.unit ? ' ' + it.unit : '') : (it.count > 1 ? '×' + it.count : '');
+            var checked = !!st.checks[it.key];
+            gEntries.push({ sec: gSection(it.name), html: '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + esc(it.key) + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(it.name) + '"><span class="gb-g-name">' + (qty ? '<span class="gb-g-qty">' + esc(qty) + '</span> ' : '') + esc(it.name) + '</span></li>' });
+        });
+        st.extra.forEach(function (x, i) {
+            var key = 'extra:' + i;
+            var checked = !!st.checks[key];
+            gEntries.push({ sec: gSection(parseQty(x).name || x), html: '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + key + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(x) + '"><span class="gb-g-name">' + esc(x) + '</span><button type="button" class="gb-g-rm" data-gb-rmextra="' + i + '" aria-label="Remove ' + esc(x) + '">&times;</button></li>' });
+        });
+        var buyCount = gEntries.length;
         var html = '<h3 class="gb-g-title">Grocery List</h3>';
         if (!st.picks.length && !st.extra.length) {
             html += '<p class="gb-g-sub">Nothing on the list yet. Tap <strong>Cook</strong> on two or three recipe cards and the list builds itself from their ingredients.</p>';
@@ -32213,17 +32344,6 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
                     return '<span class="gb-g-chip">' + esc(n.name) + '<button type="button" data-gb-remove="' + esc(n.id) + '" aria-label="Remove ' + esc(n.name) + ' from the list">&times;</button></span>';
                 }).join('') + '</div>';
             }
-            var gEntries = [];
-            toBuy.forEach(function (it) {
-                var qty = it.hasQty ? fmtQty(it.qty) + (it.unit ? ' ' + it.unit : '') : (it.count > 1 ? '×' + it.count : '');
-                var checked = !!st.checks[it.key];
-                gEntries.push({ sec: gSection(it.name), html: '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + esc(it.key) + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(it.name) + '"><span class="gb-g-name">' + (qty ? '<span class="gb-g-qty">' + esc(qty) + '</span> ' : '') + esc(it.name) + '</span></li>' });
-            });
-            st.extra.forEach(function (x, i) {
-                var key = 'extra:' + i;
-                var checked = !!st.checks[key];
-                gEntries.push({ sec: gSection(parseQty(x).name || x), html: '<li class="gb-g-item' + (checked ? ' done' : '') + '"><input type="checkbox" data-gb-check="' + key + '"' + (checked ? ' checked' : '') + ' aria-label="Got ' + esc(x) + '"><span class="gb-g-name">' + esc(x) + '</span><button type="button" class="gb-g-rm" data-gb-rmextra="' + i + '" aria-label="Remove ' + esc(x) + '">&times;</button></li>' });
-            });
             GROCERY_ORDER.forEach(function (sec) {
                 var rows = gEntries.filter(function (e) { return e.sec === sec; });
                 if (!rows.length) return;
