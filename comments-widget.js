@@ -2590,6 +2590,18 @@
     }
 
     /* ---------- the targets editor, moved in — the page's own node ---------- */
+    function psrPrefillName(ed) {
+        if (!ed) return;
+        var nameInput = ed.querySelector('#profile-name');
+        if (!nameInput || String(nameInput.value || '').trim()) return;
+        var acctName = psrAccountName();
+        if (!acctName) return;
+        nameInput.value = acctName;
+        try {
+            nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+            nameInput.dispatchEvent(new Event('change', { bubbles: true }));
+        } catch (e2) {}
+    }
     function psrOpenEditor() {
         if (!scrim) return;
         var slot = scrim.querySelector('[data-psr-editor]');
@@ -2600,6 +2612,14 @@
             if (!psrEdHome) psrEdHome = { p: ed.parentNode, n: ed.nextSibling, hidden: ed.hidden };
             if (ed.parentNode !== slot) slot.appendChild(ed);
             ed.hidden = false; /* the page keeps the node hidden at rest; its openers unhide it, and so does the sheet */
+            /* A signed-in visitor's name arrives already filled
+               from the account identity when the form's name
+               field is empty (Johnny, 2026-12-05). The page layer
+               re-fills the form from its roster entry whenever
+               the node is unhidden (its MutationObserver), so the
+               fill is asserted again after that pass settles. */
+            psrPrefillName(ed);
+            setTimeout(function () { psrPrefillName(ed); }, 80);
         } else {
             psrBuildOwnEditor(slot);
         }
@@ -2630,10 +2650,23 @@
        state rides a plain object, so the sheet's re-renders
        never lose a half-typed form. */
     var psrOwnEd = null;
+    /* The signed-in account's name, as stored on the account —
+       the targets form arrives with it already filled when the
+       roster entry carries no name of its own (Johnny,
+       2026-12-05). */
+    function psrAccountName() {
+        var A = window.__jboAuth;
+        var u = A ? A.user : null;
+        if (u) {
+            var n = String(u.name || u.profile_name || '').trim();
+            if (n) return n;
+        }
+        return profileName() || '';
+    }
     function psrOwnEdSeed() {
         var e = activeEntry();
         psrOwnEd = {
-            name: e ? (e.name || '') : '',
+            name: e ? (e.name || psrAccountName()) : psrAccountName(),
             age: e && e.age ? String(e.age) : '',
             sex: e ? (e.sex || '') : '',
             weightLb: e && e.weightLb ? String(e.weightLb) : '',
@@ -2708,7 +2741,9 @@
         document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-editor' } }));
         if (window.__jboAccountSync) window.__jboAccountSync.changed('cooking');
         if (statusEl) statusEl.textContent = 'Your targets are set \u2014 about ' + fmtNum(psrKcal(entry)) + ' kcal a day.';
-        setTimeout(function () { if (scrim && !scrim.hidden) renderPsr(); }, 600);
+        /* Saved: the editor closes and the section rests on its
+           summary line (Johnny, 2026-12-05). */
+        setTimeout(function () { if (scrim && !scrim.hidden) { psrRestoreEditor(); renderPsr(); } }, 600);
     }
     function psrOwnEdReset(statusEl) {
         var r = roster();
@@ -2730,7 +2765,9 @@
         document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-editor' } }));
         if (window.__jboAccountSync) window.__jboAccountSync.changed('cooking');
         if (statusEl) statusEl.textContent = 'Using FDA Daily Values (2,000 kcal reference).';
-        setTimeout(function () { if (scrim && !scrim.hidden) renderPsr(); }, 600);
+        /* Reset: the editor closes; the section rests on its
+           set-targets door (Johnny, 2026-12-05). */
+        setTimeout(function () { if (scrim && !scrim.hidden) { psrRestoreEditor(); renderPsr(); } }, 600);
     }
 
     /* ---------- watch list edits ---------- */
@@ -2799,17 +2836,26 @@
             .then(function (res) {
                 if (!(res.status === 200 && res.data && res.data.assertion)) throw new Error('assertion');
                 return fetch(PREFS_API + '/account/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ assertion: res.data.assertion }) })
-                    .then(function (r) { return r.json().catch(function () { return null; }); });
+                    .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); });
             })
-            .then(function (d) {
-                if (!d) throw new Error('resolve');
+            .then(function (res) {
+                var d = res.data;
+                /* The resolve contract (alert-prefs Worker): a
+                   found subscription answers the state itself —
+                   {alerts, unsubscribed_all, email, s, t} — and
+                   "no subscription" is an explicit
+                   {subscription: null}. Anything else (a non-200,
+                   an error body) is a failed load, never an empty
+                   record: the section says it could not load. */
+                if (!d || res.status !== 200) throw new Error('resolve');
                 if (d.linked_elsewhere) { subsState.phase = 'linked'; }
-                else if (!d.subscription) { subsState.phase = 'nosub'; subsState.email = d.email || ''; }
-                else {
+                else if (d.subscription === null) { subsState.phase = 'nosub'; subsState.email = d.email || ''; }
+                else if (d.alerts) {
                     subsState.phase = 'ready';
                     subsState.s = d.s; subsState.t = d.t; subsState.email = d.email || '';
                     subsState.alerts = d.alerts; subsState.unsubscribed_all = !!d.unsubscribed_all;
                 }
+                else throw new Error('resolve');
                 renderPsr();
             })
             .catch(function () { subsState.phase = 'error'; renderPsr(); });
@@ -2940,7 +2986,12 @@
         var saved = psrSavedItems();
         var mine = psrMineItems();
         var inReview = mine.filter(function (it) { return it.chip === 'In review'; }).length;
-        var cookingLine = tLine + (inReview ? (' · ' + inReview + (inReview === 1 ? ' recipe' : ' recipes') + ' in review') : '');
+        /* The Cooking group's own line carries cooking facts
+           only; the target state lives on the Nutrition targets
+           card, under its own title (Johnny, 2026-12-05). */
+        var cookingLine = inReview ? (inReview + (inReview === 1 ? ' recipe' : ' recipes') + ' in review')
+            : (mine.length ? (mine.length + (mine.length === 1 ? ' recipe' : ' recipes'))
+            : (saved.length ? (saved.length + (saved.length === 1 ? ' recipe' : ' recipes') + ' saved') : 'No recipes yet'));
         var watch = finMirror().watch;
         var savedState = saved.length ? (saved.length + (saved.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
         var mineState = mine.length ? (mine.length + (mine.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
@@ -2948,9 +2999,9 @@
 
         var h = '';
         h += '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Cooking</h3><p class="psr-group-line">' + esc(cookingLine) + '</p></header>'
-            + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Nutrition targets</span><span class="psr-card-state">' + esc(tLine) + '</span></div>'
+            + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Nutrition targets</span><span class="psr-card-state">' + (tSet ? '' : esc(tLine)) + '</span></div>'
             + (tSet
-                ? '<div class="psr-sub">' + esc(psrBasis(prof)) + '</div>'
+                ? '<div class="psr-sub">' + esc(tLine + ' · ' + psrBasis(prof)) + '</div>'
                     + '<button type="button" class="psr-btn" data-psr-toggle-editor>Edit targets</button>'
                 : '<button type="button" class="psr-empty" data-psr-toggle-editor><span class="psr-plus">+</span><span><span class="psr-line">Set your nutrition targets</span><span class="psr-sub" style="display:block">Set your age, weight, height and activity once — every scorecard reads from it.</span></span></button>')
             + '<div class="psr-editor" data-psr-editor hidden></div>' + psrBindNoteHTML() + '</div>'
@@ -2976,7 +3027,25 @@
             + '</div></section>';
         h += psrSubsHTML();
         var groups = scrim.querySelector('[data-psr-groups]');
-        if (groups) groups.innerHTML = h;
+        if (groups) {
+            /* The rewrite below replaces the groups' innerHTML —
+               which would DESTROY the moved-in page editor node
+               sitting in the editor slot. Park it back at its
+               page home first; psrOpenEditor below moves it in
+               again when the editor is open. If the page hid the
+               node itself (its own close after a successful
+               apply), the sheet honours that close: the editor
+               stays closed and the section rests on its summary
+               line (Johnny, 2026-12-05). */
+            var edPre = document.getElementById('nutrition-profile');
+            var slotPre = scrim.querySelector('[data-psr-editor]');
+            if (edPre && slotPre && edPre.parentNode === slotPre && psrEdHome && psrEdHome.p) {
+                if (psrEdHome.n && psrEdHome.n.parentNode === psrEdHome.p) psrEdHome.p.insertBefore(edPre, psrEdHome.n);
+                else psrEdHome.p.appendChild(edPre);
+                if (edPre.hidden) psrEditorOpen = false;
+            }
+            groups.innerHTML = h;
+        }
         if (subsState.phase === 'idle') subsLoad();
         if (psrEditorOpen) psrOpenEditor();
     }
