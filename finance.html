@@ -786,12 +786,20 @@
     @media (min-width: 700px) {
         #chartStockPanel.pk-bubble { inset: auto; right: auto; bottom: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 94vw); height: min(820px, calc(100vh - 32px)); height: min(820px, calc(100dvh - 32px)); }
     }
+    /* Picker panel solid cure: translucent glass + backdrop-filter
+       shows the chart through the panel on WebKit; solid is the
+       site's cure for this class (same as the header menus and
+       the valuation bubble). */
+    #chartStockPanel.pk-bubble { background: var(--glass-bg-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    #chartStockScrim { background: var(--scrim-bg-solid); }
     /* Opened from the pinned strip, the strip's stacking context
        rises above the site nav while the picker stands, so the
        bubble's head is never trapped under it. */
-    #finPinWrap.is-stuck:has(#chartStockPanel:not([hidden])) { z-index: 1250; }
+    #pinStrip:has(#chartStockPanel:not([hidden])) { z-index: 1250; }
     #chartStockPanel.pk-bubble .stock-dd-closebar { position: static; flex: none; background: transparent; }
-    #chartStockScroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0.5rem; }
+    /* Picker scroller layer guard: its own compositor layer
+       (the c62be03e pattern used for the About sheet). */
+    #chartStockScroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0.5rem; transform: translateZ(0); }
     /* Stock Review pickers (2026-11-29): the section's two native
        selects (#srTicker, #dilTicker) wear the chart dropdown's
        own face and panel — same close bar, same pinned search,
@@ -4260,44 +4268,24 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
     /* Stock face: the About chip in its new home. */
     .sa-info-chip { flex: none; width: 21px; height: 21px; margin-left: 2px; border: 1.5px solid var(--subtext-color); border-radius: 50%; color: var(--subtext-color); font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: 700; font-size: 12.5px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
     .sa-info-chip:hover { border-color: var(--accent-color); color: var(--accent-color); }
-    /* Pinned strip (2026-12-06, Johnny's ruling): the real controls,
-       stuck where they stand — never moved, never overlaid. The wrap
-       around the chart controls and the sources bar is
-       position:sticky under the pinned section title, built the
-       title's own way (the solid composited pin colour as a plain
-       background-color on the sticky element itself; no transform,
-       no script-driven travel, no hand-off to paint wrong). It
-       replaces the fixed strip this block used to style: that strip
-       moved the controls into a fixed overlay with a 180ms
-       slide/fade, and on Johnny's iPhone the title, the stock row,
-       the slider and the chip row painted over each other
-       mid-scroll. The wrap's padding is the old strip's (8/9) and
-       never changes; compensating margins hold the resting geometry
-       to the pre-sticky page, and the border and shadow join only in
-       the stuck state (.is-stuck, marked by the strip script's
-       sentinel observer), which is also when the readout rides into
-       the wrap — its home is the chart frame's fixed-height head,
-       so that one move can never shift the page. Travel is fenced
-       by the chart body itself, whose box ends with the chart.
-       The stuck wrap rides UNDER the pinned title (z 700 against
-       the title's 800): when the chart body's box runs out, the
-       wrap's release slides it up behind the title's solid bar
-       instead of across it, so the two pins never paint over each
-       other. */
-    #finPinWrap { position: sticky; top: calc(var(--fin-nav-h, 55px) + var(--fin-title-h, 44px)); display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 8px 0 9px; margin-top: -6px; margin-bottom: -9px; background-color: var(--pin-bg); }
-    #finPinWrap.is-stuck { z-index: 700; border-bottom: 1px solid var(--border-color); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30); }
-    #finPinWrap.is-stuck > #srcBarWrap { margin-top: 0; }
-    #finPinWrap.is-stuck .chart-controls { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 6px; overflow: visible; width: 100%; }
-    #finPinWrap.is-stuck .chart-controls .selector-group { width: 100%; flex: none; }
-    #finPinWrap.is-stuck .chart-controls .stock-dd { width: 100%; }
-    #finPinWrap.is-stuck #chartRanges { width: 100%; flex: none; }
-    #chart:fullscreen #finPinWrap, #chart:-webkit-full-screen #finPinWrap, #chart.chart-fs #finPinWrap { position: static; order: 1; }
+    /* Pinned strip: the real controls, moved. Solid backing, always. */
+    #pinStrip { position: fixed; top: calc(var(--fin-nav-h, 55px) + var(--fin-title-h, 44px)); z-index: 950; display: none; box-sizing: border-box; background-color: var(--bg-color); background-image: linear-gradient(var(--card-bg), var(--card-bg)); border-bottom: 1px solid var(--border-color); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30); padding: 8px 0 9px; transition: transform 180ms ease-out, opacity 180ms ease-out; }
+    #pinStrip.pin-enter, #pinStrip.pin-leave { transform: translateY(-12px); opacity: 0; }
+    @media (prefers-reduced-motion: reduce) { #pinStrip { transition: none; } }
+    #pinStrip.on { display: block; }
+    #pinInner { display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; }
+    #pinInner .chart-controls { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 6px; overflow: visible; width: 100%; }
+    #pinInner .chart-controls .selector-group { width: 100%; flex: none; }
+    #pinInner .chart-controls .stock-dd { width: 100%; }
+    #pinInner #chartRanges { width: 100%; flex: none; }
+    #pinInner #srcBarWrap { margin-top: 0; }
+    .pin-spacer { box-sizing: border-box; }
     /* The readout rides in the strip as a complete row: all seven
        fields, spread evenly, nothing clipped, nothing dropped. */
-    #finPinWrap.is-stuck #finReadout { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 12px; width: 100%; height: 38px; margin: 0; padding: 2px 2px 0; border-bottom: none; overflow: visible; }
-    #finPinWrap.is-stuck #finReadout[hidden] { display: none; }
-    #finPinWrap.is-stuck #finReadout .fin-stat { flex: none; min-width: 0; }
-    #finPinWrap.is-stuck #finReadout .fin-stat-value { white-space: nowrap; }
+    #pinStrip #finReadout { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0 12px; width: 100%; height: 38px; margin: 0; padding: 2px 2px 0; border-bottom: none; overflow: visible; }
+    #pinStrip #finReadout[hidden] { display: none; }
+    #pinStrip #finReadout .fin-stat { flex: none; min-width: 0; }
+    #pinStrip #finReadout .fin-stat-value { white-space: nowrap; }
     @media (max-width: 860px) {
         /* In place on the phone: the bar stacks its three sources. */
         #srcBar { position: relative; height: auto; flex-direction: column; align-items: stretch; gap: 0; padding: 3px 34px 3px 12px; }
@@ -4306,10 +4294,27 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         .sb-chev { position: absolute; right: 12px; top: 50%; margin-left: 0; transform: translateY(-50%); }
         #srcBar[aria-expanded="true"] .sb-chev { transform: translateY(-50%) rotate(180deg); }
         .sb-glyph { width: 24px; height: 24px; }
-        #finPinWrap.is-stuck #chartStockFace { height: 40px; min-height: 40px; }
-        #finPinWrap.is-stuck #finReadout { gap: 0 7px; height: 36px; padding-top: 1px; }
-        #finPinWrap.is-stuck #finReadout .fin-stat-label { font-size: 0.58rem; letter-spacing: 0.06em; }
-        #finPinWrap.is-stuck #finReadout .fin-stat-value { font-size: 0.78rem; }
+        /* In the pinned strip on the phone: one compact line per
+           source — Johnny's ruling, 2026-12-04: each glyph
+           group carries its name directly above it, in the bar's own
+           voice (same words, semibold, text colour), the way the
+           desktop bar carries them. Only Latest alerts stays in the
+           panel at this size. */
+        #pinStrip #srcBar { height: auto; flex-direction: row; align-items: center; padding: 5px 7px 6px; gap: 5px; }
+        #pinStrip .sb-alerts { display: none; }
+        /* Grid, not flex-wrap: a 100% flex basis on the name feeds
+           back into the group's shrink-to-fit width and inflates it;
+           a spanning grid row sizes to the name's own text. */
+        #pinStrip .sb-group { display: grid; grid-template-columns: auto 1fr; height: auto; flex-shrink: 0; align-items: center; column-gap: 4px; row-gap: 2px; }
+        #pinStrip .sb-name { display: block; grid-column: 1 / -1; font-size: 10.5px; line-height: 1.15; }
+        #pinStrip .sb-div { width: 1px; height: auto; align-self: stretch; margin: 8px 0; }
+        #pinStrip .sb-chev { position: static; transform: none; margin-left: auto; }
+        #pinStrip #srcBar[aria-expanded="true"] .sb-chev { transform: rotate(180deg); }
+        #pinStrip .sb-glyph { width: 20px; height: 20px; border-radius: 7px; }
+        #pinStrip #chartStockFace { height: 40px; min-height: 40px; }
+        #pinStrip #finReadout { gap: 0 7px; height: 36px; padding-top: 1px; }
+        #pinStrip #finReadout .fin-stat-label { font-size: 0.58rem; letter-spacing: 0.06em; }
+        #pinStrip #finReadout .fin-stat-value { font-size: 0.78rem; }
     }
     /* The people panels hang from their filter door (top: calc(100% + 6px)
        of the door). On the live page the door is position:relative via a
@@ -4317,6 +4322,32 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
        longer matches, so re-assert it here or the panels would anchor to
        the whole section and open off-screen. */
     #srcPanel #polFilter, #srcPanel #insFilter { position: relative; }
+    /* ===== Boxes (Johnny, 2026-12-04): in the PINNED strip each
+       source group is its own BOX — hairline-quiet: a 1px border in the
+       bar's own frame language and NO fill of its own (the bar's surface
+       shows through), so the three read as one bar with three balanced
+       compartments, never three cards. The boxes are equidistant: equal
+       widths (flex 1 1 0), one uniform gap, equal outer padding. Each
+       group's label centres over its glyphs inside its box; glyphs and
+       state centre as one unit. Scoped to #pinStrip only — the in-flow
+       bar keeps its settled form at every width. The old hairline
+       dividers retire inside the strip: the box borders do that work. */
+    #pinStrip #srcBar { gap: 8px; padding: 0 10px; }
+    #pinStrip .sb-group { flex: 1 1 0; min-width: 0; justify-content: center; padding: 4px 8px; border: 1px solid var(--border-color); border-radius: 12px; background: transparent; box-sizing: border-box; }
+    #pinStrip .sb-div { display: none; }
+    #pinStrip .sb-chev { margin-left: 0; }
+    @media (max-width: 860px) {
+        /* Pinned phone/fullscreen strip: the box is a centred stack —
+           label on its own line, centred; glyphs + state on the line
+           below, centred as one unit (two content columns, the grid
+           centred in the box). Vertical padding is trimmed so the
+           labelled strip holds its 206 px: the box border + padding
+           replaces the slack the unboxed group carried. */
+        #pinStrip #srcBar { padding: 3px 8px; gap: 6px; }
+        #pinStrip .sb-group { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; justify-items: center; column-gap: 4px; row-gap: 2px; padding: 2px; height: auto; }
+        #pinStrip .sb-name { text-align: center; }
+        #pinStrip .sb-chev { margin-left: 0; }
+    }
     /* The About chip stands down for instruments with no About
        sheet (the picker's Markets & futures lineup). */
     .sa-info-chip[hidden] { display: none; }
@@ -4461,6 +4492,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
          their own titles pin as you scroll. -->
 <!-- Chart: the page's own weekly chart over the 24 instruments its data
      pipeline carries — one fixed set of long-term gauges -->
+    <div id="pinStrip" role="region" aria-label="Pinned chart controls"><div id="pinInner"></div></div>
         <div class="fut-strip" id="futStrip" aria-label="Live indexes and futures — tap one to chart it">
             <div class="fut-mode" id="futMode">Futures</div>
             <div class="fut-cells" id="futCells"></div>
@@ -4468,7 +4500,6 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         <div class="chart-section collapsible-section" id="chart">
         <h2 class="section-title"><button type="button" class="section-toggle" data-section="chart" aria-expanded="true" aria-controls="chart-body"><span class="section-chevron" aria-hidden="true">&#9660;</span><span class="section-toggle-text">The Chart</span></button><button type="button" class="filter-pill chart-share-btn" id="chartShare" aria-label="Share this chart" title="Share this chart"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#jboShareIcon"></use></svg></button><button type="button" class="filter-pill chart-fs-btn" id="chartFsTitleBtn" aria-label="Full screen" aria-pressed="false"><svg class="chart-fs-icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg class="chart-fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M20 9h-4a1 1 0 0 1-1-1V4"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M4 15h4a1 1 0 0 1 1 1v4"/></svg></button><button type="button" class="sa-info-chip fin-val-info" id="finValInfoBtn" aria-label="About the valuation" aria-expanded="false" aria-controls="finValBubble" hidden>i</button><div class="fin-val-bubble glass-bubble" id="finValBubble" hidden role="dialog" aria-label="Valuation"><div class="fin-dots-head"><span>Valuation</span><button type="button" class="sb-panel-close" id="finValClose" aria-label="Close valuation">&times;</button></div><p class="fin-val-sentence" id="finValSentence" hidden></p></div></h2>
         <div class="section-body" id="chart-body">
-        <div id="finPinWrap">
         <div class="chart-controls">
             <div class="selector-group">
                 <div class="stock-dd" id="chartStock">
@@ -4526,7 +4557,6 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                 <div class="sp-sec" data-sec="pol"></div>
                 <div class="sp-sec" data-sec="ins"></div>
             </div>
-        </div>
         </div>
 <div class="fin-dots-row chart-dots-row fin-marks-row fin-cluster3">
         <div class="fin-crow" data-crow="ind">
@@ -33371,26 +33401,39 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
 /* ===== Consolidated sources bar + pinned strip (2026-12-04,
    Johnny's build GO 21:07; the mock at finance-consolidated-bar/
    is the contract). The three real source rows are MOVED into
-   the consolidated panel (same nodes, same wiring) — nothing is
-   duplicated, so state can never disagree. The pin itself was
-   rebuilt on 2026-12-06 (Johnny's ruling): the controls are no
-   longer moved into a fixed strip on scroll. Their wrap
-   (#finPinWrap) is position:sticky and stops where it stands;
-   this script only watches a sentinel to mark the stuck state —
-   the strip's border and shadow, the controls' stacked layout,
-   and the readout's ride into the wrap (the readout's home is
-   the chart frame's fixed-height head, so that one move can
-   never shift the page). */
+   the consolidated panel (same nodes, same wiring); the pinned
+   strip MOVES the real controls (stock bar + slider, sources
+   bar, readout) into itself while the chart section is scrolled
+   through — nothing is duplicated, so state can never
+   disagree. */
 (function () {
     function $(id) { return document.getElementById(id); }
-    var bar, panel, wrap, cc, readout, frameHead;
-    var readoutHome = null;
+    var bar, panel, strip, inner, cc, readout, frameHead;
+    var pinned = false, spacers = [], navH = 55, pinTop = 99;
+    var homes = {};
 
-    function rememberReadoutHome() {
-        readoutHome = { parent: readout.parentNode, next: readout.nextSibling };
+    function rememberHome(el, key) {
+        homes[key] = { parent: el.parentNode, next: el.nextSibling };
     }
-    function sendReadoutHome() {
-        if (readoutHome && readoutHome.parent) readoutHome.parent.insertBefore(readout, readoutHome.next);
+    function sendHome(el, key) {
+        var h = homes[key];
+        if (h && h.parent) h.parent.insertBefore(el, h.next);
+    }
+    function makeSpacer(el) {
+        var s = document.createElement('div');
+        s.className = 'pin-spacer';
+        s.style.height = el.offsetHeight + 'px';
+        s.style.width = '100%';
+        var ecs = window.getComputedStyle(el);
+        s.style.marginTop = ecs.marginTop;
+        s.style.marginBottom = ecs.marginBottom;
+        el.parentNode.insertBefore(s, el);
+        spacers.push(s);
+        return s;
+    }
+    function clearSpacers() {
+        spacers.forEach(function (s) { if (s.parentNode) s.parentNode.removeChild(s); });
+        spacers = [];
     }
 
     /* ---- the sources bar face: state at a glance ---- */
@@ -33434,48 +33477,129 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         }
     }
 
-    /* ---- the stuck state (2026-12-06) ----
-       The wrap is CSS sticky; nothing drives its travel. A
-       sentinel standing at the controls' home is watched with an
-       IntersectionObserver whose top margin is the pin line (site
-       nav + the section title's own height, measured, never
-       hand-set): when the sentinel crosses that line the wrap is
-       stuck, and the stuck state is marked. Fullscreen always
-       unsticks — the strip vanishes there at once, as it did when
-       the pin was script-driven. */
-    var stuck = false, io = null;
+    /* ---- the pinned strip ---- */
+    function stripRect() {
+        var body = $('chart-body');
+        if (!body) return;
+        /* Same engage-time refresh as pin() (F1 amendment):
+           stripRect runs on pin/unpin/resize/orientationchange,
+           so a resize can never leave a stale top behind. */
+        var freshTitle = document.querySelector('#chart > .section-title');
+        pinTop = navH + (freshTitle ? freshTitle.offsetHeight : 44);
+        strip.style.top = pinTop + 'px';
+        var r = body.getBoundingClientRect();
+        strip.style.left = r.left + 'px';
+        strip.style.width = r.width + 'px';
+        var cs = window.getComputedStyle(body);
+        inner.style.paddingLeft = cs.paddingLeft;
+        inner.style.paddingRight = cs.paddingRight;
+    }
     function fsActive() {
         var sec = document.getElementById('chart');
         return !!(document.fullscreenElement || (sec && sec.classList.contains('chart-fs')));
     }
-    function setStuck(on) {
-        if (fsActive()) on = false;
-        if (on === stuck) return;
-        stuck = on;
-        wrap.classList.toggle('is-stuck', on);
-        if (on) wrap.appendChild(readout);
-        else sendReadoutHome();
+    /* The pin settles, it does not snap (2026-12-05): the strip
+       rises the last 12px and fades in over 180ms as part of the
+       scroll motion, and leaves the same way. No transform rests
+       on the strip — the enter/leave classes are transient, so
+       fixed descendants (the stock dropdown's scrim) keep their
+       viewport anchor. Release is animated except into
+       fullscreen, where the strip must vanish at once.
+       The engage/release thresholds carry a 10px hysteresis band
+       on the ONE anchor both tests read (v1, 2026-12-05): engage
+       when the anchor passes -4, release only when it comes back
+       above +6. The spacer this used to test sits 8px below the
+       anchor, so release was already true the instant the strip
+       engaged — with the 2px hand-off shrink and scroll
+       anchoring, the strip oscillated on/off up to 50 times in
+       3s at the threshold. */
+    var leaving = false, leaveTimer = null;
+    function pin() {
+        if (pinned || fsActive()) return;
+        pinned = true;
+        makeSpacer(cc);
+        makeSpacer(bar);
+        /* No spacer for the readout: its home is the chart frame's
+           absolutely-positioned head, whose height is fixed — the
+           page cannot jump when it leaves or returns. */
+        inner.appendChild(cc);
+        inner.appendChild(bar);
+        inner.appendChild(readout);
+        /* Engage-time refresh (F1 amendment): the init measurement
+           ran before the webfont swapped, so the title measured
+           short and pinTop sat 11px low; fonts are loaded by first
+           scroll, so re-measure here, where the pin engages. */
+        var freshTitle = document.querySelector('#chart > .section-title');
+        pinTop = navH + (freshTitle ? freshTitle.offsetHeight : 44);
+        strip.style.top = pinTop + 'px';
+        strip.classList.add('on');
+        strip.classList.add('pin-enter');
+        stripRect();
+        window.dispatchEvent(new Event('resize'));
+        requestAnimationFrame(function () { requestAnimationFrame(function () { strip.classList.remove('pin-enter'); }); });
     }
-    function watchSentinel() {
-        var sentinel = $('ccAnchor');
-        if (!sentinel || !window.IntersectionObserver) return;
-        var nav = document.querySelector('.site-nav');
-        var title = document.querySelector('#chart > .section-title');
-        var line = (nav ? nav.offsetHeight : 55) + (title ? title.offsetHeight : 44);
-        if (io) io.disconnect();
-        io = new IntersectionObserver(function (entries) {
-            if (entries[0]) setStuck(!entries[0].isIntersecting);
-        }, { rootMargin: '-' + line + 'px 0px 0px 0px', threshold: 0 });
-        io.observe(sentinel);
+    function completeUnpin() {
+        leaveTimer = null; leaving = false; pinned = false;
+        sendHome(cc, 'cc');
+        sendHome(bar, 'bar');
+        sendHome(readout, 'readout');
+        clearSpacers();
+        strip.classList.remove('on');
+        strip.classList.remove('pin-leave');
+        window.dispatchEvent(new Event('resize'));
+    }
+    function unpin() {
+        if (!pinned) return;
+        if (fsActive()) {
+            if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = null; }
+            leaving = false;
+            completeUnpin();
+            return;
+        }
+        if (leaving) return;
+        leaving = true;
+        strip.classList.add('pin-leave');
+        leaveTimer = setTimeout(completeUnpin, 190);
+    }
+    function cancelLeave() {
+        if (!leaving) return;
+        if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = null; }
+        leaving = false;
+        strip.classList.remove('pin-leave');
+    }
+    var ticking = false;
+    function onScroll() {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(function () {
+            ticking = false;
+            var anchor = $('ccAnchor');
+            var frame = $('jboChartFrame');
+            if (!anchor || !frame) return;
+            if (fsActive()) { if (pinned) unpin(); return; }
+            var stripH = (strip.classList.contains('on') ? strip.offsetHeight : (window.innerWidth <= 860 ? 208 : 210)) + pinTop;
+            var frameRect = frame.getBoundingClientRect();
+            if (!pinned) {
+                if (anchor.getBoundingClientRect().top < -4 && frameRect.bottom > stripH + 60) pin();
+            } else {
+                var anchorTop = anchor.getBoundingClientRect().top;
+                if (anchorTop > 6 || frameRect.bottom <= stripH + 60) unpin();
+                else if (leaving) cancelLeave();
+            }
+        });
     }
 
     function init() {
-        bar = $('srcBar'); panel = $('srcPanel'); wrap = $('finPinWrap');
+        bar = $('srcBar'); panel = $('srcPanel'); strip = $('pinStrip'); inner = $('pinInner');
         cc = document.querySelector('.chart-controls');
         readout = $('finReadout');
         frameHead = readout ? readout.parentNode : null;
-        if (!bar || !panel || !wrap || !cc || !readout) return;
-        rememberReadoutHome();
+        if (!bar || !panel || !strip || !cc || !readout) return;
+        var nav = document.querySelector('.site-nav');
+        navH = nav ? nav.offsetHeight : 0;
+        var chartTitle = document.querySelector('#chart > .section-title');
+        pinTop = navH + (chartTitle ? chartTitle.offsetHeight : 44);
+        strip.style.top = pinTop + 'px';
 
         /* Move the three real rows into the panel's sections. */
         var marks = document.querySelector('.fin-marks-row');
@@ -33486,12 +33610,14 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         });
         if (marks) marks.style.display = 'none';
 
-        /* The sentinel: a 0-height marker at the controls' home,
-           watched by the stuck-state observer. */
+        /* Anchors + homes for the pin hand-off. */
         var anchor = document.createElement('div');
         anchor.id = 'ccAnchor';
         anchor.style.height = '0';
-        wrap.parentNode.insertBefore(anchor, wrap);
+        cc.parentNode.insertBefore(anchor, cc);
+        rememberHome(cc, 'cc');
+        rememberHome(bar, 'bar');
+        rememberHome(readout, 'readout');
 
         /* Face state sync. */
         syncFace();
@@ -33534,18 +33660,14 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             new MutationObserver(tickerize).observe(ft, { childList: true, characterData: true, subtree: true });
         }
 
-        document.addEventListener('fullscreenchange', function () { if (fsActive()) setStuck(false); });
+        document.addEventListener('fullscreenchange', function () { if (fsActive()) unpin(); });
         if (window.MutationObserver) {
             var secEl = document.getElementById('chart');
-            if (secEl) new MutationObserver(function () { if (fsActive()) setStuck(false); }).observe(secEl, { attributes: true, attributeFilter: ['class'] });
+            if (secEl) new MutationObserver(function () { if (fsActive()) unpin(); }).observe(secEl, { attributes: true, attributeFilter: ['class'] });
         }
-        watchSentinel();
-        var rzTimer = null;
-        window.addEventListener('resize', function () {
-            if (rzTimer) clearTimeout(rzTimer);
-            rzTimer = setTimeout(watchSentinel, 200);
-        });
-        window.addEventListener('orientationchange', function () { setTimeout(watchSentinel, 200); });
+        window.addEventListener('scroll', onScroll, { passive: true });
+        window.addEventListener('resize', function () { if (pinned) stripRect(); });
+        window.addEventListener('orientationchange', function () { if (pinned) stripRect(); });
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
@@ -33714,7 +33836,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         padding: 0; background: transparent; border: none; border-radius: 0;
         cursor: default;
     }
-    #finPinWrap.is-stuck #srcBar.or-bar { padding: 0; gap: 6px; height: auto; flex-direction: row; align-items: stretch; }
+    #pinStrip #srcBar.or-bar { padding: 0; gap: 6px; height: auto; flex-direction: row; align-items: stretch; }
     .or-chip {
         flex: 1 1 0; min-width: max-content; box-sizing: border-box;
         display: flex; align-items: center; justify-content: center;
@@ -33758,7 +33880,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
            padding and gaps — chip padding 6px to 3px a side,
            unit gap 4px to 2px, bar gap 6px to 4px — so the
            three min-content chips total what they did at 20px. */
-        #srcBar.or-bar, #finPinWrap.is-stuck #srcBar.or-bar { gap: 4px; }
+        #srcBar.or-bar, #pinStrip #srcBar.or-bar { gap: 4px; }
         .or-chip { padding-left: 3px; padding-right: 3px; }
         .or-unit { gap: 2px; }
         .or-tog { width: 30px; height: 18px; }
@@ -34132,8 +34254,8 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             if (readout) ro.observe(readout);
         }
         if (window.MutationObserver) {
-            var pinHost = $('finPinWrap');
-            if (pinHost) new MutationObserver(function () { placeSpan(); }).observe(pinHost, { childList: true });
+            var pinInner = $('pinInner');
+            if (pinInner) new MutationObserver(function () { placeSpan(); }).observe(pinInner, { childList: true });
             if (readout) new MutationObserver(function () { placeSpan(); }).observe(readout, { attributes: true, attributeFilter: ['hidden'] });
         }
         window.addEventListener('resize', placeSpan);
