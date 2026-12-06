@@ -13069,12 +13069,19 @@ window.BTC_FINE = (function () {
             };
             return { parts: parts, value: (parts.powerlaw + parts.cost + parts.mayer + parts.mvrv) / 4 };
         }
-        /* The labeled-close fallback (2026-12-03): until every
-           model's zone has been republished from the live price —
-           and again whenever the live feed has been quiet for over
-           20 seconds — the gauge runs on the nightly published
-           score and labels it with its close date. A stale number
-           never wears a live costume. */
+        /* The published reading (2026-12-06, superseding the
+           2026-12-03 live-first arrangement): the indicator's face
+           — gauge, headline, the four models' distance labels,
+           bands, minis and pills — renders ONLY from the published
+           state (btc-state.json), so the reading and every
+           comparative claim on it derive from one snapshot and
+           agree on every surface, every load. The live legs still
+           drive each model's own chart section, whose readouts
+           carry their own labels; they no longer feed this face.
+           Before the state lands the face stays blank rather than
+           painting a live sample another load would contradict,
+           and the line under the gauge names the snapshot's
+           as-of time — a stale number never wears a live costume. */
         var closeInfo = null, feedDown = false;
         var stateLine = document.createElement('p');
         stateLine.className = 'btc-gauge-state';
@@ -13085,17 +13092,21 @@ window.BTC_FINE = (function () {
             var p = String(iso).split('-');
             return M[+p[1] - 1] + ' ' + (+p[2]);
         }
-        function render() {
-            var z = window.BTC_ZONE || {};
-            var fb = feedDown || !ORDER.every(function (k) { return z[k] && z[k].live === true; });
-            if (fb) {
-                if (!closeInfo) { stateLine.hidden = true; return; }
-                z = closeInfo.zones;
-                stateLine.textContent = 'At the ' + closeInfo.dateLabel + ' close' + (closeInfo.stale ? ' · the nightly record is stale' : '');
-                stateLine.hidden = false;
-            } else {
-                stateLine.hidden = true;
+        function asOfLabel(iso) {
+            var dt = iso ? new Date(iso) : null;
+            if (!dt || isNaN(dt)) return '';
+            try {
+                return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(dt) + ' ET';
+            } catch (e) {
+                return monthDay(iso.slice(0, 10));
             }
+        }
+        function render() {
+            if (!closeInfo) { stateLine.hidden = true; return; }
+            var z = closeInfo.zones;
+            var fb = true;
+            stateLine.textContent = 'The published reading · as of ' + closeInfo.asOfLabel + (closeInfo.stale ? ' · the nightly record is stale' : '');
+            stateLine.hidden = false;
             var sum = 0, ready = 0;
             var bands = {};
             ORDER.forEach(function (k) {
@@ -13132,7 +13143,7 @@ window.BTC_FINE = (function () {
                 if (gauge) gauge.style.setProperty('--pos', Math.max(0, Math.min(100, fb ? closeInfo.value : sc.value)) + '%');
                 if (gaugeFlag) gaugeFlag.textContent = (fb ? closeInfo.value : sc.value).toFixed(1);
                 if (gaugeTrack) gaugeTrack.setAttribute('aria-label',
-                    "Johnny's ₿ Indicator: " + (fb ? closeInfo.value : sc.value).toFixed(1) + ' of 100' + (fb ? ' at the ' + closeInfo.dateLabel + ' close. ' : '. ') + (inBuy
+                    "Johnny's ₿ Indicator: " + (fb ? closeInfo.value : sc.value).toFixed(1) + ' of 100' + (fb ? ' as of ' + closeInfo.asOfLabel + '. ' : '. ') + (inBuy
                     ? 'The reading is in the buy band: a reading of 7.79 or lower is the rare buy. The sell band is a reading of 92.91 or higher.'
                     : inSell
                     ? 'The reading is in the sell band: a reading of 92.91 or higher is the rare sell. The buy band is a reading of 7.79 or lower.'
@@ -13251,6 +13262,7 @@ window.BTC_FINE = (function () {
                 closeInfo = {
                     value: d.score.value,
                     band: d.score.band,
+                    asOfLabel: asOfLabel(d.as_of),
                     dateLabel: monthDay(d.score_series[d.score_series.length - 1][0]),
                     stale: d.as_of ? (Date.now() - Date.parse(d.as_of) > 36 * 3600 * 1000) : false,
                     zones: {
@@ -13290,8 +13302,8 @@ window.BTC_FINE = (function () {
     <script>
     /* The compact face line, the How-it-works bubble and its
        history chart (2026-12-05). The line under the gauge is
-       one live line: the zones script calls window.btcHeadline
-       with the gauge's own live reading on every render, and
+       one compact line: the zones script calls window.btcHeadline
+       with the gauge's published reading on every render, and
        the line — reading, zone, sharpest fact — is recomputed
        here from the published score_series, so the words change
        as the facts change and never carry a hard-coded figure.
@@ -13302,7 +13314,7 @@ window.BTC_FINE = (function () {
        visitor to exactly where they were. */
     (function () {
         function fmtScore(v) { return String(Math.round(v * 100) / 100); }
-        function fmtLive(v) { return String(Math.round(v * 10) / 10); }
+        function fmtLive(v) { return (Math.round(v * 10) / 10).toFixed(1); }
         function fmtInt(n) { return n.toLocaleString('en-US'); }
         function pctShare(n, total) {
             var p = 100 * n / total;
