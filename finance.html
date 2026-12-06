@@ -4260,7 +4260,9 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
     .sa-info-chip { flex: none; width: 21px; height: 21px; margin-left: 2px; border: 1.5px solid var(--subtext-color); border-radius: 50%; color: var(--subtext-color); font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: 700; font-size: 12.5px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
     .sa-info-chip:hover { border-color: var(--accent-color); color: var(--accent-color); }
     /* Pinned strip: the real controls, moved. Solid backing, always. */
-    #pinStrip { position: fixed; top: 55px; z-index: 950; display: none; box-sizing: border-box; background-color: var(--bg-color); background-image: linear-gradient(var(--card-bg), var(--card-bg)); border-bottom: 1px solid var(--border-color); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30); padding: 8px 0 9px; }
+    #pinStrip { position: fixed; top: 55px; z-index: 950; display: none; box-sizing: border-box; background-color: var(--bg-color); background-image: linear-gradient(var(--card-bg), var(--card-bg)); border-bottom: 1px solid var(--border-color); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30); padding: 8px 0 9px; transition: transform 180ms ease-out, opacity 180ms ease-out; }
+    #pinStrip.pin-enter, #pinStrip.pin-leave { transform: translateY(-12px); opacity: 0; }
+    @media (prefers-reduced-motion: reduce) { #pinStrip { transition: none; } }
     #pinStrip.on { display: block; }
     #pinInner { display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; }
     #pinInner .chart-controls { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 6px; overflow: visible; width: 100%; }
@@ -4719,6 +4721,15 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
             if (!el) return;
             var sentences = {};
             var curKey = "SPX"; // the chart's opening key
+            // The chart itself opens on the remembered key (seeded
+            // from the same snapshot inside the chart module), so
+            // the sentence opens on it too: the first sentence a
+            // returning visitor sees is their own stock's, never
+            // the default's, swapped for theirs after paint.
+            try {
+                var mem0 = JSON.parse(window.localStorage.getItem("jbo-chart-memory-v1") || "null");
+                if (mem0 && mem0.key) curKey = mem0.key;
+            } catch (e) { /* no snapshot: SPX stands */ }
             var shownKey = null;
             var fadeTimer = null, token = 0;
             function absorb(d) {
@@ -4812,6 +4823,36 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
         }
         if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
         else init();
+    })();
+</script>
+<script>
+    /* First-paint seed (2026-12-05): a returning visitor's
+       remembered stock and span are the page's INITIAL state, not
+       a state restored after paint (Johnny: restoration must be
+       invisible — no placeholder face, no thumb parked at All
+       that then hops to the remembered span). This runs in the
+       same parse as the markup it seeds, before the chart module
+       exists; the module re-asserts the identical state from the
+       same snapshot when it initialises (the chart key seed and
+       the slider's init), so the two can never disagree. The span
+       table mirrors SS_TICKS in the chart module and only ever
+       affects pre-module paints. */
+    (function () {
+        try {
+            var m = JSON.parse(window.localStorage.getItem("jbo-chart-memory-v1") || "null");
+            if (!m || !m.key) return;
+            var ft = document.getElementById("chartStockFaceText");
+            if (ft) ft.textContent = m.key;
+            if (m.span && m.span.p) {
+                var U = { "1D": 0, "1W": 0.0901, "1M": 0.1848, "3M": 0.2844, "6M": 0.3891, "1Y": 0.5, "2Y": 0.6152, "5Y": 0.737, "10Y": 0.8652, "All": 1 };
+                var u = U[m.span.p === "ALL" ? "All" : m.span.p];
+                if (typeof u === "number") {
+                    var th = document.getElementById("ssThumb"), fl = document.getElementById("ssFill");
+                    if (th) { th.style.left = (u * 100) + "%"; th.setAttribute("aria-valuenow", Math.round(u * 100)); }
+                    if (fl) fl.style.width = (u * 100) + "%";
+                }
+            }
+        } catch (e) { /* no snapshot: the defaults stand */ }
     })();
 </script>
 <div class="jbo-chart-frame" id="jboChartFrame"><div class="fin-frame-head"><div class="fin-readout" id="finReadout" aria-live="polite" hidden></div><button type="button" class="filter-pill" id="chartToolsBtn" aria-expanded="false" aria-controls="chartTools" aria-label="Chart tools" title="Chart tools"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="3" y1="6" x2="21" y2="6"/><circle cx="9" cy="6" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="12" x2="21" y2="12"/><circle cx="15" cy="12" r="2.3" fill="var(--badge-bg)"/><line x1="3" y1="18" x2="21" y2="18"/><circle cx="7" cy="18" r="2.3" fill="var(--badge-bg)"/></svg></button></div><div id="chartTools" class="glass-bubble" hidden>
@@ -19559,7 +19600,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var SS_U = [0, 0.0901, 0.1848, 0.2844, 0.3891, 0.5000, 0.6152, 0.7370, 0.8652, 1];
         SS_TICKS.forEach(function (t, i) { t.u = SS_U[i]; });
         var SS_CURVE_KEYS = { "1D": 1, "1W": 1, "1M": 1, "6M": 1, "1Y": 1, "5Y": 1, "10Y": 1, "All": 1 };
-        var ssU = 1, ssRawU = 1, ssSnap = SS_TICKS.length - 1, spanDriving = false, ssReady = false;
+        var ssU = 1, ssRawU = 1, ssSnap = SS_TICKS.length - 1, spanDriving = false, ssReady = false, ssGesture = false;
         var ssZone = document.getElementById("ssZone"), ssThumb = document.getElementById("ssThumb"),
             ssFill = document.getElementById("ssFill"), ssBubble = document.getElementById("ssBubble"),
             ssTicksEl = document.getElementById("ssTicks");
@@ -19662,7 +19703,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             ssThumb.classList.toggle("snapped", snappedNow);
             var txt = ssBubbleText();
             if (ssBubble) {
-                ssBubble.style.left = (ssU * 100) + "%";
+                var bubPx = null;
+                if (ssZone && ssBubble.offsetParent) {
+                    var zr = ssZone.getBoundingClientRect(), opr = ssBubble.offsetParent.getBoundingClientRect();
+                    if (zr.width) bubPx = Math.round(zr.left - opr.left + ssU * zr.width);
+                }
+                ssBubble.style.left = bubPx !== null ? bubPx + "px" : (ssU * 100) + "%";
                 ssBubble.style.transform = ssU < 0.12 ? "translate(0, 0)" : (ssU > 0.9 ? "translate(-100%, 0)" : "translate(-50%, 0)");
                 if (txt) ssBubble.textContent = txt;
             }
@@ -19723,7 +19769,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 }
                 var ds = ssDaily();
                 if (!ds || !ds.bars || !ds.bars.length) return;
-                var snappedKey = (!ssGliding && ssSnap >= 0 && Math.abs(ssU - SS_TICKS[ssSnap].u) < 1e-9) ? SS_TICKS[ssSnap].k : null;
+                var snappedKey = (!ssGliding && !ssGesture && ssSnap >= 0 && Math.abs(ssU - SS_TICKS[ssSnap].u) < 1e-9) ? SS_TICKS[ssSnap].k : null;
                 if (snappedKey) { rangeGo(snappedKey === "All" ? "ALL" : snappedKey); return; }
                 btnFit = null; manualY = null; hover = -1;
                 var lastD = ds.bars[ds.bars.length - 1][0];
@@ -19749,6 +19795,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function finMemRead() {
             try { var r = window.localStorage.getItem(FIN_MEM_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; }
         }
+        /* The remembered stock is the chart's INITIAL key
+           (2026-12-05): seeded synchronously here, before the
+           first render, so finMemTick's init below finds
+           sv.key === cur.key and never issues the after-paint
+           setKey hop this block used to make — the hop that
+           painted the default's chart, sentence and span first
+           and the visitor's second. The span half was already
+           initial state: finMemSpanDesc/Pending are set from the
+           same snapshot at tick init and applied inside the
+           first render pass that has the series, before paint. */
+        (function () {
+            var sv0 = finMemRead();
+            if (sv0 && sv0.key) { cur.key = sv0.key; pickerKey = sv0.key; }
+            if (sv0 && sv0.span) { finMemSpanDesc = sv0.span; finMemSpanPending = sv0.span; }
+        })();
         function finMemDescriptor() {
             if (view && view.intra) return finMemSpanDesc;
             var a = litRangeName();
@@ -19830,7 +19891,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function ssGlideTo(idx) {
             var target = SS_TICKS[idx].u, from = ssU, t0 = performance.now(), dur = 140;
             if (ssGlide) cancelAnimationFrame(ssGlide);
-            spanDriving = true; ssGliding = true; ssShowBubble();
+            spanDriving = true; ssGliding = true; ssGesture = true; ssShowBubble();
             function stepFn(t) {
                 var p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
                 ssU = from + (target - from) * e; ssRawU = ssU;
@@ -19842,7 +19903,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         // the curve's current range instead
                         ssSnap = -1; ssShowTick(curveRange);
                     } else ssSnap = idx;
-                    spanDriving = false;
+                    ssGesture = false; spanDriving = false;
                     ssRender(); ssApplySpan(); ssHideBubbleSoon(500); ssGlide = null;
                 }
             }
@@ -19873,7 +19934,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             });
             rangesEl.addEventListener("pointerdown", function (e) {
                 if (e.target && e.target.closest && e.target.closest(".ss-tick")) return;
-                ssDragging = true;
+                ssDragging = true; ssGesture = true;
                 try { rangesEl.setPointerCapture(e.pointerId); } catch (err) {}
                 if (ssThumb) ssThumb.focus({ preventScroll: true });
                 spanDriving = true; ssShowBubble();
@@ -19881,7 +19942,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 e.preventDefault();
             });
             rangesEl.addEventListener("pointermove", function (e) { if (ssDragging) ssSetFromClientX(e.clientX); });
-            var ssEndDrag = function () { if (ssDragging) { ssDragging = false; spanDriving = false; ssHideBubbleSoon(500); ssCurveRevert(); } };
+            var ssEndDrag = function () { if (ssDragging) { ssDragging = false; spanDriving = false; ssGesture = false; ssApplySpan(); ssHideBubbleSoon(500); ssCurveRevert(); } };
             rangesEl.addEventListener("pointerup", ssEndDrag);
             rangesEl.addEventListener("pointercancel", ssEndDrag);
             rangesEl.addEventListener("wheel", function (e) {
@@ -19910,6 +19971,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 }
             });
             ssReady = true;
+            if (finMemSpanDesc && finMemSpanDesc.p) ssShowTick(finMemSpanDesc.p);
             ssRender();
         }
         // ---- the range-button price fit (2026-11-24) ----
@@ -23033,6 +23095,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 } else if (spanDays <= 8 && bDate >= lastD) {
                     fineWin = null; fineLastRung = null;
                     zoom = { start: aIx, end: n - 1 };
+                } else if (typeof ssGesture !== "undefined" && ssGesture) {
+                    // Mid-gesture (a span-slider drag or glide) the
+                    // window stays on the daily rung: the fine
+                    // rung's hard span threshold made consecutive
+                    // drag moves alternate daily/fine, which the
+                    // readout showed as two flickering states and
+                    // the series as redraw jumps. The release
+                    // applies the span once, in full, and the fine
+                    // rung engages then — one settle.
+                    fineWin = null; fineLastRung = null;
+                    zoom = (aIx === 0 && bIx === n - 1) ? null : { start: aIx, end: bIx };
+                    if (!zoom) manualY = null;
                 } else {
                     var rung = fineSpanRung(spanDays, cur.key);
                     if (!rung) {
@@ -33211,14 +33285,9 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         s.className = 'pin-spacer';
         s.style.height = el.offsetHeight + 'px';
         s.style.width = '100%';
-        /* The spacer also carries the element's own vertical margins,
-           so the document is exactly as tall pinned as unpinned. A
-           height change at the hand-off moves the scroll position
-           itself, which fed the pin/unpin oscillation cured in
-           onScroll below (glitch fix, 2026-12-05). */
-        var cs = window.getComputedStyle(el);
-        s.style.marginTop = cs.marginTop;
-        s.style.marginBottom = cs.marginBottom;
+        var ecs = window.getComputedStyle(el);
+        s.style.marginTop = ecs.marginTop;
+        s.style.marginBottom = ecs.marginBottom;
         el.parentNode.insertBefore(s, el);
         spacers.push(s);
         return s;
@@ -33284,6 +33353,22 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         var sec = document.getElementById('chart');
         return !!(document.fullscreenElement || (sec && sec.classList.contains('chart-fs')));
     }
+    /* The pin settles, it does not snap (2026-12-05): the strip
+       rises the last 12px and fades in over 180ms as part of the
+       scroll motion, and leaves the same way. No transform rests
+       on the strip — the enter/leave classes are transient, so
+       fixed descendants (the stock dropdown's scrim) keep their
+       viewport anchor. Release is animated except into
+       fullscreen, where the strip must vanish at once.
+       The engage/release thresholds carry a 10px hysteresis band
+       on the ONE anchor both tests read (v1, 2026-12-05): engage
+       when the anchor passes -4, release only when it comes back
+       above +6. The spacer this used to test sits 8px below the
+       anchor, so release was already true the instant the strip
+       engaged — with the 2px hand-off shrink and scroll
+       anchoring, the strip oscillated on/off up to 50 times in
+       3s at the threshold. */
+    var leaving = false, leaveTimer = null;
     function pin() {
         if (pinned || fsActive()) return;
         pinned = true;
@@ -33296,18 +33381,39 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         inner.appendChild(bar);
         inner.appendChild(readout);
         strip.classList.add('on');
+        strip.classList.add('pin-enter');
         stripRect();
         window.dispatchEvent(new Event('resize'));
+        requestAnimationFrame(function () { requestAnimationFrame(function () { strip.classList.remove('pin-enter'); }); });
     }
-    function unpin() {
-        if (!pinned) return;
-        pinned = false;
+    function completeUnpin() {
+        leaveTimer = null; leaving = false; pinned = false;
         sendHome(cc, 'cc');
         sendHome(bar, 'bar');
         sendHome(readout, 'readout');
         clearSpacers();
         strip.classList.remove('on');
+        strip.classList.remove('pin-leave');
         window.dispatchEvent(new Event('resize'));
+    }
+    function unpin() {
+        if (!pinned) return;
+        if (fsActive()) {
+            if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = null; }
+            leaving = false;
+            completeUnpin();
+            return;
+        }
+        if (leaving) return;
+        leaving = true;
+        strip.classList.add('pin-leave');
+        leaveTimer = setTimeout(completeUnpin, 190);
+    }
+    function cancelLeave() {
+        if (!leaving) return;
+        if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = null; }
+        leaving = false;
+        strip.classList.remove('pin-leave');
     }
     var ticking = false;
     function onScroll() {
@@ -33324,23 +33430,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             if (!pinned) {
                 if (anchor.getBoundingClientRect().top < -4 && frameRect.bottom > stripH + 60) pin();
             } else {
-                /* Unpin tests the SAME marker that pinned — the anchor,
-                   which never leaves the home slot. The old test read
-                   the first spacer's top against the same -4 line: the
-                   spacer sits 8px below the anchor (the controls' top
-                   margin and the gap above them), so the unpin
-                   condition was already true the moment the strip
-                   engaged, and the strip flickered off and on at the
-                   threshold for as long as the scroll lingered there
-                   (measured on the served page: 17 class toggles in
-                   ~0.4s, each one moving the real controls in and out
-                   and firing a chart redraw — Johnny's "glitching
-                   header", 2026-12-05). The +6 line gives the hand-off
-                   a real hysteresis band: the strip releases only once
-                   the home slot is plainly back in view. */
-                if (anchor.getBoundingClientRect().top > 6 || frameRect.bottom <= stripH + 60) unpin();
+                var anchorTop = anchor.getBoundingClientRect().top;
+                if (anchorTop > 6 || frameRect.bottom <= stripH + 60) unpin();
+                else if (leaving) cancelLeave();
             }
-            if (pinned) stripRect();
         });
     }
 
@@ -33420,6 +33513,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         }
         window.addEventListener('scroll', onScroll, { passive: true });
         window.addEventListener('resize', function () { if (pinned) stripRect(); });
+        window.addEventListener('orientationchange', function () { if (pinned) stripRect(); });
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
@@ -35157,6 +35251,35 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     addEventListener("pagehide", save);
     document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") save(); });
     if (!store) return; /* fresh visitor: nothing to restore, saves begin normally */
+    /* The three source toggles are restored as INITIAL state,
+       here in the same parse that read the snapshot — before the
+       settled page paints — through the modules' own setters,
+       never clicked in after the fact by restoreCustom
+       (2026-12-05: restoration must be invisible; the post-paint
+       clicks were the chips flipping on camera). The chart's own
+       stock and span are seeded inside the chart module from its
+       own snapshot; this block covers only what that module does
+       not own. The mirror chips are then painted from the buttons
+       they mirror, so the first presented frame already agrees. */
+    (function seedToggles() {
+        var togs = (store.custom || {}).togs;
+        if (!togs) return;
+        var ind = $("finIndBtn");
+        if (typeof togs[0] === "boolean" && ind && (ind.getAttribute("aria-checked") === "true") !== togs[0]) { try { ind.click(); } catch (e) {} }
+        if (typeof window.__jboSrcSetOn === "function") {
+            if (typeof togs[1] === "boolean") { try { window.__jboSrcSetOn("pol", togs[1]); } catch (e) {} }
+            if (typeof togs[2] === "boolean") { try { window.__jboSrcSetOn("ins", togs[2]); } catch (e) {} }
+        }
+        document.querySelectorAll(".or-tog").forEach(function (e) {
+            var l = e.getAttribute("aria-label") || "";
+            var b = /Johnny/.test(l) ? $("finIndBtn") : /Politicians/.test(l) ? $("polFilterBtn") : /Insiders/.test(l) ? $("insIndBtn") : null;
+            if (!b) return;
+            var on = b.getAttribute("aria-checked") === "true";
+            e.setAttribute("aria-checked", on ? "true" : "false");
+            var chip = e.closest ? e.closest(".or-chip") : null;
+            if (chip) chip.classList.toggle("or-off", !on);
+        });
+    })();
     restoring = true;
     setTimeout(function () { restoreDone = true; }, 3000);
     ["wheel", "touchmove"].forEach(function (ev) { addEventListener(ev, function () { userMoved = true; restoreDone = true; }, { passive: true }); });
@@ -35196,16 +35319,16 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                 var want = c.sections.indexOf(id) !== -1, open = !b.hidden;
                 if (want !== open) { var btn = document.querySelector('.section-toggle[data-section="' + id + '"]'); if (btn) btn.click(); }
             });
-            if (c.sym) {
-                var face = $("chartStockFaceText");
-                if (face && face.textContent.trim() !== c.sym && typeof window.jboLoadChartSymbol === "function") { try { window.jboLoadChartSymbol(c.sym); } catch (e) {} }
-            }
-            if (typeof c.spanU === "number") driveSlider("ssZone", "ssThumb", c.spanU);
+            /* The chart's stock, span and toggles are NOT restored
+               here any more (2026-12-05): they are the page's
+               initial state, seeded before first paint from the
+               same snapshot — the chart from its own memory inside
+               the chart module, the toggles at this script's head.
+               Driving them in after paint (a symbol load, a
+               synthetic slider drag, toggle clicks) was the
+               visible hop on landing. Sections, the backtest
+               slider and the open bubble still restore here. */
             if (typeof c.bkU === "number") driveSlider("bkZone", "bkThumb", c.bkU);
-            if (c.togs) document.querySelectorAll(".or-tog").forEach(function (e) {
-                var l = e.getAttribute("aria-label") || "", i = /Johnny/.test(l) ? 0 : /Politicians/.test(l) ? 1 : /Insiders/.test(l) ? 2 : -1;
-                if (i >= 0 && typeof c.togs[i] === "boolean" && (e.getAttribute("aria-checked") === "true") !== c.togs[i]) e.click();
-            });
             if (c.bubble) {
                 var cur = document.querySelector('.or-bubble[role="dialog"]');
                 if (!cur || !vis(cur) || cur.getAttribute("aria-label") !== c.bubble) {
