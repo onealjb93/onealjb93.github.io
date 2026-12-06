@@ -2376,6 +2376,8 @@ html.jv-framed body { padding-top: 0 !important; }
             st.last[mode] = entry.id;
             st.cur[mode] = entry;
             st.started[mode] = true;
+            st.pendingSess = entry.id;
+            st.pendingSessReplace = false;
             renderEntry(prefix, entry);
             if (mode === 'all') {
                 // Record the deal in this session's history. Dealing
@@ -2393,6 +2395,69 @@ html.jv-framed body { padding-top: 0 !important; }
             // screen at all — not even the card waiting behind.
         }
 
+        // THE SESSION SEQUENCE (repair round 2, 2026-12-06): in
+        // All mode the visitor walks ONE sequence across pools —
+        // every card that commits to a stage joins it, whichever
+        // pool holds it — and Previous / Next step THAT sequence.
+        // (Recording happens at the render commit — see
+        // applyText — so a deal superseded before it ever
+        // painted is not a step in the walk.) Round
+        // 1's repair kept history per pool, so a deal that crossed
+        // pools recorded the new card in the landing pool's own
+        // history (position 0 on a pool's first deal of the
+        // session) and the card the visitor came from was recorded
+        // nowhere the visible pair could reach: Previous stayed
+        // disabled after every cross-pool Next in the real browser,
+        // exactly as Johnny found it. Per-pool history below still
+        // governs single-category mode, untouched.
+        var sessHist = [];
+        var sessPos = -1;
+        // True once the visitor has actually walked (a step, or
+        // a deal dealt onto an existing sequence). Until then a
+        // doorway presentation (hunk: __rgSharePresent) may still
+        // replace the opening burst's transient deal — the card
+        // the random opener dealt on a reload, replaced a beat
+        // later by the place-keeper's restored place, is the
+        // session's doorway, not its first step.
+        var sessNavigated = false;
+        function sessRecord(prefix, id) {
+            if (rgSel !== 'all' || lovedOnly || lovedWalk) { return; }
+            var cur = sessHist[sessPos];
+            if (cur && cur.p === prefix && cur.id === id) { return; }
+            // A deal from mid-sequence discards the forward
+            // entries — the browser model, one level up.
+            sessHist = sessHist.slice(0, sessPos + 1);
+            cur = sessHist[sessPos];
+            if (cur && cur.p === prefix && cur.id === id) { return; }
+            if (sessHist.length > 0) { sessNavigated = true; }
+            sessHist.push({ p: prefix, id: id });
+            sessPos = sessHist.length - 1;
+        }
+        function sessEntry(rec) {
+            var st = rec ? GEN[rec.p] : null;
+            return st && st.byId ? (st.byId[rec.id] || null) : null;
+        }
+        function sessStep(dir) {
+            var np = sessPos + dir;
+            if (np < 0 || np >= sessHist.length) { return false; }
+            sessNavigated = true;
+            var rec = sessHist[np];
+            var entry = sessEntry(rec);
+            if (!entry) { return false; }
+            sessPos = np;
+            var st = GEN[rec.p];
+            st.cur.all = entry;
+            var sec = document.getElementById('gen-' + rec.p);
+            if (sec && sec.hidden) { showGen(rec.p, true); }
+            // restoreGen (via showGen) renders the pool's current,
+            // which was set to the target entry above; when the
+            // pool was already presenting, or its stage still
+            // holds another card, render the target directly.
+            if (st.shownId !== entry.id) { renderEntry(rec.p, entry); }
+            ['animals', 'art', 'arch', 'space', 'quotes', 'engineering', 'websites', 'scifi', 'charts'].forEach(function (p) { syncHist(p); });
+            return true;
+        }
+
         // Session history navigation (browser model): Back/Forward
         // re-render an already-dealt card through the same renderEntry
         // path as a fresh deal — heart, fullscreen and Deep Overview
@@ -2402,6 +2467,9 @@ html.jv-framed body { padding-top: 0 !important; }
             // A Loved walk in progress owns the pair: the step
             // walks the loved collection, not this pool's history.
             if (lovedWalk) { lovedWalkStep(dir); return; }
+            // All mode: the pair steps the session sequence, which
+            // is the walk the visitor is actually on (round 2).
+            if (rgSel === 'all' && !lovedOnly) { sessStep(dir); return; }
             var st = GEN[prefix];
             var np = st.histPos + dir;
             if (np < 0 || np >= st.hist.length) { return; }
@@ -2423,6 +2491,15 @@ html.jv-framed body { padding-top: 0 !important; }
                 // disable the pair, exactly like a history's ends.
                 prev.disabled = lovedWalk.pos <= 0;
                 next.disabled = lovedWalk.pos >= lovedWalk.keys.length - 1;
+                return;
+            }
+            if (rgSel === 'all' && !lovedOnly) {
+                // All mode: the pair belongs to the session
+                // sequence — Previous lives exactly when the
+                // sequence has a card behind this one, Next when
+                // it has one ahead or a deal forward exists.
+                prev.disabled = sessPos <= 0;
+                next.disabled = sessPos >= sessHist.length - 1 && !canDealForward(prefix, st);
                 return;
             }
             prev.disabled = lovedOnly || st.histPos <= 0;
@@ -2621,6 +2698,28 @@ html.jv-framed body { padding-top: 0 !important; }
                 out.fwd = st.behindId ? (st.byId[st.behindId] || null) : null;
                 return out;
             }
+            if (rgSel === 'all') {
+                // All mode: the neighbours are the session
+                // sequence's — the card the visitor actually came
+                // from and the one a redo would land on. At the
+                // sequence's front, forward is the roll's entry
+                // (the existing rule below, reached by falling
+                // through with the sequence's back kept).
+                if (sessPos > 0) { out.back = sessEntry(sessHist[sessPos - 1]); }
+                if (sessPos >= 0 && sessPos < sessHist.length - 1) {
+                    out.fwd = sessEntry(sessHist[sessPos + 1]);
+                    return out;
+                }
+                if (!rgAllRollValid()) { rgAllRollNew(); }
+                if (rgAllRollValid()) {
+                    out.fwd = GEN[rgAllRoll.pool].byId[rgAllRoll.id] || null;
+                    out.fwdJump = false;
+                } else {
+                    out.fwd = st.behindId ? (st.byId[st.behindId] || null) : null;
+                    out.fwdJump = true;
+                }
+                return out;
+            }
             if (st.histPos > 0) { out.back = st.byId[st.hist[st.histPos - 1]] || null; }
             if (st.histPos < st.hist.length - 1) {
                 out.fwd = st.byId[st.hist[st.histPos + 1]] || null;
@@ -2646,6 +2745,10 @@ html.jv-framed body { padding-top: 0 !important; }
         };
         window.__rgSwipeForward = function (prefix) {
             if (lovedWalk) { lovedWalkStep(1); return; }
+            // All mode, mid-sequence: forward redoes the next
+            // session step — the button and the swipe share this
+            // hook, so the two can never disagree (round 2).
+            if (rgSel === 'all' && !lovedOnly && sessPos < sessHist.length - 1) { sessStep(1); return; }
             var st = GEN[prefix];
             if (!lovedOnly && st && st.histPos < st.hist.length - 1) { histStep(prefix, 1); return; }
             // All mode: consume the roll the strip previewed —
@@ -2675,6 +2778,7 @@ html.jv-framed body { padding-top: 0 !important; }
         window.__rgSwipeBack = function (prefix) {
             if (lovedWalk) { lovedWalkStep(-1); return; }
             if (lovedOnly) { return; }
+            if (rgSel === 'all') { sessStep(-1); return; }
             histStep(prefix, -1);
         };
 
@@ -3012,6 +3116,28 @@ html.jv-framed body { padding-top: 0 !important; }
                 empty.hidden = true;
                 err.hidden = true;
                 syncHeart(prefix);
+                // SESSION SEQUENCE (repair round 2, 2026-12-06):
+                // a deal or doorway presentation joins the
+                // sequence HERE, at the commit — the moment the
+                // card actually becomes the card on stage. A
+                // transient superseded before painting (the
+                // random opener's deal under the place-keeper's
+                // restored place, on a reload) never commits, so
+                // it never stands as a Previous the visitor
+                // never saw; and recording before the neighbour
+                // sync below means the strip's arrows are painted
+                // from the sequence WITH this card on it, even
+                // when the commit was synchronous.
+                if (st.pendingSess === entry.id) {
+                    // A doorway presentation that arrives before
+                    // the visitor has walked anywhere replaces the
+                    // opening burst outright (see sessNavigated):
+                    // the sequence starts at the doorway card.
+                    if (st.pendingSessReplace && !sessNavigated) { sessHist = []; sessPos = -1; }
+                    sessRecord(prefix, entry.id);
+                }
+                st.pendingSess = null;
+                st.pendingSessReplace = false;
                 // The waiting card is dealt only at the commit, so
                 // it can never show the incoming entry early under
                 // the card still on stage.
@@ -3099,7 +3225,30 @@ html.jv-framed body { padding-top: 0 !important; }
                 // a later paint to move.
                 if (natW > 0 && natH > 0) { img.style.aspectRatio = natW + ' / ' + natH; }
                 img.src = url;
-                img.classList.remove('fading');
+                // FIRST-CARD REVEAL (repair round 2, 2026-12-06):
+                // the swap above proves the file is decoded on the
+                // device (the loader's decode, or a waiting face's);
+                // it does not prove THIS element can paint it yet.
+                // A pool's first card wears .fading until the swap,
+                // and removing the class in the same task that set
+                // the src could reveal the dark stage for the
+                // frames the element itself still needed — the
+                // black/sliver area Johnny saw on a fresh load and
+                // on the first cross-pool deal. The reveal now
+                // waits for the stage element's own decode; until
+                // it lands the stage stays exactly as it was, and
+                // a superseding render (gen moved on) keeps the
+                // reveal for its own swap.
+                if (img.classList.contains('fading') && img.decode) {
+                    var revealGen = gen;
+                    var revealImg = img;
+                    var reveal = function () {
+                        if (revealGen === st.gen) { revealImg.classList.remove('fading'); }
+                    };
+                    img.decode().then(reveal, reveal);
+                } else {
+                    img.classList.remove('fading');
+                }
                 capStageImg(prefix, natW, natH);
                 // The caption's tuck is part of the commit, not a
                 // beat after it: the capped marking (which
@@ -7721,6 +7870,8 @@ html.jv-framed body { padding-top: 0 !important; }
             if (window.__rgLovedWalkClear) { window.__rgLovedWalkClear(); }
             st.cur.all = e;
             st.started.all = true;
+            st.pendingSess = id;
+            st.pendingSessReplace = true;
             showGen(prefix, false);
             renderEntry(prefix, e);
             if (st.hist[st.histPos] !== id) {
