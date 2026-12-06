@@ -4212,7 +4212,7 @@
        resolve does not depend on the cookie jar alone. */
     var PREFS_API = 'https://alert-prefs.johnbryantoneal.workers.dev';
     var SUBS_DEFS = [
-        { key: 'bitcoin', name: 'Bitcoin alerts', desc: 'The rare buy and rare sell zones from Johnny\u2019s \u20bf Indicator.' },
+        { key: 'bitcoin', name: 'Bitcoin alerts', desc: 'Buy and sell signals from Johnny\u2019s \u20bf Indicator.' },
         { key: 'finance', name: 'Johnny\u2019s indicator alerts', desc: 'Buy and sell signals from Johnny\u2019s indicator on the Finance page.' },
         { key: 'politicians', name: 'Politicians\u2019 trades alerts', desc: 'New trades disclosed by members of Congress.' },
         { key: 'insiders', name: 'Insiders\u2019 trades alerts', desc: 'New open-market buys and sells by company insiders, from SEC Form 4 filings.' }
