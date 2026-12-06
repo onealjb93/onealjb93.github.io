@@ -14229,6 +14229,394 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
     })();
     </script>
 
+<style id="health-tips-css">
+/* ===== INTEGRATED HEALTH TIPS — Johnny's ruling 2026-12-06:
+   health information lives on the Nutrition Scorecard and in the
+   preparation steps. The Health Benefits dropdown is retired; each
+   recipe's tips ride inside the step they belong to, behind the
+   "Add health tips" pill in the Dish size control family, coded in
+   the scorecard's good-green so a tip can never be mistaken for an
+   instruction (TIP chip + tint + left rule, never colour alone). */
+.dish-scaler .health-tips-toggle { font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+.health-tip {
+    --tip-good: #22c55e; --tip-good-bg: rgba(34, 197, 94, 0.13);
+    display: flex; gap: 0.55rem; align-items: flex-start;
+    margin: 0.55rem 0 0.15rem; padding: 0.6rem 0.7rem;
+    border-left: 3px solid var(--tip-good); border-radius: 8px;
+    background: var(--tip-good-bg); color: var(--tip-good);
+    font-size: 0.94em; line-height: 1.45;
+}
+body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 74, 0.10); }
+.health-tip-chip {
+    flex: none; background: var(--tip-good); color: #fff; border-radius: 999px;
+    padding: 0.08rem 0.42rem; font-size: 0.68rem; font-weight: 800;
+    letter-spacing: 0.08em; margin-top: 0.12rem;
+}
+.health-tip-body { flex: 1 1 auto; min-width: 0; }
+.health-tip-body strong { color: inherit; }
+.health-tip .deep-toggle { color: var(--tip-good); }
+</style>
+<script id="health-tips-script">
+(function () {
+    'use strict';
+    /* INTEGRATED HEALTH TIPS (2026-12-06). Runs after the Dish size
+       and Add quantities layers, before the card-health transform:
+       each card's Health Benefits cluster is read for its full
+       "Keep it healthy" tip list, the cluster is removed (so the
+       later transform can never rebuild the dropdown or its
+       rendered .hb form), and the Nutrition Score block — inserted
+       by that transform — is untouched. Tips are held out of the
+       steps until the reader presses "Add health tips"; state is
+       per view and starts OFF, so the steps read exactly as
+       written. Anchoring: a tip lands in the step its own words
+       best match (ingredients and actions, weighted by how
+       distinctive they are in this recipe); a tip with no confident
+       match falls back to the step its words name — an explicit
+       step, a stage of the work (buy / finish / serve / store), or
+       the step sharing its strongest named ingredient or action.
+       Every inserted tip carries data-tip-anchor="match"|"fallback"
+       so the gate can audit the split. */
+
+    var STORE = new WeakMap();
+    var BYKEY = {};
+
+    var STOP = {};
+    ('a,an,the,and,or,of,to,in,on,for,with,without,it,its,this,that,these,those,you,your,as,at,by,from,is,are,be,been,being,do,does,not,no,so,if,but,when,while,where,which,who,what,how,can,could,will,would,just,more,most,much,many,own,same,other,another,every,each,per,than,then,there,here,into,over,under,after,before,about,because,through,out,up,down,recipe,card,dish,health,healthy,benefit,benefits,protective,compound,compounds,nutrient,nutrients,nutrition,day,days,percent,gram,grams,minute,minutes,way,ways,make,makes,made,get,gets,keep,keeps,kept,put,goes,go,going,come,comes,still,already,even,also,only,very,really,quite,almost,nearly,well,back,away,along,across,around,together,one,two,three,first,second,third,half,full,whole,part,side,end,ends,top,bottom').split(',').forEach(function (w) { STOP[w] = 1; });
+
+    var SYN = [
+        ['cut', 'halve', 'halved', 'chop', 'chopped', 'dice', 'diced', 'slice', 'sliced', 'mince', 'minced', 'crush', 'crushed', 'grate', 'grated', 'smash', 'smashed', 'peel', 'peeled', 'trim', 'trimmed', 'shred', 'shredded', 'tear', 'torn'],
+        ['rinse', 'rinsed', 'wash', 'washed', 'clean', 'cleaned', 'scrub', 'scrubbed'],
+        ['drain', 'drained', 'pour', 'poured', 'spoon', 'spooned', 'drizzle', 'drizzled', 'daub', 'daubed', 'ladle'],
+        ['rest', 'sit', 'sits', 'wait', 'stand', 'leave', 'ahead', 'marinate', 'marinade', 'soak', 'soaked', 'brine'],
+        ['sauce', 'dressing', 'glaze', 'vinaigrette', 'gravy', 'dip'],
+        ['bake', 'baked', 'roast', 'roasted', 'broil', 'broiled', 'oven', 'cook', 'cooked', 'cooking', 'heat', 'heated', 'boil', 'boiled', 'simmer', 'simmered', 'fry', 'fried', 'sear', 'seared', 'grill', 'grilled', 'pressure'],
+        ['chill', 'chilled', 'refrigerate', 'refrigerated', 'refrigerator', 'fridge', 'cold', 'freeze', 'freezer', 'frozen'],
+        ['serve', 'served', 'serving', 'plate', 'plated', 'portion', 'garnish', 'garnished', 'finish', 'finished', 'final', 'last', 'table', 'bowl', 'bowls'],
+        ['store', 'stored', 'storage', 'leftover', 'leftovers', 'cover', 'covered', 'wrap', 'wrapped', 'container'],
+        ['oil', 'olive', 'fat', 'butter', 'cream', 'grease'],
+        ['salt', 'sodium', 'season', 'seasoned', 'seasoning'],
+        ['lemon', 'lime', 'citrus', 'vinegar', 'acid', 'juice', 'zest'],
+        ['garlic', 'allicin'],
+        ['sprout', 'sprouts', 'brussels', 'crucifer', 'crucifers', 'cabbage', 'broccoli', 'cauliflower', 'kale'],
+        ['chicken', 'poultry', 'turkey'],
+        ['beef', 'steak', 'pork', 'ham', 'bacon', 'sausage', 'meat'],
+        ['crisp', 'crunch', 'crunchy', 'tender', 'golden', 'char', 'charred', 'brown', 'browned', 'crispy'],
+        ['egg', 'eggs', 'yolk', 'yolks'],
+        ['bean', 'beans', 'lentil', 'lentils', 'pea', 'peas', 'chickpea', 'chickpeas'],
+        ['rice', 'pasta', 'noodle', 'noodles', 'bread', 'flour', 'dough', 'batter', 'grain', 'grains', 'oat', 'oats'],
+        ['raw', 'fresh', 'uncooked'],
+        ['sugar', 'sweet', 'sweetened', 'honey', 'syrup', 'caramel'],
+        ['spicy', 'spice', 'spices', 'pepper', 'chile', 'chili', 'paprika', 'cumin', 'turmeric', 'ginger', 'mustard', 'herb', 'herbs']
+    ];
+    var SYNMAP = {};
+    SYN.forEach(function (g, gi) { g.forEach(function (w) { SYNMAP[w] = gi; }); });
+
+    function singular(w) {
+        if (w.length > 4 && /ies$/.test(w)) return w.slice(0, -3) + 'y';
+        if (w.length > 4 && /(oes|ches|shes|xes|sses)$/.test(w)) return w.slice(0, -2);
+        if (w.length > 3 && /s$/.test(w) && !/(ss|us|is)$/.test(w)) return w.slice(0, -1);
+        return w;
+    }
+    function tokens(text) {
+        var out = [];
+        String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).forEach(function (w) {
+            if (!w) return;
+            w = singular(w);
+            if (!STOP[w]) out.push(w);
+        });
+        return out;
+    }
+    function tokenWeights(text, weight) {
+        var m = {};
+        tokens(text).forEach(function (w) { m[w] = Math.min((m[w] || 0) + weight, weight * 2); });
+        return m;
+    }
+    function conceptSet(text) {
+        var set = {};
+        tokens(text).forEach(function (w) { if (SYNMAP[w] != null) set[SYNMAP[w]] = 1; });
+        return set;
+    }
+    function textOf(el) { return el ? (el.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
+
+    function findTipList(cluster) {
+        var list = null;
+        cluster.querySelectorAll('.honest-cost-head').forEach(function (h) {
+            if (!/keep it healthy/i.test(h.textContent)) return;
+            var n = h.nextElementSibling;
+            while (n && n.tagName !== 'UL') n = n.nextElementSibling;
+            if (n) list = n;
+        });
+        return list;
+    }
+    function extractTips(cluster) {
+        var list = findTipList(cluster);
+        if (!list) return [];
+        var out = [];
+        list.querySelectorAll(':scope > li').forEach(function (li) {
+            var scoring = li.cloneNode(true);
+            scoring.querySelectorAll('.deep-text, .deep-toggle').forEach(function (x) { x.remove(); });
+            var leadEl = li.querySelector('strong');
+            out.push({
+                html: li.innerHTML,
+                text: textOf(scoring),
+                lead: leadEl ? textOf(leadEl) : ''
+            });
+        });
+        return out;
+    }
+    function stepLis(content) {
+        var out = [];
+        content.querySelectorAll('.recipe-steps').forEach(function (ol) {
+            ol.querySelectorAll(':scope > li').forEach(function (li) { out.push(li); });
+        });
+        return out;
+    }
+    function ingredientTokens(content, cluster) {
+        var set = {};
+        content.querySelectorAll('ul.recipe-list').forEach(function (ul) {
+            if (cluster && cluster.contains(ul)) return;
+            ul.querySelectorAll(':scope > li').forEach(function (li) {
+                tokens(textOf(li)).forEach(function (w) { if (w.length >= 3) set[w] = 1; });
+            });
+        });
+        return set;
+    }
+
+    function anchorTips(content, cluster, tips, steps) {
+        var n = steps.length;
+        var docs = steps.map(function (li) {
+            var clone = li.cloneNode(true);
+            clone.querySelectorAll('.health-tip').forEach(function (x) { x.remove(); });
+            var text = textOf(clone);
+            return { text: text, toks: tokenWeights(text, 1), concepts: conceptSet(text) };
+        });
+        var df = {};
+        docs.forEach(function (d) { Object.keys(d.toks).forEach(function (w) { df[w] = (df[w] || 0) + 1; }); });
+        function idf(w) { return 1 + Math.log((n + 1) / ((df[w] || 0) + 0.5)); }
+        var ing = ingredientTokens(content, cluster);
+        return tips.map(function (tip, ti) {
+            var weights = tokenWeights(tip.text, 1);
+            Object.keys(tokenWeights(tip.lead, 2)).forEach(function (w) { weights[w] = (weights[w] || 0) + 2; });
+            var tipConcepts = conceptSet(tip.text + ' ' + tip.lead);
+            var expected = tips.length <= 1 ? (n - 1) / 2 : ti * (n - 1) / (tips.length - 1);
+            var scores = docs.map(function (d, si) {
+                var sc = 0;
+                Object.keys(weights).forEach(function (w) {
+                    if (!d.toks[w]) return;
+                    sc += Math.min(weights[w], 2) * idf(w) * (w.length >= 5 ? 1.15 : 1);
+                    if (ing[w]) sc += 0.9 * idf(w);
+                });
+                Object.keys(tipConcepts).forEach(function (g) { if (d.concepts[g]) sc += 2.1; });
+                if (si === n - 1 && /^(finish|garnish|serve|plate|drizzle)\b/.test(tip.lead.toLowerCase())) sc += 4;
+                sc += Math.max(0, 1.1 - Math.abs(si - expected) * 0.2);
+                return sc;
+            });
+            var best = 0, second = -1;
+            scores.forEach(function (sc, si) { if (sc > scores[best]) { second = scores[best]; best = si; } else if (sc > second) second = sc; });
+            if (second < 0) second = 0;
+            var margin = scores[best] - second;
+            if (scores[best] >= 6 && margin >= 1.1) {
+                return { html: tip.html, text: tip.text, lead: tip.lead, step: best, method: 'match', score: Math.round(scores[best] * 10) / 10, margin: Math.round(margin * 10) / 10 };
+            }
+            var fb = fallbackStep(tip, docs, scores, best);
+            return { html: tip.html, text: tip.text, lead: tip.lead, step: fb, method: 'fallback', score: Math.round(scores[best] * 10) / 10, margin: Math.round(margin * 10) / 10 };
+        });
+    }
+    function fallbackStep(tip, docs, scores, best) {
+        var t = ' ' + (tip.lead + ' ' + tip.text).toLowerCase() + ' ';
+        var lead = ' ' + tip.lead.toLowerCase() + ' ';
+        var n = docs.length;
+        var ord = t.match(/step\s+(\d+)/);
+        if (ord) { var k = parseInt(ord[1], 10) - 1; if (k >= 0 && k < n) return k; }
+        if (/\b(buy|choose|choosing|pick|shop|look for|freshest|picked|use them fast|use it fast)\b/.test(t)) return 0;
+        if (/\b(leftover|leftovers|store the|storage|stores|stored)\b/.test(t)) return n - 1;
+        if (/^\s*(finish|garnish|serve|plate|drizzle)\b/.test(lead) || /\bon the table\b/.test(t)) return n - 1;
+        if (/\b(fridge|refrigerator|chill|chilled|cold)\b/.test(t) && scores[best] > 0) return best;
+        if (/\b(serve|serving|served|plate|plated|portion|table|beside|pairing|pairs|spoon over|dip)\b/.test(t)) return n - 1;
+        if (scores[best] > 0) return best;
+        if (/\b(sauce|dressing|glaze)\b/.test(t)) {
+            for (var i = 0; i < n; i++) if (/\b(sauce|dressing|glaze)\b/.test(docs[i].text.toLowerCase())) return i;
+        }
+        if (/\b(finish|finished|final|last|garnish)\b/.test(t)) return n - 1;
+        return 0;
+    }
+
+    function makeTipNode(tip, idx) {
+        var el = document.createElement('div');
+        el.className = 'health-tip';
+        el.setAttribute('data-tip-index', String(idx));
+        el.setAttribute('data-tip-anchor', tip.method);
+        el.setAttribute('data-tip-score', String(tip.score));
+        el.setAttribute('data-tip-margin', String(tip.margin));
+        el.innerHTML = '<span class="health-tip-chip" aria-hidden="true">TIP</span><span class="health-tip-body">' + tip.html + '</span>';
+        return el;
+    }
+    function applyTips(content, on) {
+        var st = STORE.get(content);
+        if (!st) return;
+        st.on = !!on;
+        content.querySelectorAll('.health-tip').forEach(function (x) { x.remove(); });
+        if (on) {
+            st.tips.forEach(function (tip, i) {
+                var li = st.stepLis[tip.step];
+                if (li) li.appendChild(makeTipNode(tip, i));
+            });
+        }
+        content.setAttribute('data-health-tips', on ? 'on' : 'off');
+        var wrap = content.closest('.recipe-wrapper');
+        var btn = wrap ? wrap.querySelector('.health-tips-toggle') : null;
+        if (btn && btn.closest('.recipe-wrapper') === wrap) {
+            btn.classList.toggle('active', !!on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+    }
+    function observeSteps(content, st) {
+        if (!window.MutationObserver) return;
+        st.stepLis.forEach(function (li, si) {
+            new MutationObserver(function () {
+                if (!st.on) return;
+                var want = {};
+                st.tips.forEach(function (tip, i) { if (tip.step === si) want[i] = tip; });
+                Object.keys(want).forEach(function (i) {
+                    if (!li.querySelector('.health-tip[data-tip-index="' + i + '"]')) li.appendChild(makeTipNode(want[i], Number(i)));
+                });
+            }).observe(li, { childList: true });
+        });
+    }
+    function ensureToggle(content, st) {
+        var wrap = content.closest('.recipe-wrapper');
+        if (!wrap) return;
+        var bar = content.querySelector('.dish-scaler') || wrap.querySelector('.dish-scaler');
+        if (!bar) {
+            var tries = (st.toggleTries || 0) + 1;
+            st.toggleTries = tries;
+            if (tries <= 40) setTimeout(function () { ensureToggle(content, st); }, 250);
+            return;
+        }
+        var btn = bar.querySelector('.health-tips-toggle');
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'qty-toggle health-tips-toggle';
+            btn.textContent = 'Add health tips';
+            btn.setAttribute('aria-pressed', 'false');
+            if (st.key) btn.setAttribute('data-tips-for', st.key);
+            var qty = null;
+            bar.querySelectorAll('.qty-toggle').forEach(function (b) { if (!b.classList.contains('health-tips-toggle')) qty = b; });
+            if (qty && qty.nextSibling) bar.insertBefore(btn, qty.nextSibling);
+            else bar.appendChild(btn);
+        }
+        btn.classList.toggle('active', !!st.on);
+        btn.setAttribute('aria-pressed', st.on ? 'true' : 'false');
+    }
+
+    function initCard(wrapper) {
+        if (!wrapper || (wrapper.closest && wrapper.closest('.bs-stage'))) return;
+        var content = wrapper.querySelector(':scope > .recipe-content') || wrapper.querySelector('.recipe-content');
+        if (!content) return;
+        var cluster = content.querySelector('.recipe-topcluster');
+        if (cluster) {
+            var tips = extractTips(cluster);
+            var steps = stepLis(content);
+            var anchored = (tips.length && steps.length) ? anchorTips(content, cluster, tips, steps) : [];
+            cluster.remove();
+            if (!anchored.length) return;
+            var key = content.id || wrapper.getAttribute('data-live-id') || '';
+            var st = { key: key, tips: anchored, stepLis: steps, on: false, toggleTries: 0 };
+            STORE.set(content, st);
+            if (key) BYKEY[key] = anchored;
+            ensureToggle(content, st);
+            applyTips(content, false);
+            observeSteps(content, st);
+            content.setAttribute('data-health-tips-init', '1');
+            return;
+        }
+        if (STORE.has(content)) { applyTips(content, false); return; }
+        var existing = content.querySelector('.health-tips-toggle') || wrapper.querySelector('.health-tips-toggle');
+        if (existing) {
+            var key2 = existing.getAttribute('data-tips-for') || content.id || wrapper.getAttribute('data-live-id') || '';
+            var templates = BYKEY[key2];
+            var steps2 = stepLis(content);
+            if (templates && steps2.length) {
+                var st2 = { key: key2, tips: templates, stepLis: steps2, on: false, toggleTries: 0 };
+                STORE.set(content, st2);
+                ensureToggle(content, st2);
+                applyTips(content, false);
+                observeSteps(content, st2);
+                content.setAttribute('data-health-tips-init', '1');
+            }
+        }
+    }
+
+    document.querySelectorAll('.recipe-wrapper').forEach(initCard);
+    window.__jboInitHealthTipsCard = initCard;
+
+    if (window.MutationObserver) {
+        var pending = {};
+        new MutationObserver(function (muts) {
+            muts.forEach(function (m) {
+                m.addedNodes.forEach(function (node) {
+                    if (!node || node.nodeType !== 1) return;
+                    var wraps = [];
+                    if (node.matches && node.matches('.recipe-wrapper')) wraps.push(node);
+                    if (node.querySelectorAll) node.querySelectorAll('.recipe-wrapper').forEach(function (w) { wraps.push(w); });
+                    if (node.matches && node.matches('.recipe-topcluster')) { var w0 = node.closest('.recipe-wrapper'); if (w0) wraps.push(w0); }
+                    wraps.forEach(function (w) {
+                        var k = w.getAttribute('data-live-id') || (w.querySelector('.recipe-content') || {}).id || String(Math.random());
+                        if (pending[k]) return;
+                        pending[k] = 1;
+                        setTimeout(function () { delete pending[k]; initCard(w); }, 0);
+                    });
+                });
+            });
+        }).observe(document.body, { childList: true, subtree: true });
+    }
+
+    document.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.health-tips-toggle') : null;
+        if (!btn) return;
+        var wrap = btn.closest('.recipe-wrapper');
+        var content = wrap ? (wrap.querySelector(':scope > .recipe-content') || wrap.querySelector('.recipe-content')) : null;
+        if (!content) return;
+        var st = STORE.get(content);
+        if (!st) { initCard(wrap); st = STORE.get(content); }
+        if (!st) return;
+        applyTips(content, !st.on);
+    });
+    /* Details inside a tip belongs to the tip: the page's own deep
+       handler keys off the nearest <li>, which is the step — claim
+       the press in the capture phase and toggle the tip's own
+       panel. */
+    document.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.health-tip .deep-toggle') : null;
+        if (!btn) return;
+        e.stopPropagation();
+        var box = btn.closest('.health-tip');
+        var panel = box ? box.querySelector('.deep-text') : null;
+        if (!panel) return;
+        var open = panel.hasAttribute('hidden');
+        if (open) panel.removeAttribute('hidden'); else panel.setAttribute('hidden', '');
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }, true);
+    /* Add quantities rewrites step rows wholesale; if it strips a
+       woven tip, put the same tip back once the rewrite settles. */
+    document.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.qty-toggle[data-qty-for]') : null;
+        if (!btn) return;
+        setTimeout(function () {
+            document.querySelectorAll('.recipe-content[data-health-tips="on"]').forEach(function (content) {
+                var st = STORE.get(content);
+                if (!st) return;
+                st.tips.forEach(function (tip, i) {
+                    var li = st.stepLis[tip.step];
+                    if (li && !li.querySelector('.health-tip[data-tip-index="' + i + '"]')) li.appendChild(makeTipNode(tip, i));
+                });
+            });
+        }, 0);
+    });
+})();
+</script>
+
     
     <div id="cookBar" role="group" aria-label="Cook mode">
         <span class="cook-note" id="cookBarNote"></span>
