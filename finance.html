@@ -15718,11 +15718,47 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // scroll, sections and bubbles only.) A record that
         // fails to parse, or names no usable key, simply means
         // a fresh visit: today's defaults stand.
+        // Door state (2026-12-06, round 2): a state address in
+        // the hash (#chart=KEY...) is a VISIT, not a move. The
+        // hash's stock outranks the remembered one at boot —
+        // before any state exists — so no restore path can drag
+        // the chart back over it; and while a tab's place is
+        // door-derived, the chart memory's localStorage record
+        // is never written: the door's place is kept in
+        // sessionStorage for the tab alone, so a bare reload in
+        // the same tab keeps the door's stock (refresh
+        // preservation) while a plain load anywhere else still
+        // meets the visitor's own remembered state. The first
+        // real touch inside the chart section adopts the place:
+        // the door visit converts, the session record is
+        // dropped, and memory saving resumes as the visitor's
+        // own. jboDailyStandVisit marks the landing whose day
+        // must stand on the daily rung (see fineViewFor).
+        var jboHashKey = null, jboDoorSnap = null, jboDoorOwned = false,
+            jboDoorVisit = 0, jboDoorConverted = 0, jboDailyStandVisit = 0,
+            jboLandStamp = 0;
+        try {
+            var jboHm = (location.hash || "").match(/^#chart=([A-Za-z0-9.\-]+)/);
+            if (jboHm && /^[A-Z][A-Z0-9.\-]{0,11}$/.test(jboHm[1].toUpperCase())) jboHashKey = jboHm[1].toUpperCase();
+        } catch (e) { /* no hash: an ordinary visit */ }
         var bootSnap = (function () {
             try {
                 var r = window.localStorage.getItem("jbo-chart-memory-v1");
                 var m = r ? JSON.parse(r) : null;
-                if (!m || typeof m !== "object") return null;
+                if (!jboHashKey) {
+                    // No door in the address: this tab may be
+                    // continuing a door visit — its session
+                    // record, when one stands, is the place.
+                    try {
+                        var dr = window.sessionStorage.getItem("jbo-chart-door-v1");
+                        var dm = dr ? JSON.parse(dr) : null;
+                        if (dm && typeof dm === "object" && typeof dm.key === "string"
+                            && /^[A-Z][A-Z0-9.\-]{0,11}$/.test(dm.key)) {
+                            m = dm; jboDoorSnap = dm; jboDoorOwned = true;
+                        }
+                    } catch (e2) { /* no session record: ordinary memory */ }
+                }
+                if ((!m || typeof m !== "object") && !jboHashKey) return null;
                 var key = (typeof m.key === "string" && /^[A-Z][A-Z0-9.\-]{0,11}$/.test(m.key)) ? m.key : null;
                 // Crypto left this page's picker (Johnny, 2026-12-06):
                 // a remembered Bitcoin selection names an instrument
@@ -15746,10 +15782,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         if (pt) togs = { ind: !!pt[0], pol: !!pt[1], ins: !!pt[2] };
                     } catch (e2) { /* no keeper store: fresh defaults */ }
                 }
+                if (jboHashKey) key = jboHashKey;
                 if (!key && !togs) return null;
                 return { key: key, togs: togs };
             } catch (e) { return null; }
         })();
+        // A hash-named visit is door-owned from boot (round 2):
+        // the bare share link never calls __jboLand, so the
+        // claim is made here, where the hash was first read.
+        if (jboHashKey) jboDoorOwned = true;
         var cur = { key: (bootSnap && bootSnap.key) || "SPX", range: "ALL", style: "line" };
         // Pane toggles: Volume and RSI start on (the shipped look),
         // P/E starts off; a stored "0"/"1" overrides per pane.
@@ -20329,6 +20370,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             syncControls(); render();
         });
         function storePane(k, on) {
+            if (jboDoorOwned) return; // a door's layer state is the tab's, not the record's
             try { window.localStorage.setItem(k, on ? "1" : "0"); } catch (err) { /* storage unavailable */ }
         }
         var panesEl = document.getElementById("chartPanes");
@@ -20619,6 +20661,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var finMemInit = false, finMemWantedKey = null, finMemSpanPending = null,
             finMemKey = null, finMemSpanDesc = null, finMemSavedJson = "", finMemPendingAge = 0;
         function finMemRead() {
+            if (jboDoorSnap) return jboDoorSnap;
             try { var r = window.localStorage.getItem(FIN_MEM_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; }
         }
         // The record is the chart's ONE remembered state (v2,
@@ -20633,7 +20676,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var j = JSON.stringify({ v: 2, key: cur.key, span: span, togs: { ind: indOn, pol: polOn, ins: insOn } });
             if (j === finMemSavedJson) return;
             finMemSavedJson = j;
-            try { window.localStorage.setItem(FIN_MEM_KEY, j); } catch (e) { /* storage unavailable */ }
+            try {
+                // A door-owned place is the tab's alone: it is
+                // kept in sessionStorage, and the visitor's
+                // remembered record is never rewritten by a
+                // visit (round 2, Fault B).
+                if (jboDoorOwned) window.sessionStorage.setItem("jbo-chart-door-v1", j);
+                else window.localStorage.setItem(FIN_MEM_KEY, j);
+            } catch (e) { /* storage unavailable */ }
         }
         /* The remembered stock is the chart's INITIAL key
            (2026-12-05): seeded synchronously here, before the
@@ -20653,7 +20703,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         (function () {
             var sv0 = finMemRead();
             if (sv0 && typeof sv0.key === "string" && sv0.key !== "BTC" && /^[A-Z][A-Z0-9.\-]{0,11}$/.test(sv0.key) && !(bootSnap && bootSnap.key)) { cur.key = sv0.key; pickerKey = sv0.key; }
-            if (sv0 && sv0.span) { finMemSpanDesc = sv0.span; finMemSpanPending = sv0.span; }
+            if (sv0 && sv0.span && !jboHashKey) { finMemSpanDesc = sv0.span; finMemSpanPending = sv0.span; }
         })();
         function finMemDescriptor() {
             if (view && view.intra) return finMemSpanDesc;
@@ -20675,7 +20725,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!finMemInit) {
                 finMemInit = true;
                 var sv = finMemRead();
-                if (sv && (sv.key || sv.span)) {
+                if (jboHashKey) {
+                    // The address named the stock: there is no
+                    // remembered key to want and no remembered
+                    // span to apply — the door sets both.
+                    finMemKey = cur.key;
+                } else if (sv && (sv.key || sv.span)) {
                     finMemSpanDesc = sv.span || null;
                     finMemSpanPending = sv.span || null;
                     if (sv.key && sv.key !== "BTC" && sv.key !== cur.key) finMemWantedKey = sv.key;
@@ -20717,6 +20772,56 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (d) finMemSpanDesc = d;
             finMemSaveNow();
         }
+        // Adopting the door's place (round 2): the visitor's
+        // first real interaction with the chart — a click inside
+        // the section (a pick, a toggle, a tap on the canvas), a
+        // wheel over the chart frame (the chart's own zoom
+        // claims the wheel there; page scroll never reaches
+        // this listener's test), or a key inside the section —
+        // makes the place theirs. The session record is dropped
+        // and the current state is written to the remembered
+        // record, from where the ordinary memory machinery
+        // carries it. A scroll that merely starts on the chart
+        // is not an interaction with it and adopts nothing; the
+        // drivers' own programmatic motions are clicks the
+        // landing makes before any visitor state exists, and
+        // the section toggle they press is the section's own
+        // chrome — the conversion waits for the chart's
+        // controls, so a landing never adopts itself.
+        function jboDoorConvert(target) {
+            if (!jboDoorOwned) return;
+            // A landing's own motions are not the visitor
+            // adopting the place: adoption waits until the
+            // landing has been complete a moment.
+            if (Date.now() - jboLandStamp < 3000) return;
+            var sec = document.getElementById("chart");
+            if (!sec || !target || !sec.contains(target)) return;
+            jboDoorOwned = false;
+            jboDoorConverted = jboDoorVisit;
+            try { window.sessionStorage.removeItem("jbo-chart-door-v1"); } catch (e) { /* storage unavailable */ }
+            jboDoorSnap = null;
+            finMemSavedJson = "";
+            finMemSaveNow();
+        }
+        // Only trusted events adopt: the page's own machinery
+        // clicks controls programmatically in several places
+        // (section drivers, chip syncs), and none of those is
+        // the visitor touching the chart. A real press, wheel
+        // or key carries isTrusted; a scripted .click() does
+        // not.
+        document.addEventListener("click", function (e) {
+            if (!e.isTrusted) return;
+            // The section toggle is chrome the door driver
+            // itself presses to open the section: not adoption.
+            if (e.target && e.target.closest && e.target.closest(".section-toggle")) return;
+            jboDoorConvert(e.target);
+        }, true);
+        document.addEventListener("wheel", function (e) {
+            if (!e.isTrusted) return;
+            var fr = document.getElementById("jboChartFrame");
+            if (fr && e.target && fr.contains(e.target)) jboDoorConvert(e.target);
+        }, { capture: true, passive: true });
+        document.addEventListener("keydown", function (e) { if (e.isTrusted) jboDoorConvert(e.target); }, true);
         // ---- slider inputs: drag / keys / tick glide ----
         var ssBubbleTimer = null;
         function ssShowBubble() { if (ssBubble) { ssBubble.classList.add("show"); clearTimeout(ssBubbleTimer); } }
@@ -20908,7 +21013,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function polSetOn(on) {
             if (polOn === on) { syncPol(); return; }
             polOn = on;
-            try { window.localStorage.setItem(POL_KEY, polOn ? "1" : "0"); } catch (e) {}
+            try { if (!jboDoorOwned) window.localStorage.setItem(POL_KEY, polOn ? "1" : "0"); } catch (e) {}
             syncPol();
             if (polOn && window.__polEnsure) window.__polEnsure();
             render();
@@ -21016,7 +21121,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function insSetOn(on) {
             if (insOn === on) { syncIns(); return; }
             insOn = on;
-            try { window.localStorage.setItem(INS_KEY, insOn ? "1" : "0"); } catch (e) {}
+            try { if (!jboDoorOwned) window.localStorage.setItem(INS_KEY, insOn ? "1" : "0"); } catch (e) {}
             syncIns();
             if (insOn) window.__insEnsure();
             render();
@@ -22644,6 +22749,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var key = String(spec.key).toUpperCase();
                 if (!chartData || !chartData.series || !chartData.series[key]) return false;
                 if (curveMode) exitCurveMode();
+                // The landing claims the visit (round 2): from
+                // here the tab's place is door-derived — memory
+                // writes go to the tab's session record, and the
+                // conversion listeners own the hand-back.
+                jboDoorOwned = true;
+                jboLandStamp = Date.now();
+                var landVisit = ++jboDoorVisit;
                 var who = (spec.who || []).filter(function (w) { return !!w; });
                 var tries = 0, landLoadStarted = false;
                 function position() {
@@ -22695,6 +22807,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         syncControls(); render();
                         return;
                     }
+                    jboDailyStandVisit = landVisit;
                     goToTrade(key, spec.day);
                     if (zoom && fi < zoom.start) {
                         var w = zoom.end - zoom.start + 1;
@@ -22710,6 +22823,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     // this landing's stock.
                     setTimeout(function () {
                         if (cur.key !== key) return;
+                        if (!jboDoorOwned || jboDoorConverted === landVisit) return;
                         var s2 = (dailyData && dailyData.series) ? dailyData.series[key] : null;
                         if (!s2 || !s2.bars || !s2.bars.length) return;
                         goToTrade(key, spec.day);
@@ -22740,10 +22854,19 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     var landDefends = 0;
                     (function defendLand() {
                         if (cur.key !== key) return;
+                        if (!jboDoorOwned || jboDoorConverted === landVisit) return;
                         if (landDefends++ >= 10) return;
                         var s3 = (dailyData && dailyData.series) ? dailyData.series[key] : null;
                         if (!s3 || !s3.bars || !s3.bars.length) return;
-                        if (hover === -1) {
+                        // The standing is verified by the stood
+                        // bar's own date (round 2): an index is
+                        // only a standing while the bar it names
+                        // is the door's day — a layer swap that
+                        // re-indexes the series without retiring
+                        // the hover must not leave the readout
+                        // standing on a stranger bar.
+                        var stoodOk = hover >= 0 && s3.bars[hover] && s3.bars[hover][0] === spec.day;
+                        if (hover === -1 || (hover === ai && !stoodOk)) {
                             goToTrade(key, spec.day);
                             if (zoom && fi < zoom.start) {
                                 var w3 = zoom.end - zoom.start + 1;
@@ -24904,6 +25027,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         function fineViewFor(key) {
             if (!dailyData || !dailyData.series) return null;
+            // A door's day stands on the daily rung (round 2,
+            // Fault A): the fine layer's bars are another index
+            // space — a daily hover index read there lands on an
+            // unrelated intraday bar — and the door's contract is
+            // the daily bar of its day (the readout "11 Nov 2026
+            // · 212.93", the daily close). While the landing's
+            // standing is live the fine layer stands down; the
+            // visitor's first touch (conversion) restores it.
+            if (jboDailyStandVisit && jboDailyStandVisit !== jboDoorConverted) return null;
             var s = dailyData.series[key];
             if (!s || !s.bars || !s.bars.length) return null;
             var win = null;
