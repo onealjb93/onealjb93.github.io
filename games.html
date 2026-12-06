@@ -10733,7 +10733,27 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
     var KEY = 'jbo-place-v1:' + PAGE;
     var ADAPTER = null;
     var stored = null;
-    try { stored = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { stored = null; }
+    /* Leave-and-return, rebuilt on the platform pattern (2026-12-06):
+       place is kept in sessionStorage — this tab's session only, so
+       nothing stale can be waiting days later — and restored only
+       when this load IS a return: a reload, or a back/forward
+       arrival (Navigation Timing type). A fresh arrival by
+       navigation starts clean, and the remembered place is
+       discarded so it can never surface later. The legacy
+       localStorage copy is deleted on sight: it outlived sessions
+       and carried chrome across pages (the 2026-12-06 leak). */
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    try { stored = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { stored = null; }
+    var NAVT = 'navigate';
+    try {
+        var nent = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+        if (nent && nent.type) { NAVT = nent.type; }
+        else if (performance.navigation) { NAVT = performance.navigation.type === 1 ? 'reload' : (performance.navigation.type === 2 ? 'back_forward' : 'navigate'); }
+    } catch (e) {}
+    if (NAVT !== 'reload' && NAVT !== 'back_forward') {
+        stored = null;
+        try { sessionStorage.removeItem(KEY); } catch (e) {}
+    }
     var has = !!(stored && stored.v === 1 && typeof stored.y === 'number');
     var t0 = Date.now();
     var settled = false, cancelled = false, saveOK = !has;
@@ -10793,7 +10813,7 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
             var custom = null;
             if (ADAPTER && ADAPTER.collect) { try { custom = ADAPTER.collect(); } catch (e) { custom = null; } }
             var y = window.scrollY || 0, m = maxY();
-            localStorage.setItem(KEY, JSON.stringify({
+            sessionStorage.setItem(KEY, JSON.stringify({
                 v: 1, y: y, frac: m > 0 ? y / m : 0, h: docH(), custom: custom
             }));
         } catch (e) {}

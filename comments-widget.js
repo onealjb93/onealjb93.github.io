@@ -2396,6 +2396,22 @@
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape' || ev.keyCode === 27) closeChipMenu();
   });
+  // Leave-and-return, the platform pattern (Page Lifecycle API,
+  // 2026-12-06): the account menu and the sign-in bubble are
+  // chrome, never cargo — they close when the page is hidden, so
+  // a back/forward-cache snapshot is clean, and again if the page
+  // is restored from that cache with one open. The sign-in bubble
+  // is removed outright by its own close, not merely hidden.
+  window.addEventListener('pagehide', function () {
+    closeChipMenu();
+    closeSignInBubble(false);
+  });
+  window.addEventListener('pageshow', function (ev) {
+    if (ev.persisted) {
+      closeChipMenu();
+      closeSignInBubble(false);
+    }
+  });
 
   // === NUTRITION TARGETS DEEP LINK ===========================
   // The account menu's "Manage nutrition targets" door points
@@ -2519,11 +2535,11 @@
       profile.href = 'recipes.html#profile';
       profile.setAttribute('role', 'menuitem');
       profile.addEventListener('click', function (ev) {
+        closeChipMenu();
         if (typeof window.__jboOpenProfileSheet !== 'function') {
           return; // not the Cooking page: the link's navigation rules
         }
         ev.preventDefault();
-        closeChipMenu();
         window.__jboOpenProfileSheet();
       });
       menu.appendChild(profile);
@@ -4582,6 +4598,19 @@
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && scrim && !scrim.hidden) closeSheet();
         if (e.key === 'Escape' && gpop && !gpop.hidden) closeGooglePopup();
+    });
+    /* Leave-and-return, the platform pattern (Page Lifecycle API,
+       2026-12-06): the sheet and the sign-in popup are chrome,
+       never cargo — they close when the page is hidden, so the
+       frozen back/forward snapshot is clean, and again if the
+       page is restored from that cache with one open. */
+    function closeSheetChrome() {
+        if (scrim && !scrim.hidden) closeSheet();
+        if (gpop && !gpop.hidden) closeGooglePopup();
+    }
+    window.addEventListener('pagehide', closeSheetChrome);
+    window.addEventListener('pageshow', function (e) {
+        if (e.persisted) closeSheetChrome();
     });
     if (door) door.addEventListener('click', function () {
         /* FIX 3c: the signed-out chip opens the small sign-in popup

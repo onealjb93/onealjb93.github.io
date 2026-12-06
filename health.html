@@ -4266,8 +4266,29 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     var KEY = 'jbo-place-v1:health';
     try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}
     var saved = null;
-    try { var raw = localStorage.getItem(KEY); if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
+    /* Leave-and-return, rebuilt on the platform pattern (2026-12-06).
+       Place is kept in sessionStorage: it lives for this tab's
+       session only, so nothing stale can be waiting days later.
+       And it is restored only when this load IS a return — a
+       reload, or a back/forward arrival (Navigation Timing type).
+       A fresh arrival by navigation starts clean, and any
+       remembered place is discarded so it can never surface on a
+       later page. The legacy localStorage copy is deleted on
+       sight: it outlived sessions and carried chrome — open menus
+       and bubbles — across pages (the 2026-12-06 leak). */
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    try { var raw = sessionStorage.getItem(KEY); if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
     if (!saved || saved.v !== 1) saved = null;
+    var NAVT = 'navigate';
+    try {
+      var nent = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+      if (nent && nent.type) NAVT = nent.type;
+      else if (performance.navigation) NAVT = performance.navigation.type === 1 ? 'reload' : (performance.navigation.type === 2 ? 'back_forward' : 'navigate');
+    } catch (e) {}
+    if (saved && NAVT !== 'reload' && NAVT !== 'back_forward') {
+      saved = null;
+      try { sessionStorage.removeItem(KEY); } catch (e) {}
+    }
 
     /* ---------- generic adapter helpers ---------- */
     function path(el) {
@@ -4289,21 +4310,47 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
       try { return document.querySelector(p); } catch (e) { return null; }
     }
     function txt(el) { return el ? (el.textContent || '').trim() : ''; }
+    /* Chrome is never cargo (2026-12-06): a control that owns a
+       floating layer — the Explore menu, the account menu, a
+       dialog or glass-bubble door, anything whose panel floats
+       (position fixed/absolute) — is not place. Its open state is
+       never collected, so it can never be restored open on any
+       arrival. In-flow content controls keep their state: that
+       is the visitor's work, and the work is what place means. */
+    function isChromeDoor(el) {
+      if (!el) return false;
+      if (el.id === 'nav-toggle' || el.classList.contains('jbo-acct-btn')) return true;
+      if (el.hasAttribute('aria-haspopup') || el.hasAttribute('data-sc-for')) return true;
+      if (el.closest && el.closest('[role="dialog"]')) return true;
+      var cid = el.getAttribute('aria-controls');
+      if (cid) {
+        var t = document.getElementById(cid);
+        if (t) {
+          if (t.getAttribute('role') === 'dialog' || t.getAttribute('aria-modal') === 'true' || t.classList.contains('glass-bubble')) return true;
+          try { var pos = window.getComputedStyle(t).position; if (pos === 'fixed' || pos === 'absolute') return true; } catch (e) {}
+        }
+      }
+      return false;
+    }
 
     var ADAPTER = {
       collect: function () {
         var c = { exp: [], prs: [], selT: [], det: [], sel: [], srch: [] };
         try {
           document.querySelectorAll('button[aria-expanded],[role="button"][aria-expanded],[onclick][aria-expanded]').forEach(function (el) {
+            if (isChromeDoor(el)) return;
             c.exp.push([path(el), el.getAttribute('aria-expanded')]);
           });
           document.querySelectorAll('[aria-pressed]').forEach(function (el) {
+            if (el.closest && el.closest('[role="dialog"]')) return;
             c.prs.push([path(el), el.getAttribute('aria-pressed')]);
           });
           document.querySelectorAll('[aria-selected="true"]').forEach(function (el) {
+            if (el.closest && el.closest('[role="dialog"]')) return;
             c.selT.push(path(el));
           });
           document.querySelectorAll('[aria-checked="true"]').forEach(function (el) {
+            if (el.closest && el.closest('[role="dialog"]')) return;
             c.selT.push(path(el));
           });
           document.querySelectorAll('details').forEach(function (d, i) { if (d.open) c.det.push(i); });
@@ -4354,8 +4401,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
 
     
     function EXTRA_COLLECT(c) {
-      var b = document.getElementById('hbBubble');
-      if (b && !b.hidden) c.hb = { k: txt(document.getElementById('hbKicker')), t: txt(document.getElementById('hbTitle')) };
+      /* The guidance bubble (#hbBubble) is chrome (2026-12-06):
+         which bubble was open is no longer collected or restored.
+         The active explainer cards are in-flow view state — the
+         visitor's work — and stay. */
       c.cards = Array.prototype.map.call(document.querySelectorAll('.explainer-card.active'), function (e) { return e.id; }).filter(Boolean);
     }
     function EXTRA_RESTORE(c) {
@@ -4366,31 +4415,6 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
           for (var i = 0; i < btns.length; i++) { if (!btns[i].closest('#hbBubble')) { btns[i].click(); break; } }
         }
       });
-      if (!c.hb) return;
-      var b = document.getElementById('hbBubble');
-      if (b && !b.hidden) return;
-      var k = c.hb.k || '', t = c.hb.t || '';
-      if (t === 'Top advice all four committees back') { var g = document.querySelector('[data-guidance-btn]'); if (g) g.click(); return; }
-      if (/search/i.test(t) || /search/i.test(k)) { var sd = document.getElementById('healthSearchDoor'); if (sd) sd.click(); return; }
-      var tierKeys = ['physical', 'mental', 'spiritual', 'financial'];
-      var m = /TIER\s+(\d)\s+OF\s+4/i.exec(k);
-      if (m) { var d = document.querySelector('[data-tier-btn="' + tierKeys[+m[1] - 1] + '"]'); if (d) d.click(); return; }
-      if (/MEMBER|FULL PROFILE/i.test(k)) {
-        var first = k.split('\u00B7')[0].trim().toLowerCase().split(' ')[0];
-        if (tierKeys.indexOf(first) >= 0) {
-          var door = document.querySelector('[data-tier-btn="' + first + '"]'); if (door) door.click();
-          var names = document.querySelectorAll('#hbBody .hb-mname');
-          for (var i = 0; i < names.length; i++) {
-            if (txt(names[i]) === t) { var ce = names[i].closest('button,[role="button"]') || names[i]; ce.click(); break; }
-          }
-          if (/FULL PROFILE/i.test(k)) { var pf = document.querySelector('#hbBody .pf-door'); if (pf) pf.click(); }
-        }
-        return;
-      }
-      var cards = document.querySelectorAll('.ps-grid .resource-card');
-      for (var j = 0; j < cards.length; j++) {
-        if ((cards[j].textContent || '').indexOf(t) >= 0) { var tg = cards[j].querySelector('.ps-toggle'); if (tg) tg.click(); break; }
-      }
     }
 
     /* ---------- core: scroll place-keeping ---------- */
@@ -4425,7 +4449,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
       try {
         var max = heightNow() - window.innerHeight;
         var st = { v: 1, y: window.scrollY, frac: max > 0 ? window.scrollY / max : 0, h: heightNow(), custom: ADAPTER.collect() };
-        localStorage.setItem(KEY, JSON.stringify(st));
+        sessionStorage.setItem(KEY, JSON.stringify(st));
       } catch (e) {}
     }
     var scrollTimer = null;

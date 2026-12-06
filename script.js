@@ -76,6 +76,21 @@ function initNavDropdown() {
         menu.classList.remove('open');
         toggle.setAttribute('aria-expanded', 'false');
     }
+    /* Leave-and-return, the platform pattern (Page Lifecycle API,
+       2026-12-06): a menu is chrome, never cargo. It closes when a
+       menu link is pressed (navigation follows), when the page is
+       hidden (pagehide — so the snapshot the browser freezes for
+       back/forward return is already clean), and again if the page
+       is ever restored from that cache with it open (pageshow,
+       persisted). No page keeps its own copy of this: the shared
+       script is the one home, so no surface can forget it. */
+    menu.addEventListener('click', function (e) {
+        if (e.target.closest && e.target.closest('a')) closeMenu();
+    });
+    window.addEventListener('pagehide', closeMenu);
+    window.addEventListener('pageshow', function (e) {
+        if (e.persisted) closeMenu();
+    });
     /* Deletion principle (Johnny, 2026-11-29): no Close row in this
        menu. The toggle stays visible and reachable while the menu is
        open, so the exits are structural — press the toggle again, tap
