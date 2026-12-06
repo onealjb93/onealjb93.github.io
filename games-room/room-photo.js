@@ -712,7 +712,7 @@ const STATIONS = {
   visionpro:  { name: 'AR World', anchor: 'AnchorVP', objs: ['StVPGlass', 'StVPTop'] },
   frequency:  { name: 'Frequency Generator', anchor: 'AnchorFreq', objs: ['StFreqBody'] },
   threads:    { name: 'Threads', anchor: 'AnchorThreads', objs: ['ScrThreads'] },
-  painting:   { name: "Johnny's View", anchor: 'AnchorPainting', objs: ['PaintingCanvas'] },
+  painting:   { name: "View the World", anchor: 'AnchorPainting', objs: ['PaintingCanvas'] },
   deskfin:    { name: 'Finance', anchor: 'AnchorDeskFin', objs: ['ScrDeskFin'] },
   deskbtc:    { name: 'Bitcoin', anchor: 'AnchorDeskBtc', objs: ['ScrDeskBtc'] },
 };
