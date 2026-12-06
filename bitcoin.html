@@ -8857,6 +8857,7 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         }
         function resetView() {
             VX0 = X0; VX1 = X1; VY0 = Y0; VY1 = Y1;
+            frameWin = null;
             hideTip();
             draw();
         }
@@ -9099,13 +9100,23 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             var fit = span / 0.8, mid2 = (hi + lo) / 2;
             VY0 = mid2 - fit / 2; VY1 = mid2 + fit / 2;
         }
+                var frameWin = null;
         function applyFrame(spanDays) {
             frameArm = false;
             if (spanDays === null) { resetView(); return; }
             var end = PTS[PTS.length - 1][0];
             var d1 = end, d0 = end - spanDays;
             if (d0 < PTS[0][0]) d0 = PTS[0][0];
-            VX0 = Math.log10(d0); VX1 = Math.log10(d1);
+            /* Headroom (2026-12-06, Johnny's ruling): the visible
+               domain runs a few percent of the span past the data at
+               both ends, so the first and last points draw fully
+               inside the plot with clear space after them. No value,
+               label or fit changes — the domain reaches into empty
+               time only, and state() keeps reporting the data window
+               itself while the view still stands on the frame. */
+            var lx0 = Math.log10(d0), lx1 = Math.log10(d1), lpad = (lx1 - lx0) * 0.05;
+            VX0 = lx0 - lpad; VX1 = lx1 + lpad;
+            frameWin = { d0: d0, d1: d1, vx0: VX0, vx1: VX1 };
             fitFrameY(d0, d1);
             frameArm = true;
 
@@ -9117,7 +9128,7 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
                the points that actually draw; any gesture disarms it */
             if (!frameArm) return;
             frameArm = false;
-            fitFrameY(Math.pow(10, VX0), Math.pow(10, VX1));
+            fitFrameY(frameWin ? frameWin.d0 : Math.pow(10, VX0), frameWin ? frameWin.d1 : Math.pow(10, VX1));
             draw();
         });
         ['pointerdown', 'touchstart', 'wheel'].forEach(function (ev) {
@@ -9128,7 +9139,8 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         (window.BTC_FRAMES = window.BTC_FRAMES || {}).powerlaw = {
             apply: applyFrame,
             state: function () {
-                return { spanDays: Math.pow(10, VX1) - Math.pow(10, VX0), endDay: Math.pow(10, VX1), vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
+                var fw = (frameWin && VX0 === frameWin.vx0 && VX1 === frameWin.vx1) ? frameWin : null;
+                return { spanDays: fw ? fw.d1 - fw.d0 : Math.pow(10, VX1) - Math.pow(10, VX0), endDay: fw ? fw.d1 : Math.pow(10, VX1), vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
             }
         };
 
@@ -9909,6 +9921,7 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         }
         function resetView() {
             VX0 = X0; VX1 = X1; VY0 = Y0; VY1 = Y1;
+            frameWin = null;
             viewTouched = false;
             hideTip();
             draw();
@@ -10159,13 +10172,23 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             var fit = span / 0.8, mid2 = (hi + lo) / 2;
             VY0 = mid2 - fit / 2; VY1 = mid2 + fit / 2;
         }
+                var frameWin = null;
         function applyFrame(spanDays) {
             frameArm = false;
             if (spanDays === null) { resetView(); return; }
             var end = PTS[PTS.length - 1][0];
             var d1 = end, d0 = end - spanDays;
             if (d0 < PTS[0][0]) d0 = PTS[0][0];
-            VX0 = d0; VX1 = d1;
+            /* Headroom (2026-12-06, Johnny's ruling): the visible
+               domain runs a few percent of the span past the data at
+               both ends, so the first and last points draw fully
+               inside the plot with clear space after them. No value,
+               label or fit changes — the domain reaches into empty
+               time only, and state() keeps reporting the data window
+               itself while the view still stands on the frame. */
+            var dpad = (d1 - d0) * 0.05;
+            VX0 = d0 - dpad; VX1 = d1 + dpad;
+            frameWin = { d0: d0, d1: d1, vx0: VX0, vx1: VX1 };
             fitFrameY(d0, d1);
             frameArm = true;
             viewTouched = true;
@@ -10177,7 +10200,7 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
                the points that actually draw; any gesture disarms it */
             if (!frameArm) return;
             frameArm = false;
-            fitFrameY(VX0, VX1);
+            fitFrameY(frameWin ? frameWin.d0 : VX0, frameWin ? frameWin.d1 : VX1);
             draw();
         });
         ['pointerdown', 'touchstart', 'wheel'].forEach(function (ev) {
@@ -10188,7 +10211,8 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         (window.BTC_FRAMES = window.BTC_FRAMES || {}).cost = {
             apply: applyFrame,
             state: function () {
-                return { spanDays: VX1 - VX0, endDay: VX1, vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
+                var fw = (frameWin && VX0 === frameWin.vx0 && VX1 === frameWin.vx1) ? frameWin : null;
+                return { spanDays: fw ? fw.d1 - fw.d0 : VX1 - VX0, endDay: fw ? fw.d1 : VX1, vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
             }
         };
 
@@ -10894,6 +10918,7 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         }
         function resetView() {
             VX0 = X0; VX1 = X1; VY0 = Y0; VY1 = Y1;
+            frameWin = null;
             viewTouched = false;
             hideTip();
             draw();
@@ -11135,12 +11160,22 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             var fit = span / 0.8, mid2 = (hi + lo) / 2;
             VY0 = mid2 - fit / 2; VY1 = mid2 + fit / 2;
         }
+                var frameWin = null;
         function applyFrame(spanDays) {
             if (spanDays === null) { resetView(); return; }
             var end = PTS[PTS.length - 1][0];
             var d1 = end, d0 = end - spanDays;
             if (d0 < PTS[0][0]) d0 = PTS[0][0];
-            VX0 = d0; VX1 = d1;
+            /* Headroom (2026-12-06, Johnny's ruling): the visible
+               domain runs a few percent of the span past the data at
+               both ends, so the first and last points draw fully
+               inside the plot with clear space after them. No value,
+               label or fit changes — the domain reaches into empty
+               time only, and state() keeps reporting the data window
+               itself while the view still stands on the frame. */
+            var dpad = (d1 - d0) * 0.05;
+            VX0 = d0 - dpad; VX1 = d1 + dpad;
+            frameWin = { d0: d0, d1: d1, vx0: VX0, vx1: VX1 };
             fitFrameY(d0, d1);
             viewTouched = true;
             hideTip();
@@ -11149,7 +11184,8 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         (window.BTC_FRAMES = window.BTC_FRAMES || {}).mayer = {
             apply: applyFrame,
             state: function () {
-                return { spanDays: VX1 - VX0, endDay: VX1, vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
+                var fw = (frameWin && VX0 === frameWin.vx0 && VX1 === frameWin.vx1) ? frameWin : null;
+                return { spanDays: fw ? fw.d1 - fw.d0 : VX1 - VX0, endDay: fw ? fw.d1 : VX1, vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
             }
         };
 
@@ -11925,6 +11961,7 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         }
         function resetView() {
             VX0 = X0; VX1 = X1; VY0 = Y0; VY1 = Y1;
+            frameWin = null;
             viewTouched = false;
             hideTip();
             draw();
@@ -12166,12 +12203,22 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             var fit = span / 0.8, mid2 = (hi + lo) / 2;
             VY0 = mid2 - fit / 2; VY1 = mid2 + fit / 2;
         }
+                var frameWin = null;
         function applyFrame(spanDays) {
             if (spanDays === null) { resetView(); return; }
             var end = PTS[PTS.length - 1][0];
             var d1 = end, d0 = end - spanDays;
             if (d0 < PTS[0][0]) d0 = PTS[0][0];
-            VX0 = d0; VX1 = d1;
+            /* Headroom (2026-12-06, Johnny's ruling): the visible
+               domain runs a few percent of the span past the data at
+               both ends, so the first and last points draw fully
+               inside the plot with clear space after them. No value,
+               label or fit changes — the domain reaches into empty
+               time only, and state() keeps reporting the data window
+               itself while the view still stands on the frame. */
+            var dpad = (d1 - d0) * 0.05;
+            VX0 = d0 - dpad; VX1 = d1 + dpad;
+            frameWin = { d0: d0, d1: d1, vx0: VX0, vx1: VX1 };
             fitFrameY(d0, d1);
             viewTouched = true;
             hideTip();
@@ -12180,7 +12227,8 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         (window.BTC_FRAMES = window.BTC_FRAMES || {}).mvrv = {
             apply: applyFrame,
             state: function () {
-                return { spanDays: VX1 - VX0, endDay: VX1, vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
+                var fw = (frameWin && VX0 === frameWin.vx0 && VX1 === frameWin.vx1) ? frameWin : null;
+                return { spanDays: fw ? fw.d1 - fw.d0 : VX1 - VX0, endDay: fw ? fw.d1 : VX1, vy0: VY0, vy1: VY1, dataEnd: PTS[PTS.length - 1][0], full: VX0 === X0 && VX1 === X1 };
             }
         };
 
@@ -14785,7 +14833,14 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             var first = dayNum(hist.weeks[0][0]);
             var lastD = window.__btcSeries && window.__btcSeries.length ? dayNum(window.__btcSeries[window.__btcSeries.length - 1][0]) : dayNum(hist.weeks[hist.weeks.length - 1][0]);
             var span = Math.max(1, lastD - first);
-            function X(iso) { return L + (dayNum(iso) - first) / span * pw; }
+            /* Headroom (2026-12-06, Johnny's ruling): the time domain
+               runs 5% of the span past the data at both ends, so the
+               first point and the Now dot draw fully inside the plot
+               with clear space after them. Every value and year label
+               keeps its true position — the domain reaches into
+               empty time only. */
+            var dom0 = first - span * 0.05, domSpan = span * 1.1;
+            function X(iso) { return L + (dayNum(iso) - dom0) / domSpan * pw; }
             function Y(v) { return T + (100 - v) / 100 * ph; }
             var out = [];
             out.push('<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Line chart of the indicator’s lowest reading each week from February 2011 to today, with the buy zone band at the bottom and the sell zone band at the top.">');
@@ -14798,10 +14853,10 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             out.push('<text class="bh-lab-buy" x="' + (L + 4) + '" y="' + (Y(3.9) + 3) + '" text-anchor="start">Buy zone · 7.79 and below</text>');
             out.push('<text class="bh-lab-sell" x="' + (L + pw - 4) + '" y="' + (Y(96.5) + 3) + '" text-anchor="end">Sell zone · 92.91 and above</text>');
             [2012, 2016, 2020, 2024, 2026].forEach(function (yr) {
-                var x = L + (Date.UTC(yr, 0, 1) / 86400000 - first) / span * pw;
+                var x = L + (Date.UTC(yr, 0, 1) / 86400000 - dom0) / domSpan * pw;
                 out.push('<text class="bh-lab" x="' + x + '" y="' + (H - 6) + '" text-anchor="middle">' + yr + '</text>');
             });
-            var pts = hist.weeks.map(function (w) { return (L + (dayNum(w[0]) - first) / span * pw).toFixed(1) + ',' + Y(w[1]).toFixed(1); }).join(' ');
+            var pts = hist.weeks.map(function (w) { return X(w[0]).toFixed(1) + ',' + Y(w[1]).toFixed(1); }).join(' ');
             out.push('<polyline class="bh-line" points="' + pts + '"/>');
             (hist.bottoms || []).forEach(function (b, ix) {
                 var cx = Math.min(Math.max(X(b.date), 44), W - 44);
@@ -14811,7 +14866,8 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             });
             var now = typeof window.__btcLiveScore === 'number' ? window.__btcLiveScore : window.__btcScoreValue;
             if (typeof now === 'number') {
-                var nx = L + pw, ny = Y(now);
+                var lastIso = window.__btcSeries && window.__btcSeries.length ? window.__btcSeries[window.__btcSeries.length - 1][0] : hist.weeks[hist.weeks.length - 1][0];
+                var nx = X(lastIso), ny = Y(now);
                 out.push('<line class="bh-now-line" x1="' + nx + '" x2="' + nx + '" y1="' + T + '" y2="' + ny + '"/>');
                 out.push('<circle class="bh-now-dot" cx="' + nx + '" cy="' + ny + '" r="3.5"/>');
                 out.push('<text class="bh-now-lab" x="' + (nx - 6) + '" y="' + (T + 27) + '" text-anchor="end">Now · ' + fmtLive(now) + '</text>');
