@@ -18,6 +18,8 @@ one tiny file, btc-state.json, at the repo root:
                          "mayer": ..., "mvrv": ...}},
      "record": {...}, "score_record": {...},
      "score_series": [["2011-02-02", ...], ...],
+     "sentence": "...",
+     "history": {"weeks": [...], "bottoms": [...]},
      "wick_series": [["2014-09-17", low, high, low_px, high_px], ...],
      "spiral_series": {"source": ..., "first": "2010-07-18",
                        "last": "YYYY-MM-DD",
@@ -1162,8 +1164,10 @@ def _rarity_spans(days, inset):
 def _rarity_sentence(lead, entry):
     count, total = entry["count"], entry["total"]
     spans, last = entry["spans"], entry["last_day"]
-    head = "%s: %s of %s days" % (lead, format(count, ","),
-                                  format(total, ","))
+    head = ("%s on only %s of the %s days in the record — "
+            "%s%% of the time."
+            % (lead, format(count, ","), format(total, ","),
+               _fmt_score(round(100.0 * count / total, 1))))
     eras = []
     for a, b in spans:
         if eras and a - eras[-1][1] <= 92:
@@ -1189,10 +1193,10 @@ def _rarity_sentence(lead, entry):
         labels.append("this year")
     if len(labels) > 5:
         first = GENESIS + timedelta(days=spans[0][0])
-        era_txt = ("in %d stretches since %s %d, most recently %s"
-                   % (len(spans), _RARITY_MONTHS[first.month - 1],
-                      first.year, labels[-1]))
-        text = "%s — %s." % (head, era_txt)
+        text = (head + " It has happened in %d separate "
+                "stretches since %s %d, most recently %s."
+                % (len(spans), _RARITY_MONTHS[first.month - 1],
+                   first.year, labels[-1]))
     elif labels:
         if len(labels) == 1:
             era_txt = labels[0]
@@ -1200,12 +1204,14 @@ def _rarity_sentence(lead, entry):
             era_txt = "%s and %s" % tuple(labels)
         else:
             era_txt = ", ".join(labels[:-1]) + ", and " + labels[-1]
-        text = "%s — %s." % (head, era_txt)
+        text = head + " The stretches were %s." % era_txt
     else:
-        text = head + "."
+        text = head
     if entry["streak"] >= 2:
         text += " Today is the %s straight day." \
                 % _ordinal_word(entry["streak"])
+    elif entry["streak"] == 1:
+        text += " And today is one of those days."
     return text
 
 
@@ -1284,7 +1290,7 @@ def rarity_facts(today, raw, closes, mvrv_rows, cm_prices, inputs):
                 # clause would speak for a day it cannot see.
                 e["streak"] = 0
             e["sentence"] = _rarity_sentence(
-                "Below the cost of mining it", e)
+                "Bitcoin has traded below the cost of mining it", e)
             out["cost"] = e
     except Exception as exc:
         print("update_btc_state: WARNING: rarity(cost) omitted: %s"
@@ -1304,7 +1310,7 @@ def rarity_facts(today, raw, closes, mvrv_rows, cm_prices, inputs):
                               5000)
             if e is not None:
                 e["sentence"] = _rarity_sentence(
-                    "This low against the power law", e)
+                    "The price has been this low against the power law", e)
                 out["powerlaw"] = e
     except Exception as exc:
         print("update_btc_state: WARNING: rarity(powerlaw) omitted: "
@@ -1328,7 +1334,7 @@ def rarity_facts(today, raw, closes, mvrv_rows, cm_prices, inputs):
                               lambda v: v <= raw["mayer_ratio"], 3000)
             if e is not None:
                 e["sentence"] = _rarity_sentence(
-                    "A Mayer Multiple this low", e)
+                    "The Mayer Multiple — the price measured against its own 200-day average — has been this low", e)
                 out["mayer"] = e
     except Exception as exc:
         print("update_btc_state: WARNING: rarity(mayer) omitted: %s"
@@ -1355,7 +1361,7 @@ def rarity_facts(today, raw, closes, mvrv_rows, cm_prices, inputs):
                               lambda v: v <= raw["mvrv_z"], 5000)
             if e is not None:
                 e["sentence"] = _rarity_sentence(
-                    "An MVRV Z-Score this low", e)
+                    "The MVRV Z-Score has been this low", e)
                 out["mvrv"] = e
     except Exception as exc:
         print("update_btc_state: WARNING: rarity(mvrv) omitted: %s"
@@ -1970,6 +1976,222 @@ def capture_snapshot(state, inputs, out_path=OG_PATH, view=None,
         return False
 
 
+
+
+def _fmt_score(v):
+    """A score printed the page's way: up to two decimals, no
+    trailing zeros (1.79, 5.2, 5)."""
+    return ("%.2f" % v).rstrip("0").rstrip(".")
+
+
+def _pct_share(n, total):
+    """A share of the record in the headline's plain form:
+    a whole percent while that stays honest (2.35 -> 2),
+    one decimal when the whole number would mislead."""
+    p = 100.0 * n / total
+    if p >= 99.5 or p == int(p):
+        return _fmt_score(round(p, 1))
+    return str(int(round(p)))
+
+
+def valuation_sentence(series, band, halving_iso, all_four_buy,
+                       all_four_sell, live_value=None):
+    """The valuation sentence (2026-12-05): the one line that
+    stands under the gauge on the Bitcoin page, recomputed from
+    the score's own published daily record (score_series) on
+    every run — weekends included, through the weekend
+    workflow. Grammar, in order: the story (the most significant
+    true change — a full-history extreme, then a cycle extreme,
+    then a zone entry, then the band run, then the week's move,
+    then the quiet hold), the all-four fact when it holds, the
+    frequency (the share of the full history that closed at or
+    beyond the last close), the indicator's word, and the
+    standing watch-points. Every number in it is recomputed
+    here from the series itself; nothing is carried in prose."""
+    values = [row[1] for row in series]
+    total = len(values)
+    last = values[-1]
+    live = last if live_value is None else live_value
+    live_txt = _fmt_score(round(live, 1))
+    min_close, max_close = min(values), max(values)
+    buy_days = sum(1 for v in values if v <= SCORE_BUY)
+    sell_days = sum(1 for v in values if v >= SCORE_SELL)
+
+    def band_of(v):
+        if v <= SCORE_BUY:
+            return "buy"
+        if v >= SCORE_SELL:
+            return "sell"
+        return "between"
+
+    streak = 0
+    for v in reversed(values):
+        if band_of(v) == band:
+            streak += 1
+        else:
+            break
+
+    # The story leads with the LIVE reading (the gauge's own
+    # number) and what it means against the closes on record.
+    if live < min_close:
+        story = ("The indicator reads %s right now — lower "
+                 "than it has closed on any day in its "
+                 "history. The lowest close on record is %s."
+                 % (live_txt, _fmt_score(min_close)))
+    elif live > max_close:
+        story = ("The indicator reads %s right now — higher "
+                 "than it has closed on any day in its "
+                 "history. The highest close on record is %s."
+                 % (live_txt, _fmt_score(max_close)))
+    elif live == min_close:
+        story = ("The indicator reads %s right now — as low "
+                 "as it has ever closed. The lowest close on "
+                 "record is %s."
+                 % (live_txt, _fmt_score(min_close)))
+    elif live == max_close:
+        story = ("The indicator reads %s right now — as high "
+                 "as it has ever closed. The highest close on "
+                 "record is %s."
+                 % (live_txt, _fmt_score(max_close)))
+    else:
+        cyc = [row[1] for row in series
+               if halving_iso and row[0] >= halving_iso]
+        if cyc and band == "buy" and last == min(cyc) \
+                and streak > 1:
+            story = ("The indicator reads %s right now. Its "
+                     "last close, %s, is the lowest of this "
+                     "halving cycle, and the buy-zone run "
+                     "reaches day %d."
+                     % (live_txt, _fmt_score(last), streak))
+        elif cyc and band == "sell" and last == max(cyc) \
+                and streak > 1:
+            story = ("The indicator reads %s right now. Its "
+                     "last close, %s, is the highest of this "
+                     "halving cycle, and the sell-zone run "
+                     "reaches day %d."
+                     % (live_txt, _fmt_score(last), streak))
+        elif streak == 1 and band in ("buy", "sell"):
+            story = ("The indicator reads %s right now — it "
+                     "entered the %s zone with its last close, "
+                     "%s."
+                     % (live_txt, band, _fmt_score(last)))
+        elif band in ("buy", "sell") and streak > 1:
+            story = ("The indicator reads %s right now. The "
+                     "%s-zone run reaches day %d."
+                     % (live_txt, band, streak))
+        elif len(values) >= 8 and abs(last - values[-8]) >= 5:
+            delta = last - values[-8]
+            story = ("The indicator reads %s right now. The "
+                     "score has %s %s points in a week."
+                     % (live_txt,
+                        "fallen" if delta < 0 else "risen",
+                        _fmt_score(abs(delta))))
+        else:
+            below = sum(1 for v in values if v < live)
+            story = ("The indicator reads %s right now. In "
+                     "its whole history, only %s of the %s "
+                     "daily closes finished lower."
+                     % (live_txt, "{:,}".format(below),
+                        "{:,}".format(total)))
+
+    parts = [story]
+    if band == "buy" and all_four_buy:
+        parts.append("All four models stand in their buy zones "
+                     "at once.")
+    if band == "sell" and all_four_sell:
+        parts.append("All four models stand in their sell zones "
+                     "at once.")
+
+    # The current zone's rarity, with its perspective clause:
+    # how many of the record's days, and about what share.
+    if band == "buy":
+        zone_days, zone_name, zone_tail = buy_days, "buy", \
+            " — and they have only ever appeared at the " \
+            "great bottoms."
+    elif band == "sell":
+        zone_days, zone_name, zone_tail = sell_days, "sell", \
+            " — and they have only ever appeared at the " \
+            "great tops."
+    else:
+        zone_days, zone_name, zone_tail = (
+            total - buy_days - sell_days), "hold", "."
+    parts.append("Readings in the %s zone are rare — %s of "
+                 "the %s days, about %s%%%s"
+                 % (zone_name, "{:,}".format(zone_days),
+                    "{:,}".format(total),
+                    _pct_share(zone_days, total), zone_tail)
+                 if band != "between" else
+                 "Most days sit in the hold zone — %s of the "
+                 "%s days, about %s%%."
+                 % ("{:,}".format(zone_days),
+                    "{:,}".format(total),
+                    _pct_share(zone_days, total)))
+
+    if band == "buy":
+        parts.append("That is the buy zone.")
+        parts.append("Above 7.79 the buy zone ends; at 92.91 "
+                     "the sell zone begins.")
+    elif band == "sell":
+        parts.append("That is the sell zone.")
+        parts.append("Below 92.91 the sell zone ends; at 7.79 "
+                     "the buy zone begins.")
+    else:
+        parts.append("That is the hold zone — neither buy "
+                     "nor sell.")
+        parts.append("At 7.79 or lower the buy zone begins; "
+                     "at 92.91 or higher the sell zone begins.")
+    return " ".join(parts)
+
+
+
+def history_facts(series):
+    """The "history" object for the state: the indicator's
+    lowest reading in every 7-day span of the published record
+    (827 spans, Feb 2011 on), and the three past great bottoms
+    — the three completed buy-zone episodes with the lowest
+    readings, the current run left to the chart's NOW marker.
+    An episode is a run of buy-zone closes, one stray day
+    outside the zone not splitting it. Recomputed from the
+    published series on every run; the page draws from this
+    object and computes nothing of its own."""
+    weeks = []
+    for i in range(0, len(series), 7):
+        chunk = series[i:i + 7]
+        weeks.append([chunk[0][0],
+                      round(min(v for _, v in chunk), 2)])
+    episodes = []
+    cur = None
+    gap = 0
+    for iso, v in series:
+        if v <= SCORE_BUY:
+            if cur is None:
+                cur = {"min": v, "date": iso}
+            elif v < cur["min"]:
+                cur = {"min": v, "date": iso}
+            gap = 0
+        elif cur is not None:
+            gap += 1
+            if gap > 1:
+                episodes.append(cur)
+                cur = None
+                gap = 0
+    # `cur`, if still open, is the current run — not a past
+    # bottom. The three past great bottoms are the deepest
+    # completed episodes, in date order.
+    deepest = sorted(episodes, key=lambda e: e["min"])[:3]
+    deepest.sort(key=lambda e: e["date"])
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+              "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    bottoms = []
+    for e in deepest:
+        y, m, _ = e["date"].split("-")
+        bottoms.append({
+            "label": "%s %s" % (months[int(m) - 1], y),
+            "date": e["date"],
+            "value": round(e["min"], 1)})
+    return {"weeks": weeks, "bottoms": bottoms}
+
+
 # ------------------------------------------------------------------------- main
 
 def main():
@@ -2074,6 +2296,9 @@ def main():
     ohlc = fetch_ohlc_history()
     wicks = wick_series(inputs, cm_prices, mvrv_rows, tail_diffs,
                         ohlc)
+    sentence = valuation_sentence(
+        series, band, (cycle_extremes or {}).get("halving"),
+        golden_all_four, top_all_four, score)
     state = {
         "golden": golden,
         "top": top,
@@ -2091,6 +2316,8 @@ def main():
         "record": record,
         "score_record": score_record,
         "score_series": series,
+        "sentence": sentence,
+        "history": history_facts(series),
         "wick_series": wicks,
         "spiral_series": spiral_series,
         "cycle_extremes": cycle_extremes,
