@@ -4621,12 +4621,12 @@ if (THREE) {
             needsFrame = true;
         }
     });
-    /* The scroll contract (2026-11-27, Johnny's ruling): a
-       plain wheel over a chart scrolls the page — only
-       ctrl+wheel (how a trackpad pinch arrives) zooms. The
-       same contract binds every chart on the page. */
+    /* The wheel rule (2026-12-06, Johnny's ruling): a plain
+       wheel over a chart zooms the chart, anchored at the
+       cursor — the same on every chart on every page. The
+       wheel over a slider or any other control scrolls the
+       page; no Ctrl modifier anywhere. */
     el.addEventListener('wheel', e => {
-        if (!e.ctrlKey) return;
         e.preventDefault();
         dist = THREE.MathUtils.clamp(dist * (e.deltaY > 0 ? 1.09 : 0.92), 10, Math.max(60, fitDistance() * 1.1));
         needsFrame = true;
@@ -4996,7 +4996,6 @@ function taWireInspect(zv, seriesList, X, Y) {
         if (!ptrs.size) { cursor.setAttribute('opacity', 0); showLatest(); }
     });
     svg.addEventListener('wheel', e => {
-        if (!e.ctrlKey) return; // plain wheel scrolls the page (2026-11-27 scroll contract)
         e.preventDefault();
         const [vx, vy] = toView(e);
         zv.zoomAt(vx, vy, e.deltaY < 0 ? 1.15 : 1 / 1.15);
@@ -6635,12 +6634,11 @@ window.BTC_FINE = (function () {
         (window.BTC_Y_RESETS = window.BTC_Y_RESETS || []).push(resetY);
 
         cv.addEventListener('wheel', function (e) {
-            /* Plain wheel zooms toward the cursor (Johnny, 2026-11-30).
-               This reverses the 2026-11-27 scroll contract for this
-               chart only: the readout has always said "Scroll or pinch
-               to zoom", and a mouse wheel now does what it says.
-               ctrl+wheel (the trackpad pinch) keeps working through
-               the same handler. The other charts keep the contract. */
+            /* Plain wheel zooms toward the cursor (Johnny, 2026-11-30;
+               made the uniform rule on every chart, 2026-12-06): the
+               readout has always said "Scroll or pinch to zoom", and
+               a mouse wheel does what it says. ctrl+wheel (the trackpad
+               pinch) keeps working through the same handler. */
             e.preventDefault();
             var rect = cv.getBoundingClientRect();
             var dy = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
@@ -7700,7 +7698,6 @@ window.BTC_FINE = (function () {
         (window.BTC_Y_RESETS = window.BTC_Y_RESETS || []).push(resetY);
 
         cv.addEventListener('wheel', function (e) {
-            if (!e.ctrlKey) return; // plain wheel scrolls the page (2026-11-27 scroll contract)
             e.preventDefault();
             var rect = cv.getBoundingClientRect();
             var dy = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
@@ -8697,7 +8694,6 @@ window.BTC_FINE = (function () {
         (window.BTC_Y_RESETS = window.BTC_Y_RESETS || []).push(resetY);
 
         cv.addEventListener('wheel', function (e) {
-            if (!e.ctrlKey) return; // plain wheel scrolls the page (2026-11-27 scroll contract)
             e.preventDefault();
             var rect = cv.getBoundingClientRect();
             var dy = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
@@ -9740,7 +9736,6 @@ window.BTC_FINE = (function () {
         (window.BTC_Y_RESETS = window.BTC_Y_RESETS || []).push(resetY);
 
         cv.addEventListener('wheel', function (e) {
-            if (!e.ctrlKey) return; // plain wheel scrolls the page (2026-11-27 scroll contract)
             e.preventDefault();
             var rect = cv.getBoundingClientRect();
             var dy = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
@@ -12876,18 +12871,9 @@ window.BTC_FINE = (function () {
         var endDrag = function () { if (dragging) { dragging = false; driving = false; hideBubbleSoon(500); } };
         row.addEventListener('pointerup', endDrag);
         row.addEventListener('pointercancel', endDrag);
-        row.addEventListener('wheel', function (e) {
-            e.preventDefault();
-            var unit = e.deltaMode === 1 ? 16 : 1;
-            var du = -e.deltaY * unit * 0.00045;
-            var rect = zone.getBoundingClientRect();
-            if (!rect.width) return;
-            driving = true;
-            bsRawU = Math.min(Math.max(bsRawU + du, 0), 1);
-            bsU = magnet(bsRawU * rect.width, rect.width);
-            showBubble(); hideBubbleSoon(700); render(); applySpan();
-            driving = false;
-        }, { passive: false });
+        // No wheel handler here (2026-12-06): outside the chart
+        // canvas the wheel belongs to the page, so a reader wheeling
+        // over this strip scrolls instead of changing the span.
         thumb.addEventListener('keydown', function (e) {
             var step = e.shiftKey ? 0.05 : 0.012, handled = true;
             if (e.key === 'ArrowRight' || e.key === 'ArrowUp') bsRawU = Math.min(1, bsRawU + step);
