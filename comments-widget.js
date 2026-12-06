@@ -2005,11 +2005,58 @@
         var sig = !ls ? (rs || null) : !rs ? ls : (((rs.t || 0) > (ls.t || 0)) ? rs : ls);
         return {
             v: 1,
-            own: unionArr(remote.own, local.own),
-            watch: unionArr(remote.watch, local.watch),
+            own: coveredOnly(unionArr(remote.own, local.own)),
+            watch: coveredOnly(unionArr(remote.watch, local.watch)),
             sig: sig,
         };
     }
+    /* ---------- the covered-ticker universe (2026-12-05) ----------
+       The watch list may only hold stocks the site covers: the
+       Finance chart's own key set — finance-chart-first.json's
+       latest map (every series the picker serves) minus the
+       futures band's keys, which are instruments, not stocks
+       (183 - 17 = the 166 stocks, VTI among them). Loaded once,
+       cached on the device, read by the profile sheet's
+       add-a-ticker check, by the sheet's prune pass, and by the
+       finance merge above — so a symbol the site does not cover
+       can neither be added nor ride a sync back onto the list. */
+    var COVERED_BAND = { BTC: 1, SPX: 1, IXIC: 1, DOW: 1, RUT: 1, VIX: 1, TNX: 1, DOLLAR: 1, EURO: 1, GOLD: 1, SILVER: 1, COPPER: 1, OIL: 1, BRENT: 1, NATGAS: 1, CORN: 1, WHEAT: 1 };
+    var COVERED_LS = 'jbo-covered-tickers-v1';
+    var coveredSet = null;    // {KEY: 1} once known
+    var coveredReady = null;  // Promise<boolean>: coveredSet usable
+    (function coveredInit() {
+        try {
+            var c = lsGet(COVERED_LS);
+            if (c && Array.isArray(c.keys) && c.keys.length) {
+                coveredSet = {};
+                c.keys.forEach(function (k) { coveredSet[k] = 1; });
+            }
+        } catch (e) {}
+        coveredReady = fetch('/finance-chart-first.json').then(function (r) { return r.json(); }).then(function (d) {
+            var ks = d && d.latest ? Object.keys(d.latest) : [];
+            var set = {};
+            ks.forEach(function (k) { if (!COVERED_BAND[k]) set[k] = 1; });
+            if (Object.keys(set).length) {
+                coveredSet = set;
+                try { lsSet(COVERED_LS, { t: Date.now(), keys: Object.keys(set) }); } catch (e) {}
+                return true;
+            }
+            return !!coveredSet;
+        }).catch(function () { return !!coveredSet; });
+    })();
+    function coveredHas(k) {
+        if (!coveredSet) return null;   // not known yet
+        return !!coveredSet[k];
+    }
+    function coveredOnly(list) {
+        if (!coveredSet) return list || [];
+        return (list || []).filter(function (k) { return !!coveredSet[k]; });
+    }
+    window.__jboCovered = {
+        has: coveredHas,
+        ready: function () { return coveredReady; },
+        keys: function () { return coveredSet ? Object.keys(coveredSet) : []; },
+    };
     function entryName(e) { return ((e && e.name) || '').trim(); }
     function entrySig(e) { return [e && e.age, e && e.sex, e && e.weightLb, e && e.heightFt, e && e.heightIn, e && e.activity].join('|'); }
     /* The personal layer's roster merge, carried here for pages
@@ -2222,7 +2269,7 @@
 (function () {
     var el = document.createElement('style');
     el.setAttribute('data-jbo-psr', '1');
-    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-sheet{width:min(600px,100%);border-radius:28px;padding:26px 26px 20px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.30)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;align-items:center;gap:14px}.psr-head>span{display:inline-flex;flex:none}\n.psr-ava{width:58px;height:58px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:58px;height:58px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:1.28rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-name{font-size:1.02rem;font-weight:650;margin-top:2px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{margin-left:auto;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:34px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:15px 18px 12px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:12px 18px 14px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:10px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:.5rem .95rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:14px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:16px;padding:14px 16px;margin-top:10px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:42px;height:42px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.45rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:10px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.42rem .8rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:12px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .8rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px}\n    .psr-bindnote{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 10px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:14px;padding:10px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:10px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:20px 16px 14px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n";
+    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-sheet{width:min(600px,100%);border-radius:28px;padding:26px 26px 20px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.30)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;align-items:center;gap:14px}.psr-head>span{display:inline-flex;flex:none}\n.psr-ava{width:58px;height:58px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:58px;height:58px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:1.28rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-name{font-size:1.02rem;font-weight:650;margin-top:2px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{margin-left:auto;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:34px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:15px 18px 12px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:12px 18px 14px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:10px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:.5rem .95rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:14px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:16px;padding:14px 16px;margin-top:10px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:42px;height:42px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.45rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:10px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.42rem .8rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:12px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .8rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px}\n    .psr-bindnote{margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 10px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:14px;padding:10px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:10px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:20px 16px 14px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-tick-price{font-weight:500;color:var(--subtext-color)}\n.psr-addnote{margin:10px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n";
     document.head.appendChild(el);
 })();
 
@@ -2590,18 +2637,6 @@
     }
 
     /* ---------- the targets editor, moved in — the page's own node ---------- */
-    function psrPrefillName(ed) {
-        if (!ed) return;
-        var nameInput = ed.querySelector('#profile-name');
-        if (!nameInput || String(nameInput.value || '').trim()) return;
-        var acctName = psrAccountName();
-        if (!acctName) return;
-        nameInput.value = acctName;
-        try {
-            nameInput.dispatchEvent(new Event('input', { bubbles: true }));
-            nameInput.dispatchEvent(new Event('change', { bubbles: true }));
-        } catch (e2) {}
-    }
     function psrOpenEditor() {
         if (!scrim) return;
         var slot = scrim.querySelector('[data-psr-editor]');
@@ -2612,14 +2647,6 @@
             if (!psrEdHome) psrEdHome = { p: ed.parentNode, n: ed.nextSibling, hidden: ed.hidden };
             if (ed.parentNode !== slot) slot.appendChild(ed);
             ed.hidden = false; /* the page keeps the node hidden at rest; its openers unhide it, and so does the sheet */
-            /* A signed-in visitor's name arrives already filled
-               from the account identity when the form's name
-               field is empty (Johnny, 2026-12-05). The page layer
-               re-fills the form from its roster entry whenever
-               the node is unhidden (its MutationObserver), so the
-               fill is asserted again after that pass settles. */
-            psrPrefillName(ed);
-            setTimeout(function () { psrPrefillName(ed); }, 80);
         } else {
             psrBuildOwnEditor(slot);
         }
@@ -2650,23 +2677,10 @@
        state rides a plain object, so the sheet's re-renders
        never lose a half-typed form. */
     var psrOwnEd = null;
-    /* The signed-in account's name, as stored on the account —
-       the targets form arrives with it already filled when the
-       roster entry carries no name of its own (Johnny,
-       2026-12-05). */
-    function psrAccountName() {
-        var A = window.__jboAuth;
-        var u = A ? A.user : null;
-        if (u) {
-            var n = String(u.name || u.profile_name || '').trim();
-            if (n) return n;
-        }
-        return profileName() || '';
-    }
     function psrOwnEdSeed() {
         var e = activeEntry();
         psrOwnEd = {
-            name: e ? (e.name || psrAccountName()) : psrAccountName(),
+            name: e ? (e.name || '') : '',
             age: e && e.age ? String(e.age) : '',
             sex: e ? (e.sex || '') : '',
             weightLb: e && e.weightLb ? String(e.weightLb) : '',
@@ -2741,9 +2755,7 @@
         document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-editor' } }));
         if (window.__jboAccountSync) window.__jboAccountSync.changed('cooking');
         if (statusEl) statusEl.textContent = 'Your targets are set \u2014 about ' + fmtNum(psrKcal(entry)) + ' kcal a day.';
-        /* Saved: the editor closes and the section rests on its
-           summary line (Johnny, 2026-12-05). */
-        setTimeout(function () { if (scrim && !scrim.hidden) { psrRestoreEditor(); renderPsr(); } }, 600);
+        setTimeout(function () { if (scrim && !scrim.hidden) renderPsr(); }, 600);
     }
     function psrOwnEdReset(statusEl) {
         var r = roster();
@@ -2765,13 +2777,115 @@
         document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-editor' } }));
         if (window.__jboAccountSync) window.__jboAccountSync.changed('cooking');
         if (statusEl) statusEl.textContent = 'Using FDA Daily Values (2,000 kcal reference).';
-        /* Reset: the editor closes; the section rests on its
-           set-targets door (Johnny, 2026-12-05). */
-        setTimeout(function () { if (scrim && !scrim.hidden) { psrRestoreEditor(); renderPsr(); } }, 600);
+        setTimeout(function () { if (scrim && !scrim.hidden) renderPsr(); }, 600);
     }
 
     /* ---------- watch list edits ---------- */
+    /* ---------- the add-a-ticker check (2026-12-05) ----------
+       Johnny's ruling, from his own live test: the field typed
+       "LL" and the list took it. Only a stock the site covers may
+       join — the universe the sync engine loads
+       (window.__jboCovered). Anything else earns one plain line
+       in place and adds nothing. */
+    var psrTickNote = '';
+    function psrSetTickNote(msg) {
+        psrTickNote = msg || '';
+        if (scrim) {
+            var n = scrim.querySelector('[data-psr-ticknote]');
+            if (n) n.textContent = psrTickNote;
+        }
+    }
+    function psrTickOptions() {
+        var C = window.__jboCovered;
+        if (!C) return '';
+        return C.keys().sort().map(function (k) { return '<option value="' + k + '"></option>'; }).join('');
+    }
+    function psrWatchValidate(v, done) {
+        var C = window.__jboCovered;
+        var unknown = 'Couldn\u2019t check that ticker just now \u2014 nothing was added. Try again in a moment.';
+        if (!C) { done(false, unknown); return; }
+        var decide = function () {
+            var has = C.has(v);
+            if (has === true) done(true);
+            else if (has === false) done(false, 'Not a stock this site covers.');
+            else done(false, unknown);
+        };
+        if (C.has(v) === null) C.ready().then(decide);
+        else decide();
+    }
+    /* The prune: a symbol the site does not cover leaves the list
+       wherever it stands — the self-heal for anything added before
+       this check existed. Runs when the sheet opens, once the
+       universe is known; a list already clean is untouched. */
+    function psrPruneWatch() {
+        var C = window.__jboCovered;
+        if (!C || !C.keys().length) return;
+        var st = finMirror();
+        var clean = (st.watch || []).filter(function (t) { return C.has(t) === true; });
+        if (clean.length === (st.watch || []).length) return;
+        st.watch = clean;
+        finPersistMirror();
+        finPut();
+        if (scrim && !scrim.hidden) renderPsr();
+    }
+    /* ---------- the watch pills' live prices ----------
+       The site's own quote route (the Finance rows' source), one
+       fetch per listed ticker, repainted in place; while the
+       sheet stands open the beat is the site's quote beat (30
+       seconds live). A symbol the route does not know keeps its
+       pill bare — no invented price. */
+    var psrQuotes = {};
+    var psrQuoteTimer = null;
+    function psrFetchQuote(k) {
+        var syms = [k];
+        if (k.indexOf('.') >= 0) syms.push(k.replace('.', '-'));
+        var attempt = function (i) {
+            if (i >= syms.length) return Promise.resolve(null);
+            return fetch('https://futures.johnbryantoneal.workers.dev/quote?symbol=' + encodeURIComponent(syms[i]), { cache: 'no-store' })
+                .then(function (r) { return r.json(); })
+                .then(function (j) {
+                    if (j && typeof j.price === 'number') return j;
+                    return attempt(i + 1);
+                })
+                .catch(function () { return attempt(i + 1); });
+        };
+        return attempt(0);
+    }
+    function psrPaintPrices() {
+        if (!scrim || scrim.hidden) return;
+        var spans = scrim.querySelectorAll('[data-psr-price]');
+        for (var i = 0; i < spans.length; i++) {
+            var k = spans[i].getAttribute('data-psr-price');
+            var q = psrQuotes[k];
+            spans[i].textContent = q ? ' \u00b7 $' + q.price.toFixed(2) : '';
+        }
+    }
+    function psrRefreshQuotes() {
+        if (!scrim || scrim.hidden) return;
+        (finMirror().watch || []).forEach(function (k) {
+            var q = psrQuotes[k];
+            if (q && (Date.now() - q.t) < 25000) return;
+            psrFetchQuote(k).then(function (j) {
+                if (j) { psrQuotes[k] = { price: j.price, t: Date.now() }; psrPaintPrices(); }
+            });
+        });
+    }
+    function psrQuoteBeatStart() {
+        psrRefreshQuotes();
+        if (psrQuoteTimer) return;
+        psrQuoteTimer = setInterval(function () {
+            if (!scrim || scrim.hidden) {
+                clearInterval(psrQuoteTimer);
+                psrQuoteTimer = null;
+                return;
+            }
+            psrRefreshQuotes();
+        }, 30000);
+    }
     function psrWatchAdd(tick) {
+        var C = window.__jboCovered;
+        if (C && C.has(tick) === false) { psrSetTickNote('Not a stock this site covers.'); return; }
+        psrSetTickNote('');
         var st = finMirror();
         if (st.watch.indexOf(tick) === -1) { st.watch.push(tick); finPersistMirror(); }
         renderPsr();
@@ -2836,26 +2950,17 @@
             .then(function (res) {
                 if (!(res.status === 200 && res.data && res.data.assertion)) throw new Error('assertion');
                 return fetch(PREFS_API + '/account/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ assertion: res.data.assertion }) })
-                    .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); });
+                    .then(function (r) { return r.json().catch(function () { return null; }); });
             })
-            .then(function (res) {
-                var d = res.data;
-                /* The resolve contract (alert-prefs Worker): a
-                   found subscription answers the state itself —
-                   {alerts, unsubscribed_all, email, s, t} — and
-                   "no subscription" is an explicit
-                   {subscription: null}. Anything else (a non-200,
-                   an error body) is a failed load, never an empty
-                   record: the section says it could not load. */
-                if (!d || res.status !== 200) throw new Error('resolve');
+            .then(function (d) {
+                if (!d) throw new Error('resolve');
                 if (d.linked_elsewhere) { subsState.phase = 'linked'; }
-                else if (d.subscription === null) { subsState.phase = 'nosub'; subsState.email = d.email || ''; }
-                else if (d.alerts) {
+                else if (!d.subscription) { subsState.phase = 'nosub'; subsState.email = d.email || ''; }
+                else {
                     subsState.phase = 'ready';
                     subsState.s = d.s; subsState.t = d.t; subsState.email = d.email || '';
                     subsState.alerts = d.alerts; subsState.unsubscribed_all = !!d.unsubscribed_all;
                 }
-                else throw new Error('resolve');
                 renderPsr();
             })
             .catch(function () { subsState.phase = 'error'; renderPsr(); });
@@ -2986,12 +3091,7 @@
         var saved = psrSavedItems();
         var mine = psrMineItems();
         var inReview = mine.filter(function (it) { return it.chip === 'In review'; }).length;
-        /* The Cooking group's own line carries cooking facts
-           only; the target state lives on the Nutrition targets
-           card, under its own title (Johnny, 2026-12-05). */
-        var cookingLine = inReview ? (inReview + (inReview === 1 ? ' recipe' : ' recipes') + ' in review')
-            : (mine.length ? (mine.length + (mine.length === 1 ? ' recipe' : ' recipes'))
-            : (saved.length ? (saved.length + (saved.length === 1 ? ' recipe' : ' recipes') + ' saved') : 'No recipes yet'));
+        var cookingLine = tLine + (inReview ? (' · ' + inReview + (inReview === 1 ? ' recipe' : ' recipes') + ' in review') : '');
         var watch = finMirror().watch;
         var savedState = saved.length ? (saved.length + (saved.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
         var mineState = mine.length ? (mine.length + (mine.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
@@ -2999,9 +3099,9 @@
 
         var h = '';
         h += '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Cooking</h3><p class="psr-group-line">' + esc(cookingLine) + '</p></header>'
-            + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Nutrition targets</span><span class="psr-card-state">' + (tSet ? '' : esc(tLine)) + '</span></div>'
+            + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Nutrition targets</span><span class="psr-card-state">' + esc(tLine) + '</span></div>'
             + (tSet
-                ? '<div class="psr-sub">' + esc(tLine + ' · ' + psrBasis(prof)) + '</div>'
+                ? '<div class="psr-sub">' + esc(psrBasis(prof)) + '</div>'
                     + '<button type="button" class="psr-btn" data-psr-toggle-editor>Edit targets</button>'
                 : '<button type="button" class="psr-empty" data-psr-toggle-editor><span class="psr-plus">+</span><span><span class="psr-line">Set your nutrition targets</span><span class="psr-sub" style="display:block">Set your age, weight, height and activity once — every scorecard reads from it.</span></span></button>')
             + '<div class="psr-editor" data-psr-editor hidden></div>' + psrBindNoteHTML() + '</div>'
@@ -3020,32 +3120,18 @@
         h += '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Finance</h3><p class="psr-group-line">' + esc(watchState) + '</p></header>'
             + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Watch list</span><span class="psr-card-state">' + watchState + '</span></div>'
             + (watch.length
-                ? '<div class="psr-tickers">' + watch.map(function (t) { return '<span class="psr-tick">' + esc(t) + '<button type="button" class="psr-untick" data-psr-untick="' + escA(t) + '" aria-label="Remove ' + escA(t) + '">×</button></span>'; }).join('') + '</div>'
+                ? '<div class="psr-tickers">' + watch.map(function (t) { return '<span class="psr-tick">' + esc(t) + '<span class="psr-tick-price" data-psr-price="' + escA(t) + '"></span><button type="button" class="psr-untick" data-psr-untick="' + escA(t) + '" aria-label="Remove ' + escA(t) + '">×</button></span>'; }).join('') + '</div>'
                     + '<button type="button" class="psr-empty" data-psr-focus-add><span class="psr-plus">+</span><span><span class="psr-line">Add a ticker</span><span class="psr-sub" style="display:block">It joins My Stocks on the Finance page.</span></span></button>'
                 : '<button type="button" class="psr-empty" data-psr-focus-add><span class="psr-plus">+</span><span><span class="psr-line">No stocks on your watch list yet</span><span class="psr-sub" style="display:block">Add a ticker and it joins My Stocks on the Finance page.</span></span></button>')
-            + '<div class="psr-addrow"><input class="psr-input" data-psr-tickin placeholder="Add a ticker — e.g. NVDA" aria-label="Add a ticker"><button type="button" class="psr-btn" style="margin-top:0" data-psr-addtick>Add</button></div>'
+            + '<div class="psr-addrow"><input class="psr-input" data-psr-tickin list="psrTickList" placeholder="Add a ticker — e.g. NVDA" aria-label="Add a ticker" autocomplete="off"><button type="button" class="psr-btn" style="margin-top:0" data-psr-addtick>Add</button></div>'
+            + '<datalist id="psrTickList">' + psrTickOptions() + '</datalist>'
+            + '<p class="psr-addnote" data-psr-ticknote role="status">' + esc(psrTickNote) + '</p>'
             + '</div></section>';
         h += psrSubsHTML();
         var groups = scrim.querySelector('[data-psr-groups]');
-        if (groups) {
-            /* The rewrite below replaces the groups' innerHTML —
-               which would DESTROY the moved-in page editor node
-               sitting in the editor slot. Park it back at its
-               page home first; psrOpenEditor below moves it in
-               again when the editor is open. If the page hid the
-               node itself (its own close after a successful
-               apply), the sheet honours that close: the editor
-               stays closed and the section rests on its summary
-               line (Johnny, 2026-12-05). */
-            var edPre = document.getElementById('nutrition-profile');
-            var slotPre = scrim.querySelector('[data-psr-editor]');
-            if (edPre && slotPre && edPre.parentNode === slotPre && psrEdHome && psrEdHome.p) {
-                if (psrEdHome.n && psrEdHome.n.parentNode === psrEdHome.p) psrEdHome.p.insertBefore(edPre, psrEdHome.n);
-                else psrEdHome.p.appendChild(edPre);
-                if (edPre.hidden) psrEditorOpen = false;
-            }
-            groups.innerHTML = h;
-        }
+        if (groups) groups.innerHTML = h;
+        psrPaintPrices();
+        psrRefreshQuotes();
         if (subsState.phase === 'idle') subsLoad();
         if (psrEditorOpen) psrOpenEditor();
     }
@@ -3175,8 +3261,12 @@
             if (e.target.closest('[data-psr-addtick]')) {
                 var inp2 = scrim.querySelector('[data-psr-tickin]');
                 var v = inp2 ? (inp2.value || '').trim().toUpperCase() : '';
-                if (!v || !/^[A-Z][A-Z0-9.\-]{0,9}$/.test(v)) return;
-                psrGate({ action: 'watch-add', tick: v }, function () { psrWatchAdd(v); });
+                if (!v) { psrSetTickNote('Type a ticker first \u2014 for example NVDA.'); if (inp2) inp2.focus(); return; }
+                if (finMirror().watch.indexOf(v) !== -1) { psrSetTickNote(v + ' is already on your watch list.'); if (inp2) inp2.focus(); return; }
+                psrWatchValidate(v, function (ok, msg) {
+                    if (!ok) { psrSetTickNote(msg); if (inp2) inp2.focus(); return; }
+                    psrGate({ action: 'watch-add', tick: v }, function () { psrWatchAdd(v); });
+                });
                 return;
             }
             /* A press on one of the moved-in editor's own buttons:
@@ -3248,7 +3338,9 @@
         if (door) door.setAttribute('aria-expanded', 'true');
         refreshBound();
         if (window.__jboAccountSync) window.__jboAccountSync.kick();
-        finFetch().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
+        finFetch().then(function () { psrPruneWatch(); if (scrim && !scrim.hidden) renderPsr(); });
+        if (window.__jboCovered) window.__jboCovered.ready().then(function () { psrPruneWatch(); });
+        psrQuoteBeatStart();
     }
     function closeSheet() {
         /* The moved-in editor goes home first, wherever the sheet
