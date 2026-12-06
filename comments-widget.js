@@ -126,24 +126,34 @@
 // under it (his word: redundant); it survives only as the empty
 // square's invitation, when there is no post below to speak.
 // Each post's loose Delete button becomes one quiet "···" at the
-// head of the post, opening a small glass menu of the actions
-// that post truly offers this reader. The fork this build first
-// reported — Heart and Respond had no home in the comments
-// model — Johnny ruled the same night (2026-12-06): THREADED
-// REPLIES, STORED PROPERLY. The Worker now carries both: a
-// board_parent column (a reply attaches to its post, one level
-// deep, on the board's threads only, filed by the server into
-// the parent's own thread) and a comment_hearts store (one heart
-// per person per post, toggled). So on the board the menu
-// carries Heart and Respond beside Delete (Delete still exactly
-// where the Worker's canDelete says so, the same glass confirm
-// as before — now naming the replies that go with the post);
-// replies stand nested under their post, oldest first, and the
-// heart's count stands under the words, itself a toggle. Every
-// other page's comments render and behave exactly as before:
-// threading and hearts show only where the stream runs. A post's
-// name stands on one line now (the two-line wrap was a defect),
-// the date quiet beside it, the tag chip once, compact.
+// head of the post, opening a small glass menu. The fork this
+// build first reported — Heart and Respond had no home in the
+// comments model — Johnny ruled the same night (2026-12-06):
+// THREADED REPLIES, STORED PROPERLY. The Worker now carries
+// both: a board_parent column (a reply attaches to its post,
+// one level deep, on the board's threads only, filed by the
+// server into the parent's own thread) and a comment_hearts
+// store (one heart per person per post, toggled). Replies stand
+// nested under their post, oldest first. Every other page's
+// comments render and behave exactly as before: threading and
+// hearts show only where the stream runs.
+//
+// The post face, finished (2026-12-06): on the board a post's
+// full name never truncates — it wraps in the head, the date
+// quiet beside it — and a post filed on the board itself
+// carries no 'Message Board' chip (the real page tags, Finance,
+// Health, Sustainability, Cooking and View the World, keep
+// theirs, in the same spot). Under the words stands one icon
+// row: a heart — the like, its count beside it when it carries
+// one — a bookmark for save (private to the saver, never a
+// count), and, at the row's right end, a respond arrow that
+// opens the indented answer box in place. A signed-out press on
+// the heart or the bookmark raises the sign-in bubble, and the
+// press itself lands once the sign-in settles. The "···" now
+// carries Delete alone, and renders only where the viewer may
+// delete (Delete still exactly where the Worker's canDelete
+// says so, the same glass confirm as before — now naming the
+// replies that go with the post).
 //
 // The header account chip (2026-12-03): account state has ONE home
 // on every page. Johnny picked Style D3 — Two Doors, One Chip:
@@ -261,6 +271,16 @@
       '.jbo-comments .jc-name{white-space:nowrap;overflow:hidden;' +
       'text-overflow:ellipsis}' +
       '.jbo-comments .jc-when{flex:none}' +
+      // On the board the full name never truncates (2026-12-06):
+      // it wraps in the head while the date and the menu button
+      // hold the first line. Thread surfaces keep the ellipsis.
+      '.jbo-comments.jc-stream .jc-head{align-items:flex-start;' +
+      'flex-wrap:wrap;row-gap:.15rem}' +
+      '.jbo-comments.jc-stream .jc-name{white-space:normal;' +
+      'overflow:visible;text-overflow:clip;overflow-wrap:anywhere;' +
+      'min-width:0;flex:1 1 7.5rem}' +
+      '.jbo-comments.jc-stream .jc-when{flex:none}' +
+      '.jbo-comments.jc-stream .jc-menu-btn{flex:none}' +
       '.jbo-comments .jc-menu-btn{margin-left:auto;flex:none;' +
       'padding:.12rem .55rem;font-size:.95rem;line-height:1.1;' +
       'color:var(--subtext-color,#9a958a)}' +
@@ -279,18 +299,31 @@
       'color:var(--text-color,#e8e4da)}' +
       '.jc-postmenu button:hover{background:rgba(125,180,232,.13)}' +
       '.jc-postmenu .jc-mi-del{color:#e0685a}' +
-      // Hearts, answers, and the thread they stand in
-      // (2026-12-06): the heart line sits quiet under the words
-      // once it carries a count, and is itself the toggle; lit,
-      // it wears the heart's colour. Replies indent under their
-      // post behind a hairline in the site's border colour —
-      // the conversation's shape. The answer box speaks the
+      // The icon action row, answers, and the thread they stand
+      // in (2026-12-06): the row stands under the words on every
+      // board post — quiet icon buttons, the heart lit in its
+      // colour when it is the reader's own, the bookmark filled
+      // when the post is saved, the respond arrow at the row's
+      // right end. Replies indent under their post behind a
+      // hairline in the site's border colour — the
+      // conversation's shape. The answer box speaks the
       // composer's own language, standing in place.
-      '.jbo-comments .jc-heartline{border:none;background:none;' +
-      'padding:.18rem .1rem 0;font-size:.82rem;' +
-      'color:var(--subtext-color,#9a958a)}' +
-      '.jbo-comments .jc-heartline:hover{border:none;color:#e0685a}' +
-      '.jbo-comments .jc-heartline.on{color:#e0685a}' +
+      '.jbo-comments .jc-actions{display:flex;align-items:center;' +
+      'gap:.35rem;margin-top:.3rem}' +
+      '.jbo-comments .jc-act{border:none;background:none;' +
+      'padding:.3rem .35rem;color:var(--subtext-color,#9a958a);' +
+      'display:inline-flex;align-items:center;gap:.3rem;' +
+      'font-size:.82rem}' +
+      '.jbo-comments .jc-act:hover{border:none;' +
+      'color:var(--text-color,#e8e4da)}' +
+      '.jbo-comments .jc-act svg{width:17px;height:17px;' +
+      'display:block}' +
+      '.jbo-comments .jc-act-heart.on{color:#e0685a}' +
+      '.jbo-comments .jc-act-heart.on svg{fill:#e0685a}' +
+      '.jbo-comments .jc-act-save.on{' +
+      'color:var(--text-color,#e8e4da)}' +
+      '.jbo-comments .jc-act-save.on svg{fill:currentColor}' +
+      '.jbo-comments .jc-act-respond{margin-left:auto}' +
       '.jbo-comments .jc-replies{margin-top:.45rem;' +
       'border-left:2px solid ' +
       'var(--border-color,rgba(140,135,120,.4));' +
@@ -300,6 +333,10 @@
       '.jbo-comments .jc-replies .jc-item img{width:26px;' +
       'height:26px}' +
       '.jbo-comments .jc-replybox{margin-top:.5rem}' +
+      // The answer box stands where the answers nest: down and
+      // to the right, its left edge past the replies' hairline.
+      '.jbo-comments.jc-stream .jc-replybox{' +
+      'margin-left:calc(.7rem + 2px)}' +
       '.jbo-comments .jc-replybox textarea{resize:none;' +
       'overflow:hidden;line-height:1.35}' +
       '.jbo-comments .jc-replyrow{display:flex;gap:.5rem;' +
@@ -1029,16 +1066,13 @@
 
   // --- a post's actions menu (2026-12-06) -------------------------
   // One menu at a time, a small glass popover under the post's
-  // "···". It carries only the actions truly on offer to this
-  // reader on this post: on the board, Heart (any signed-in
-  // reader) and Respond (a post at the head of its thread), and
-  // everywhere Delete where the Worker's canDelete stands (the
-  // menu's Delete raises the same glass confirm as ever). Thread
-  // surfaces offer Delete alone, exactly as before. Exits are
-  // structural: the button again, a press anywhere else, Esc
-  // (focus returns to the button), a scroll, or choosing the
-  // action — the page never moves, and nothing is ever trapped
-  // under it.
+  // "···". It carries Delete alone — Heart and Respond live on
+  // the post's icon row now — and only where the Worker's
+  // canDelete stands (the menu's Delete raises the same glass
+  // confirm as ever). Exits are structural: the button again, a
+  // press anywhere else, Esc (focus returns to the button), a
+  // scroll, or choosing the action — the page never moves, and
+  // nothing is ever trapped under it.
   var postMenu = null;
 
   function closePostMenu(refocus) {
@@ -1071,19 +1105,6 @@
       if (!first) first = b;
       return b;
     }
-    if (owner.stream && Auth.user) {
-      item(null, c.hearted ? 'Remove your heart' : 'Heart this post',
-        function () {
-          closePostMenu(false);
-          toggleHeart(owner, c, li);
-        });
-      if (!opts.isReply) {
-        item(null, 'Respond', function () {
-          closePostMenu(false);
-          openReplyBox(owner, c, li, btn);
-        });
-      }
-    }
     if (c.canDelete) {
       item('jc-mi-del', 'Delete this post', function () {
         closePostMenu(false);
@@ -1101,12 +1122,36 @@
     if (first) first.focus();
   }
 
-  // --- hearts (2026-12-06) ---------------------------------------
-  // The store keeps the count; the widget asks and paints what
-  // it is told. The line under a post is itself the toggle, so a
-  // press there and a press in the menu land in the same place —
-  // and the page never moves for either.
-  function toggleHeart(owner, c, li) {
+  // --- hearts, saves, and the icon action row (2026-12-06) -------
+  // The store keeps the heart count and each reader's own saved
+  // flag; the widget asks and paints what it is told. The row
+  // under a post is itself the toggles, so a press there lands
+  // in the same place every time — and the page never moves for
+  // it. A signed-out press reads the session fresh first: a
+  // signed-in answer toggles at once, and a signed-out answer
+  // arms the press and raises the sign-in bubble, so the press
+  // lands by itself once the sign-in settles.
+  var HEART_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+    '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 ' +
+    '5.5 0 1 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 ' +
+    '0-7.8z"/></svg>';
+  var SAVE_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+    '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 ' +
+    '1-1z"/></svg>';
+  var RESPOND_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+    '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v7"/>' +
+    '</svg>';
+
+  function toggleHeart(owner, c, li, opts) {
     owner.call('/comments/heart', {
       method: 'POST',
       body: JSON.stringify({ id: c.id }),
@@ -1114,7 +1159,7 @@
       if (res.status === 200 && res.body) {
         c.hearts = res.body.hearts;
         c.hearted = res.body.hearted;
-        syncHeartLine(owner, c, li);
+        syncActionRow(owner, c, li, opts);
       } else {
         owner.note.textContent = (res.body && res.body.error) ||
           'That heart did not land — try again in a moment.';
@@ -1128,44 +1173,118 @@
     });
   }
 
-  function syncHeartLine(owner, c, li) {
+  function toggleSave(owner, c, li, opts) {
+    owner.call('/comments/save', {
+      method: 'POST',
+      body: JSON.stringify({ id: c.id }),
+    }).then(function (res) {
+      if (res.status === 200 && res.body) {
+        c.saved = res.body.saved;
+        syncActionRow(owner, c, li, opts);
+      } else {
+        owner.note.textContent = (res.body && res.body.error) ||
+          'That save did not land — try again in a moment.';
+        owner.note.hidden = false;
+      }
+    }).catch(function () {
+      owner.note.textContent =
+        'The comments store could not be reached — ' +
+        'try again in a moment.';
+      owner.note.hidden = false;
+    });
+  }
+
+  function pressHeart(owner, c, li, opts) {
+    if (Auth.user) { toggleHeart(owner, c, li, opts); return; }
+    Auth.verify().then(function (u) {
+      if (u) { toggleHeart(owner, c, li, opts); return; }
+      owner.armPendingAction('heart', c.id);
+      raiseSignInBubble(owner, {
+        label: 'Sign in to like this post',
+        text: 'Sign in with Google to like this post — your ' +
+          'like lands as soon as you are signed in.',
+      });
+    });
+  }
+
+  function pressSave(owner, c, li, opts) {
+    if (Auth.user) { toggleSave(owner, c, li, opts); return; }
+    Auth.verify().then(function (u) {
+      if (u) { toggleSave(owner, c, li, opts); return; }
+      owner.armPendingAction('save', c.id);
+      raiseSignInBubble(owner, {
+        label: 'Sign in to save this post',
+        text: 'Sign in with Google to save this post — your ' +
+          'save lands as soon as you are signed in.',
+      });
+    });
+  }
+
+  function syncActionRow(owner, c, li, opts) {
     if (!owner.stream) return;
+    opts = opts || {};
     var main = li.querySelector('.jc-main');
     if (!main) return;
-    var line = main.querySelector(':scope > .jc-heartline');
-    var show = (c.hearts > 0 || c.hearted);
-    if (!show) {
-      if (line && line.parentNode) {
-        line.parentNode.removeChild(line);
-      }
-      return;
-    }
-    if (!line) {
-      line = el('button', 'jc-heartline');
-      line.type = 'button';
-      line.addEventListener('click', function () {
-        toggleHeart(owner, c, li);
+    var row = main.querySelector(':scope > .jc-actions');
+    if (!row) {
+      row = el('div', 'jc-actions');
+      var heart = el('button', 'jc-act jc-act-heart');
+      heart.type = 'button';
+      heart.addEventListener('click', function () {
+        pressHeart(owner, c, li, opts);
       });
+      row.appendChild(heart);
+      var save = el('button', 'jc-act jc-act-save');
+      save.type = 'button';
+      save.addEventListener('click', function () {
+        pressSave(owner, c, li, opts);
+      });
+      row.appendChild(save);
+      if (!opts.isReply) {
+        var respond = el('button', 'jc-act jc-act-respond');
+        respond.type = 'button';
+        respond.innerHTML = RESPOND_SVG; // a fixed asset string
+        respond.setAttribute('aria-label', 'Respond to this post');
+        respond.addEventListener('click', function () {
+          openReplyBox(owner, c, li, respond);
+        });
+        row.appendChild(respond);
+      }
       var body = main.querySelector(':scope > .jc-body');
       if (body && body.nextSibling) {
-        main.insertBefore(line, body.nextSibling);
+        main.insertBefore(row, body.nextSibling);
       } else {
-        main.appendChild(line);
+        main.appendChild(row);
       }
     }
-    line.textContent = '♥ ' + c.hearts;
-    line.classList.toggle('on', !!c.hearted);
-    line.setAttribute('aria-pressed', c.hearted ? 'true' : 'false');
-    line.setAttribute('aria-label', c.hearted
-      ? 'You hearted this post — press to take it back'
-      : 'Heart this post');
+    var heartBtn = row.querySelector('.jc-act-heart');
+    if (heartBtn) {
+      heartBtn.innerHTML = HEART_SVG; // a fixed asset string
+      if (c.hearts > 0) {
+        heartBtn.appendChild(document.createTextNode(String(c.hearts)));
+      }
+      heartBtn.classList.toggle('on', !!c.hearted);
+      heartBtn.setAttribute('aria-pressed', c.hearted ? 'true' : 'false');
+      heartBtn.setAttribute('aria-label', c.hearted
+        ? 'You hearted this post — press to take it back'
+        : 'Heart this post');
+    }
+    var saveBtn = row.querySelector('.jc-act-save');
+    if (saveBtn) {
+      saveBtn.innerHTML = SAVE_SVG; // a fixed asset string
+      saveBtn.classList.toggle('on', !!c.saved);
+      saveBtn.setAttribute('aria-pressed', c.saved ? 'true' : 'false');
+      saveBtn.setAttribute('aria-label', c.saved
+        ? 'You saved this post — press to unsave'
+        : 'Save this post');
+    }
   }
 
   // --- answering a post (2026-12-06) ------------------------------
   // Respond opens the answer box in place, under the post being
   // answered — the reader never leaves the conversation. One box
   // at a time. Cancel and Esc close it and hand the focus back
-  // to the post's own "···": closing returns the reader to
+  // to the post's respond arrow: closing returns the reader to
   // exactly where they were, and the page never scrolls for it.
   var replyBox = null;
 
@@ -1255,13 +1374,13 @@
   // No choice is ever required, and none is ever displayed as a
   // wall of chips again.
   var STREAM_TAGS = ['Finance', 'Health', 'Sustainability',
-    'Cooking', "Johnny's View", 'Message Board'];
+    'Cooking', "View the World", 'Message Board'];
   var TAG_THREADS = {
     'Finance': 'board/finance',
     'Health': 'board/health',
     'Sustainability': 'board/sustainability',
     'Cooking': 'board/cooking',
-    "Johnny's View": 'board/johnnys-view',
+    "View the World": 'board/johnnys-view',
     'Message Board': 'board/general',
   };
 
@@ -1313,7 +1432,7 @@
         'butter', 'garlic', 'chicken', 'soup', 'salad', 'bread',
         'pasta', 'groceries', 'grocery', 'pantry', 'delicious',
         'taste', 'tastes', 'tomatoes', 'seasoning'] },
-    { tag: "Johnny's View",
+    { tag: "View the World",
       strong: ['quote', 'quotes', 'photograph'],
       words: ['photo', 'picture', 'painting', 'sunset', 'stars',
         'galaxy', 'universe', 'cosmos', 'animal', 'animals',
@@ -1362,6 +1481,7 @@
     this.postThread = 'board/general';
     this._refreshing = false;
     this._pendingPost = false;
+    this._pendingAction = null;
     this._bubbleArmed = false;
     // The square's bookkeeping: the ids on screen (so an arriving
     // post is known to be new), whether the list has painted yet,
@@ -1414,6 +1534,20 @@
         this._pendingPost = true;
       }
     } catch (e) { /* storage unavailable: no carried intent */ }
+    // A heart or save pressed while signed out rides the same
+    // round trip, stashed beside the pending post: it completes
+    // when the sign-in settles, and goes stale on the same clock.
+    try {
+      var pact = window.sessionStorage.getItem(
+        'jbo-pending-action:__stream');
+      if (pact) {
+        var parsed = JSON.parse(pact);
+        if (parsed && parsed.kind && parsed.id != null &&
+            Date.now() - (+parsed.ts) < 30 * 60 * 1000) {
+          this._pendingAction = { kind: parsed.kind, id: parsed.id };
+        }
+      }
+    } catch (e) { /* storage unavailable: no carried intent */ }
     this.render();
     var self = this;
     // The compose box follows the shared Auth state: it paints
@@ -1435,6 +1569,10 @@
       } else if (!Auth.user) {
         self._pendingPost = false;
         self.clearPending();
+      }
+      // A heart or save armed before the sign-in lands now.
+      if (Auth.user && self._pendingAction) {
+        self.completePendingAction();
       }
     });
     // Whatever is in the box rides through a sign-in started
@@ -1461,6 +1599,9 @@
         this.clearPending();
         var ta0 = this.compose.querySelector('textarea');
         if (ta0 && ta0.value.trim()) this.post(ta0);
+      }
+      if (Auth.user && this._pendingAction) {
+        this.completePendingAction();
       }
     }
     // A sign-in finished somewhere this tab never heard about (a
@@ -1529,7 +1670,8 @@
         // stream under the reader.
         var key = comments.map(function (c) {
           return c.id + ':' + (c.board_parent || 0) + ':' +
-            (c.hearts || 0) + (c.hearted ? '!' : '');
+            (c.hearts || 0) + (c.hearted ? '!' : '') +
+            (c.saved ? 'v' : '');
         }).join(',');
         if (key !== self._listKey) {
           self._listKey = key;
@@ -1735,6 +1877,43 @@
   Widget.prototype.disarmPending = function () {
     this._pendingPost = false;
     this.clearPending();
+    this._pendingAction = null;
+    this.clearPendingAction();
+  };
+
+  // --- the pending heart / save ------------------------------------
+  // A heart or save pressed while signed out is an instruction
+  // on the same terms as a pending post (2026-12-06): it stays
+  // armed — in memory for the popup path, in sessionStorage for
+  // the redirect path — until the sign-in settles and the
+  // constructor's listeners complete it. Dismissing the bubble
+  // without signing in disarms it (disarmPending, above); the
+  // stash goes stale after 30 minutes.
+  Widget.prototype.armPendingAction = function (kind, id) {
+    this._pendingAction = { kind: kind, id: id };
+    try {
+      window.sessionStorage.setItem('jbo-pending-action:__stream',
+        JSON.stringify({ kind: kind, id: id, ts: Date.now() }));
+    } catch (e) { /* the in-memory arm still covers the popup path */ }
+  };
+
+  Widget.prototype.clearPendingAction = function () {
+    try {
+      window.sessionStorage.removeItem('jbo-pending-action:__stream');
+    } catch (e) { /* already gone */ }
+  };
+
+  Widget.prototype.completePendingAction = function () {
+    if (!Auth.user || !this._pendingAction) return;
+    var act = this._pendingAction;
+    this._pendingAction = null;
+    this.clearPendingAction();
+    var self = this;
+    this.call(act.kind === 'heart' ? '/comments/heart' : '/comments/save', {
+      method: 'POST',
+      body: JSON.stringify({ id: act.id }),
+    }).then(function () { self.loadComments(); })
+      .catch(function () { self.loadComments(); });
   };
 
   Widget.prototype.saveDraft = function (ta) {
@@ -2051,16 +2230,15 @@
     });
   };
 
-  // One post, painted: head (name on one line, the date quiet
-  // beside it, the tag chip once on the board), the words, and —
-  // on the board only — the heart line under them. The "···"
-  // stands where this reader has an action: on the board, any
-  // signed-in reader (Heart, and Respond on a post at the head
-  // of its thread); everywhere, Delete where the Worker's
-  // canDelete stands. The Worker checks again on the call
-  // itself — the menu is a door, not the lock. A post with
-  // nothing to offer this reader carries no button at all:
-  // no dead controls.
+  // One post, painted: head (the full name — wrapping on the
+  // board, never truncated — the date quiet beside it, the tag
+  // chip once on the board for a real page tag, never for the
+  // board itself), the words, and — on the board only — the
+  // icon action row under them. The "···" stands only where
+  // this reader may delete, and its menu carries Delete alone.
+  // The Worker checks again on the call itself — the menu is a
+  // door, not the lock. A post this reader may not delete
+  // carries no menu button at all: no dead controls.
   Widget.prototype.buildItem = function (c, withTags, opts) {
     opts = opts || {};
     var self = this;
@@ -2087,10 +2265,10 @@
     var head = el('div', 'jc-head');
     head.appendChild(el('span', 'jc-name', c.name));
     head.appendChild(el('span', 'jc-when', when(c.created_at)));
-    if (withTags && c.tag && !opts.isReply) {
+    if (withTags && c.tag && c.tag !== 'Message Board' && !opts.isReply) {
       head.appendChild(el('span', 'jc-tagchip', c.tag));
     }
-    if (c.canDelete || (self.stream && Auth.user)) {
+    if (c.canDelete) {
       var menuBtn = el('button', 'jc-menu-btn', '···');
       menuBtn.type = 'button';
       menuBtn.setAttribute('aria-haspopup', 'menu');
@@ -2105,7 +2283,7 @@
     main.appendChild(head);
     main.appendChild(el('div', 'jc-body', c.body));
     li.appendChild(main);
-    if (self.stream) syncHeartLine(self, c, li);
+    if (self.stream) syncActionRow(self, c, li, opts);
     return li;
   };
 
@@ -2898,7 +3076,7 @@
 (function () {
     var el = document.createElement('style');
     el.setAttribute('data-jbo-psr', '1');
-    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n/* Scroll-smear class fix (2026-12-05): NO backdrop-filter on .psr-sheet. The sheet rides the scrim's own scroll, so on iOS every scroll frame re-blurred and re-composited the whole sheet and its sections double-painted (the ghosting in Johnny's recording) - the same engine the Finance holdings card's note documents. The sheet's background is 88% opaque card colour over the scrim's dim, so the removal is near-invisible; the scrim keeps its own static blur. Glass blur stays for small transient popups only. */\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.30)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:18px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:11px 16px 9px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:9px 16px 10px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:6px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:.45rem .9rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:10px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:14px;padding:8px 12px;margin-top:8px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.15rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:6px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:6px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.34rem .7rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:8px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.45rem .75rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px}\n    .psr-bindnote{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 6px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:12px;padding:7px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:6px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:16px 14px 12px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-tick-price{font-weight:500;color:var(--subtext-color)}\n.psr-addnote{margin:6px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n.psr-empty .psr-sub{display:none!important}\n\n.psr-peoplebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 8px}\n.psr-peoplebar .psr-btn{margin-top:0}\n.psr-people-list{max-height:320px;overflow-y:auto;margin-top:6px;-webkit-overflow-scrolling:touch}\n.psr-people-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n.psr-people-tools .psr-btn{margin-top:0}\n.psr-people-q{margin-top:10px;display:flex}";
+    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n/* Scroll-smear class fix (2026-12-05): NO backdrop-filter on .psr-sheet. The sheet rides the scrim's own scroll, so on iOS every scroll frame re-blurred and re-composited the whole sheet and its sections double-painted (the ghosting in Johnny's recording) - the same engine the Finance holdings card's note documents. The sheet's background is 88% opaque card colour over the scrim's dim, so the removal is near-invisible; the scrim keeps its own static blur. Glass blur stays for small transient popups only. */\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.30)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:18px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:11px 16px 9px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:9px 16px 10px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:6px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:.45rem .9rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:10px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:14px;padding:8px 12px;margin-top:8px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.15rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:6px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:6px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.34rem .7rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:8px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.45rem .75rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px}\n    .psr-bindnote{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 6px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:12px;padding:7px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:6px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:16px 14px 12px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-tick-price{font-weight:500;color:var(--subtext-color)}\n.psr-addnote{margin:6px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n.psr-empty .psr-sub{display:none!important}\n\n.psr-peoplebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 8px}\n.psr-peoplebar .psr-btn{margin-top:0}\n.psr-people-list{max-height:320px;overflow-y:auto;margin-top:6px;-webkit-overflow-scrolling:touch}\n.psr-people-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n.psr-people-tools .psr-btn{margin-top:0}\n.psr-people-q{margin-top:10px;display:flex}\n.psr-people-panel{margin:0 0 10px;padding:10px 12px 12px;border:1px solid var(--border-color);border-radius:14px;background:color-mix(in srgb,var(--text-color) 4%,var(--card-bg))}\n.psr-people-panel .psr-people-q{margin-top:8px}\n.psr-people-panel .psr-people-tools{margin-top:8px}";
     document.head.appendChild(el);
 })();
 
@@ -3156,7 +3334,81 @@
             if (titles[k] && cache[k] !== titles[k]) { cache[k] = titles[k]; dirty = true; }
         });
         if (dirty) lsSet(SAVED_TITLES_LS, cache);
-        return keys.map(function (k) { return { key: k, t: titles[k] || cache[k] || 'Saved recipe' }; });
+        var pub = psrPublished ? psrPublished.titles : {};
+        var missing = false;
+        var items = keys.map(function (k) {
+            var t = titles[k] || pub[k] || cache[k] || '';
+            if (!t) missing = true;
+            return { key: k, t: t || 'Saved recipe', slug: (psrPublished && psrPublished.slugs[k]) || null };
+        });
+        /* A title the deck on this page and the cache between
+           them cannot supply is fetched from the published deck
+           data itself (psrPublishedLoad) — the cache alone was
+           the 2026-12-06 00:39 defect: a phone that had never
+           rendered the deck had no cache, so its rows read
+           "Saved recipe" even though the dishes exist. */
+        if (missing) psrPublishedLoad();
+        return items;
+    }
+
+    /* ---------- saved recipes: the published deck data ----------
+       The deck's canonical published form is recipes.html
+       itself — its static cards are in that file, and its live
+       cards come from the recipe inbox's public /approved list
+       (the same call the recipes page makes). The sheet reads
+       both, once per page load, so a saved row can carry its
+       dish's real name on any page, first visit, with no deck
+       in the document and no cache entry. The localStorage
+       cache above stays as an accelerator (it paints instantly
+       and is refreshed from this data); it is never the only
+       source. Slugs for live recipes ride along: they are the
+       hash the recipes page opens from (Defect 3's doorway). */
+    var psrPublished = null;        // { titles: {}, slugs: {}, deckOk, liveOk }
+    var psrPublishedState = 'idle'; // idle | loading | ready
+    var psrPendingCard = null;      // a row press waiting on this data
+    function psrPublishedLoad() {
+        if (psrPublishedState !== 'idle') return;
+        psrPublishedState = 'loading';
+        var titles = {}, slugs = {}, settled = 0, deckOk = false, liveOk = false;
+        function finish() {
+            settled++;
+            if (settled < 2) return;
+            psrPublished = { titles: titles, slugs: slugs, deckOk: deckOk, liveOk: liveOk };
+            psrPublishedState = 'ready';
+            var cache = lsGet(SAVED_TITLES_LS) || {};
+            var dirty = false;
+            Object.keys(titles).forEach(function (k) {
+                if (cache[k] !== titles[k]) { cache[k] = titles[k]; dirty = true; }
+            });
+            if (dirty) lsSet(SAVED_TITLES_LS, cache);
+            if (psrPendingCard) {
+                var p = psrPendingCard; psrPendingCard = null;
+                psrOpenCard(p.key, p.slug, p.kind);
+                return;
+            }
+            if (scrim && !scrim.hidden) renderPsr();
+        }
+        try {
+            fetch('recipes.html').then(function (r) { return r.text(); }).then(function (html) {
+                var doc = new DOMParser().parseFromString(html, 'text/html');
+                doc.querySelectorAll('.recipe-wrapper').forEach(function (w) {
+                    var k = psrCardKey(w);
+                    if (k) { var t = psrCardTitle(w); if (t) titles[k] = t; }
+                });
+                deckOk = true;
+            }).catch(function () {}).then(finish);
+        } catch (e) { finish(); }
+        try {
+            fetch(INBOX + '/approved').then(function (r) { return r.json(); }).then(function (d) {
+                ((d && d.recipes) || []).forEach(function (rec) {
+                    if (!rec || !rec.id) return;
+                    var t = rec.title || rec.name;
+                    if (t) titles['live:' + rec.id] = t;
+                    if (rec.slug) slugs['live:' + rec.id] = rec.slug;
+                });
+                liveOk = true;
+            }).catch(function () {}).then(finish);
+        } catch (e) { finish(); }
     }
 
     /* ---------- my recipes: the visitor's own submissions ---------- */
@@ -3167,7 +3419,7 @@
             if (r.unsent) chip = 'Not sent yet';
             else if (!r.workup || r.workup.stage !== 'done') chip = 'Building';
             else chip = 'In review';
-            return { id: r.id, t: r.title || 'Untitled recipe', chip: chip };
+            return { id: r.id, t: r.title || 'Untitled recipe', chip: chip, slug: r.slug || null };
         });
     }
 
@@ -3801,23 +4053,27 @@
         if (!n) return 'You hear from everyone in this list.';
         return n + (n === 1 ? ' person is' : ' people are') + ' muted \u2014 their trades will not appear in your emails.';
     }
-    function psrPeopleHTML() {
+    /* The people chooser opens INLINE, directly under its own
+       pick's bar (Johnny, 2026-12-06 00:39): the Subscriptions
+       block grows in place and the content below moves down.
+       The first build appended the panel as a separate section
+       at the foot of the card — the press landed far from where
+       the list appeared, and the sheet repainted around it.
+       One panel exists at a time: peopleOpen holds a single
+       feed, so opening Insiders closes Politicians. */
+    function psrPeoplePanelHTML(feed) {
         var st = subsState;
-        var feed = st.peopleOpen;
         if (!feed || !st.mutes) return '';
-        var def = null;
-        SUBS_DEFS.forEach(function (d) { if (d.key === feed) def = d; });
-        if (!def) return '';
         var P = st.people[feed] || { phase: 'idle', list: [] };
-        var out = '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">' + def.name.replace(/ alerts$/, '') + ' \u2014 who you hear from</span></div>'
+        var out = '<div class="psr-people-panel" data-psr-people-panel="' + feed + '">'
             + '<div class="psr-sub">Everyone is on. Turn someone off and their trades stop appearing in your emails. Only your emails change \u2014 the website always shows everyone.</div>';
         if (P.phase === 'loading' || P.phase === 'idle') {
             out += '<div class="psr-sub" style="margin-top:10px">Loading the list\u2026</div>';
         } else if (P.phase === 'error') {
             out += '<div class="psr-sub" style="margin-top:10px">The people list could not be loaded.</div><button type="button" class="psr-btn" data-psr-people-retry="' + feed + '">Try again</button>';
         } else {
-            out += '<div class="psr-people-tools"><button type="button" class="psr-btn" data-psr-people-bulk="all" data-psr-feed="' + feed + '">Mute all</button><button type="button" class="psr-btn" data-psr-people-bulk="none" data-psr-feed="' + feed + '">Mute none</button></div>';
             out += '<div class="psr-people-q"><input class="psr-input" type="search" data-psr-people-q="' + feed + '" placeholder="Search names" value="' + escA(st.peopleQuery[feed] || '') + '" autocomplete="off" aria-label="Search names"></div>';
+            out += '<div class="psr-people-tools"><button type="button" class="psr-btn" data-psr-people-bulk="all" data-psr-feed="' + feed + '">Mute all</button><button type="button" class="psr-btn" data-psr-people-bulk="none" data-psr-feed="' + feed + '">Mute none</button></div>';
             var q = (st.peopleQuery[feed] || '').trim().toLowerCase();
             var mutedIds = {};
             (st.mutes[feed] || []).forEach(function (e) { mutedIds[e.id] = true; });
@@ -3863,10 +4119,10 @@
                 if ((d.key === 'politicians' || d.key === 'insiders') && st.mutes) {
                     var mc = subsMutedCount(d.key);
                     rows += '<div class="psr-peoplebar"><button type="button" class="psr-btn" data-psr-people-open="' + d.key + '">' + (st.peopleOpen === d.key ? 'Close the list' : 'Choose who you hear from') + '</button><span class="psr-sub">' + (mc ? (mc + ' muted') : 'Everyone on') + '</span></div>';
+                    if (st.peopleOpen === d.key) rows += psrPeoplePanelHTML(d.key);
                 }
             });
             body += '<div class="psr-sec">' + rows + '<div class="psr-status" role="status">' + esc(st.status) + '</div></div>';
-            body += psrPeopleHTML();
             if (st.unsubscribed_all) {
                 body += '<div class="psr-sec"><div class="psr-sub">You are unsubscribed from everything. Turn any alert back on above and emails resume.</div></div>';
             } else if (st.confirmOpen) {
@@ -3884,9 +4140,17 @@
         if (!items.length) return '';
         return '<ul class="psr-list">' + items.map(function (it) {
             var key = kind === 'saved' ? it.key : ('live:' + it.id);
-            return '<li><button type="button" class="psr-row" data-psr-open-card="' + escA(key) + '"><span>' + esc(it.t) + '</span>'
+            return '<li><button type="button" class="psr-row" data-psr-open-card="' + escA(key) + '"' + (it.slug ? ' data-psr-slug="' + escA(it.slug) + '"' : '') + '><span>' + esc(it.t) + '</span>'
                 + (it.chip ? '<span class="psr-chip">' + esc(it.chip) + '</span>' : '') + '</button></li>';
         }).join('') + '</ul>';
+    }
+    /* A saved-row press that cannot land anywhere says so in
+       place, under the list it was pressed in — the sheet never
+       just closes on a row (Johnny, 2026-12-06 00:39). */
+    var psrCardNote = null; // { kind: 'saved'|'mine', text }
+    function psrCardNoteHTML(kind) {
+        if (!psrCardNote || psrCardNote.kind !== kind) return '';
+        return '<div class="psr-status" role="alert">' + esc(psrCardNote.text) + '</div>';
     }
     function renderPsr() {
         if (!scrim) return;
@@ -3922,13 +4186,13 @@
             + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-collapse="saved"><span class="psr-card-title">Saved recipes</span><span class="psr-card-state">' + savedState + '</span><span class="psr-chev" data-psr-chev="saved">' + (psrCollapsed.saved ? '▸' : '▾') + '</span></button>'
             + '<div class="psr-body" data-psr-body="saved"' + (psrCollapsed.saved ? ' hidden' : '') + '>'
             + (saved.length
-                ? psrListHTML(saved, 'saved') + '<button type="button" class="psr-empty" data-psr-door="deck"><span class="psr-plus">+</span><span><span class="psr-line">Save more recipes</span><span class="psr-sub" style="display:block">Browse the recipes and save the ones you love.</span></span></button>'
+                ? psrListHTML(saved, 'saved') + psrCardNoteHTML('saved') + '<button type="button" class="psr-empty" data-psr-door="deck"><span class="psr-plus">+</span><span><span class="psr-line">Save more recipes</span><span class="psr-sub" style="display:block">Browse the recipes and save the ones you love.</span></span></button>'
                 : '<button type="button" class="psr-empty" data-psr-door="deck"><span class="psr-plus">+</span><span><span class="psr-line">No saved recipes yet</span><span class="psr-sub" style="display:block">Browse the recipes and save the ones you love — they will live here.</span></span></button>')
             + '</div></div>'
             + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-collapse="mine"><span class="psr-card-title">My recipes</span><span class="psr-card-state">' + mineState + '</span><span class="psr-chev" data-psr-chev="mine">' + (psrCollapsed.mine ? '▸' : '▾') + '</span></button>'
             + '<div class="psr-body" data-psr-body="mine"' + (psrCollapsed.mine ? ' hidden' : '') + '>'
             + (mine.length
-                ? psrListHTML(mine, 'mine') + '<button type="button" class="psr-empty" data-psr-door="submit"><span class="psr-plus">+</span><span><span class="psr-line">Submit a recipe</span><span class="psr-sub" style="display:block">Watch its card get built — it will live here.</span></span></button>'
+                ? psrListHTML(mine, 'mine') + psrCardNoteHTML('mine') + '<button type="button" class="psr-empty" data-psr-door="submit"><span class="psr-plus">+</span><span><span class="psr-line">Submit a recipe</span><span class="psr-sub" style="display:block">Watch its card get built — it will live here.</span></span></button>'
                 : '<button type="button" class="psr-empty" data-psr-door="submit"><span class="psr-plus">+</span><span><span class="psr-line">Submit a recipe</span><span class="psr-sub" style="display:block">Submit a recipe and watch its card get built — it will live here.</span></span></button>')
             + '</div></div></section>';
         h += '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Finance</h3></header>'
@@ -4004,17 +4268,69 @@
         if (scrim && !scrim.hidden) renderPsr();
     };
 
-    function psrOpenCard(key) {
+    /* A saved (or own) recipe row press goes TO that recipe.
+       On the recipes page the card is in the document: close
+       the sheet and open it in place. On any other page, ride
+       the recipes page's own deep link — recipes.html#<the
+       card's content id> is the doorway its share buttons
+       already use; the page opens the named card and lands on
+       it. For a live recipe the doorway is its slug, carried
+       by the published data (or the row's own record). A press
+       that cannot resolve its recipe says so in the sheet,
+       in place — it never just closes (Johnny, 2026-12-06
+       00:39: "it just closed out the page… it's gotta be
+       real, it can't just be a fake thing"). */
+    function psrOpenCard(key, slug, kind) {
         var wrap = null;
         document.querySelectorAll('.recipe-wrapper').forEach(function (w) {
             if (!wrap && psrCardKey(w) === key) wrap = w;
         });
-        closeSheet();
-        if (!wrap) return;
-        wrap.scrollIntoView({ block: 'center' });
-        var t = wrap.querySelector('.pl-card-t') || wrap.querySelector('.recipe-card-title');
-        if (!t) { var c = wrap.querySelector('.recipe-content'); t = c ? (c.querySelector('h2') || c.querySelector('h3')) : null; }
-        if (t) setTimeout(function () { t.click(); }, 60);
+        if (wrap) {
+            psrCardNote = null;
+            closeSheet();
+            wrap.scrollIntoView({ block: 'center' });
+            var t = wrap.querySelector('.pl-card-t') || wrap.querySelector('.recipe-card-title');
+            if (!t) { var c = wrap.querySelector('.recipe-content'); t = c ? (c.querySelector('h2') || c.querySelector('h3')) : null; }
+            if (t) setTimeout(function () { t.click(); }, 60);
+            return;
+        }
+        var target = null, failText = '';
+        if (key.indexOf('live:') === 0) {
+            target = slug || (psrPublished && psrPublished.slugs[key]) || null;
+            if (!target && psrPublishedState !== 'ready') {
+                /* The slug lives in the published data, which
+                   has not landed yet: wait for it, then decide
+                   with the data in hand — never close on a guess. */
+                psrPendingCard = { key: key, slug: slug || null, kind: kind || 'saved' };
+                psrPublishedLoad();
+                return;
+            }
+            if (!target) failText = (psrPublished && psrPublished.liveOk)
+                ? 'That recipe could not be found — it may have been removed from the recipes page.'
+                : 'That recipe could not be loaded just now — check your connection and try again.';
+        } else if (psrPublishedState === 'loading') {
+            /* The published data is on its way (a cold profile
+               asked for the titles): wait for it so a dead id is
+               caught here, in place, instead of landing nowhere. */
+            psrPendingCard = { key: key, slug: slug || null, kind: kind || 'saved' };
+            return;
+        } else if (psrPublishedState === 'ready' && psrPublished && psrPublished.deckOk
+            && !Object.prototype.hasOwnProperty.call(psrPublished.titles, key)) {
+            failText = 'That recipe could not be found — it may have been removed from the recipes page.';
+        } else {
+            /* Ready and present, or never loaded because every
+               title already resolved on this device (the cache
+               proved these ids against the deck before): the
+               deep link is the page's own contract — ride it. */
+            target = key;
+        }
+        if (target) {
+            psrCardNote = null;
+            location.href = 'recipes.html#' + encodeURIComponent(target);
+            return;
+        }
+        psrCardNote = { kind: kind || 'saved', text: failText };
+        renderPsr();
     }
 
     function buildSheet() {
@@ -4101,7 +4417,11 @@
                 return;
             }
             var row = e.target.closest('[data-psr-open-card]');
-            if (row) { psrOpenCard(row.getAttribute('data-psr-open-card')); return; }
+            if (row) {
+                var rBody = row.closest('[data-psr-body]');
+                psrOpenCard(row.getAttribute('data-psr-open-card'), row.getAttribute('data-psr-slug'), rBody ? rBody.getAttribute('data-psr-body') : 'saved');
+                return;
+            }
             var doorEl = e.target.closest('[data-psr-door]');
             if (doorEl) {
                 var which = doorEl.getAttribute('data-psr-door');
@@ -4193,6 +4513,7 @@
             return;
         }
         buildSheet();
+        psrCardNote = null;
         renderPsr();
         psrLastFocus = document.activeElement;
         savedOverflow = document.body.style.overflow;
