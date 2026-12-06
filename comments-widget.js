@@ -146,8 +146,10 @@
 // theirs, in the same spot). Under the words stands one icon
 // row: a heart — the like, its count beside it when it carries
 // one — a bookmark for save (private to the saver, never a
-// count), and, at the row's right end, a respond arrow that
-// opens the indented answer box in place. A signed-out press on
+// count), and, at the row's left end ahead of the heart, a
+// respond arrow — pointing down and to the right, the way the
+// answer itself lands — that opens the indented answer box
+// in place. A signed-out press on
 // the heart or the bookmark raises the sign-in bubble, and the
 // press itself lands once the sign-in settles. The "···" now
 // carries Delete alone, and renders only where the viewer may
@@ -304,7 +306,8 @@
       // board post — quiet icon buttons, the heart lit in its
       // colour when it is the reader's own, the bookmark filled
       // when the post is saved, the respond arrow at the row's
-      // right end. Replies indent under their post behind a
+      // left end, ahead of the heart. Replies indent under their
+      // post behind a
       // hairline in the site's border colour — the
       // conversation's shape. The answer box speaks the
       // composer's own language, standing in place.
@@ -323,7 +326,6 @@
       '.jbo-comments .jc-act-save.on{' +
       'color:var(--text-color,#e8e4da)}' +
       '.jbo-comments .jc-act-save.on svg{fill:currentColor}' +
-      '.jbo-comments .jc-act-respond{margin-left:auto}' +
       '.jbo-comments .jc-replies{margin-top:.45rem;' +
       'border-left:2px solid ' +
       'var(--border-color,rgba(140,135,120,.4));' +
@@ -1148,7 +1150,8 @@
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
     'stroke-width="1.8" stroke-linecap="round" ' +
     'stroke-linejoin="round" aria-hidden="true" focusable="false">' +
-    '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v7"/>' +
+    '<path d="M15 10l5 5-5 5"/>' +
+    '<path d="M4 4v7a4 4 0 0 0 4 4h12"/>' +
     '</svg>';
 
   function toggleHeart(owner, c, li, opts) {
@@ -1228,6 +1231,16 @@
     var row = main.querySelector(':scope > .jc-actions');
     if (!row) {
       row = el('div', 'jc-actions');
+      if (!opts.isReply) {
+        var respond = el('button', 'jc-act jc-act-respond');
+        respond.type = 'button';
+        respond.innerHTML = RESPOND_SVG; // a fixed asset string
+        respond.setAttribute('aria-label', 'Respond to this post');
+        respond.addEventListener('click', function () {
+          openReplyBox(owner, c, li, respond);
+        });
+        row.appendChild(respond);
+      }
       var heart = el('button', 'jc-act jc-act-heart');
       heart.type = 'button';
       heart.addEventListener('click', function () {
@@ -1240,16 +1253,6 @@
         pressSave(owner, c, li, opts);
       });
       row.appendChild(save);
-      if (!opts.isReply) {
-        var respond = el('button', 'jc-act jc-act-respond');
-        respond.type = 'button';
-        respond.innerHTML = RESPOND_SVG; // a fixed asset string
-        respond.setAttribute('aria-label', 'Respond to this post');
-        respond.addEventListener('click', function () {
-          openReplyBox(owner, c, li, respond);
-        });
-        row.appendChild(respond);
-      }
       var body = main.querySelector(':scope > .jc-body');
       if (body && body.nextSibling) {
         main.insertBefore(row, body.nextSibling);
