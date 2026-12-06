@@ -6033,10 +6033,27 @@ html.jv-framed body { padding-top: 0 !important; }
         // settle gate uses — or a terminal state (a quote, which
         // commits synchronously; the error surface, whose words
         // and box commit together with the photo staying down).
+        // A step BACK onto the card a pool already stands on
+        // commits without changing that pool's shown id at all:
+        // renderEntry's fast path re-presents the standing card
+        // and its commit (applyText) runs synchronously inside
+        // the step itself, shownStage already equal to
+        // data-stage. An id-change test can therefore never see
+        // such a landing — the settle poll spun to its 12s
+        // escape, the strip stood busy the whole while, and any
+        // press inside that window queued into pendingSteps and
+        // was deleted undealt by the escape: after a back-step,
+        // every second ArrowLeft press was eaten (keyboard fix,
+        // 2026-12-06). The stage-at-rest test below is the whole
+        // predicate: while a swap toward a different card is
+        // still in flight, shownStage trails data-stage and the
+        // poll keeps waiting, exactly as before. (The id
+        // snapshot survives in the signature: stepLanded still
+        // passes it, and shownMap still serves the callers that
+        // snapshot it — it is simply no longer the signal.)
         function stepCommitted(prefix, before) {
             var st = GEN[prefix];
             if (!st) { return true; }
-            if (st.shownId === before) { return false; }
             var e = st.byId ? st.byId[st.shownId] : null;
             if (!e || e.quote) { return true; }
             var imgEl = document.getElementById(prefix + '-img');
@@ -8877,7 +8894,6 @@ html.jv-framed body { padding-top: 0 !important; }
           else if(isAndroid&&isSamsung) showText('Tap the menu (\u2261), then \u2018Add page to\u2019 \u2192 \u2018Home screen\u2019, to add it as an app.');
           else if(isMacSafari) showText('To add it as an app: in Safari, choose File \u2192 Add to Dock.');
           else if(isFirefox) showText('Firefox can\u2019t install this site as an app. Bookmark it instead (Ctrl+D, or Cmd+D on a Mac) \u2014 or open it in Chrome, Edge or Safari to install.');
-          else if(!isAndroid&&/Chrome\//.test(ua)) showText('To add it as an app: in Chrome or Edge, open the browser menu and choose \u2018Install app\u2019.');
           document.getElementById('pwaGuideInstall').addEventListener('click',function(){
             if(!bipEvent) return;
             bipEvent.prompt();
