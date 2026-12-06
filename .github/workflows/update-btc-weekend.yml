@@ -1,0 +1,42 @@
+name: Bitcoin State Weekend Update
+
+# The weekday market run (update-market.yml, Mon-Fri 22:00 UTC)
+# carries update_btc_state.py; Bitcoin trades every day, so the
+# score, its streak and the valuation sentence must recompute on
+# weekends too (2026-12-05). This run is the Bitcoin updater
+# alone, on the same clock, Saturday and Sunday.
+on:
+  schedule:
+    - cron: '0 22 * * 0,6' # Saturday and Sunday at 10:00 PM UTC
+  workflow_dispatch: # Allows you to manually trigger it anytime from the GitHub Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  update-btc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: pip install requests pillow
+
+      - name: Run Bitcoin golden-state updater
+        run: python update_btc_state.py
+
+      - name: Commit and push changes
+        if: success()
+        run: |
+          git config --global user.name "GitHub Actions Bot"
+          git config --global user.email "actions@github.com"
+          git add btc-state.json og-bitcoin.jpg
+          git commit -m "Weekend Bitcoin state refresh [skip ci]" || exit 0
+          git pull --rebase origin main
+          git push
