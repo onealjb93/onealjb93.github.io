@@ -24060,6 +24060,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
                 var roster = null;
                 try { roster = JSON.parse(localStorage.getItem('jbo-nutrition-profiles-v1') || 'null'); } catch (e) {}
                 var entry = roster && roster.list ? roster.list[roster.active || 0] : null;
+                /* Privacy gate: the roster entry's name is
+                   account data — while identity is unsettled,
+                   signed out, or settled onto another account,
+                   the chip falls back to the unnamed word. */
+                if (window.__jboAccountSync && __jboAccountSync.localVisible && !__jboAccountSync.localVisible()) entry = null;
                 name = (entry && entry.name) || 'Custom';
             }
         } catch (e) {}
@@ -28693,6 +28698,24 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     });
     prof.addEventListener('change', function () { markFields(); });
 
+    /* Privacy (Johnny's ruling, 2026-12-06): the roster this
+       editor holds in memory is account data. When the account
+       session ends on this page — the sync engine's sign-out
+       clear names itself in this event — the in-memory roster
+       follows the stored one down, and an open editor re-fills
+       from the cleared roster instead of the departed
+       account's numbers. */
+    document.addEventListener('jbo-profile', function (e) {
+        if (e && e.detail && e.detail.source === 'account-signout') {
+            roster = loadRoster() || { list: [], active: -1 };
+            editing = roster.active;
+            var entry = activeEntry();
+            if (entry) fillForm(entry); else clearForm();
+            renderChips();
+            renderLead();
+        }
+    });
+
     /* ---------- the editor always opens on the active person ---------- */
     if (window.MutationObserver) {
         new MutationObserver(function () {
@@ -29658,6 +29681,22 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (S && S.registerDriver) { S.registerDriver('cooking', { pull: function () { return pull(); } }); return; }
         if (tries < 25) setTimeout(function () { regDriver(tries + 1); }, 200);
     })(0);
+    /* The engine's sign-out clear also covers the boot path
+       this watcher cannot see: a token that died between visits
+       settles signed-out with no user -> null transition, but
+       clearDevice still fires and names itself in the event.
+       The in-memory set follows the clear down either way. */
+    document.addEventListener('jbo-profile', function (e) {
+        if (e && e.detail && e.detail.source === 'account-signout') {
+            saved = {};
+            version = 0;
+            pulled = false;
+            conflict = null;
+            snapshot();
+            paintAll();
+            reapply();
+        }
+    });
     /* Sign-out: the engine clears the account-bound keys from
        this device; this layer's in-memory saved set and version
        snapshot follow it down, so nothing here paints the
@@ -31438,7 +31477,7 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
 </style>
 <!-- The profile sheet lives in the shared core now (comments-widget.js, 2026-12-05): Manage profile opens it in place on every page, this one included. -->
 
-<script src="comments-widget.js?v=mc2-379a6cddc63d" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script src="comments-widget.js?v=pv1-8fb808ac7fa7" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
 <script>
 /* =====================================================================
    GOOGLE LINKING (build, 2026-12-03): the account is the link.
@@ -32802,6 +32841,17 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
           });
           document.querySelectorAll('[aria-pressed]').forEach(function (el) {
             if (el.closest && el.closest('[role="dialog"]')) return;
+            /* The recipe Save buttons are not place: their
+               pressed state is account data owned by the profile
+               layer, which repaints it from the account record
+               itself. Collecting it here would let a snapshot
+               taken under one account re-press the button after
+               a reload under another (or none) — the restore
+               click would write the previous person's save into
+               the current record. Never collected, never
+               restored (the restore loop skips them too, so a
+               snapshot saved by an older build cannot act). */
+            if (el.classList && el.classList.contains('pl-save')) return;
             c.prs.push([path(el), el.getAttribute('aria-pressed')]);
           });
           document.querySelectorAll('[aria-selected="true"]').forEach(function (el) {
@@ -32845,6 +32895,7 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
           applyExp();
           (c.prs || []).forEach(function (pair) {
             var el = byPath(pair[0]);
+            if (el && el.classList && el.classList.contains('pl-save')) return;
             if (el && el.getAttribute('aria-pressed') !== pair[1]) { try { el.click(); } catch (e) {} }
           });
           (c.selT || []).forEach(function (p) {
