@@ -1780,6 +1780,12 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 .live-q-err { margin-top: 6px; font-size: .8rem; color: #c0392b; }
 .live-q-done-row { margin-top: 8px; font-size: .82rem; color: var(--subtext-color); }
 .live-q-one.live-q-busy { opacity: .55; pointer-events: none; }
+.bs-valve { margin-top: 10px; }
+.bs-valve[hidden] { display: none; }
+.live-q-one.live-q-valve { margin: -2px -4px 0; padding: 12px 13px 13px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--primary-color, #20503A) 45%, transparent); background: linear-gradient(160deg, color-mix(in srgb, var(--primary-color, #20503A) 13%, transparent), color-mix(in srgb, var(--card-bg, rgba(127, 127, 127, 0.06)) 90%, transparent)); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-color, #20503A) 10%, transparent), 0 8px 30px -8px color-mix(in srgb, var(--primary-color, #20503A) 55%, transparent); animation: liveValveIn .45s ease both; }
+.live-q-one.live-q-valve .live-q-tag { color: var(--primary-color, #20503A); }
+.live-q-valve-thumb { width: 54px; height: 54px; object-fit: cover; border-radius: 10px; float: left; margin: 2px 10px 6px 0; }
+@keyframes liveValveIn { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
 .live-qflag { margin: 0 0 .6rem; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); border-radius: 10px; padding: 10px 12px; }
 .live-qflag .live-q-tag { color: #c8871a; }
 .live-qflag-q { margin-top: 4px; font-size: .9rem; font-weight: 650; line-height: 1.4; }
@@ -1790,6 +1796,7 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 @keyframes buildSettleIn { from { transform: scale(.985); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
     .live-ev { animation: none; }
+    .live-q-one.live-q-valve { animation: none; }
     .live-stage.settling { transition: none; }
     .build-settle-in { animation: none; }
 }
@@ -22244,9 +22251,13 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         qs.forEach(function (q) {
             if (!q) return;
             if (q.status === 'open') {
-                h += '<div class="live-q-one" data-qid="' + esc(q.id) + '">'
-                    + '<div class="live-q-tag">A quick question</div>'
-                    + '<div class="live-q-text">' + esc(q.text || '') + '</div>';
+                var isValve = q.ref === 'valve';
+                h += '<div class="live-q-one' + (isValve ? ' live-q-valve' : '') + '" data-qid="' + esc(q.id) + '">'
+                    + '<div class="live-q-tag">' + (isValve ? 'Your call \u2014 only you know this one' : 'A quick question') + '</div>';
+                if (isValve && rec.cover && rec.cover.src) {
+                    h += '<img class="live-q-valve-thumb" src="' + esc(rec.cover.src) + '" alt="">';
+                }
+                h += '<div class="live-q-text">' + esc(q.text || '') + '</div>';
                 if (q.candidates && q.candidates.length) {
                     h += '<div class="live-q-chips">' + q.candidates.map(function (c) {
                         return '<button type="button" class="live-q-chip" data-q-answer="' + esc(c) + '">' + esc(c) + '</button>';
@@ -26525,6 +26536,7 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
     .bs-col { max-width: 1060px; display: grid; grid-template-columns: minmax(0, 1fr) 308px; gap: 0 1.1rem; align-items: start; }
     .bs-col > #bsCardHost { grid-column: 1; min-width: 0; }
     .bs-col > #bsScorecard { grid-column: 2; grid-row: 1; }
+    .bs-col > #bsValve { grid-column: 2; grid-row: 2; }
     .bs-stage .bs-sc { margin-top: 0; }
 }
 @media (max-width: 700px) {
@@ -26562,6 +26574,7 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
     .bs-col { display: flex; flex-direction: column; }
     .bs-col > #bsScorecard { order: 1; margin-top: 0.6rem; }
     .bs-col > #bsCardHost { order: 2; }
+    .bs-col > #bsValve { order: 3; }
     .bs-stage .recipe-wrapper.expanded .live-cover { height: 96px; }
     .bs-stage .recipe-content { font-size: 0.86rem; line-height: 1.3; margin-top: 0.4rem; }
     .bs-stage .recipe-section-title { margin: 0.5rem 0 0.25rem; font-size: 1rem; }
@@ -27217,6 +27230,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
 
     /* ---------- the stage ---------- */
     var stageEl = null, pctEl = null, statusEl = null, elapsedEl = null, titleEl = null, scrollEl = null, colEl = null, cardHost = null, scEl = null;
+    var valveEl = null, valveSig = '';
     var S = { open: false, id: '', token: '', deviceKey: '', timer: 0, settleTimer: 0, rec: null, landed: false, stuck: false, following: true, followStop: false, followProg: false, lastSig: '', statusText: '', panelFromDeck: false, scSettled: false, landAt: 0, dismissed: {}, t0: 0, openAt: 0, pageY: 0, clockTimer: 0, playTimer: 0, slots: [], skelSlug: '', scBuilt: false, landWhenDone: false, latestRec: null };
     function buildDom() {
         if (stageEl) return;
@@ -27240,13 +27254,37 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             '</div>' +
             '<div class="bs-scroll" id="bsScroll"><div class="bs-col">' +
                 '<div id="bsCardHost" class="recipe-grid"></div>' +
+                '<section class="bs-valve" id="bsValve" hidden aria-label="Your call"></section>' +
                 '<section class="bs-sc" id="bsScorecard" hidden aria-label="Nutrition Scorecard"></section>' +
             '</div></div>';
         document.body.appendChild(stageEl);
         pctEl = $('#bsPct', stageEl); statusEl = $('#bsStatus', stageEl); elapsedEl = $('#bsElapsed', stageEl); titleEl = $('#bsTitle', stageEl);
         scrollEl = $('#bsScroll', stageEl); colEl = $('.bs-col', stageEl);
-        cardHost = $('#bsCardHost', stageEl); scEl = $('#bsScorecard', stageEl);
+        cardHost = $('#bsCardHost', stageEl); scEl = $('#bsScorecard', stageEl); valveEl = $('#bsValve', stageEl);
         $('#bsTakeover', stageEl).addEventListener('click', function () { takeOver(); });
+        valveEl.addEventListener('click', function (e) {
+            var one = e.target && e.target.closest ? e.target.closest('.live-q-one') : null;
+            if (!one) return;
+            var qid = one.getAttribute('data-qid');
+            var chip = e.target.closest('.live-q-chip');
+            if (chip) { valveAnswer(qid, 'answered', chip.getAttribute('data-q-answer') || chip.textContent, one); return; }
+            if (e.target.closest('.live-q-send')) {
+                var inp = one.querySelector('.live-q-input');
+                var v = inp ? inp.value.trim() : '';
+                if (v) valveAnswer(qid, 'answered', v, one);
+                return;
+            }
+            if (e.target.closest('.live-q-skip')) valveAnswer(qid, 'skipped', '', one);
+        });
+        valveEl.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter') return;
+            var inp = e.target && e.target.closest ? e.target.closest('.live-q-input') : null;
+            if (!inp) return;
+            e.preventDefault();
+            var one = inp.closest('.live-q-one');
+            var v = inp.value.trim();
+            if (one && v) valveAnswer(one.getAttribute('data-qid'), 'answered', v, one);
+        });
         /* The card's own header button must never toggle anything from
            inside the show (its inline handler names the deck card's
            slug); swallow its clicks at capture phase. Cook and Share
@@ -27910,9 +27948,70 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         S.settleTimer = setTimeout(settleTick, 800);
         try { document.dispatchEvent(new CustomEvent('bs:landed', { detail: { id: S.id } })); } catch (e) {}
     }
+    /* The pressure valve's band (round 7, 2026-12-06): when the
+       backend fires its one question mid-build, it renders HERE —
+       beneath the building card inside the show, in its own new
+       space, the card untouched above it and the show still
+       playing. Skippable, never blocking; the answer rides the
+       standing /edit-mine questions merge. */
+    function valveRender(rec) {
+        if (!valveEl) return;
+        var qs = (rec && rec.questions) || [];
+        var q = null;
+        for (var i = 0; i < qs.length; i++) if (qs[i] && qs[i].ref === 'valve') { q = qs[i]; break; }
+        if (!q) {
+            if (!valveEl.hidden) { valveEl.hidden = true; valveEl.innerHTML = ''; valveSig = ''; }
+            return;
+        }
+        var sig = q.id + '|' + q.status + '|' + (q.answer || '');
+        if (sig === valveSig && !valveEl.hidden) return;
+        valveSig = sig;
+        var h = '';
+        if (q.status === 'open') {
+            h = '<div class="live-q-one live-q-valve" data-qid="' + esc(q.id) + '">'
+                + '<div class="live-q-tag">Your call \u2014 only you know this one</div>';
+            if (rec.cover && rec.cover.src) h += '<img class="live-q-valve-thumb" src="' + esc(rec.cover.src) + '" alt="">';
+            h += '<div class="live-q-text">' + esc(q.text || '') + '</div>';
+            if (q.candidates && q.candidates.length) {
+                h += '<div class="live-q-chips">' + q.candidates.map(function (c) {
+                    return '<button type="button" class="live-q-chip" data-q-answer="' + esc(c) + '">' + esc(c) + '</button>';
+                }).join('') + '</div>';
+            }
+            h += '<div class="live-q-row"><input type="text" class="live-q-input" data-qid="' + esc(q.id) + '" placeholder="Type your answer\u2026" aria-label="Your answer" autocomplete="off">'
+                + '<button type="button" class="live-q-send">Answer</button></div>'
+                + '<button type="button" class="live-q-skip">Not sure \u2014 your best call</button>'
+                + '<div class="live-q-err" hidden></div></div>';
+        } else if (q.status === 'answered') {
+            h = '<div class="live-q-done-row">\u2713 ' + esc(q.text || '') + ' \u2014 ' + esc(q.answer || '') + '</div>';
+        } else {
+            h = '<div class="live-q-done-row">Best call taken \u2014 ' + esc(q.text || '') + '</div>';
+        }
+        valveEl.innerHTML = h;
+        valveEl.hidden = false;
+    }
+    function valveAnswer(qid, status, answer, oneEl) {
+        if (!S.id || !S.token) return;
+        var patchQ = { id: qid, status: status };
+        if (status === 'answered') patchQ.answer = answer;
+        if (oneEl) oneEl.classList.add('live-q-busy');
+        fetch(API + '/edit-mine', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: S.id, token: S.token, patch: { questions: [patchQ] } })
+        }).then(function (r) { return r.json(); }).then(function (j) {
+            if (j && j.ok) { valveSig = ''; if (j.recipe) valveRender(j.recipe); pollNow(); return; }
+            throw new Error('refused');
+        }).catch(function () {
+            if (oneEl) {
+                oneEl.classList.remove('live-q-busy');
+                var err = oneEl.querySelector('.live-q-err');
+                if (err) { err.textContent = 'That did not save \u2014 try again.'; err.hidden = false; }
+            }
+        });
+    }
     function applySnapshot(rec) {
         if (!S.open || !rec) return;
         S.rec = rec;
+        valveRender(rec);
         var wk = rec.workup || {};
         if (wk.stage === 'stuck') S.stuck = true;
         /* The elapsed timer anchors to the build's own start: the
@@ -28003,6 +28102,8 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (S.playTimer) { clearTimeout(S.playTimer); S.playTimer = 0; }
         cardHost.innerHTML = '';
         scEl.innerHTML = '';
+        if (valveEl) { valveEl.hidden = true; valveEl.innerHTML = ''; }
+        valveSig = '';
         /* Reserved space (2026-12-06 speed rework): the scorecard
            block's box exists from the show's first frame — the
            skeleton is built and the section un-hidden here, at
