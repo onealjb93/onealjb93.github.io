@@ -13294,7 +13294,8 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
    draw hook at the end of that view's draw() (the same
    window-hook pattern as the block's own __btcHalo): a
    long-dashed magenta line at the basis price on the view's own
-   log price scale, "Your cost $X" at its right end, or — when the
+   log price scale, the value itself as a magenta tick on the
+   view's own left-hand price axis (2026-12-06), or — when the
    basis sits outside the visible scale — the line clamped to the
    plot edge with a "$X ↑/↓" tab at the canvas's right edge. The
    other views (Production Cost, Mayer, MVRV) carry no hook and
@@ -13392,6 +13393,17 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
     else pick.appendChild(chip);
 
     function fmt(n) { return Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    /* the Power Law axis's own label format, mirrored so the
+       cost tick speaks the axis's language */
+    function tickText(v) {
+        function trimNum(x) { return String(Math.round(x * 10) / 10).replace(/\.0$/, ""); }
+        if (v >= 1e6) return "$" + trimNum(v / 1e6) + "M";
+        if (v >= 1e3) return "$" + trimNum(v / 1e3) + "K";
+        if (v >= 100) return "$" + Math.round(v);
+        if (v >= 10) return "$" + trimNum(v);
+        if (v >= 1) return "$" + v.toFixed(2).replace(/\.?0+$/, "");
+        return "$" + v.toFixed(2);
+    }
     function sgn(n) { return n < 0 ? "\u2212" : "+"; }
 
     function readAll() {
@@ -13451,10 +13463,45 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         ctx.setLineDash([]);
         ctx.font = "700 11.5px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
         if (!clamped) {
+            /* The axis tick (Johnny, 2026-12-06 23:32): the value
+               joins the view's own left-hand price axis in
+               magenta, in the axis's own label format — no words
+               on the chart's face. The ladder mirrors the view's
+               own (its log step, recovered from the range the
+               geom itself reports), and a tick that would land
+               within a label height of a grey neighbour is nudged
+               the minimum that clears it — above or below,
+               whichever is nearer and has the room; both numbers
+               stay readable and the dashed line never moves
+               (Johnny's correction, 23:33). */
+            ctx.font = (w < 520 ? 10 : 11) + "px system-ui, -apple-system, sans-serif";
             ctx.fillStyle = "#e84393";
             ctx.textAlign = "right";
-            ctx.textBaseline = "alphabetic";
-            ctx.fillText("Your cost $" + fmt(e.p), right, yy - 5);
+            ctx.textBaseline = "middle";
+            var vy1 = g.logPriceAt(top), vy0 = g.logPriceAt(bot), range = vy1 - vy0;
+            var steps = [1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01], step = 0.01;
+            for (var si = 0; si < steps.length; si++) {
+                if (range / steps[si] <= 11) {
+                    while (si + 1 < steps.length && range / steps[si] < 5 && range / steps[si + 1] <= 11) si++;
+                    step = steps[si];
+                    break;
+                }
+            }
+            var tickYs = [];
+            for (var k = Math.ceil(vy0 / step - 1e-9); k * step <= vy1 + 1e-9; k++) tickYs.push(g.y(Math.pow(10, k * step)));
+            var ty = y, CLEAR = 12;
+            for (var pass = 0; pass < 4; pass++) {
+                var hit = null;
+                for (var ti = 0; ti < tickYs.length; ti++) { if (Math.abs(ty - tickYs[ti]) < CLEAR) { hit = tickYs[ti]; break; } }
+                if (hit === null) break;
+                var cands = [];
+                if (hit - CLEAR >= top + 6) cands.push(hit - CLEAR);
+                if (hit + CLEAR <= bot - 6) cands.push(hit + CLEAR);
+                if (!cands.length) break;
+                cands.sort(function (a, b) { return Math.abs(a - ty) - Math.abs(b - ty); });
+                ty = cands[0];
+            }
+            ctx.fillText(tickText(e.p), left - 8, ty);
         } else {
             var label = "$" + fmt(e.p) + (clamped > 0 ? " \u2191" : " \u2193");
             ctx.textAlign = "left";
