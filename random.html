@@ -321,6 +321,14 @@ html.jv-framed body { padding-top: 0 !important; }
         .gen-love:hover { border-color: var(--link-color); }
         .gen-love:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
         .gen-love.loved { color: #e0245e; }
+        /* The comment count on the notes chip (2026-12-07): a small
+           badge pinned to the chip's shoulder, present only when the
+           entry on stage has comments — at zero the chip stays the
+           plain icon it has always been, like the love chip beside
+           it. The number is painted by the count script at the end
+           of the notes block; it is never written into the markup. */
+        .gen-notes-count { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--link-color); color: #fff; font-size: 0.68rem; font-weight: 700; line-height: 18px; text-align: center; box-sizing: border-box; pointer-events: none; }
+        .gen-notes-count[hidden] { display: none; }
         /* THE ACTION ROW (2026-11-23): share · notes · love live
            here — a fixed row directly under the photo box, right-
            aligned, in the section's own grid (row 3 in the stacked
@@ -10060,6 +10068,100 @@ html.jv-framed body { padding-top: 0 !important; }
     })();
 </script>
 <script>
+    // Comment counts on the notes chips (2026-12-07): the chip that
+    // opens an entry's thread also carries how many comments that
+    // thread holds — a badge with the live count when there is at
+    // least one, the plain icon when there are none. The count is
+    // read from the comments store for the entry on stage (the
+    // thread's list length; there is no stored number anywhere),
+    // re-read when the entry changes, when the notes bubble closes
+    // (a post just made inside it must move its own chip at once),
+    // and on the board's own liveness discipline: a five-second
+    // tick while the page is visible, a catch-up read on return.
+    (function () {
+        var API = 'https://comments.johnbryantoneal.workers.dev';
+        var PREFIXES = ['animals', 'art', 'arch', 'space', 'quotes', 'engineering', 'websites', 'scifi', 'charts'];
+        function poolOf(prefix) { return prefix === 'quotes' ? 'quote' : prefix; }
+        function currentOf(prefix) {
+            return window.__rgShareCurrent ? window.__rgShareCurrent(prefix) : null;
+        }
+        var state = {}; // prefix -> { term, count }
+        function badge(btn) {
+            var b = btn.querySelector('.gen-notes-count');
+            if (!b) {
+                b = document.createElement('span');
+                b.className = 'gen-notes-count';
+                b.hidden = true;
+                btn.appendChild(b);
+            }
+            return b;
+        }
+        function paint(prefix) {
+            var btn = document.getElementById(prefix + '-notes');
+            if (!btn) return;
+            var st = state[prefix];
+            var n = st ? st.count : null;
+            var b = badge(btn);
+            if (n && n > 0) { b.textContent = String(n); b.hidden = false; }
+            else { b.hidden = true; }
+            btn.setAttribute('aria-label', 'Notes & questions for this entry' +
+                (n ? ' — ' + n + (n === 1 ? ' comment' : ' comments') : ''));
+        }
+        function refresh(prefix, force) {
+            var btn = document.getElementById(prefix + '-notes');
+            if (!btn || btn.hidden) return;
+            var cur = currentOf(prefix);
+            if (!cur || !cur.id) return;
+            var term = poolOf(prefix) + '/' + cur.id;
+            var st = state[prefix] || (state[prefix] = { term: null, count: null });
+            if (st.term !== term) {
+                // A new entry owns the chip now: the old entry's
+                // count is cleared and repainted away at once, so
+                // one item's count can never sit on another item —
+                // not even while the new count is being read.
+                st.term = term;
+                st.count = null;
+                paint(prefix);
+            }
+            if (!force && st.count !== null) { paint(prefix); return; }
+            fetch(API + '/comments?thread=' + encodeURIComponent(term))
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (body) {
+                    if (!body || st.term !== term) return;
+                    st.count = (body.comments || []).length;
+                    paint(prefix);
+                })
+                .catch(function () { /* a failed read leaves the count unknown, never stale */ });
+        }
+        function refreshAll(force) {
+            PREFIXES.forEach(function (p) { refresh(p, force); });
+        }
+        PREFIXES.forEach(function (p) {
+            var nameEl = document.getElementById(p + '-name');
+            if (nameEl && 'MutationObserver' in window) {
+                new MutationObserver(function () { refresh(p, false); })
+                    .observe(nameEl, { childList: true, characterData: true, subtree: true });
+            }
+            var btn = document.getElementById(p + '-notes');
+            if (btn && 'MutationObserver' in window) {
+                new MutationObserver(function () { refresh(p, false); })
+                    .observe(btn, { attributes: true, attributeFilter: ['hidden'] });
+            }
+        });
+        setInterval(function () { if (!document.hidden) refreshAll(true); }, 5000);
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) refreshAll(true);
+        });
+        var scrim = document.getElementById('notes-scrim');
+        if (scrim && 'MutationObserver' in window) {
+            new MutationObserver(function () {
+                if (scrim.hidden) refreshAll(true);
+            }).observe(scrim, { attributes: true, attributeFilter: ['hidden'] });
+        }
+        refreshAll(false);
+    })();
+</script>
+<script>
     // Full screen button = the photo (Johnny, 2026-11-23): the
     // button in the deck's action group does exactly what tapping
     // the photo does — it opens the current entry in the photo viewer, with
@@ -10331,7 +10433,7 @@ html.jv-framed body { padding-top: 0 !important; }
         sync();
     })();
     </script>
-<script src="comments-widget.js?v=gls-557fbe630bb3" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script src="comments-widget.js?v=vwc-ec9bac0db258" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
 <script>
 /* DEEP OVERVIEW BUBBLE WIRING (2026-12-05): the open Deep Overview
    is a liquid-glass bubble (see the .gen-deep[open] rules in the

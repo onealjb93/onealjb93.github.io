@@ -278,6 +278,20 @@
       'flex:none;' +
       'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
       'color:var(--subtext-color,#9a958a)}' +
+      // === THE ITEM BEHIND A POST (2026-12-07): a stream post made
+      // on a View the World entry carries that entry's photo and
+      // name under its words, one link back to the entry itself.
+      // The photo is resolved from the entry's share stub (see
+      // resolveItemPhotos): an entry with no photo of its own
+      // never grows this block — no placeholder ever stands in.
+      '.jbo-comments a.jc-tagchip{text-decoration:none;cursor:pointer}' +
+      '.jbo-comments .jc-itemphoto{display:flex;align-items:center;' +
+      'gap:.6rem;margin-top:.5rem;text-decoration:none;color:inherit}' +
+      '.jbo-comments .jc-item img.jc-itemphoto-img{width:76px;' +
+      'height:56px;border-radius:10px;object-fit:cover;flex:none;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.25))}' +
+      '.jbo-comments .jc-itemphoto-name{font-size:.86rem;' +
+      'font-weight:600;color:var(--text-color,#e8e4da)}' +
       '.jbo-comments.jc-stream .jc-compose{margin-top:0}' +
       // The landed lens, named once: what is being shown, and the
       // one tap back to everything. Never a row of chips.
@@ -3135,6 +3149,112 @@
     });
   };
 
+  // --- the entry behind a View the World post -------------------
+  // A stream row's thread key is the only thing a post knows about
+  // the entry it was made on: "<pool>/<id>" (board/* and recipe/*
+  // threads are the site's other surfaces, never entries). The
+  // entry's photo and name live in its share stub — the same stub
+  // the share doorway keeps current as pools change — so the board
+  // resolves them from there, by thread key alone. An entry whose
+  // stub carries no photo of its own (a quote's stub wears the
+  // site logo) resolves to nothing, and its post simply shows no
+  // photo: no placeholder ever stands in for a missing picture.
+  var ITEM_POOLS = ['animals', 'art', 'arch', 'space', 'quote',
+    'engineering', 'websites', 'scifi', 'charts'];
+  function itemThreadParts(thread) {
+    if (!thread) return null;
+    var slash = thread.indexOf('/');
+    if (slash < 1) return null;
+    var pool = thread.slice(0, slash), id = thread.slice(slash + 1);
+    if (!id || ITEM_POOLS.indexOf(pool) === -1) return null;
+    return { pool: pool, id: id };
+  }
+  function itemThreadLink(thread) {
+    var p = itemThreadParts(thread);
+    if (!p) return null;
+    var prefix = p.pool === 'quote' ? 'quotes' : p.pool;
+    return 'random.html#share/' + prefix + '/' +
+      encodeURIComponent(p.id);
+  }
+  function itemStubUrl(p) {
+    if (p.pool === 'quote') return '/s/quote/' + p.id + '.html';
+    if (p.pool === 'engineering') {
+      return '/s/engineering/' + p.id + '.html';
+    }
+    if (p.pool === 'websites') return '/s/websites/' + p.id + '.html';
+    if (p.pool === 'scifi') return '/s/scifi/' + p.id + '.html';
+    return '/s/random/' + p.pool + '/' + p.id + '.html';
+  }
+  var itemPhotoCache = {}; // thread -> {img, name} | null (settled)
+  function resolveItemPhotos(root) {
+    if (!root || !root.querySelectorAll) return;
+    var slots = root.querySelectorAll(
+      'a.jc-itemphoto[data-itemthread]:not([data-resolved])');
+    Array.prototype.forEach.call(slots, function (slot) {
+      slot.setAttribute('data-resolved', '1');
+      var thread = slot.getAttribute('data-itemthread');
+      var p = itemThreadParts(thread);
+      if (!p) { slot.remove(); return; }
+      var settle = function (found) {
+        if (!slot.isConnected) return;
+        if (!found) { slot.remove(); return; }
+        var img = document.createElement('img');
+        img.className = 'jc-itemphoto-img';
+        // A photo that cannot load is no photo: the slot removes
+        // itself and the thread is never offered it again, so a
+        // broken image can never stand in for the item.
+        img.onerror = function () {
+          itemPhotoCache[thread] = null;
+          if (slot.isConnected) slot.remove();
+        };
+        img.src = found.img;
+        img.alt = '';
+        img.loading = 'lazy';
+        slot.appendChild(img);
+        slot.appendChild(el('span', 'jc-itemphoto-name', found.name));
+      };
+      if (thread in itemPhotoCache) {
+        settle(itemPhotoCache[thread]);
+        return;
+      }
+      var stub = itemStubUrl(p);
+      fetch(stub).then(function (res) {
+        if (!res.ok) throw new Error('stub ' + res.status);
+        return res.text();
+      }).then(function (html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var meta = doc.querySelector('meta[property="og:image"]');
+        var title = doc.querySelector('meta[property="og:title"]');
+        var found = null;
+        if (meta && meta.content && title && title.content) {
+          // Relative og:image values (the websites stubs carry
+          // them) are written against the site root — the base
+          // their generator authored them for — not against the
+          // stub's own folder, where they would 404.
+          var abs = new URL(meta.content, location.origin + '/').href;
+          // The site logo is the stubs' generic fallback (quotes
+          // wear it): it is not the entry's photo, so it settles
+          // as no photo — never a stand-in image.
+          if (abs.indexOf('JBO') === -1 ||
+              abs.indexOf('Logo') === -1) {
+            // The stub's og:image is used exactly as published:
+            // a rewritten width is a different URL that may not
+            // exist (the fixture item's 320px variant answers a
+            // Wikimedia error page; its 1280px original is the
+            // real picture). Truth over thrift.
+            found = { img: abs, name: title.content };
+          }
+        }
+        itemPhotoCache[thread] = found;
+        settle(found);
+      }).catch(function () {
+        // A stub that cannot be read settles nothing: the slot is
+        // removed for this paint and a later paint may retry.
+        if (slot.isConnected) slot.remove();
+      });
+    });
+  }
+
   // One post, painted: head (the full name — wrapping on the
   // board, never truncated — the date quiet beside it, the tag
   // chip once on the board for a real page tag, never for the
@@ -3174,7 +3294,19 @@
     head.appendChild(nameEl);
     head.appendChild(el('span', 'jc-when', when(c.created_at)));
     if (withTags && c.tag && c.tag !== 'Message Board' && !opts.isReply) {
-      head.appendChild(el('span', 'jc-tagchip', c.tag));
+      // On a post made on a View the World entry, the tag chip is
+      // the doorway back to that entry (2026-12-07): the chip is a
+      // label everywhere else and stays one — the lens that filters
+      // the square is a separate control, untouched by this.
+      var itemLink = itemThreadLink(c.thread);
+      if (itemLink) {
+        var tagLink = el('a', 'jc-tagchip', c.tag);
+        tagLink.href = itemLink;
+        tagLink.title = 'See it in View the World';
+        head.appendChild(tagLink);
+      } else {
+        head.appendChild(el('span', 'jc-tagchip', c.tag));
+      }
     }
     if (c.canDelete) {
       var menuBtn = el('button', 'jc-menu-btn', '···');
@@ -3190,6 +3322,16 @@
     }
     main.appendChild(head);
     main.appendChild(el('div', 'jc-body', c.body));
+    // A post made on a View the World entry names its entry here:
+    // resolveItemPhotos fills this anchor with the entry's photo
+    // and name once its share stub answers — and removes it,
+    // silently, when the entry has no photo of its own.
+    if (self.stream && !opts.isReply && itemThreadLink(c.thread)) {
+      var photoSlot = el('a', 'jc-itemphoto');
+      photoSlot.href = itemThreadLink(c.thread);
+      photoSlot.setAttribute('data-itemthread', c.thread);
+      main.appendChild(photoSlot);
+    }
     li.appendChild(main);
     if (self.stream) syncActionRow(self, c, li, opts);
     return li;
@@ -3258,6 +3400,9 @@
       // Whatever waited on the pill is on screen now.
       this._pendingNew = 0;
       if (this.newPill) this.newPill.hidden = true;
+      // Posts made on View the World entries grow their entry's
+      // photo here (async; the slots settle or vanish in place).
+      resolveItemPhotos(this.list);
     }
   };
 
