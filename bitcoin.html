@@ -15414,11 +15414,14 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
            first (the holdout leg named when three sit at the
            extreme), then all four legs in one zone, then the
            single leg furthest in today's direction. Null when the
-           record carries no usable parts. */
+           record carries no usable parts. The wording is Johnny's
+           plain-language register (approved 2026-12-07, 12:48 EST):
+           full official names, and the scale always anchored —
+           "of 100", "the bottom/top of their scale". */
         function btcDriver(parts, dirLow) {
             if (!parts) return null;
             var KEYS = [['powerlaw', 'Power law'], ['cost', 'Production cost'],
-                        ['mayer', 'Mayer'], ['mvrv', 'MVRV']];
+                        ['mayer', 'Mayer Multiple'], ['mvrv', 'MVRV']];
             var legs = [];
             for (var i = 0; i < KEYS.length; i++) {
                 var v = parts[KEYS[i][0]];
@@ -15430,24 +15433,34 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
                 return Math.round(l.value * 10) / 10 === ext;
             });
             if (atExt.length === 4) {
-                return 'all four legs at ' + fmtLive(ext);
+                return dirLow
+                    ? 'all four measures sit at the bottom of their scale'
+                    : 'all four measures sit at the top of their scale';
             }
             if (atExt.length === 3) {
                 var hold = legs.filter(function (l) {
                     return Math.round(l.value * 10) / 10 !== ext;
                 })[0];
                 return dirLow
-                    ? hold.name + ' alone above zero, at ' + fmtLive(hold.value)
-                    : hold.name + ' alone below 100, at ' + fmtLive(hold.value);
+                    ? 'three of the four measures sit at the bottom of their scale, and only the '
+                        + hold.name + ' is above the bottom, at ' + fmtLive(hold.value) + ' of 100'
+                    : 'three of the four measures sit at the top of their scale, and only the '
+                        + hold.name + ' is below the top, at ' + fmtLive(hold.value) + ' of 100';
             }
-            if (atExt.length === 2) return 'two legs at ' + fmtLive(ext);
+            if (atExt.length === 2) {
+                return dirLow
+                    ? 'two of the four measures sit at the bottom of their scale'
+                    : 'two of the four measures sit at the top of their scale';
+            }
             if (atExt.length === 1) {
-                return atExt[0].name + ' alone at ' + fmtLive(ext);
+                return 'only the ' + atExt[0].name + (dirLow
+                    ? ' sits at the bottom of its scale'
+                    : ' sits at the top of its scale');
             }
             var bands = legs.map(function (l) { return bandOf(l.value); });
             var sameBand = bands.every(function (b) { return b === bands[0]; });
             if (sameBand) {
-                return 'all four legs in '
+                return 'all four measures are in '
                     + (bands[0] === 'buy' ? 'the buy zone'
                        : bands[0] === 'sell' ? 'the sell zone' : 'Hold');
             }
@@ -15455,8 +15468,9 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             legs.forEach(function (l) {
                 if (dirLow ? l.value < pick.value : l.value > pick.value) pick = l;
             });
-            return pick.name + (dirLow ? ' lowest, at ' : ' highest, at ')
-                + fmtLive(pick.value);
+            return 'the ' + pick.name + ' is the '
+                + (dirLow ? 'lowest' : 'highest')
+                + ' of the four measures, at ' + fmtLive(pick.value) + ' of 100';
         }
         window.btcHeadline = function (live) {
             var series = window.__btcSeries;
@@ -15539,13 +15553,19 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
                 if (dirLow ? v <= live : v >= live) rareN++;
             });
             if (total > 0) {
-                halves.push(rareN === 0
-                    ? (dirLow ? 'this low on none of the '
-                              : 'this high on none of the ')
-                        + fmtInt(total) + ' days'
-                    : (dirLow ? 'this low on ' : 'this high on ')
-                        + (liveBand !== 'between' ? 'only ' : '')
-                        + fmtInt(rareN) + ' of ' + fmtInt(total) + ' days');
+                var dirWord = dirLow ? 'low' : 'high';
+                var histTxt = " in the score's whole history ("
+                    + fmtInt(total) + ' days)';
+                if (rareN === 0) {
+                    halves.push('no day' + histTxt
+                        + ' has read this ' + dirWord);
+                } else {
+                    halves.push((liveBand !== 'between' ? 'only ' : '')
+                        + fmtInt(rareN)
+                        + (rareN === 1 ? ' day' : ' days') + histTxt
+                        + (rareN === 1 ? ' has' : ' have')
+                        + ' read this ' + dirWord);
+                }
             }
             var drv = btcDriver(window.__btcParts, dirLow);
             if (drv) halves.push(drv);
