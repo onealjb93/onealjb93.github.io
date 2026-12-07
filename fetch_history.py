@@ -23,7 +23,10 @@ Honesty rules (same as update_finance.py):
   naming the symbol, the date its data is verified through, the reason,
   and the first night it was held. A fetch that returns CHANGED but
   shorter or staler data still fails the run, as does a symbol with no
-  previous entry to hold and a universe that shrinks.
+  previous entry to hold and a universe that shrinks. One named
+  exception: ANT is exempt from the universe guard by Johnny's
+  ruling of 2026-12-07 (see UNIVERSE_GUARD_EXEMPT below) — its
+  removal from the set was intentional, and it alone is exempt.
 - SATS: the ticker belonged to EchoStar until 2026-06-24, when EchoStar
   changed to ECHO. Yahoo's SATS series is cut to dates >= 2026-06-24 so no
   EchoStar price ever enters the Strive series.
@@ -83,6 +86,15 @@ SERIES = [
 # SATS belonged to EchoStar before this date (EchoStar -> ECHO 2026-06-24).
 # Any SATS price before it is EchoStar's, never Strive's.
 SATS_CUTOFF = "2026-06-24"
+
+# Standing exemption from the universe guard below (Johnny's
+# ruling, 2026-12-07): ANT was ruled out of Johnny's stocks on
+# 2026-12-06 and removed from SERIES, so its absence from the
+# new output is an intentional removal, not data loss. ANT
+# stays in the previous file's baseline; this exemption names
+# ANT only — any other symbol that carried prices in the
+# previous file and vanishes still fails the run.
+UNIVERSE_GUARD_EXEMPT = {"ANT"}
 
 OUT_FILE = "finance-history.json"
 HEADERS = {"User-Agent": "Mozilla/5.0 (onealjb93.github.io backtest updater)"}
@@ -300,6 +312,12 @@ def main():
     for symbol in sorted(previous):
         prev_prices = (previous.get(symbol) or {}).get("prices") or []
         if prev_prices and symbol not in series:
+            if symbol in UNIVERSE_GUARD_EXEMPT:
+                log("GUARD NOTE: %s carried prices in the previous "
+                    "file but is absent from the new output — "
+                    "accepted under the standing exemption "
+                    "(Johnny's ruling, 2026-12-07)" % symbol)
+                continue
             log("GUARD: %s carried prices in the previous file "
                 "but is absent from the new output — treating "
                 "as a failure" % symbol)
