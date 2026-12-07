@@ -2868,9 +2868,15 @@
   // the World' — comments on its pictures and quotes, the
   // same tag the store derives from each row's thread. Liked
   // and Saved are the reader's own flagged posts, and
-  // Commented on the threads this reader has spoken in, read
-  // off the rows' own mine flags, which the store computes
-  // for the requesting reader alone. Exactly one cut stands:
+  // Commented on the threads this reader has replied in —
+  // a thread stands here only when one of the reader's own
+  // answers stands in it; a thread the reader merely opened
+  // with a post of their own does not (Johnny's ruling,
+  // 2026-12-07, later the same day: the view means threads
+  // replied in, not threads spoken in). It is read off the
+  // rows' own mine flags on their answer rows, which the
+  // store computes for the requesting reader alone.
+  // Exactly one cut stands:
   // tapping a chip makes it the view and releases any other,
   // and tapping the standing chip leaves it standing — there
   // is no combined state, and no cleared state to fall into.
@@ -2902,7 +2908,7 @@
   // record the board holds: All, General and View the World
   // count threads (the conversations that would stand);
   // Liked and Saved count this reader's own flagged posts;
-  // Commented on counts the threads this reader has spoken
+  // Commented on counts the threads this reader has replied
   // in. Exactly one chip of the six stands pressed — the
   // pressed map is the reader's answer to "which view am I
   // in?" at all times. Before the first read lands there is
@@ -2976,7 +2982,12 @@
       }
       if (c.hearted) counts.liked++;
       if (c.saved) counts.saved++;
-      if (c.mine) commentedRoots[maps.rootOf[c.id]] = true;
+      // Commented on counts a thread only when the reader's
+      // own answer stands in it — their opening post alone
+      // does not count the thread.
+      if (c.mine && c.board_parent) {
+        commentedRoots[maps.rootOf[c.id]] = true;
+      }
     });
     counts.commented = Object.keys(commentedRoots).length;
     return counts;
@@ -2998,7 +3009,8 @@
       var maps = this.threadMaps();
       var root = maps.rootOf[c.id];
       return (this._allComments || []).some(function (r) {
-        return r.mine && maps.rootOf[r.id] === root;
+        return r.mine && r.board_parent &&
+          maps.rootOf[r.id] === root;
       });
     }
     return true;
@@ -3091,8 +3103,8 @@
   // newest tap first; a reply in the cut whose post is not
   // in it stands on its own for this paint (its post keeps
   // it nested in the plain square). Commented on stands
-  // whole threads the reader has spoken in, the thread of
-  // their latest word first. Most active reorders the
+  // whole threads the reader has replied in, the thread of
+  // their latest answer first. Most active reorders the
   // standing threads by their answers plus their hearts,
   // the newest first on a tie. The record itself is never
   // rearranged.
@@ -3110,13 +3122,15 @@
     // The Commented-on view names what it holds (2026-12-07):
     // one quiet line in the section line's pattern, standing
     // only while that view stands — the auditor could not tell
-    // what the cut meant from its name alone. The definition
-    // itself does not move: whole threads the reader has
-    // spoken in.
+    // what the cut meant from its name alone. The line speaks
+    // the view's own definition, tightened by Johnny's ruling
+    // later that day: threads the reader has replied in — a
+    // post of their own, with no answer of theirs in it, does
+    // not stand here.
     if (this.viewLine) {
       if (view === 'commented') {
         this.viewLine.textContent =
-          'Posts and threads you have taken part in.';
+          'Threads you have replied in.';
         this.viewLine.hidden = false;
       } else {
         this.viewLine.hidden = true;
@@ -3170,7 +3184,7 @@
     } else if (view === 'commented') {
       var mineAt = {};
       rows.forEach(function (c) {
-        if (c.mine) {
+        if (c.mine && c.board_parent) {
           var r = maps.rootOf[c.id];
           if ((mineAt[r] || 0) < (c.created_at || 0)) {
             mineAt[r] = c.created_at || 0;
@@ -3195,8 +3209,8 @@
           if (maps.rootOf[c.id] === r) list.push(c);
         });
       });
-      emptyText = 'Nothing here yet — comment on any post ' +
-        'and its thread will stand here.';
+      emptyText = 'Nothing here yet — reply to a post and ' +
+        'its thread will stand here.';
     } else if (this.fSort === 'active') {
       var createdOf = {};
       comments.forEach(function (c) {
@@ -3721,7 +3735,8 @@
             (self.fView === 'vtw' ? 'View the World'
             : self.fView === 'general' ? 'Message Board' : '');
           if ((vtag && ptag !== vtag) ||
-              self.fView === 'liked' || self.fView === 'saved') {
+              self.fView === 'liked' || self.fView === 'saved' ||
+              self.fView === 'commented') {
             self.note.textContent = 'Posted — it stands in the ' +
               'stream under ' + ptag + '.';
             self.note.hidden = false;
