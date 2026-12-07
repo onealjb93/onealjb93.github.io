@@ -2218,6 +2218,37 @@ body.light-mode .recipe-grid .recipe-wrapper.sc-picked.expanded .recipe-toggle {
     box-shadow: 0 0 0 2px #2e7d4f, var(--feel-shadow, 0 1px 2px rgba(27, 36, 32, 0.05), 0 8px 20px rgba(27, 36, 32, 0.07));
 }
 
+/* ---------- the open card's header, lit (Johnny, 2026-12-07): the
+   expanded card's header bar lights up a little so it unmistakably
+   reads as THE header and as the pressable way back — a soft accent
+   tint and glow in the site's green, plus a caret sized and lit to
+   read as a control. The open card's header only: deck cards, the
+   collapsed toggle, and every other page keep their settled form. */
+.recipe-grid .recipe-wrapper.expanded .recipe-toggle {
+    background: linear-gradient(180deg, rgba(74, 232, 138, 0.13), rgba(74, 232, 138, 0.05));
+    box-shadow: 0 0 0 1.5px rgba(74, 232, 138, 0.55), 0 0 22px rgba(74, 232, 138, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    cursor: pointer;
+    transition: background 0.35s ease, box-shadow 0.35s ease;
+}
+body.light-mode .recipe-grid .recipe-wrapper.expanded .recipe-toggle {
+    background: linear-gradient(180deg, rgba(46, 125, 79, 0.14), rgba(46, 125, 79, 0.05));
+    box-shadow: 0 0 0 1.5px rgba(46, 125, 79, 0.50), 0 0 20px rgba(46, 125, 79, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+@media (min-width: 700px) {
+    /* the wide composition's header is a bare bar; the signature
+       radius lets the lit bar read as its own surface */
+    .recipe-grid .recipe-wrapper.expanded .recipe-toggle { border-radius: 16px; }
+}
+.recipe-grid .recipe-wrapper.expanded .recipe-card-arrow {
+    color: #4ae88a;
+    font-size: 1.1rem;
+    text-shadow: 0 0 10px rgba(74, 232, 138, 0.55);
+}
+body.light-mode .recipe-grid .recipe-wrapper.expanded .recipe-card-arrow {
+    color: #2e7d4f;
+    text-shadow: 0 0 10px rgba(46, 125, 79, 0.35);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .recipe-grid .recipe-wrapper.expanded .recipe-share { transition: none; }
 }
@@ -10259,37 +10290,122 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                 setTimeout(restore, 120);
             }
         }
+        /* The recipe toggle's scroll is owned by toggleNestedRecipe
+           (the open landing + the pre-open return below), so the card
+           opts out of the site-wide scroll anchor in script.js — the
+           anchor's own data-anchor-skip convention, the same opt-out
+           the Submit recipe button carries. The marker is set on a
+           window capture listener: capture reaches window before the
+           document-level anchor handler reads the attribute, so the
+           first click is covered, for deck cards and live-rendered
+           cards alike. */
+        window.addEventListener('click', function (e) {
+            var t = e.target && e.target.closest ? e.target.closest('.recipe-toggle') : null;
+            if (t && !t.hasAttribute('data-anchor-skip')) t.setAttribute('data-anchor-skip', '');
+        }, true);
+        /* OPEN LANDING (Johnny, 2026-12-07): opening a card glides the
+           page so the card's header seats at the top of the screen,
+           directly under the pinned stack — stackLine() plus the
+           site's 10px landing gap (the travelToCard convention) — and
+           closing the card returns the visitor to the exact scroll
+           position held before the open. Both rides follow the page's
+           landOnce pattern: one calm smooth scroll, a rest watcher
+           that re-measures at rest and corrects any drift (layout
+           can still be settling on a fresh page load), and instant
+           cancellation the moment the visitor takes the wheel or
+           the touch back. */
+        var recipeLandRun = 0;
+        function recipeRide(correct) {
+            var run = ++recipeLandRun;
+            var cancelled = false;
+            function cancel() { cancelled = true; }
+            function cleanup() {
+                window.removeEventListener('wheel', cancel);
+                window.removeEventListener('touchmove', cancel);
+            }
+            window.addEventListener('wheel', cancel, { passive: true });
+            window.addEventListener('touchmove', cancel, { passive: true });
+            var lastY = null, still = 0, frames = 0, rounds = 0;
+            (function settle() {
+                if (cancelled || run !== recipeLandRun) { cleanup(); return; }
+                var y = window.scrollY;
+                if (lastY !== null && Math.abs(y - lastY) <= 0.5) still++; else still = 0;
+                lastY = y;
+                if (++frames > 600 || rounds > 3) { cleanup(); return; }
+                if (still < 3) { requestAnimationFrame(settle); return; }
+                rounds++;
+                still = 0;
+                if (correct()) { requestAnimationFrame(settle); return; }
+                cleanup();
+            })();
+        }
+        function seatOpenedCard(wrapper) {
+            var btn = wrapper ? wrapper.querySelector(':scope > .recipe-toggle') : null;
+            if (!btn) return;
+            var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            var line = (typeof stackLine === 'function') ? stackLine() : 55;
+            var dest = Math.max(0, Math.round(btn.getBoundingClientRect().top + window.scrollY - line - 10));
+            window.scrollTo({ top: dest, behavior: reduce ? 'auto' : 'smooth' });
+            recipeRide(function () {
+                var gapNow = btn.getBoundingClientRect().top - ((typeof stackLine === 'function') ? stackLine() : 55);
+                if (Math.abs(gapNow - 10) > 2) { window.scrollTo(0, Math.max(0, Math.round(window.scrollY + gapNow - 10))); return true; }
+                return false;
+            });
+        }
+        function returnToPreOpen(preY) {
+            var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            var maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+            var dest = Math.min(Math.max(0, Math.round(preY)), maxY);
+            window.scrollTo({ top: dest, behavior: reduce ? 'auto' : 'smooth' });
+            recipeRide(function () {
+                if (Math.abs(window.scrollY - dest) > 1) { window.scrollTo(0, dest); return true; }
+                return false;
+            });
+        }
         function toggleNestedRecipe(recipeId, arrowId) {
             const recipe = document.getElementById(recipeId);
             const arrow = document.getElementById(arrowId);
             const button = arrow ? arrow.closest('.recipe-toggle') : null;
             const wrapper = button ? button.closest('.recipe-wrapper') : null;
             
+            const opening = !recipe.classList.contains('active');
             let anchorTarget = null;
-            if (recipe.classList.contains('active') && button) {
+            let preOpenY = null;
+            if (!opening && wrapper && wrapper.__jboEpisode) {
+                preOpenY = wrapper.__jboPreOpenY;
+            } else if (!opening && button) {
                 const t = button.getBoundingClientRect().top;
                 if (t > -50 && t < window.innerHeight) anchorTarget = t > stackLine() + 2 ? t : stackLine();
             }
-            if (recipe.classList.contains('active')) {
-                recipe.classList.remove('active');
-                arrow.textContent = '▶';
-                if (wrapper) wrapper.classList.remove('expanded');
-                if (button) button.setAttribute('aria-expanded', 'false');
-            } else {
+            if (opening) {
+                const fresh = !(wrapper && wrapper.__jboEpisode);
+                if (wrapper && fresh) {
+                    wrapper.__jboPreOpenY = window.scrollY;
+                    wrapper.__jboEpisode = true;
+                }
                 recipe.classList.add('active');
                 arrow.textContent = '▼';
                 if (wrapper) wrapper.classList.add('expanded');
                 if (button) button.setAttribute('aria-expanded', 'true');
-            }
-            if (anchorTarget !== null && button) {
-                const restore = function () {
-                    if (recipe.classList.contains('active')) return;
-                    const d = button.getBoundingClientRect().top - anchorTarget;
-                    if (d) window.scrollBy(0, d);
-                };
-                restore();
-                requestAnimationFrame(restore);
-                setTimeout(restore, 120);
+                if (fresh) seatOpenedCard(wrapper);
+            } else {
+                recipe.classList.remove('active');
+                arrow.textContent = '▶';
+                if (wrapper) wrapper.classList.remove('expanded');
+                if (button) button.setAttribute('aria-expanded', 'false');
+                if (wrapper) { wrapper.__jboEpisode = false; wrapper.__jboPreOpenY = null; }
+                if (preOpenY !== null && preOpenY !== undefined) {
+                    returnToPreOpen(preOpenY);
+                } else if (anchorTarget !== null && button) {
+                    const restore = function () {
+                        if (recipe.classList.contains('active')) return;
+                        const d = button.getBoundingClientRect().top - anchorTarget;
+                        if (d) window.scrollBy(0, d);
+                    };
+                    restore();
+                    requestAnimationFrame(restore);
+                    setTimeout(restore, 120);
+                }
             }
         }
 
@@ -14397,8 +14513,6 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
             currentId = null;
             currentWrapper = null;
             syncNameBarSpace();
-            
-            wrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
         placeBar();
         updateSticky();
@@ -21404,7 +21518,6 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         if (!w.classList.contains('expanded') && typeof toggleNestedRecipe === 'function') {
             try { toggleNestedRecipe(slug, slug.replace(/Recipe$/, 'Arrow')); } catch (e) {}
         }
-        w.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     var COVER_NUDGE_LS = 'jbo-cover-nudge-v1';
     var coverNudgeSession = {};
@@ -21596,7 +21709,6 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         if (!w || !w.classList.contains('live-recipe') || w.classList.contains('expanded')) return;
         if (typeof toggleNestedRecipe === 'function') {
             toggleNestedRecipe(h, h.replace(/Recipe$/, 'Arrow'));
-            w.scrollIntoView({ block: 'start' });
         }
     }
 
