@@ -1409,6 +1409,20 @@
     '</svg>';
 
   function toggleHeart(owner, c, li, opts) {
+    // The press paints at once: the lit heart and its count are
+    // the reader's own act, and a board that waits for the
+    // store to echo them feels a beat behind the hand. The
+    // store's answer is still the truth — it reconciles the
+    // record below, and a call that does not land puts the
+    // row back where it was and says so.
+    var prev = {
+      hearts: c.hearts, hearted: c.hearted,
+      hearted_at: c.hearted_at,
+    };
+    c.hearted = !c.hearted;
+    c.hearts = Math.max(0, (c.hearts || 0) + (c.hearted ? 1 : -1));
+    c.hearted_at = c.hearted ? Date.now() : null;
+    syncActionRow(owner, c, li, opts);
     owner.call('/comments/heart', {
       method: 'POST',
       body: JSON.stringify({ id: c.id }),
@@ -1419,17 +1433,26 @@
         // The reader's own moment, kept on the record the views
         // are cut from; the store's own stamp replaces it on
         // the next read.
-        c.hearted_at = c.hearted ? Date.now() : null;
+        c.hearted_at = c.hearted
+          ? (c.hearted_at || Date.now()) : null;
         syncActionRow(owner, c, li, opts);
         if (owner.stream && owner.view === 'liked' && !c.hearted) {
           owner.evictFromView(li);
         }
       } else {
+        c.hearts = prev.hearts;
+        c.hearted = prev.hearted;
+        c.hearted_at = prev.hearted_at;
+        syncActionRow(owner, c, li, opts);
         owner.note.textContent = (res.body && res.body.error) ||
           'That heart did not land — try again in a moment.';
         owner.note.hidden = false;
       }
     }).catch(function () {
+      c.hearts = prev.hearts;
+      c.hearted = prev.hearted;
+      c.hearted_at = prev.hearted_at;
+      syncActionRow(owner, c, li, opts);
       owner.note.textContent =
         'The comments store could not be reached — ' +
         'try again in a moment.';
@@ -1438,23 +1461,37 @@
   }
 
   function toggleSave(owner, c, li, opts) {
+    // The heart's discipline, for the bookmark: the press
+    // paints at once, the store's answer reconciles, and a
+    // call that does not land restores the row and says so.
+    var prev = { saved: c.saved, saved_at: c.saved_at };
+    c.saved = !c.saved;
+    c.saved_at = c.saved ? Date.now() : null;
+    syncActionRow(owner, c, li, opts);
     owner.call('/comments/save', {
       method: 'POST',
       body: JSON.stringify({ id: c.id }),
     }).then(function (res) {
       if (res.status === 200 && res.body) {
         c.saved = res.body.saved;
-        c.saved_at = c.saved ? Date.now() : null;
+        c.saved_at = c.saved
+          ? (c.saved_at || Date.now()) : null;
         syncActionRow(owner, c, li, opts);
         if (owner.stream && owner.view === 'saved' && !c.saved) {
           owner.evictFromView(li);
         }
       } else {
+        c.saved = prev.saved;
+        c.saved_at = prev.saved_at;
+        syncActionRow(owner, c, li, opts);
         owner.note.textContent = (res.body && res.body.error) ||
           'That save did not land — try again in a moment.';
         owner.note.hidden = false;
       }
     }).catch(function () {
+      c.saved = prev.saved;
+      c.saved_at = prev.saved_at;
+      syncActionRow(owner, c, li, opts);
       owner.note.textContent =
         'The comments store could not be reached — ' +
         'try again in a moment.';
@@ -1753,14 +1790,18 @@
     this._bubbleArmed = false;
     // The square's bookkeeping: the ids on screen (so an arriving
     // post is known to be new), whether the list has painted yet,
-    // the newest id the unfiltered record has shown, and how
-    // many arrivals wait on the pill.
+    // and how many arrivals wait on the pill. The live poll keeps
+    // its own: the signature of the last unfiltered record read,
+    // whether a read is in flight, and whether a change is being
+    // held for an interaction to end.
     this._knownIds = null;
     this._everIds = null;
     this._listKey = null;
     this._firstRender = true;
-    this._squareTopId = null;
     this._pendingNew = 0;
+    this._pollKey = null;
+    this._pollBusy = false;
+    this._liveHeld = false;
     // The composer's suggestion (stream only): the tag currently
     // offered, the tag accepted for this draft, and the words of
     // a draft whose offer was dismissed — a dismissal holds for
@@ -1903,7 +1944,7 @@
     });
     if (this.stream) {
       // The stream has no thread to switch; it has a square to
-      // keep alive instead — presence first, then the slow poll.
+      // keep alive instead — presence first, then the live poll.
       this.loadPresence();
       this.startPoll();
       return;
@@ -1939,7 +1980,24 @@
       });
   };
 
-  Widget.prototype.loadComments = function () {
+  // One signature for a stream payload: every post's place, its
+  // heart count, and this reader's own hearted/saved flags.
+  // loadComments paints by it; the live poll detects by it — a
+  // change anywhere in the square moves it, not only a new post
+  // at the top. The tap moments themselves stay out of it: they
+  // are this reader's own bookkeeping (the views sort by the
+  // records, not by this string), and a stamp that differs
+  // between the hand and the store would repaint the square
+  // under the reader's own press.
+  Widget.prototype.streamKey = function (comments) {
+    return comments.map(function (c) {
+      return c.id + ':' + (c.board_parent || 0) + ':' +
+        (c.hearts || 0) + (c.hearted ? '!' : '') +
+        (c.saved ? 'v' : '');
+    }).join(',');
+  };
+
+  Widget.prototype.loadComments = function (done) {
     var self = this;
     if (this.stream) {
       var path = '/stream' + (this.tag
@@ -1950,13 +2008,7 @@
         // re-reads (Auth settling, a focus return) would
         // otherwise cut the entrance short and flicker the
         // stream under the reader.
-        var key = comments.map(function (c) {
-          return c.id + ':' + (c.board_parent || 0) + ':' +
-            (c.hearts || 0) + (c.hearted ? '!' : '') +
-            (c.saved ? 'v' : '') +
-            (c.saved_at ? 's' + c.saved_at : '') +
-            (c.hearted_at ? 'h' + c.hearted_at : '');
-        }).join(',');
+        var key = self.streamKey(comments);
         if (key !== self._listKey) {
           self._listKey = key;
           self._allComments = comments;
@@ -1964,29 +2016,39 @@
         }
         // The unfiltered read IS the whole square: presence is
         // computed from it. A lens read never shrinks presence.
-        if (!self.tag) self.renderPresence(comments);
-      }).catch(function () { /* keep what is on screen */ });
+        if (!self.tag) {
+          self.renderPresence(comments);
+          // The poll's baseline moves with any unfiltered read,
+          // so a change this read already carries is not
+          // detected a second time.
+          self._pollKey = key;
+        }
+        if (done) done();
+      }).catch(function () {
+        /* keep what is on screen */
+        if (done) done();
+      });
       return;
     }
-    if (!this.thread) return;
+    if (!this.thread) { if (done) done(); return; }
     this.call('/comments?thread=' + encodeURIComponent(this.thread))
       .then(function (res) {
         self.renderList(res.body.comments || [], false);
-      }).catch(function () { /* keep what is on screen */ });
+        if (done) done();
+      }).catch(function () {
+        /* keep what is on screen */
+        if (done) done();
+      });
   };
 
   // --- presence --------------------------------------------------
-  // The bookkeeping half survives (the poll's arrival test reads
-  // the square's top id from here); the standing line does not
-  // (2026-12-06): "X posted Nh ago · N posts · N voices here"
-  // restated the post standing directly under it. What remains
-  // visible is the empty square's invitation — with no post
-  // below, there is nothing for it to repeat.
+  // The standing line does not survive (2026-12-06): "X posted
+  // Nh ago · N posts · N voices here" restated the post standing
+  // directly under it. What remains visible is the empty
+  // square's invitation — with no post below, there is nothing
+  // for it to repeat.
   Widget.prototype.renderPresence = function (comments) {
     if (!this.presence) return;
-    if (comments.length && comments[0]) {
-      this._squareTopId = comments[0].id;
-    }
     this.presence.textContent = '';
     if (!comments.length) {
       this.presence.appendChild(el('span', null,
@@ -2000,32 +2062,68 @@
   Widget.prototype.loadPresence = function () {
     var self = this;
     this.call('/stream').then(function (res) {
-      self.renderPresence(res.body.comments || []);
+      var comments = res.body.comments || [];
+      // The boot read is the poll's baseline: what the square
+      // holds now is where "changed" starts from.
+      self._pollKey = self.streamKey(comments);
+      self.renderPresence(comments);
     }).catch(function () { /* presence waits for a read that lands */ });
   };
 
-  // --- the slow poll ---------------------------------------------
-  // A visible tab re-reads the square every 45 seconds. New
-  // posts merge live, marked, when the reader is at the square;
-  // when they have scrolled into the stream the arrivals wait on
-  // the pill instead — the page never moves under a reader.
+  // --- the live poll ----------------------------------------------
+  // A visible tab re-reads the square every five seconds, and
+  // the read is diffed whole — every post's place, its heart
+  // count, this reader's own flags — so anything that moves out
+  // there moves here within seconds: a post, an answer, another
+  // reader's heart, a post leaving the square. New posts merge
+  // live, marked, when the reader is at the square; when they
+  // have scrolled into the stream the arrivals wait on the pill
+  // instead — the page never moves under a reader. A change of
+  // counts alone, or a post leaving, repaints in place with the
+  // reader's scroll kept. A hidden tab polls nothing; coming
+  // back to it reads at once.
   Widget.prototype.startPoll = function () {
     var self = this;
     window.setInterval(function () {
       if (document.visibilityState !== 'visible') return;
       self.pollTick();
-    }, 45000);
+    }, 5000);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') self.pollTick();
+    });
+  };
+
+  // An interaction the poll must not paint under: words being
+  // written anywhere in the board (the composer, an answer
+  // box), a post's open menu, a member card standing open, or
+  // the sign-in bubble. A repaint retires the menu and the
+  // answer box by construction and rebuilds the posts under
+  // the card, so a change that arrives mid-interaction is
+  // held, never dropped: _liveHeld stands, and the next tick
+  // offers the change again once the reader's hands are free.
+  Widget.prototype.interactionBusy = function () {
+    if (memberScrim || bubbleScrim || postMenu || replyBox) {
+      return true;
+    }
+    var ae = document.activeElement;
+    return !!(ae && this.root.contains(ae) &&
+      (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
   };
 
   Widget.prototype.pollTick = function () {
     var self = this;
+    if (this._pollBusy) return;
+    this._pollBusy = true;
     this.call('/stream').then(function (res) {
+      self._pollBusy = false;
       var comments = res.body.comments || [];
-      var topId = comments.length ? comments[0].id : null;
-      var arrived = topId !== null &&
-        topId !== self._squareTopId && self._squareTopId !== null;
       self.renderPresence(comments);
-      if (!arrived) return;
+      var key = self.streamKey(comments);
+      if (self._pollKey == null) { self._pollKey = key; return; }
+      if (key === self._pollKey && !self._liveHeld) return;
+      if (self.interactionBusy()) { self._liveHeld = true; return; }
+      self._liveHeld = false;
+      self._pollKey = key;
       if (self.view && self.view !== 'all') {
         self.loadComments(); // the view re-cuts itself, quietly
         return;
@@ -2035,18 +2133,30 @@
         return !(self._knownIds || {})[c.id] &&
           (!self.tag || c.tag === self.tag);
       });
-      if (!fresh.length) return;
-      var r = self.root.getBoundingClientRect();
-      if (r.top > -260) {
-        self.loadComments(); // at the square: merge live
-      } else {
-        self._pendingNew = fresh.length;
-        self.newPill.textContent = fresh.length +
-          (fresh.length === 1 ? ' new post' : ' new posts') +
-          ' — see ' + (fresh.length === 1 ? 'it' : 'them');
-        self.newPill.hidden = false;
+      if (fresh.length) {
+        var r = self.root.getBoundingClientRect();
+        if (r.top > -260) {
+          self.loadComments(); // at the square: merge live
+        } else {
+          self._pendingNew = fresh.length;
+          self.newPill.textContent = fresh.length +
+            (fresh.length === 1 ? ' new post' : ' new posts') +
+            ' — see ' + (fresh.length === 1 ? 'it' : 'them');
+          self.newPill.hidden = false;
+        }
+        return;
       }
-    }).catch(function () { /* the next tick reads again */ });
+      // No arrivals: counts moved, or a post left the square.
+      // Repaint in place, and put the reader's scroll back
+      // where the paint found it.
+      var y = window.scrollY;
+      self.loadComments(function () {
+        if (window.scrollY !== y) window.scrollTo(0, y);
+      });
+    }).catch(function () {
+      self._pollBusy = false;
+      /* the next tick reads again */
+    });
   };
 
   Widget.prototype.render = function () {
@@ -3607,23 +3717,6 @@
             settled[ns] = cycle(ns);
         }, 600);
     }
-    /* flush(ns): run a namespace's cycle NOW, cancelling its
-       debounce (2026-12-07 escalation). changed() waits 600 ms
-       before its cycle even starts, and the cycle's first act is
-       a full account read — so a user-authored write sat in the
-       device mirror alone for the better part of a second, in a
-       store that an auth settle's device-clear can wipe. A Save
-       press that hands its payload to flush() puts the write on
-       the wire immediately; the mirror becomes a cache again,
-       not the only copy. Same guards as changed(). */
-    function flush(ns) {
-        if (!signedIn()) return Promise.resolve(false);
-        if (drivers[ns] || (ns === 'cooking' && layerPresent())) return Promise.resolve(true);
-        if (!ADAPTERS[ns]) return Promise.resolve(true);
-        if (changeTimers[ns]) { clearTimeout(changeTimers[ns]); delete changeTimers[ns]; }
-        settled[ns] = cycle(ns);
-        return settled[ns];
-    }
 
     /* ---------- sign-out: the device keeps nothing account-bound -- */
     var prevUser; // undefined until the first settle
@@ -3753,7 +3846,6 @@
         pullNamespace: pullNamespace,
         kick: kickPulls,
         changed: changed,
-        flush: flush,
         signedIn: signedIn,
         ownerId: ownerId,
         localVisible: function () {
@@ -6288,33 +6380,16 @@
             };
         } catch (e) { return { text: '', t: 0 }; }
     }
-    /* psrBioWrite returns whether the device copy actually
-       holds the payload afterwards (2026-12-07 escalation): the
-       setItem was swallowed whole, so a refused write (storage
-       full, storage denied) looked exactly like a saved bio —
-       the sheet re-rendered from the same empty mirror and the
-       sync cycle reconciled nothing, silently. Now the write is
-       read back, the account cycle is flushed immediately (no
-       600 ms debounce for a Save press), and a write that did
-       not stick is reported to the caller so the editor can keep
-       the member's words in front of them instead of dropping
-       them. */
     function psrBioWrite(text) {
         var payload = { v: 1, bio: { text: text, t: Date.now() } };
-        var raw = JSON.stringify(payload);
-        try { localStorage.setItem(ID_LS, raw); } catch (e) {}
-        var stuck = false;
-        try { stuck = localStorage.getItem(ID_LS) === raw; } catch (e) {}
+        try { localStorage.setItem(ID_LS, JSON.stringify(payload)); } catch (e) {}
         if (window.__jboAccountSync) {
-            if (window.__jboAccountSync.flush) window.__jboAccountSync.flush('identity');
-            else window.__jboAccountSync.changed('identity');
+            window.__jboAccountSync.changed('identity');
         }
         try { document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-bio' } })); } catch (e) {}
-        return stuck;
     }
     var psrBioEdit = false;
     var psrBioDraft = null;
-    var psrBioFailed = false;
     function psrBioHTML() {
         var b = psrBioLocal();
         var rows = '';
@@ -6326,11 +6401,6 @@
                 esc(draft) + '</textarea>';
             rows += '<div class="psr-bio-count" data-psr-bio-count>' +
                 draft.length + ' / 160</div>';
-            if (psrBioFailed) {
-                rows += '<div class="psr-status" role="alert">' +
-                    'That didn\u2019t save on this device \u2014 your ' +
-                    'words are still here. Try saving again.</div>';
-            }
             rows += '<div class="psr-row"><button type="button" ' +
                 'class="psr-mini" data-psr-bio-save>Save bio</button>' +
                 '<button type="button" class="psr-mini" ' +
@@ -6793,14 +6863,14 @@
                 return;
             }
             if (e.target.closest('[data-psr-bio-edit]')) {
-                psrBioEdit = true; psrBioDraft = null; psrBioFailed = false;
+                psrBioEdit = true; psrBioDraft = null;
                 renderPsr();
                 var bin = scrim.querySelector('[data-psr-bio-in]');
                 if (bin) { bin.focus(); bin.setSelectionRange(bin.value.length, bin.value.length); }
                 return;
             }
             if (e.target.closest('[data-psr-bio-cancel]')) {
-                psrBioEdit = false; psrBioDraft = null; psrBioFailed = false;
+                psrBioEdit = false; psrBioDraft = null;
                 renderPsr();
                 return;
             }
@@ -6808,16 +6878,8 @@
                 var bin2 = scrim.querySelector('[data-psr-bio-in]');
                 var bv = bin2 ? bin2.value : (psrBioDraft || '');
                 bv = bv.replace(/\s+$/g, '').slice(0, 160);
-                if (!psrBioWrite(bv)) {
-                    /* The device refused the write: keep the
-                       editor open on the member's own words with
-                       the failure stated — never drop the text
-                       and show "No bio yet" as if it saved. */
-                    psrBioEdit = true; psrBioDraft = bv; psrBioFailed = true;
-                    renderPsr();
-                    return;
-                }
-                psrBioEdit = false; psrBioDraft = null; psrBioFailed = false;
+                psrBioEdit = false; psrBioDraft = null;
+                psrBioWrite(bv);
                 renderPsr();
                 return;
             }
@@ -6987,7 +7049,7 @@
         /* The moved-in editor goes home first, wherever the sheet
            closes from, so the page's own surfaces keep their node. */
         psrRestoreEditor();
-        psrBioEdit = false; psrBioDraft = null; psrBioFailed = false;
+        psrBioEdit = false; psrBioDraft = null;
         if (scrim) {
             scrim.hidden = true;
             document.body.style.overflow = savedOverflow;
