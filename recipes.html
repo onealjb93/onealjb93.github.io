@@ -1416,17 +1416,18 @@
 
     
     .glass-bubble { border-radius: 26px; -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5); backdrop-filter: blur(var(--glass-blur)) saturate(1.5); box-shadow: var(--feel-shadow); }
-    /* Scroll-smear guard (class sweep, 2026-12-05): a glass bubble's
-       inner scroller gets its own layer, so WebKit paints the
-       scrolling text in exactly one place instead of double-painting
-       it inside the filter's compositing group - the ghosting in
-       Johnny's recordings (the scorecard bubble, the Grocery List
-       bubble, the recipe view). The sticky pane head above lost its
-       own backdrop-filter outright: its background is already the
-       solid glass colour, so the blur was visually inert (the
-       Finance holdings card's rule). Same two patterns as the
-       Finance finder panel's guard. */
-    .sc-bubble-body, .nutri-bubble-body, .cook-ing-bubble-body, .deck-bubble-body, .cook-score-panel-body, .gb-body, .rv-bubble { transform: translateZ(0); }
+    /* Scroll-smear guard (class sweep, 2026-12-05; scroller half
+       reversed 2026-12-06, see the note at the rule below): the
+       sticky pane head above lost its own backdrop-filter outright:
+       its background is already the solid glass colour, so the blur
+       was visually inert (the Finance holdings card's rule). */
+    /* (the translateZ(0) layer promotion that stood here was removed
+       2026-12-06: Johnny's recording of that day shows the scorecard
+       verdict still doubling mid-scroll with the promotion in place.
+       The band that used to ride inside this scroller now lives
+       outside it (cmBandHome), and a transformed scroller inside the
+       bubble's backdrop-filter group is the remaining suspect
+       configuration — the scrollers composite natively again.) */
     #cookView .cook-ing-bubble { border-radius: 26px; -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5); backdrop-filter: blur(var(--glass-blur)) saturate(1.5); box-shadow: var(--feel-shadow); }
 
     
@@ -14136,7 +14137,7 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
         }
         function initScalerCard(wrapper) {
             var content = wrapper.querySelector('.recipe-content');
-            if (!content || content.querySelector('.dish-scaler')) return;
+            if (!content || wrapper.querySelector('.dish-scaler')) return;
             var lists = ingredientLists(content);
             if (!lists.length) return;
             var firstTitle = lists[0].previousElementSibling;
@@ -14467,6 +14468,12 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
 .health-tip-body { flex: 1 1 auto; min-width: 0; }
 .health-tip-body strong { color: inherit; }
 .health-tip .deep-toggle { color: var(--tip-good); }
+/* a tip takes its space in flow: its height grows from nothing, so
+   the step text below it is only ever pushed down, never covered
+   mid-flight (Johnny's recording, 2026-12-06) */
+.health-tip.tip-enter { animation: tipIn 0.32s ease; overflow: hidden; }
+@keyframes tipIn { from { max-height: 0; margin-top: 0; padding-top: 0; padding-bottom: 0; opacity: 0; } to { max-height: 640px; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .health-tip.tip-enter { animation: none; } }
 </style>
 <script id="health-tips-script">
 (function () {
@@ -14673,7 +14680,14 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         if (on) {
             st.tips.forEach(function (tip, i) {
                 var li = st.stepLis[tip.step];
-                if (li) li.appendChild(makeTipNode(tip, i));
+                if (!li) return;
+                var node = makeTipNode(tip, i);
+                node.classList.add('tip-enter');
+                node.addEventListener('animationend', function h() {
+                    node.classList.remove('tip-enter');
+                    node.removeEventListener('animationend', h);
+                });
+                li.appendChild(node);
             });
         }
         content.setAttribute('data-health-tips', on ? 'on' : 'off');
@@ -15404,7 +15418,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             var on = selected.indexOf(btn.dataset.cookFor) !== -1;
             btn.classList.toggle('selected', on);
             btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-            btn.textContent = on ? 'Cooking' : 'Cook';
+            btn.textContent = 'Cook'; /* the label never changes (Johnny, 2026-12-06): state rides .selected + aria-pressed, so the pill never changes size */
         }
         function updateBar() {
             if (!cookBar) return;
@@ -16277,10 +16291,50 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 }
             }
             if (window.__jboHealthBenefitsSync) window.__jboHealthBenefitsSync();
+            /* the pinned strip (2026-12-06): thumbnail, the pane head
+               (title, servings, Remove), the scorecard row and the
+               Dish size bar ride in one opaque strip pinned above the
+               pane's scroller; the servings note leads the scroll
+               area instead. The deck card keeps its full form — only
+               the pane is restructured, and every control keeps its
+               element, so every layer that looks controls up inside
+               the wrapper keeps finding them. */
+            var strip = document.createElement('div');
+            strip.className = 'cook-pane-strip';
+            var stripMain = document.createElement('div');
+            stripMain.className = 'cook-strip-main';
+            var panePhoto = clone.querySelector('.recipe-content .recipe-card-photo') || clone.querySelector('.recipe-card-photo');
+            if (panePhoto) {
+                var tsrc = panePhoto.currentSrc || panePhoto.getAttribute('src') || '';
+                if (tsrc) {
+                    var thumb = document.createElement('img');
+                    thumb.className = 'cook-strip-thumb';
+                    thumb.alt = '';
+                    thumb.setAttribute('aria-hidden', 'true');
+                    thumb.src = tsrc;
+                    stripMain.appendChild(thumb);
+                }
+            }
+            if (cookHead) stripMain.appendChild(cookHead);
+            strip.appendChild(stripMain);
+            var paneScore = clone.querySelector(':scope > .cm-score-row');
+            if (paneScore) strip.appendChild(paneScore);
+            var paneScaler = clone.querySelector('.recipe-content .dish-scaler');
+            if (paneScaler) strip.appendChild(paneScaler);
+            var servNote = strip.querySelector('.cook-pane-servnote');
+            var paneContent = clone.querySelector('.recipe-content');
+            if (servNote && paneContent) {
+                /* After the photo, not at the content's top: the card's share
+                   button rides the photo's top corner, and the note at the
+                   very top slid under it (its first letters were covered). */
+                var contentPhoto = paneContent.querySelector('.recipe-card-photo');
+                if (contentPhoto && contentPhoto.parentNode === paneContent) contentPhoto.after(servNote);
+                else paneContent.insertBefore(servNote, paneContent.firstChild);
+            }
+            clone.insertBefore(strip, clone.firstChild);
             var section = document.createElement('section');
             section.className = 'cook-recipe glass-bubble';
             section.appendChild(clone);
-            if (cookHead) section.insertBefore(cookHead, clone);
             return section;
         }
         function openCook() {
@@ -23762,7 +23816,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var on = tog.classList.contains('selected');
         ring.classList.toggle('on', on);
         ring.setAttribute('aria-pressed', on ? 'true' : 'false');
-        ring.textContent = on ? 'Cooking' : 'Cook';
+        ring.textContent = 'Cook'; /* label fixed in every state (Johnny, 2026-12-06): the ring never grows */
         ring.setAttribute('aria-label', on
             ? 'Remove ' + recipeName(wrapper) + ' from the cook-together picks'
             : 'Select ' + recipeName(wrapper) + ' to cook together');
@@ -32418,6 +32472,40 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
 .gb-g-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 1rem; }
 .gb-g-note { font-size: 0.82rem; color: var(--subtext-color); line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .gb-bubble { animation: none; } }
+</style>
+<style id="rspStyle">
+/* ════════════════════════════════════════════════════════════════
+   COOK PANE PINNED STRIP + SCROLL-PAINT SWEEP (2026-12-06).
+   The pane stops scrolling as one tall card under a sticky head:
+   it becomes a column — the compact strip (opaque, the surface's
+   own solid tone) pinned at the top, the recipe content scrolling
+   beneath it in its own scroller. Pressing Cook means cooking
+   easily: the steps are the working surface; the strip's job is
+   orientation only. Same sweep, second half: score elements that
+   ride perpetual tilt transforms inside the two scrolling score
+   panels paint in their panel's own layer instead — a transformed
+   element at a scroller's head is the stale-tile configuration in
+   Johnny's recordings. The tilt survives on the non-scrolling
+   surfaces that share those rules.
+   ════════════════════════════════════════════════════════════════ */
+#cookView .cook-recipe { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+#cookView .cook-recipe .recipe-wrapper { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#cookView .cook-recipe .recipe-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-x: clip; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0.9rem 0.9rem 2.5rem; }
+#cookView:not(.cook-mobile) .cook-recipe .recipe-content.cook-split { overflow: visible; }
+@media (min-width: 1101px) { #cookView .cook-recipe .recipe-content { padding: 1rem 1.5rem 3.5rem; } }
+.cook-pane-strip { flex: none; position: relative; z-index: 2; background: var(--glass-bg-solid); border-bottom: 1px solid var(--border-color); padding: 0.55rem 0.9rem 0.5rem; }
+@media (min-width: 1101px) { .cook-pane-strip { padding: 0.65rem 1.5rem 0.55rem; } }
+.cook-strip-main { display: flex; gap: 0.65rem; align-items: flex-start; }
+.cook-strip-thumb { flex: none; width: 46px; height: 46px; border-radius: 11px; object-fit: cover; border: 1px solid var(--border-color); }
+.cook-pane-strip .cook-pane-head { position: static; flex: 1 1 auto; min-width: 0; width: auto; margin: 0; padding: 0; background: transparent; border-bottom: none; }
+.cook-pane-strip .cook-pane-head .recipe-card-title { font-size: 0.98rem; }
+.cook-pane-strip .cm-score-row { margin-top: 0.4rem; padding-top: 0.42rem; padding-bottom: 0.42rem; }
+.cook-pane-strip .dish-scaler { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; margin: 0.45rem 0 0; padding-bottom: 2px; scrollbar-width: none; }
+@media (max-width: 480px) { .cook-pane-strip { padding: 0.45rem 0.8rem 0.4rem; } .cook-pane-strip .cm-score-row { margin-top: 0.3rem; } .cook-pane-strip .dish-scaler { margin-top: 0.35rem; } }
+.cook-pane-strip .dish-scaler::-webkit-scrollbar { display: none; }
+.cook-pane-strip .dish-scaler > * { flex: none; }
+#cookView #cookScorePanel .sc-verdict, #cookView #cookScorePanel .sc-tile, #cookView #cookScorePanel .sc-lead, #cookView #cookScorePanel .sc-gauges,
+#combinerBar.expanded #combinerBarPanel .sc-verdict, #combinerBar.expanded #combinerBarPanel .sc-tile, #combinerBar.expanded #combinerBarPanel .sc-lead, #combinerBar.expanded #combinerBarPanel .sc-gauges { transform: none; }
 </style>
 <script id="gbScript">
 (function () {
