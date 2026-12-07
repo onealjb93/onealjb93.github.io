@@ -1227,7 +1227,9 @@ body.light-mode .pk-opt .pk-check{color:#2e7d4f}
     .fut-strip.quiet { opacity: 0.5; filter: saturate(0.45); }
     /* The strip's one word: the session, named quietly, centred
        on its line — "Market" during cash hours, "After market"
-       on weekday evenings to 20:00, "Futures" the rest of the
+       on weekday evenings to 20:00, "Overnight opens 9 PM"
+       for the 20:00-21:00 pause, "Overnight" across the night,
+       "Pre-market" 04:00-09:30, "Futures" the rest of the
        week. It is the only text on the strip that changes with
        the session. (Centring pass, 2026-11-22, Johnny:
        "Should it be centered instead of left justified?") */
@@ -25179,10 +25181,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (v.intra.kind === "1D") {
                 var dstr = v.intra.sessions[0].date, dp = dstr.split("-");
                 var wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(Date.UTC(Number(dp[0]), Number(dp[1]) - 1, Number(dp[2]))).getUTCDay()];
-                return "Intraday data from Yahoo Finance — the session of " + wd + " " + fmtDate(dstr) + ", 1-minute bars from " + etClock(bars[0][0]).label + " to " + etClock(bars[bars.length - 1][0]).label + " ET — " + (intraLive && !intraStaleRefusal ? "refreshed every five minutes, 4:00 AM–8:00 PM ET." : (intraLive ? "the live feed has not refreshed in the last half hour; these are its newest bars." : "refreshed weekday evenings with the rest of this page’s data."));
+                return "Intraday data from Yahoo Finance — the session of " + wd + " " + fmtDate(dstr) + ", 1-minute bars from " + etClock(bars[0][0]).label + " to " + etClock(bars[bars.length - 1][0]).label + " ET — " + (intraLive && !intraStaleRefusal ? "refreshed every five minutes, 9:00 PM–8:00 PM ET." : (intraLive ? "the live feed has not refreshed in the last half hour; these are its newest bars." : "refreshed weekday evenings with the rest of this page’s data."));
             }
             var ns = v.intra.sessions.length;
-            return "Intraday data from Yahoo Finance — the " + (ns === 5 ? "five" : ns) + " sessions through " + fmtDate(v.intra.sessions[ns - 1].date) + ", 1-minute bars, 4:00 AM–8:00 PM ET each session — " + (intraLive && !intraStaleRefusal ? "refreshed every five minutes, 4:00 AM–8:00 PM ET." : (intraLive ? "the live feed has not refreshed in the last half hour; these are its newest bars." : "refreshed weekday evenings with the rest of this page’s data."));
+            return "Intraday data from Yahoo Finance — the " + (ns === 5 ? "five" : ns) + " sessions through " + fmtDate(v.intra.sessions[ns - 1].date) + ", 1-minute bars, 9:00 PM–8:00 PM ET each session — " + (intraLive && !intraStaleRefusal ? "refreshed every five minutes, 9:00 PM–8:00 PM ET." : (intraLive ? "the live feed has not refreshed in the last half hour; these are its newest bars." : "refreshed weekday evenings with the rest of this page’s data."));
         }
         // ---- fine layers: fine5/ + fine15/ + fine30/ + fine60/ ----
         // (Phase B, 2026-11-24; the 5- and 15-minute rungs added
@@ -28984,37 +28986,99 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // to 16:00 America/New_York — "Market", the cash set.
         // Weekday evenings 16:00 to 20:00 are "After market" —
         // the heading names the session; the numbers are still
-        // the futures, the only prices trading then. Everything
-        // else — after 20:00, overnight, before 9:30, weekends —
-        // is "Futures". The data set moves only at the cash
-        // boundary: cash in Market, the futures set in both
-        // other sessions.
+        // the futures, the only prices trading then. From
+        // 2026-12-06 the exchanges run 23/5, Sunday 21:00 to
+        // Friday 20:00 ET: the night 21:00 to 04:00 is
+        // "Overnight", 04:00 to 09:30 is "Pre-market", and the
+        // daily pause 20:00 to 21:00 reads "Overnight opens
+        // 9 PM" — but only when a session really does open at
+        // 21:00. A 21:00 that opens nothing (Friday night, the
+        // night before a closure) stays "Futures", as does any
+        // hour no session owns. The data set moves only at the
+        // cash boundary: cash in Market, the futures set in
+        // every other session.
+        // NYSE full closures (2026-12-07): the same table
+        // fetch_intraday.py carries — the two must agree, or
+        // the word and the data would disagree. A closure
+        // date's own evening still opens the next session
+        // at 21:00, exactly as the exchanges run it.
+        var NYSE_CLOSURES = [
+            '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03',
+            '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07',
+            '2026-11-26', '2026-12-25',
+            '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26',
+            '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06',
+            '2027-11-25', '2027-12-24',
+            '2028-01-17', '2028-02-21', '2028-04-14', '2028-05-29',
+            '2028-06-19', '2028-07-04', '2028-09-04', '2028-11-23',
+            '2028-12-25'
+        ];
         function sessionNow() {
             var parts = new Intl.DateTimeFormat('en-US', {
                 timeZone: 'America/New_York',
-                weekday: 'short', hour: 'numeric', minute: '2-digit',
+                year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: 'numeric', minute: '2-digit',
                 hourCycle: 'h23'
             }).formatToParts(new Date());
-            var day = '', mins = -1, hour = 0, minute = 0;
+            var y = 0, m = 0, d = 0, hour = 0, minute = 0;
             parts.forEach(function (p) {
-                if (p.type === 'weekday') day = p.value;
+                if (p.type === 'year') y = parseInt(p.value, 10);
+                if (p.type === 'month') m = parseInt(p.value, 10);
+                if (p.type === 'day') d = parseInt(p.value, 10);
                 if (p.type === 'hour') hour = parseInt(p.value, 10);
                 if (p.type === 'minute') minute = parseInt(p.value, 10);
             });
-            mins = hour * 60 + minute;
-            var weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
-                .indexOf(day) !== -1;
-            if (!weekday) return 'futures';
-            if (mins >= 570 && mins < 960) return 'market';
-            if (mins >= 960 && mins < 1200) return 'after';
-            return 'futures';
+            var mins = hour * 60 + minute;
+            function iso(dt) {
+                return dt.y + '-' + ('0' + dt.m).slice(-2)
+                    + '-' + ('0' + dt.d).slice(-2);
+            }
+            function plusDays(dt, n) {
+                var t = new Date(Date.UTC(dt.y, dt.m - 1, dt.d)
+                    + n * 86400000);
+                return { y: t.getUTCFullYear(),
+                    m: t.getUTCMonth() + 1, d: t.getUTCDate() };
+            }
+            function isClosure(dt) {
+                return NYSE_CLOSURES.indexOf(iso(dt)) !== -1;
+            }
+            function isSessionDay(dt) {
+                var wd = new Date(Date.UTC(dt.y, dt.m - 1, dt.d))
+                    .getUTCDay();
+                return wd >= 1 && wd <= 5 && !isClosure(dt);
+            }
+            function opensSession(dt) {
+                // An evening opens a session at 21:00 when the
+                // next calendar day is a session day, or when
+                // the evening itself is a closure date.
+                return isSessionDay(plusDays(dt, 1)) || isClosure(dt);
+            }
+            var today = { y: y, m: m, d: d };
+            if (mins >= 240 && mins < 570)
+                return isSessionDay(today) ? 'pre' : 'futures';
+            if (mins >= 570 && mins < 960)
+                return isSessionDay(today) ? 'market' : 'futures';
+            if (mins >= 960 && mins < 1200)
+                return isSessionDay(today) ? 'after' : 'futures';
+            if (mins >= 1200 && mins < 1260)
+                return opensSession(today) ? 'pause' : 'futures';
+            if (mins >= 1260)
+                return opensSession(today) ? 'overnight' : 'futures';
+            // 00:00-04:00 is the tail of the session the prior
+            // evening opened.
+            return opensSession(plusDays(today, -1))
+                ? 'overnight' : 'futures';
         }
         function modeNow() {
             return sessionNow() === 'market' ? 'market' : 'futures';
         }
         function sessionLabel(session) {
             return session === 'market' ? 'Market'
-                : session === 'after' ? 'After market' : 'Futures';
+                : session === 'after' ? 'After market'
+                : session === 'pre' ? 'Pre-market'
+                : session === 'overnight' ? 'Overnight'
+                : session === 'pause' ? 'Overnight opens 9 PM'
+                : 'Futures';
         }
         var currentMode = modeNow();
         var currentSession = sessionNow();
@@ -29442,7 +29506,8 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // so the new set is set plainly — no roll from another
             // instrument's price — and the session word changes
             // with it, on this same poll. The word can also change
-            // on its own (20:00, After market → Futures) with the
+            // on its own (20:00, After market → Overnight opens
+            // 9 PM; 21:00, the pause → Overnight) with the
             // set — and the cells — untouched.
             var mode = modeNow();
             var session = sessionNow();

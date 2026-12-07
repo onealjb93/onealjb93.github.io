@@ -1254,6 +1254,7 @@ def _yahoo_intraday_last_closes(symbol):
     The 5-minute path is NOT used: its final bar for
     2026-11-27 read 86.38 against the official 85.36 close.
     Returns {} when Yahoo does not answer."""
+    from datetime import timedelta as _td
     from zoneinfo import ZoneInfo
     et = ZoneInfo("America/New_York")
     for host in HOSTS:
@@ -1269,7 +1270,15 @@ def _yahoo_intraday_last_closes(symbol):
             for t, c in zip(stamps, closes):
                 if c is None:
                     continue
-                d = datetime.fromtimestamp(t, et).date()
+                # Bucket by TRADE date, not calendar date (23/5,
+                # from 2026-12-06): a bar printed at/after 21:00
+                # ET belongs to the next day's session, so an
+                # overnight print can never pose as that calendar
+                # day's "last close" for the witness check.
+                dt = datetime.fromtimestamp(t, et)
+                d = dt.date()
+                if dt.hour >= 21:
+                    d = d + _td(days=1)
                 out[d.isoformat()] = c
             if out:
                 return out

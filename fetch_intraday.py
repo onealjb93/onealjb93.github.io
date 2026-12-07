@@ -8,10 +8,17 @@ finance-intraday.json beside the chart files:
   For each of the chart's primary series — Johnny's 19 stocks,
   the four benchmarks (SPX, IXIC, GOLD, BTC) and the band's 12
   instruments — the last five trading sessions of 1-minute bars
-  inside the US extended session, 04:00-20:00 America/New_York,
-  pre-market and after-hours included (Yahoo v8 with
-  includePrePost). The chart's Daily 1D view draws the most
-  recent session in this file; 1W draws all five.
+  inside the US trading session as the exchanges now run it
+  (23/5, from 2026-12-06): a session opens at 21:00 ET the prior
+  evening (the overnight session), runs through pre-market, the
+  regular session and after-hours, and ends at 20:00 ET, with
+  the week running Sunday 21:00 to Friday 20:00 (Yahoo v8 with
+  includePrePost). Bars are bucketed by TRADE DATE: a print at
+  21:00-24:00 ET belongs to the next calendar day's session,
+  exactly as the exchanges date it. The chart's Daily 1D view
+  draws the most recent session in this file; 1W draws all
+  five — each session one continuous history across the night,
+  never a separate series and never a gap.
 
 Why 1-minute bars: at 5 minutes Yahoo's extended-hours bars stop
 at 19:00 (proven on NVDA, 2026-11-23: the 5m series ends at the
@@ -26,8 +33,15 @@ What the source does and does not carry, proven the same day:
   - The cash indexes (^GSPC, ^IXIC) print no extended-hours bars
     at all: their sessions here are the regular session only.
   - Futures, FX and Bitcoin trade around the clock; this file
-    keeps only their 04:00-20:00 ET slice, so every series in
-    the file is the same "US session day" the chart draws.
+    keeps only each US session's span (21:00 ET the prior
+    evening to 20:00 ET), so every series in the file is the
+    same "US session day" the chart draws. Bars in the daily
+    20:00-21:00 ET pause, and bars carrying a non-session
+    trade date (weekends, NYSE full closures), are not kept —
+    with one exception the calendar forces: a session's
+    overnight segment opens at 21:00 on the evening before it,
+    even when that evening is itself a closure date (the
+    night of Thanksgiving opens Friday's session).
 
 Yahoo serves only the last ~7 days of 1-minute bars, so each run
 merges its pull into the previous file (new bars win) before
@@ -44,7 +58,7 @@ every intraday view with its session date.
 import json
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time as dtime, timedelta, timezone
 
 import requests
 
@@ -73,10 +87,110 @@ PRIMARY_KEYS = {
     "OIL", "BRENT", "NATGAS", "CORN", "WHEAT",
 }
 SESSIONS_KEPT = 5
-WINDOW_START_MIN = 4 * 60    # 04:00 ET
-WINDOW_END_MIN = 20 * 60     # 20:00 ET (exclusive)
 FETCH_DAYS_BACK = 6.9        # Yahoo serves ~7 days of 1m bars
 FETCH_SLEEP = 0.5            # be polite to the endpoint
+
+# --- the 23/5 session rule (2026-12-06) -------------------------
+# A session day is a weekday that is not an NYSE full closure
+# (the same table verify_market_data.py carries — keep the two
+# in sync; early closes still trade, so only full closures are
+# listed). A session's span is [21:00 ET the prior evening,
+# 20:00 ET on the day); a timestamp's trade date is its ET
+# calendar date, plus one day at/after 21:00 ET.
+NYSE_HOLIDAYS = {
+    2025: ["01-01", "01-20", "02-17", "04-18", "05-26", "06-19",
+           "07-04", "09-01", "11-27", "12-25"],
+    2026: ["01-01", "01-19", "02-16", "04-03", "05-25", "06-19",
+           "07-03", "09-07", "11-26", "12-25"],
+    2027: ["01-01", "01-18", "02-15", "03-26", "05-31", "06-18",
+           "07-05", "09-06", "11-25", "12-24"],
+    2028: ["01-17", "02-21", "04-14", "05-29", "06-19", "07-04",
+           "09-04", "11-23", "12-25"],
+}
+_HOLIDAY_SET = {("%d-%s" % (y, md)) for y, mds in NYSE_HOLIDAYS.items()
+                for md in mds}
+OVERNIGHT_START_MIN = 21 * 60   # 21:00 ET: the next trade date opens
+SESSION_END_MIN = 20 * 60       # 20:00 ET: the session ends
+
+
+def is_session_day(day):
+    return day.weekday() < 5 and day.isoformat() not in _HOLIDAY_SET
+
+
+def is_closure_day(day):
+    """A weekday the exchanges are fully closed (a holiday)."""
+    return day.weekday() < 5 and day.isoformat() in _HOLIDAY_SET
+
+
+def next_session_day(day):
+    """The first session day strictly after a calendar day."""
+    nxt = day + timedelta(days=1)
+    while not is_session_day(nxt):
+        nxt += timedelta(days=1)
+    return nxt
+
+
+def trade_date_for(dt_et):
+    """The trade date a moment belongs to, or None when no
+    session owns the moment (the daily pause, the weekend gap).
+
+    The exchanges' dating, case by case:
+      - 20:00-21:00 ET is the daily pause: no session owns it.
+      - At/after 21:00 an evening opens the next session when
+        the next calendar day is a session day (the normal
+        night, Sunday's week open included) — or when the
+        evening itself is a closure date, the exchanges
+        reopening at 21:00 on the closure date for the session
+        that follows it (a Friday closure opens Monday's
+        session on Friday night). Any other evening — the
+        night before a closure, a plain Friday or Saturday
+        night — opens nothing.
+      - 00:00-04:00 is the tail of the session the prior
+        evening opened: its trade date is today's when today
+        is a session day, else the session a closure-date
+        evening opened (the Saturday-morning tail of a Friday
+        closure's reopening belongs to Monday).
+      - 04:00-20:00 belongs to the calendar day itself, when
+        it is a session day.
+    """
+    day = dt_et.date()
+    mins = dt_et.hour * 60 + dt_et.minute
+    if SESSION_END_MIN <= mins < OVERNIGHT_START_MIN:
+        return None
+    if mins >= OVERNIGHT_START_MIN:
+        nxt = day + timedelta(days=1)
+        if is_session_day(nxt):
+            return nxt
+        if is_closure_day(day):
+            return next_session_day(day)
+        return None
+    if mins < 4 * 60:
+        if is_session_day(day):
+            return day
+        prev = day - timedelta(days=1)
+        if is_closure_day(prev):
+            return next_session_day(prev)
+        return None
+    return day if is_session_day(day) else None
+
+
+def session_span(day):
+    """(start, end) aware ET datetimes of a session day's
+    NORMAL span: 21:00 the prior evening to 20:00 on the day
+    (exclusive). After a closure the evening piece can start
+    earlier (21:00 on the closure date); trade_date_for is
+    the authority — this span is the common case, used for
+    proof windows."""
+    start = datetime.combine(day - timedelta(days=1),
+                             dtime(21, 0), tzinfo=ET)
+    end = datetime.combine(day, dtime(20, 0), tzinfo=ET)
+    return start, end
+
+
+def in_session_span(dt_et):
+    """True when a moment sits inside a live session — the
+    refresher's gate and the bar filter share this rule."""
+    return trade_date_for(dt_et) is not None
 
 
 def _noop(msg):
@@ -84,11 +198,13 @@ def _noop(msg):
 
 
 def fetch_intraday_bars(symbol, session, log=_noop):
-    """1-minute bars for one symbol: {et_date_iso: [[ts, o, h, l, c, v]]}.
+    """1-minute bars for one symbol: {trade_date_iso: [[ts, o, h, l, c, v]]}.
 
-    Only bars inside 04:00-20:00 ET are kept. Bars with no close
-    are skipped; a missing open/high/low falls back to the close
-    and a missing volume is 0 — the daily fetch's conventions.
+    Only bars inside a session's span (21:00 ET the prior
+    evening to 20:00 ET on a session day, bucketed by trade
+    date) are kept. Bars with no close are skipped; a missing
+    open/high/low falls back to the close and a missing volume
+    is 0 — the daily fetch's conventions.
     """
     now = datetime.now(timezone.utc)
     p2 = int(now.timestamp()) + 300
@@ -134,15 +250,16 @@ def fetch_intraday_bars(symbol, session, log=_noop):
         if close is None or close <= 0:
             continue  # no close, no bar
         dt = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(ET)
-        mins = dt.hour * 60 + dt.minute
-        if mins < WINDOW_START_MIN or mins >= WINDOW_END_MIN:
-            continue  # outside the US extended session this file carries
+        td = trade_date_for(dt)
+        if td is None:
+            continue  # no session owns this print (pause, weekend,
+            # closure) — it belongs to no session in this file
         vol = vols[i] if i < len(vols) and vols[i] is not None else 0
         bar = [int(ts), round(num(opens, i, float(close)), 4),
                round(num(highs, i, float(close)), 4),
                round(num(lows, i, float(close)), 4),
                round(float(close), 4), int(vol)]
-        by_date.setdefault(dt.date().isoformat(), []).append(bar)
+        by_date.setdefault(td.isoformat(), []).append(bar)
     for bars in by_date.values():
         bars.sort(key=lambda b: b[0])
     return by_date
@@ -158,6 +275,19 @@ def _merge_sessions(previous_entry, fresh_by_date):
     by_date = {}
     if previous_entry:
         for sess in previous_entry.get("sessions") or []:
+            # A stored session dated on a non-session day can
+            # only be a legacy calendar-bucketed artefact (the
+            # pre-23/5 file dated always-on instruments'
+            # weekend bars by calendar day); it belongs to no
+            # session under the trade-date rule and is dropped
+            # at merge rather than carried until it ages out.
+            try:
+                sess_day = datetime.strptime(
+                    sess["date"], "%Y-%m-%d").date()
+            except Exception:
+                continue
+            if not is_session_day(sess_day):
+                continue
             by_date[sess["date"]] = {b[0]: b for b in sess["bars"]}
     for d, bars in (fresh_by_date or {}).items():
         slot = by_date.setdefault(d, {})
@@ -267,7 +397,8 @@ def build_intraday_file(d_series, out_dir, log=_noop, session=None):
         "source": "Yahoo Finance v8 chart API, 1-minute bars with "
                   "includePrePost (extended hours)",
         "interval": "1m",
-        "window": "04:00-20:00 America/New_York",
+        "window": "Sessions 21:00 ET (prior evening) - 20:00 ET, "
+                  "Sun 21:00 - Fri 20:00 America/New_York",
         "note": "The last five sessions in this file when it was "
                 "built — a snapshot, refreshed weekday evenings, "
                 "never a live feed. Extended-hours volume is not "

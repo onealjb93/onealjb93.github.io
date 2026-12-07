@@ -772,6 +772,21 @@ def _inprogress_lead(day, through, run_day):
             and sessions_between(through, run_day) == 1)
 
 
+def _overnight_lead(day, through, run_day):
+    """True only for the 23/5 overnight shape (from 2026-12-06):
+    the run happens on a non-session day — Sunday — after the
+    21:00 ET overnight open, so the intraday file legitimately
+    carries the NEXT session (Monday) while the daily file
+    correctly ends at the last completed one (Friday). `day`
+    must be exactly the next session after the run day AND
+    exactly the next session after the daily through; anything
+    further out is a real lead and still fails. Mirrors the
+    intraday builder's trade-date rule (fetch_intraday.py)."""
+    return (not is_session(run_day)
+            and sessions_between(run_day, day) == 1
+            and sessions_between(through, day) == 1)
+
+
 def check_intraday(suite, doc, through, run_day):
     f = "finance-intraday.json"
     iday = d(doc.get("through") or "1970-01-01")
@@ -787,6 +802,13 @@ def check_intraday(suite, doc, through, run_day):
                        "session (run day %s) past daily through "
                        "%s — accepted; the daily file ends at "
                        "the last completed session"
+                       % (f, iday, run_day, through))
+        elif _overnight_lead(iday, through, run_day):
+            suite.note("%s: through %s is the overnight session "
+                       "opened Sunday 21:00 ET (run day %s) past "
+                       "daily through %s — accepted under the "
+                       "23/5 trade-date rule; the daily file ends "
+                       "at the last completed session"
                        % (f, iday, run_day, through))
         else:
             suite.fail("%s: through is %s, daily through is %s"
@@ -809,6 +831,13 @@ def check_intraday(suite, doc, through, run_day):
                            "%s is the in-progress session (run "
                            "day %s) past daily through %s — "
                            "accepted"
+                           % (f, key, last, run_day, through))
+            elif _overnight_lead(last, through, run_day):
+                suite.note("%s: headline series %s last session "
+                           "%s is the overnight session opened "
+                           "Sunday 21:00 ET (run day %s) past "
+                           "daily through %s — accepted under "
+                           "the 23/5 trade-date rule"
                            % (f, key, last, run_day, through))
             else:
                 suite.fail("%s: headline series %s last session is "
