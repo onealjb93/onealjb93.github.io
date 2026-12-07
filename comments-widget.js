@@ -7193,8 +7193,10 @@
             'saves, likes, and targets. Hearts around the site show ' +
             'counts, never names.</p>';
         h += '<div data-psr-catpanel="bio">' + psrBioHTML() + '</div>';
+        /* The Cooking section's order (Johnny, 2026-12-07):
+           Nutrition targets at the top, then the Grocery List
+           door, Saved recipes, My recipes. */
         h += '<div data-psr-catpanel="cooking"><section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Cooking</h3>' + (cookFact ? '<p class="psr-factline">' + esc(cookFact) + '</p>' : '') + '</header>'
-            + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-door="grocery"><span class="psr-card-title">Grocery List</span><span class="psr-card-state">' + grocState + '</span><span class="psr-chev">\u203a</span></button></div>'
             + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Nutrition targets</span><span class="psr-card-state">' + (tSet ? '' : esc(tLine)) + '</span></div>'
             + (tSet
                 ? '<div class="psr-sub">' + esc(psrBasis(prof)) + '</div>'
@@ -7202,6 +7204,7 @@
                     + '<button type="button" class="psr-btn" data-psr-toggle-editor>Edit targets</button>'
                 : '<button type="button" class="psr-empty" data-psr-toggle-editor><span class="psr-plus">+</span><span><span class="psr-line">Set your nutrition targets</span><span class="psr-sub" style="display:block">Set your age, weight, height and activity once — every scorecard reads from it.</span></span></button>')
             + '<div class="psr-editor" data-psr-editor hidden></div>' + psrBindNoteHTML() + '</div>'
+            + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-door="grocery"><span class="psr-card-title">Grocery List</span><span class="psr-card-state">' + grocState + '</span><span class="psr-chev">\u203a</span></button></div>'
             + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-collapse="saved"><span class="psr-card-title">Saved recipes</span><span class="psr-card-state">' + savedState + '</span><span class="psr-chev" data-psr-chev="saved">' + (psrCollapsed.saved ? '▸' : '▾') + '</span></button>'
             + '<div class="psr-body" data-psr-body="saved"' + (psrCollapsed.saved ? ' hidden' : '') + '>'
             + (saved.length
