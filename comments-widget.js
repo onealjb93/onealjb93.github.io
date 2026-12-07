@@ -441,6 +441,51 @@
       'color:var(--text-color,#e8e4da)}' +
       '.jc-postmenu button:hover{background:rgba(125,180,232,.13)}' +
       '.jc-postmenu .jc-mi-del{color:#e0685a}' +
+      // The menu's fuller set (2026-12-07, the next tier): Copy
+      // link and Share for every reader, Edit for the author,
+      // Delete last and set apart behind a hairline — the
+      // destructive item is never the lone or the loudest
+      // thing in the menu.
+      '.jc-postmenu .jc-mi-sep{height:1px;margin:.3rem .45rem;' +
+      'background:var(--border-color,rgba(140,135,120,.4))}' +
+      // The composer input discipline (2026-12-07): the field
+      // never renders under 16px, so a phone never zooms it.
+      '.jbo-comments .jc-composerow textarea{font-size:16px}' +
+      '.jbo-comments .jc-editta{font-size:16px}' +
+      // The composer's filing line and its Discard (2026-12-07):
+      // one quiet standing line under the composer — where the
+      // post will stand, and the one press that clears a draft.
+      '.jbo-comments .jc-fileline{display:flex;align-items:center;' +
+      'gap:.5rem;margin:.45rem 0 0 .2rem;font-size:.84rem;' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jbo-comments .jc-fileas{flex:1;min-width:0}' +
+      '.jbo-comments .jc-discard{flex:none;border:none;' +
+      'background:none;padding:.15rem .35rem;font-size:.84rem;' +
+      'color:var(--subtext-color,#9a958a);cursor:pointer}' +
+      '.jbo-comments .jc-discard:hover{' +
+      'color:var(--text-color,#e8e4da)}' +
+      '.jbo-comments .jc-discard[hidden]{display:none}' +
+      // The edit box stands where the words stand, in the
+      // answer box's own language.
+      '.jbo-comments .jc-editbox{margin-top:.5rem}' +
+      '.jbo-comments .jc-editbox textarea{resize:none;' +
+      'overflow:hidden;line-height:1.35}' +
+      '.jbo-comments .jc-editrow{display:flex;gap:.5rem;' +
+      'margin-top:.45rem;align-items:center}' +
+      // A post a link lands on (2026-12-07): the new-post wash
+      // held a little longer, the link colour at its left edge
+      // — the reader sees where the link meant.
+      '.jbo-comments .jc-item.jc-marked{' +
+      'animation:jc-new 3.2s ease both;' +
+      'box-shadow:inset 3px 0 0 var(--link-color,#7db4e8)}' +
+      // The edited mark rides quiet in the head, beside the time.
+      '.jbo-comments .jc-edited{opacity:.75}' +
+      // The Commented-on view's one naming line (2026-12-07):
+      // the section line's own metrics, standing over the list
+      // only while that view stands.
+      '.jbo-comments .jc-viewline{font-size:.86rem;' +
+      'color:var(--subtext-color,#9a958a);margin:.55rem 0 .1rem}' +
+      '.jbo-comments .jc-viewline[hidden]{display:none}' +
       // The icon action row, answers, and the thread they stand
       // in (2026-12-06): the row stands under the words on every
       // board post — quiet icon buttons, the heart lit in its
@@ -530,6 +575,25 @@
       'margin:0 0 .85rem}' +
       '.jc-member-note{font-size:.9rem;' +
       'color:var(--subtext-color,#9a958a);margin:0 0 .85rem}' +
+      // The member's recent posts (2026-12-07): a short list of
+      // their own words under the bio; a press closes the card
+      // and stands the reader at that post on the board.
+      '.jc-member-posts{margin-top:.15rem;text-align:left}' +
+      '.jc-member-posts-title{font-size:.72rem;font-weight:700;' +
+      'letter-spacing:.14em;text-transform:uppercase;' +
+      'color:var(--subtext-color,#9a958a);margin:0 0 .35rem}' +
+      '.jc-member-post{display:block;width:100%;text-align:left;' +
+      'background:none;border:none;border-top:1px solid ' +
+      'var(--border-color,rgba(140,135,120,.35));' +
+      'padding:.5rem .1rem;cursor:pointer;color:inherit;' +
+      'font:inherit}' +
+      '.jc-member-post-body{font-size:.92rem;line-height:1.45;' +
+      'display:-webkit-box;-webkit-line-clamp:3;' +
+      '-webkit-box-orient:vertical;overflow:hidden;' +
+      'white-space:pre-wrap;word-break:break-word}' +
+      '.jc-member-post-meta{display:block;font-size:.8rem;' +
+      'margin-top:.2rem;' +
+      'color:var(--subtext-color,#9a958a)}' +
       // === THE SQUARE: the empty invitation, the pill, motion ===
       // Presence survives only as the empty square's invitation
       // (2026-12-06): with posts on the board the line restated
@@ -686,6 +750,43 @@
     var d = new Date(ts);
     return d.toLocaleDateString(undefined,
       { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  // The board's fuller clock (2026-12-07, the next tier): a post
+  // on the board shows when it was said, not only the day —
+  // today, the time of day alone ('4:32 PM'); earlier this year,
+  // the date with its time ('Dec 5, 4:32 PM'); before this year,
+  // the year rides too. The reader's own clock and calendar,
+  // like when() above, off the store's own created_at, painted
+  // on the board's existing live repaint — a fresh post reads
+  // fresh because it is, never because the line pretends.
+  function whenFull(ts) {
+    var d = new Date(ts);
+    var now = new Date();
+    var time = d.toLocaleTimeString(undefined,
+      { hour: 'numeric', minute: '2-digit' });
+    if (d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate()) {
+      return time;
+    }
+    if (d.getFullYear() === now.getFullYear()) {
+      return d.toLocaleDateString(undefined,
+        { month: 'short', day: 'numeric' }) + ', ' + time;
+    }
+    return d.toLocaleDateString(undefined,
+      { year: 'numeric', month: 'short', day: 'numeric' }) +
+      ', ' + time;
+  }
+
+  // The whole moment, for a head's hover title: the exact date
+  // and time behind the shorter line.
+  function whenExact(ts) {
+    var d = new Date(ts);
+    return d.toLocaleDateString(undefined,
+      { year: 'numeric', month: 'short', day: 'numeric' }) +
+      ', ' + d.toLocaleTimeString(undefined,
+      { hour: 'numeric', minute: '2-digit' });
   }
 
   // A sign-in return lands on this page with its one-time token in
@@ -1246,15 +1347,21 @@
     }
   });
 
-  // --- the member card (2026-12-06) ------------------------------
+  // --- the member card (2026-12-06; recent posts, 2026-12-07) ---
   // On the board, a press on an author's picture or name raises
-  // this card: a small glass bubble carrying exactly the
-  // member's public face — their picture, their name, their
-  // bio, and nothing else. The read is the
-  // Worker's /member, keyed by the post alone; the answer holds
-  // those three fields and nothing else about the member. A
-  // member with no bio shows no bio line — no filler stands in
-  // its place. Exits: the ×, Esc, or a press on the scrim, and
+  // this card: a small glass bubble carrying the member's
+  // public face — their picture, their name, their bio. The
+  // read is the Worker's /member, keyed by the post alone; the
+  // answer holds those three fields and nothing else about the
+  // member. A member with no bio shows no bio line — no filler
+  // stands in its place. Under the face, the card now carries
+  // the member's recent posts (2026-12-07, the next tier):
+  // their own public words from the one stream, read from
+  // /member/posts, newest first — and a press on one closes
+  // the card and stands the reader at that post on the board.
+  // The card stops being a bare bio; the privacy shape does
+  // not move — the posts are the square's public record, and
+  // nothing private rides along. Exits: the ×, Esc, or a press on the scrim, and
   // every exit returns the reader to the exact place they were
   // reading (S180): the scroll position recorded at the press
   // is restored and focus returns to the name or picture that
@@ -1335,6 +1442,17 @@
     if (x.focus) {
       try { x.focus({ preventScroll: true }); } catch (e) {}
     }
+    var loadPosts = function () {
+      owner.call('/member/posts?post=' +
+          encodeURIComponent(c.id))
+        .then(function (res) {
+          if (!memberScrim || memberScrim !== scrim) return;
+          if (res.status === 200 && res.body &&
+              res.body.posts && res.body.posts.length) {
+            paintMemberPosts(owner, bubble, res.body.posts);
+          }
+        }).catch(function () { /* the face stands alone */ });
+    };
     owner.call('/member?post=' + encodeURIComponent(c.id))
       .then(function (res) {
         if (!memberScrim || memberScrim !== scrim) return;
@@ -1348,9 +1466,41 @@
         } else if (note.parentNode) {
           note.parentNode.removeChild(note);
         }
+        loadPosts();
       }).catch(function () {
         if (note.parentNode) note.parentNode.removeChild(note);
+        loadPosts();
       });
+  }
+
+  // The member's recent posts, painted under the face when the
+  // read lands: each row is the post's own words (three lines
+  // at most) and its moment — and its page, when it stands on
+  // one. A press closes the card, which restores the reader's
+  // place by its own rule, and then stands them at the post
+  // itself.
+  function paintMemberPosts(owner, bubble, posts) {
+    var wrap = el('div', 'jc-member-posts');
+    wrap.appendChild(el('p', 'jc-member-posts-title',
+      'Recent posts'));
+    posts.forEach(function (p) {
+      var b = el('button', 'jc-member-post');
+      b.type = 'button';
+      b.appendChild(el('span', 'jc-member-post-body',
+        p.body || ''));
+      var meta = whenFull(p.created_at);
+      if (p.tag && p.tag !== 'Message Board') {
+        meta += ' · ' + p.tag;
+      }
+      if (p.board_parent) meta += ' · an answer';
+      b.appendChild(el('span', 'jc-member-post-meta', meta));
+      b.addEventListener('click', function () {
+        closeMemberCard();
+        if (owner.goToPost) owner.goToPost(p.id);
+      });
+      wrap.appendChild(b);
+    });
+    bubble.appendChild(wrap);
   }
 
   document.addEventListener('keydown', function (ev) {
@@ -1459,15 +1609,21 @@
     });
   }
 
-  // --- a post's actions menu (2026-12-06) -------------------------
+  // --- a post's actions menu (2026-12-06; the full set,
+  // 2026-12-07) ---------------------------------------------------
   // One menu at a time, a small glass popover under the post's
-  // "···". It carries Delete alone — Heart and Respond live on
-  // the post's icon row now — and only where the Worker's
-  // canDelete stands (the menu's Delete raises the same glass
-  // confirm as ever). Exits are structural: the button again, a
-  // press anywhere else, Esc (focus returns to the button), a
-  // scroll, or choosing the action — the page never moves, and
-  // nothing is ever trapped under it.
+  // "···". On the board it offers every reader Copy link and
+  // Share — a post can always be pointed at — and the author
+  // Edit, which opens the edit box in place. Delete stands
+  // last, behind a hairline, in its red, only where the
+  // Worker's canDelete stands, and it still raises the same
+  // glass confirm as ever: the destructive item is never the
+  // lone or the loudest thing in the menu. Off the board the
+  // menu keeps its settled shape — Delete alone, where
+  // canDelete stands. Exits are structural: the button again,
+  // a press anywhere else, Esc (focus returns to the button),
+  // a scroll, or choosing the action — the page never moves,
+  // and nothing is ever trapped under it.
   var postMenu = null;
 
   function closePostMenu(refocus) {
@@ -1479,8 +1635,39 @@
     if (refocus && m.btn.focus) m.btn.focus();
   }
 
+  // The board's own address for one post: the deep link a
+  // copied link travels by, and the one Share hands out. The
+  // board reads it on landing and stands the reader at the
+  // post, marked (see goToPost).
+  function postLink(c) {
+    return window.location.origin +
+      '/messageboard.html#post-' + c.id;
+  }
+
+  function copyText(text, done) {
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      ta.remove();
+      done(ok);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        done(true);
+      }, fallback);
+    } else {
+      fallback();
+    }
+  }
+
   function togglePostMenu(owner, c, li, btn, opts) {
-    opts = opts || {};
     if (postMenu && postMenu.btn === btn) {
       closePostMenu(true);
       return;
@@ -1500,7 +1687,50 @@
       if (!first) first = b;
       return b;
     }
+    if (owner.stream) {
+      item(null, 'Copy link', function () {
+        closePostMenu(false);
+        var url = postLink(c);
+        copyText(url, function (ok) {
+          owner.note.textContent = ok
+            ? 'Link copied — it opens the board at this post.'
+            : 'Copy this link: ' + url;
+          owner.note.hidden = false;
+        });
+      });
+      item(null, 'Share', function () {
+        closePostMenu(false);
+        var url = postLink(c);
+        if (navigator.share) {
+          navigator.share({
+            title: 'Message Board',
+            text: (c.body || '').slice(0, 140),
+            url: url,
+          }).catch(function () {
+            /* a dismissed sheet is the reader's answer */
+          });
+        } else {
+          copyText(url, function (ok) {
+            owner.note.textContent = ok
+              ? 'Link copied — share it anywhere.'
+              : 'Copy this link: ' + url;
+            owner.note.hidden = false;
+          });
+        }
+      });
+      if (c.mine) {
+        item(null, 'Edit this post', function () {
+          closePostMenu(false);
+          openEditBox(owner, c, li, btn);
+        });
+      }
+    }
     if (c.canDelete) {
+      if (owner.stream) {
+        var sep = el('div', 'jc-mi-sep');
+        sep.setAttribute('aria-hidden', 'true');
+        pop.appendChild(sep);
+      }
       item('jc-mi-del', 'Delete this post', function () {
         closePostMenu(false);
         raiseDeleteConfirm(owner, c, li);
@@ -1779,6 +2009,7 @@
   function openReplyBox(owner, c, li, btn) {
     closeReplyBox(false);
     closePostMenu(false);
+    closeEditBox(false);
     injectStyle();
     var main = li.querySelector('.jc-main');
     if (!main) return;
@@ -1824,6 +2055,117 @@
   document.addEventListener('keydown', function (ev) {
     if ((ev.key === 'Escape' || ev.keyCode === 27) && replyBox) {
       closeReplyBox(true);
+    }
+  });
+
+  // --- editing a post (2026-12-07, the next tier) ----------------
+  // Edit opens the post's own words in a box where the words
+  // stand — the answer box's shape, in place, the words
+  // themselves set aside while the box stands. One box at a
+  // time. Save sends the words to the Worker's author-only
+  // edit path; the store stamps the edit's moment and every
+  // read then carries it, so the head's quiet "· edited" is
+  // the store's word, never the widget's guess. Cancel and
+  // Esc close the box, the words stand again, and the focus
+  // returns to the post's menu button: closing returns the
+  // reader to exactly where they were.
+  var editBox = null;
+
+  function closeEditBox(refocus) {
+    if (!editBox) return;
+    var b = editBox;
+    editBox = null;
+    if (b.bodyEl) b.bodyEl.hidden = false;
+    if (b.box.parentNode) b.box.parentNode.removeChild(b.box);
+    if (refocus && b.btn && b.btn.focus) b.btn.focus();
+  }
+
+  function openEditBox(owner, c, li, btn) {
+    closeEditBox(false);
+    closeReplyBox(false);
+    closePostMenu(false);
+    injectStyle();
+    var main = li.querySelector('.jc-main');
+    if (!main) return;
+    var bodyEl = main.querySelector(':scope > .jc-body');
+    var box = el('div', 'jc-editbox');
+    var ta = el('textarea', 'jc-editta');
+    ta.setAttribute('rows', '3');
+    ta.setAttribute('maxlength', '2000');
+    ta.setAttribute('aria-label', 'Edit your post');
+    ta.value = c.body || '';
+    box.appendChild(ta);
+    var row = el('div', 'jc-editrow');
+    var save = el('button', 'jc-postbtn', 'Save changes');
+    save.type = 'button';
+    var cancel = el('button', null, 'Cancel');
+    cancel.type = 'button';
+    row.appendChild(save);
+    row.appendChild(cancel);
+    box.appendChild(row);
+    if (bodyEl) {
+      bodyEl.hidden = true;
+      main.insertBefore(box, bodyEl.nextSibling);
+    } else {
+      main.appendChild(box);
+    }
+    editBox = { box: box, btn: btn, bodyEl: bodyEl };
+    var grow = function () {
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(ta.scrollHeight, 220) + 'px';
+    };
+    ta.addEventListener('input', grow);
+    ta.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' || ev.keyCode === 27) {
+        ev.stopPropagation();
+        closeEditBox(true);
+      }
+    });
+    cancel.addEventListener('click', function () {
+      closeEditBox(true);
+    });
+    save.addEventListener('click', function () {
+      var text = ta.value.trim();
+      if (!text) {
+        owner.note.textContent =
+          'A post cannot be emptied — write the new words, ' +
+          'or delete the post instead.';
+        owner.note.hidden = false;
+        return;
+      }
+      if (text === (c.body || '')) { closeEditBox(true); return; }
+      save.disabled = true;
+      owner.call('/comments/edit', {
+        method: 'POST',
+        body: JSON.stringify({ id: c.id, body: text }),
+      }).then(function (res) {
+        save.disabled = false;
+        if (res.status === 200 && res.body) {
+          c.body = res.body.body;
+          c.edited_at = res.body.edited_at;
+          closeEditBox(false);
+          owner.loadComments();
+        } else {
+          owner.note.textContent = (res.body && res.body.error) ||
+            'That edit did not save — try again in a moment.';
+          owner.note.hidden = false;
+        }
+      }).catch(function () {
+        save.disabled = false;
+        owner.note.textContent =
+          'The comments store could not be reached — ' +
+          'try again in a moment.';
+        owner.note.hidden = false;
+      });
+    });
+    grow();
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    if ((ev.key === 'Escape' || ev.keyCode === 27) && editBox) {
+      closeEditBox(true);
     }
   });
 
@@ -2174,11 +2516,24 @@
   // records, not by this string), and a stamp that differs
   // between the hand and the store would repaint the square
   // under the reader's own press.
+  // A short fingerprint of a post's words, for the stream
+  // key: the key must cover everything the paint shows, or a
+  // change it cannot see — an edit, above all — never repaints.
+  function bodyHash(body) {
+    var s = String(body || '');
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) {
+      h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    }
+    return s.length + '.' + h;
+  }
+
   Widget.prototype.streamKey = function (comments) {
     return comments.map(function (c) {
       return c.id + ':' + (c.board_parent || 0) + ':' +
         (c.hearts || 0) + (c.hearted ? '!' : '') +
-        (c.saved ? 'v' : '');
+        (c.saved ? 'v' : '') + ':' + (c.edited_at || 0) +
+        ':' + bodyHash(c.body);
     }).join(',');
   };
 
@@ -2207,6 +2562,13 @@
           // so a change this read already carries is not
           // detected a second time.
           self._pollKey = key;
+        }
+        // A copied link's landing (2026-12-07): once, on the
+        // first read, stand the reader at the post the link
+        // names. Later reads never pull them back to it.
+        if (!self._linkedLanded) {
+          self._linkedLanded = true;
+          self.landOnLinkedPost();
         }
         if (done) done();
       }).catch(function () {
@@ -2287,7 +2649,8 @@
   // held, never dropped: _liveHeld stands, and the next tick
   // offers the change again once the reader's hands are free.
   Widget.prototype.interactionBusy = function () {
-    if (memberScrim || bubbleScrim || postMenu || replyBox) {
+    if (memberScrim || bubbleScrim || postMenu || replyBox ||
+        editBox) {
       return true;
     }
     var ae = document.activeElement;
@@ -2423,6 +2786,8 @@
       this.views.hidden = true; // renderViewSwitch settles it
       this.viewEmpty = el('div', 'jc-viewempty');
       this.viewEmpty.hidden = true;
+      this.viewLine = el('div', 'jc-viewline');
+      this.viewLine.hidden = true;
       this.lens = el('div', 'jc-lens');
       this.renderLens();
       this.presence = el('div', 'jc-presence');
@@ -2437,6 +2802,9 @@
         self.loadComments();
         self.root.scrollIntoView({ block: 'start' });
       });
+      window.addEventListener('hashchange', function () {
+        self.landOnLinkedPost();
+      });
       this.root.appendChild(this.compose);
       this.root.appendChild(this.views);
       this.root.appendChild(this.lens);
@@ -2444,6 +2812,7 @@
       this.root.appendChild(this.newPill);
       this.root.appendChild(this.note);
       this.root.appendChild(this.viewEmpty);
+      this.root.appendChild(this.viewLine);
       this.root.appendChild(this.list);
       this.renderViewSwitch();
       this.loadComments();
@@ -2732,11 +3101,27 @@
     this.paintFilterRow();
     if (!this.filtersActive()) {
       if (this.viewEmpty) this.viewEmpty.hidden = true;
+      if (this.viewLine) this.viewLine.hidden = true;
       this.renderList(comments, true);
       return;
     }
     var maps = this.threadMaps();
     var view = this.fView;
+    // The Commented-on view names what it holds (2026-12-07):
+    // one quiet line in the section line's pattern, standing
+    // only while that view stands — the auditor could not tell
+    // what the cut meant from its name alone. The definition
+    // itself does not move: whole threads the reader has
+    // spoken in.
+    if (this.viewLine) {
+      if (view === 'commented') {
+        this.viewLine.textContent =
+          'Posts and threads you have taken part in.';
+        this.viewLine.hidden = false;
+      } else {
+        this.viewLine.hidden = true;
+      }
+    }
     var rows = comments;
     if (view === 'general') {
       rows = rows.filter(function (c) {
@@ -2857,6 +3242,7 @@
     } else {
       closePostMenu(false);
       closeReplyBox(false);
+      closeEditBox(false);
       this.list.textContent = '';
       if (this.viewEmpty) {
         this.viewEmpty.textContent = emptyText;
@@ -2894,6 +3280,46 @@
     if (!li || !li.parentNode) { this.paintStream(); return; }
     li.classList.add('jc-out');
     window.setTimeout(function () { self.paintStream(); }, 260);
+  };
+
+  // --- standing at one post (2026-12-07, the next tier) ----------
+  // A copied link — and a member card's recent-post row — names
+  // one post: #post-<id>. Being sent to it stands the reader at
+  // that post: the plain square if a standing cut hides it, a
+  // scroll that centres it, and the marked wash so the eye
+  // lands where the link meant. A post the record does not
+  // hold (older than the stream's read, or gone) leaves the
+  // square exactly as it stood — no error, no jump.
+  Widget.prototype.goToPost = function (id) {
+    if (!this.stream) return;
+    var self = this;
+    var find = function () {
+      return self.list.querySelector(
+        '[data-post-id="' + id + '"]');
+    };
+    var li = find();
+    if (!li && this.filtersActive()) {
+      this.fView = 'all';
+      this._syncViewMirror();
+      this.renderViewSwitch();
+      this.paintStream();
+      li = find();
+    }
+    if (!li) return;
+    li.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    li.classList.remove('jc-marked');
+    // Restart the wash even on a repeat trip to the same post.
+    void li.offsetWidth;
+    li.classList.add('jc-marked');
+    window.setTimeout(function () {
+      li.classList.remove('jc-marked');
+    }, 3400);
+  };
+
+  Widget.prototype.landOnLinkedPost = function () {
+    if (!this.stream) return;
+    var m = /^#post-(\d+)$/.exec(window.location.hash || '');
+    if (m) this.goToPost(parseInt(m[1], 10));
   };
 
   // --- drafts ------------------------------------------------------
@@ -3038,7 +3464,7 @@
     ta.setAttribute('aria-label', 'Write a comment');
     var grow = function () {
       ta.style.height = 'auto';
-      ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
+      ta.style.height = Math.min(ta.scrollHeight, 220) + 'px';
     };
     ta.addEventListener('input', function () {
       grow();
@@ -3084,6 +3510,38 @@
       this.suggest.hidden = true;
       box.appendChild(this.suggest);
       this.paintSuggest();
+      // The filing line (2026-12-07, the next tier): one quiet
+      // standing line under the composer that says where a
+      // post made here will stand — the Message Board itself,
+      // unless an accepted suggestion above says its page —
+      // and, while a draft stands, the Discard that clears it
+      // with one press: the field, the stored draft, and any
+      // accepted suggestion, all in the one press. The audit's
+      // composer offered no way to throw a draft away but
+      // selecting every word by hand.
+      var fl = el('div', 'jc-fileline');
+      this.fileAs = el('span', 'jc-fileas');
+      fl.appendChild(this.fileAs);
+      var dis = el('button', 'jc-discard', 'Discard');
+      dis.type = 'button';
+      dis.hidden = true;
+      dis.setAttribute('aria-label', 'Discard this draft');
+      dis.addEventListener('click', function () {
+        var t = self.compose.querySelector('textarea');
+        if (t) { t.value = ''; t.style.height = 'auto'; }
+        self.clearDraft();
+        self._sugOffered = null;
+        self._sugAccepted = null;
+        self._sugDismissedText = null;
+        self.paintSuggest();
+        self.paintFileline();
+        if (t) t.focus();
+      });
+      this.discardBtn = dis;
+      fl.appendChild(dis);
+      box.appendChild(fl);
+      this.fileline = fl;
+      this.paintFileline();
     }
     return box;
   };
@@ -3135,6 +3593,7 @@
       });
       box.appendChild(undo);
       box.hidden = false;
+      this.paintFileline();
       return;
     }
     if (this._sugOffered) {
@@ -3161,9 +3620,30 @@
       });
       box.appendChild(no);
       box.hidden = false;
+      this.paintFileline();
       return;
     }
     box.hidden = true;
+    this.paintFileline();
+  };
+
+  // The filing line's paint (2026-12-07): the statement names
+  // where the next post will stand. While a suggestion is
+  // accepted, the suggestion line above carries that naming
+  // with its Undo, so this line's statement stands down rather
+  // than say the same thing twice; the Discard stands whenever
+  // a draft or an accepted suggestion is there to clear.
+  Widget.prototype.paintFileline = function () {
+    if (!this.fileline) return;
+    var ta = this.compose.querySelector('textarea');
+    var hasDraft = !!(ta && ta.value.trim()) ||
+      !!this._sugAccepted;
+    if (this.discardBtn) this.discardBtn.hidden = !hasDraft;
+    if (this.fileAs) {
+      this.fileAs.textContent = this._sugAccepted
+        ? ''
+        : 'Posts here stand on the Message Board.';
+    }
   };
 
   Widget.prototype.renderCompose = function () {
@@ -3187,7 +3667,7 @@
     if (built && built.value) {
       built.style.height = 'auto';
       built.style.height =
-        Math.min(built.scrollHeight, 140) + 'px';
+        Math.min(built.scrollHeight, 220) + 'px';
     }
     if (hadFocus) {
       var ta = this.compose.querySelector('textarea');
@@ -3412,18 +3892,24 @@
   }
 
   // One post, painted: head (the full name — wrapping on the
-  // board, never truncated — the date quiet beside it, the tag
-  // chip once on the board for a real page tag, never for the
-  // board itself), the words, and — on the board only — the
-  // icon action row under them. The "···" stands only where
-  // this reader may delete, and its menu carries Delete alone.
-  // The Worker checks again on the call itself — the menu is a
-  // door, not the lock. A post this reader may not delete
-  // carries no menu button at all: no dead controls.
+  // board, never truncated — the moment quiet beside it: on
+  // the board the fuller clock, date and time, with a quiet
+  // "· edited" after it when the store says the words were
+  // edited — and the tag chip once on the board for a real
+  // page tag, never for the board itself), the words, and —
+  // on the board only — the icon action row under them. On
+  // the board the "···" stands on every post: its menu offers
+  // every reader Copy link and Share, the author Edit, and
+  // Delete where the Worker's canDelete stands. Off the
+  // board it stands exactly where it always did — where this
+  // reader may delete, carrying Delete alone. The Worker
+  // checks again on every call itself — the menu is a door,
+  // not the lock.
   Widget.prototype.buildItem = function (c, withTags, opts) {
     opts = opts || {};
     var self = this;
     var li = el('li', 'jc-item');
+    if (self.stream) li.setAttribute('data-post-id', c.id);
     if (opts.isReply) li.classList.add('jc-reply');
     if (self.stream && !opts.isReply) {
       if (opts.first) {
@@ -3448,7 +3934,15 @@
     var nameEl = el('span', 'jc-name', c.name);
     if (self.stream) wireAuthor(nameEl, self, c);
     head.appendChild(nameEl);
-    head.appendChild(el('span', 'jc-when', when(c.created_at)));
+    var whenEl = el('span', 'jc-when',
+      self.stream ? whenFull(c.created_at) : when(c.created_at));
+    whenEl.title = whenExact(c.created_at);
+    head.appendChild(whenEl);
+    if (c.edited_at) {
+      var edEl = el('span', 'jc-when jc-edited', '· edited');
+      edEl.title = 'Edited ' + whenExact(c.edited_at);
+      head.appendChild(edEl);
+    }
     if (withTags && c.tag && c.tag !== 'Message Board' && !opts.isReply) {
       // On a post made on a View the World entry, the tag chip is
       // the doorway back to that entry (2026-12-07): the chip is a
@@ -3464,7 +3958,7 @@
         head.appendChild(el('span', 'jc-tagchip', c.tag));
       }
     }
-    if (c.canDelete) {
+    if (self.stream || c.canDelete) {
       var menuBtn = el('button', 'jc-menu-btn', '···');
       menuBtn.type = 'button';
       menuBtn.setAttribute('aria-haspopup', 'menu');
@@ -3502,6 +3996,7 @@
     var first = this.stream && this._firstRender;
     closePostMenu(false); // a re-paint retires any open menu
     closeReplyBox(false); // and any open answer box
+    closeEditBox(false); // and any open edit box
     this.list.textContent = '';
     var self = this;
     var next = {};
