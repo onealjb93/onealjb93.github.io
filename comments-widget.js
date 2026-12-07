@@ -6685,11 +6685,15 @@
   //   · stock tickers — /tickers/pending + /tickers/approve /
   //     /tickers/reject on the owner's session (the Finance
   //     queue's own routes, unchanged);
-  //   · recipes held — the inbox's /pending filtered to the
-  //     publication gate's holds (review.held), decided through
-  //     the inbox's own /approve and /delete with the owner key
-  //     this browser already keeps for the Cooking page's owner
-  //     mode (localStorage jbo-recipe-owner, entered once);
+  //   · recipes held — the inbox's /owner/held (the publication
+  //     gate's holds only, review.held), decided through the
+  //     inbox's /owner/approve and /owner/delete on the owner's
+  //     session: the module presents the Auth core's stored
+  //     session token as a Bearer, and the inbox has it verified
+  //     by the comments Worker server-to-server. No owner key
+  //     exists anywhere in Admin (Johnny's ruling, 2026-12-07) —
+  //     the session is the only credential; the Cooking page's
+  //     own key-gated queue is a different surface, untouched;
   //   · comments held — /owner/held + /owner/approve /
   //     /owner/reject on the owner's session, calling the same
   //     handlers the admin-token routes call.
@@ -6704,7 +6708,6 @@
     window.__jboAdmin = true;
 
     var INBOX = 'https://recipe-inbox.johnbryantoneal.workers.dev';
-    var OWNER_LS = 'jbo-recipe-owner';
     var counts = null;      // {tickers, recipes, comments, total}
     var ownerKnown = false; // a 200 from /owner/counts this view
     var rowEl = null, rowBadge = null, toggleBadge = null;
@@ -6797,11 +6800,6 @@
       st.id = 'jbo-admin-style';
       st.textContent = css;
       document.head.appendChild(st);
-    }
-
-    function ownerKey() {
-      try { return localStorage.getItem(OWNER_LS) || ''; }
-      catch (e) { return ''; }
     }
 
     function when(ms) {
@@ -7069,10 +7067,23 @@
       paintSecHead(sec);
     }
 
+    // The inbox's session-gated owner routes take the same
+    // credential the Auth core presents to the comments Worker:
+    // the session token's first-party stored copy, as a Bearer —
+    // plus the session system's cross-site request header. The
+    // inbox verifies the token with the comments Worker
+    // server-to-server; nothing else is asked for or sent.
+    function sessionToken() {
+      try { return localStorage.getItem('jbo-session') || ''; }
+      catch (e) { return ''; }
+    }
+
     function inboxCall(path, opts) {
       opts = opts || {};
       opts.headers = opts.headers || {};
-      opts.headers['X-Owner-Key'] = ownerKey();
+      opts.headers['X-Comments-Request'] = '1';
+      var tok = sessionToken();
+      if (tok) opts.headers['Authorization'] = 'Bearer ' + tok;
       if (opts.body) opts.headers['Content-Type'] = 'application/json';
       return fetch(INBOX + path, opts).then(function (r) {
         return r.json().catch(function () { return {}; })
@@ -7101,7 +7112,7 @@
         box.appendChild(btnRow([
           mkBtn('Approve', 'jc-admin-approve', function () {
             decide(box, sec, function () {
-              return inboxCall('/approve', {
+              return inboxCall('/owner/approve', {
                 method: 'POST', body: JSON.stringify({ id: rec.id }),
               }).then(function (r) {
                 return r.status === 200 && r.body && r.body.ok;
@@ -7111,7 +7122,7 @@
           mkBtn('Delete', '', function () {
             if (!window.confirm('Delete this pending recipe?')) return;
             decide(box, sec, function () {
-              return inboxCall('/delete', {
+              return inboxCall('/owner/delete', {
                 method: 'POST', body: JSON.stringify({ id: rec.id }),
               }).then(function (r) {
                 return r.status === 200 && r.body && r.body.ok;
@@ -7124,37 +7135,16 @@
       paintSecHead(sec);
     }
 
-    function fillRecipesNoKey(sec) {
-      sec.count = counts ? counts.recipes : 0;
-      sec.list.textContent = '';
-      var p = el('p', 'jc-admin-empty',
-        'Recipe review uses the owner key kept in this browser.');
-      sec.list.appendChild(p);
-      var b = mkBtn('Enter owner key', '', function () {
-        var entered = window.prompt(
-          'Owner key — entered once, kept in this browser:');
-        if (!entered) return;
-        try { localStorage.setItem(OWNER_LS, entered); } catch (e) {}
-        loadRecipes(sec);
-      });
-      var row = el('div', 'jc-admin-btns');
-      row.appendChild(b);
-      sec.list.appendChild(row);
-      paintSecHead(sec);
-    }
-
     function loadRecipes(sec) {
-      if (!ownerKey()) { fillRecipesNoKey(sec); return; }
-      inboxCall('/pending').then(function (r) {
-        if (r.status === 401) { fillRecipesNoKey(sec); return; }
+      // The route itself answers with the held set only — the
+      // gate is the session, verified by the inbox with the
+      // comments Worker before any record is read.
+      inboxCall('/owner/held').then(function (r) {
         if (r.status !== 200 || !r.body || !r.body.recipes) {
           fillFailed(sec);
           return;
         }
-        var held = r.body.recipes.filter(function (rec) {
-          return rec.review && rec.review.held === true;
-        });
-        fillRecipes(sec, held);
+        fillRecipes(sec, r.body.recipes);
       }).catch(function () { fillFailed(sec); });
     }
 
