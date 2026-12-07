@@ -289,6 +289,29 @@
       'font-weight:600}' +
       '.jbo-comments .jc-lens button{padding:.16rem .65rem;' +
       'font-size:.8rem}' +
+      // === THE READER'S OWN VIEWS (2026-12-07) =================
+      // All · Saved · Liked: one small switch at the head of the
+      // board, in the lens line's own language — quiet pills, the
+      // standing view lit. It exists only for a signed-in reader;
+      // signed out it is not in the page at all. An empty view
+      // says so in plain words where the posts would stand, and a
+      // post leaving its own view (the bookmark or heart tapped
+      // off) fades the way posts arrive, then the view repaints
+      // without it.
+      '.jbo-comments .jc-views{display:flex;align-items:center;' +
+      'gap:.35rem;margin:.6rem 0 .1rem}' +
+      '.jbo-comments .jc-views[hidden]{display:none}' +
+      '.jbo-comments .jc-views button{padding:.2rem .8rem;' +
+      'font-size:.84rem;color:var(--subtext-color,#9a958a)}' +
+      '.jbo-comments .jc-views button[aria-pressed="true"]{' +
+      'color:var(--text-color,#e8e4da);font-weight:600;' +
+      'border-color:var(--link-color,#7db4e8)}' +
+      '.jbo-comments .jc-viewempty{' +
+      'color:var(--subtext-color,#9a958a);font-size:.92rem;' +
+      'padding:1.1rem 0 .6rem}' +
+      '.jbo-comments .jc-viewempty[hidden]{display:none}' +
+      '.jbo-comments .jc-item.jc-out{transition:opacity .25s ease,' +
+      'transform .25s ease;opacity:0;transform:translateY(-4px)}' +
       // === THE COMPOSER'S ONE SUGGESTION (2026-12-06) ============
       // One quiet line under the composer, only while it has
       // something to offer or something accepted to name.
@@ -1350,6 +1373,20 @@
   // signed-in answer toggles at once, and a signed-out answer
   // arms the press and raises the sign-in bubble, so the press
   // lands by itself once the sign-in settles.
+  //
+  // THE READER'S OWN VIEWS (2026-12-07, Johnny's ruling): the
+  // taps in this section are also the only doors into them — at
+  // the head of the board a signed-in reader gets a small
+  // switch, All · Saved · Liked. Saved stands the posts this
+  // reader saved, newest save first; Liked the same for hearts.
+  // Both views are cut from the one stream record already read
+  // (the store sends the reader's own saved_at / hearted_at
+  // with it), rendered by the same hand as the feed itself, and
+  // visible to their owner alone: signed out, the switch is not
+  // in the page at all. Tapping a post's own bookmark or heart
+  // off inside its view takes the post out of that view, in the
+  // board's own motion. Coming back to All restores the feed
+  // and the exact scroll the reader left it at.
   var HEART_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
     'stroke-width="1.8" stroke-linecap="round" ' +
@@ -1379,7 +1416,14 @@
       if (res.status === 200 && res.body) {
         c.hearts = res.body.hearts;
         c.hearted = res.body.hearted;
+        // The reader's own moment, kept on the record the views
+        // are cut from; the store's own stamp replaces it on
+        // the next read.
+        c.hearted_at = c.hearted ? Date.now() : null;
         syncActionRow(owner, c, li, opts);
+        if (owner.stream && owner.view === 'liked' && !c.hearted) {
+          owner.evictFromView(li);
+        }
       } else {
         owner.note.textContent = (res.body && res.body.error) ||
           'That heart did not land — try again in a moment.';
@@ -1400,7 +1444,11 @@
     }).then(function (res) {
       if (res.status === 200 && res.body) {
         c.saved = res.body.saved;
+        c.saved_at = c.saved ? Date.now() : null;
         syncActionRow(owner, c, li, opts);
+        if (owner.stream && owner.view === 'saved' && !c.saved) {
+          owner.evictFromView(li);
+        }
       } else {
         owner.note.textContent = (res.body && res.body.error) ||
           'That save did not land — try again in a moment.';
@@ -1722,6 +1770,16 @@
     this._sugDismissedText = null;
     this.suggest = null;
     this.lens = null;
+    // The reader's own views (stream only): which of All /
+    // Saved / Liked stands, the last full record read (the views
+    // are cut from it — there is no second read and no second
+    // store), and the scroll the reader left All at, so coming
+    // back lands exactly where they were.
+    this.view = 'all';
+    this.views = null;
+    this.viewEmpty = null;
+    this._allComments = null;
+    this._viewScrollY = null;
     if (this.stream) {
       // A reader may land with a lens already chosen: ?tag=<name>,
       // or the old board deep links (?category=finance and its
@@ -1775,6 +1833,7 @@
     // a sign-in or sign-out finished at the header chip settles
     // here too, and the thread's comments reload with it.
     Auth.on(function () {
+      self.renderViewSwitch();
       self.renderCompose();
       self.loadComments();
       // A Post pressed while signed out completes itself the
@@ -1874,6 +1933,7 @@
       .catch(function () { /* keep the state we already have */ })
       .then(function () {
         self._refreshing = false;
+        self.renderViewSwitch();
         self.renderCompose();
         self.loadComments();
       });
@@ -1893,11 +1953,14 @@
         var key = comments.map(function (c) {
           return c.id + ':' + (c.board_parent || 0) + ':' +
             (c.hearts || 0) + (c.hearted ? '!' : '') +
-            (c.saved ? 'v' : '');
+            (c.saved ? 'v' : '') +
+            (c.saved_at ? 's' + c.saved_at : '') +
+            (c.hearted_at ? 'h' + c.hearted_at : '');
         }).join(',');
         if (key !== self._listKey) {
           self._listKey = key;
-          self.renderList(comments, true);
+          self._allComments = comments;
+          self.paintStream();
         }
         // The unfiltered read IS the whole square: presence is
         // computed from it. A lens read never shrinks presence.
@@ -1963,6 +2026,10 @@
         topId !== self._squareTopId && self._squareTopId !== null;
       self.renderPresence(comments);
       if (!arrived) return;
+      if (self.view && self.view !== 'all') {
+        self.loadComments(); // the view re-cuts itself, quietly
+        return;
+      }
       // Arrivals that belong to the reader's current lens.
       var fresh = comments.filter(function (c) {
         return !(self._knownIds || {})[c.id] &&
@@ -1995,6 +2062,26 @@
       // landed lens; then the stream itself — real posts, real
       // names — is the invitation. No chip row stands here.
       this.root.classList.add('jc-stream');
+      this.views = el('div', 'jc-views');
+      this.views.setAttribute('role', 'group');
+      this.views.setAttribute('aria-label', 'Your views of the board');
+      var viewNames = [['all', 'All'], ['saved', 'Saved'],
+        ['liked', 'Liked']];
+      var vself = this;
+      viewNames.forEach(function (pair) {
+        var b = el('button', null, pair[1]);
+        b.type = 'button';
+        b.setAttribute('data-view', pair[0]);
+        b.setAttribute('aria-pressed',
+          vself.view === pair[0] ? 'true' : 'false');
+        b.addEventListener('click', function () {
+          vself.setView(pair[0]);
+        });
+        vself.views.appendChild(b);
+      });
+      this.views.hidden = true; // renderViewSwitch settles it
+      this.viewEmpty = el('div', 'jc-viewempty');
+      this.viewEmpty.hidden = true;
       this.lens = el('div', 'jc-lens');
       this.renderLens();
       this.presence = el('div', 'jc-presence');
@@ -2010,11 +2097,14 @@
         self.root.scrollIntoView({ block: 'start' });
       });
       this.root.appendChild(this.compose);
+      this.root.appendChild(this.views);
       this.root.appendChild(this.lens);
       this.root.appendChild(this.presence);
       this.root.appendChild(this.newPill);
       this.root.appendChild(this.note);
+      this.root.appendChild(this.viewEmpty);
       this.root.appendChild(this.list);
+      this.renderViewSwitch();
       this.loadComments();
     } else {
       this.root.appendChild(this.list);
@@ -2054,6 +2144,133 @@
     });
     this.lens.appendChild(all);
     this.lens.hidden = false;
+  };
+
+  // --- the reader's own views ----------------------------------
+  // All · Saved · Liked (2026-12-07): the switch stands at the
+  // head of the board for a signed-in reader alone. Signed out
+  // it is hidden and the standing view is All — the board is
+  // exactly the board of before. The views are cuts of the one
+  // record loadComments keeps (_allComments): no second read,
+  // no second store, nothing public added.
+  Widget.prototype.renderViewSwitch = function () {
+    if (!this.views) return;
+    var signed = !!Auth.user;
+    if (!signed && this.view !== 'all') this.view = 'all';
+    this.views.hidden = !signed;
+    if (!signed) return;
+    var view = this.view;
+    Array.prototype.forEach.call(
+      this.views.querySelectorAll('button'), function (b) {
+        b.setAttribute('aria-pressed',
+          b.getAttribute('data-view') === view ? 'true' : 'false');
+      });
+  };
+
+  Widget.prototype.setView = function (v) {
+    if (!this.stream || v === this.view) {
+      this.renderViewSwitch();
+      return;
+    }
+    if (this.view === 'all') {
+      // The reader's place in the feed is theirs to come back
+      // to (the close-returns discipline, applied to a switch).
+      this._viewScrollY = window.scrollY;
+    }
+    this.view = v;
+    this.renderViewSwitch();
+    this.paintStream();
+    if (v === 'all' && this._viewScrollY != null) {
+      var y = this._viewScrollY;
+      this._viewScrollY = null;
+      // The paint is synchronous but the layout is not: a
+      // scroll named now would clamp against the short view
+      // still on screen. Name it again on the next frame, once
+      // the restored feed has its height.
+      window.scrollTo(0, y);
+      window.requestAnimationFrame(function () {
+        window.scrollTo(0, y);
+      });
+    }
+  };
+
+  // The paint for the standing view: All is the record as read;
+  // Saved and Liked are its cuts — the reader's own flagged
+  // posts, newest tap first — painted by the same renderList
+  // hand as the feed. A reply in a view whose post is not in it
+  // stands on its own for this paint (its post keeps it nested
+  // in All); the record itself is never rearranged.
+  Widget.prototype.paintStream = function () {
+    var comments = this._allComments || [];
+    var view = this.view || 'all';
+    if (view === 'all') {
+      if (this.viewEmpty) this.viewEmpty.hidden = true;
+      this.renderList(comments, true);
+      return;
+    }
+    var flag = view === 'saved' ? 'saved' : 'hearted';
+    var stamp = view === 'saved' ? 'saved_at' : 'hearted_at';
+    var list = comments.filter(function (c) { return !!c[flag]; });
+    list.sort(function (a, b) {
+      return ((b[stamp] || 0) - (a[stamp] || 0)) || (b.id - a.id);
+    });
+    var inView = {};
+    list.forEach(function (c) { inView[c.id] = true; });
+    var detached = [];
+    list.forEach(function (c) {
+      if (c.board_parent && !inView[c.board_parent]) {
+        detached.push(c);
+        c._viewParent = c.board_parent;
+        c.board_parent = null;
+      }
+    });
+    if (list.length) {
+      if (this.viewEmpty) this.viewEmpty.hidden = true;
+      this.renderList(list, true);
+    } else {
+      closePostMenu(false);
+      closeReplyBox(false);
+      this.list.textContent = '';
+      if (this.viewEmpty) {
+        this.viewEmpty.textContent = view === 'saved'
+          ? 'Nothing saved yet — tap the bookmark on any post ' +
+            'to keep it here.'
+          : 'Nothing liked yet — tap the heart on any post ' +
+            'to keep it here.';
+        this.viewEmpty.hidden = false;
+      }
+    }
+    detached.forEach(function (c) {
+      c.board_parent = c._viewParent;
+      delete c._viewParent;
+    });
+    // The paint's books describe the paint; the square's own
+    // books always describe the whole record, so the poll's
+    // arrival arithmetic never mistakes a cut for the square.
+    var next = {};
+    comments.forEach(function (c) { next[c.id] = true; });
+    this._knownIds = next;
+    var ever = {};
+    if (this._everIds) {
+      Object.keys(this._everIds).forEach(function (k) {
+        ever[k] = true;
+      });
+    }
+    Object.keys(next).forEach(function (k) { ever[k] = true; });
+    this._everIds = ever;
+    this._firstRender = false;
+    this._pendingNew = 0;
+    if (this.newPill) this.newPill.hidden = true;
+  };
+
+  // A post tapped off inside its own view leaves the view: the
+  // row fades the way rows arrive, then the view repaints
+  // without it.
+  Widget.prototype.evictFromView = function (li) {
+    var self = this;
+    if (!li || !li.parentNode) { this.paintStream(); return; }
+    li.classList.add('jc-out');
+    window.setTimeout(function () { self.paintStream(); }, 260);
   };
 
   // --- drafts ------------------------------------------------------
