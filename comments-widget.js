@@ -6422,6 +6422,31 @@
         try { document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-bio' } })); } catch (e) {}
         return stuck;
     }
+    /* psrBioCommitOnClose (REPRO-2, 2026-12-07): closing the
+       sheet with the bio editor open commits the editor's
+       current text through the Save press's own path. Johnny's
+       sequence — type a bio, press the sheet's Done — used to
+       lose the words whole: closeSheet reset the edit state
+       with the draft uncommitted, no mirror write, no POST,
+       and the sheet reopened on "No bio yet", on the pre-fix
+       build and the fixed one alike. Done is the press a
+       member naturally makes after typing; it must mean
+       "keep this". Returns true when the edit state may be
+       cleared (nothing new to commit, or the write stuck);
+       returns false only when the device refused the write —
+       the draft and the failure flag are then kept, so the
+       next open presents the member's words with the failure
+       line instead of dropping them. */
+    function psrBioCommitOnClose() {
+        if (!psrBioEdit) return true;
+        var bin = scrim ? scrim.querySelector('[data-psr-bio-in]') : null;
+        var bv = bin ? bin.value : (psrBioDraft || '');
+        bv = bv.replace(/\s+$/g, '').slice(0, 160);
+        if (bv === psrBioLocal().text) return true;
+        if (psrBioWrite(bv)) return true;
+        psrBioDraft = bv; psrBioFailed = true;
+        return false;
+    }
     var psrBioEdit = false;
     var psrBioDraft = null;
     var psrBioFailed = false;
@@ -7097,7 +7122,35 @@
         /* The moved-in editor goes home first, wherever the sheet
            closes from, so the page's own surfaces keep their node. */
         psrRestoreEditor();
-        psrBioEdit = false; psrBioDraft = null; psrBioFailed = false;
+        /* An open bio editor commits on the way out (REPRO-2,
+           2026-12-07): every exit from this sheet — Done, the
+           ×, the scrim, Esc, pagehide — funnels through here,
+           and a member's typed words must never vanish on any
+           of them. The edit state clears only when the commit
+           says it may. */
+        if (psrBioCommitOnClose()) {
+            psrBioEdit = false; psrBioDraft = null; psrBioFailed = false;
+        }
+        /* The cost editor's typed numbers get the same
+           protection in its own terms (REPRO-2): harvest the
+           open editor's fields into its draft slot before the
+           sheet's DOM goes away, so Done never silently
+           empties a half-typed cost basis. The numbers stay
+           uncommitted — validation still belongs to the
+           editor's own Save. */
+        var ced = scrim ? scrim.querySelector('[data-psr-cost-editor]') : null;
+        if (ced) {
+            var cdraft = { tick: '' };
+            var ctickIn = ced.querySelector('[data-psr-cost-tick]');
+            if (ctickIn) cdraft.tick = ctickIn.value || '';
+            if (psrCostLotEdit) {
+                var lp = String(psrCostLotEdit).split(':');
+                cdraft.tick = lp[0];
+                cdraft.lotTick = lp[0];
+                cdraft.lotIdx = lp[1] === 'new' ? -1 : parseInt(lp[1], 10);
+            }
+            psrCostDraft = psrCostHarvest(ced, cdraft);
+        }
         if (scrim) {
             scrim.hidden = true;
             document.body.style.overflow = savedOverflow;
