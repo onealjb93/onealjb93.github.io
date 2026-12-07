@@ -38182,8 +38182,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         + ".cbb-swatch[aria-pressed=\"true\"]{border-color:var(--text-color)}"
         + ".cbb-swlabel{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-right:2px}"
         + ".cbb-field-wide{grid-column:1/-1}"
-        + "#cbAddLot[hidden],#cbEdit[hidden],#cbSaveAs[hidden]{display:none}"
-        + "#cbView[hidden],#cbForm[hidden]{display:none}";
+        + "#cbAddLot[hidden],#cbEdit[hidden],#cbSaveAs[hidden],#cbRemoveLot[hidden]{display:none}"
+        + "#cbView[hidden],#cbForm[hidden]{display:none}"
+        + "#cbConfirm[hidden],#cbActions[hidden],#cbImport[hidden]{display:none}"
+        + ".cbb-confirm-q{font-size:.98rem;font-weight:600;line-height:1.45;margin:14px 0 0}";
     document.head.appendChild(style);
 
     /* One dashed line, one axis tick and one off-scale tab per
@@ -38270,6 +38272,21 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         items[k] = c;
         writeCost(items, "cost-toggle");
     }
+    /* The master switch on a multi-lot entry (2026-12-07): one
+       write moves the entry flag and every lot's own switch
+       together, so the state the switch shows is the state the
+       record holds. */
+    function applyMasterToggle(k, on) {
+        var e = entryFor(k);
+        if (!e) return;
+        var items = copyItems();
+        var c = {};
+        Object.keys(e).forEach(function (f) { c[f] = e[f]; });
+        c.on = on ? 1 : 0;
+        c.lots = fullLots(e).map(function (L) { L.on = on ? 1 : 0; return L; });
+        items[k] = c;
+        writeCost(items, "cost-master-toggle");
+    }
     /* The aggregate rule, ported from the import build's pciAgg
        so every writer of the lot record maintains the top-level
        p/s/d the same way: the exact share-weighted average when
@@ -38301,9 +38318,9 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         });
         return [{ p: e.p, s: (e.s == null ? null : e.s), d: e.d || null, pf: '', c: 'magenta' }];
     }
-    function applySetLots(k, lots) {
+    function applySetLots(k, lots, onFlag) {
         var e = entryFor(k);
-        var on = e && e.on != null ? e.on : 1;
+        var on = onFlag != null ? (onFlag ? 1 : 0) : (e && e.on != null ? e.on : 1);
         applySet(k, entryFromLots(lots, on));
     }
     function applyLotToggle(k, idx, on) {
@@ -38315,6 +38332,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         var lots = fullLots(e);
         if (!lots[idx]) return;
         lots[idx].on = on ? 1 : 0;
+        /* The master rule (2026-12-07): the entry flag mirrors
+           the lots, so the chip and the aggregate surfaces read
+           the same state the lot switches show. */
+        c.on = lots.some(function (L) { return L.on !== 0; }) ? 1 : 0;
         c.lots = lots;
         items[k] = c;
         writeCost(items, "cost-lot-toggle");
@@ -38376,9 +38397,12 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         + '<div class="cbb-togrow"><span class="cbb-toglabel" id="cbAllLabel">All cost lines</span>'
         + '<span class="cbb-allbtns"><button type="button" class="cbb-btn" id="cbAllOn" aria-labelledby="cbAllLabel">On</button>'
         + '<button type="button" class="cbb-btn" id="cbAllOff" aria-labelledby="cbAllLabel">Off</button></span></div>'
-        + '<div class="cbb-actions"><button type="button" class="cbb-btn" id="cbEdit">Edit</button>'
+        + '<div class="cbb-actions" id="cbActions"><button type="button" class="cbb-btn" id="cbEdit">Edit</button>'
         + '<button type="button" class="cbb-btn" id="cbAddLot" hidden>Add a lot</button>'
         + '<button type="button" class="cbb-btn" id="cbRemove">Remove</button></div>'
+        + '<div id="cbConfirm" hidden><p class="cbb-confirm-q" id="cbConfirmQ"></p>'
+        + '<div class="cbb-actions"><button type="button" class="cbb-btn cbb-btn-main" id="cbConfirmYes">Remove</button>'
+        + '<button type="button" class="cbb-btn" id="cbConfirmNo">Keep it</button></div></div>'
         + '<button type="button" class="cbb-import" id="cbImport">Import all your cost basis <span aria-hidden="true">\u2192</span></button>'
         + '</div>'
         + '<form id="cbForm" novalidate>'
@@ -38397,6 +38421,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         + '<p class="cbb-note" id="cbNote" role="status"></p>'
         + '<div class="cbb-actions"><button type="submit" class="cbb-btn cbb-btn-main" id="cbSave">Save</button>'
         + '<button type="button" class="cbb-btn" id="cbSaveAs" hidden>Add as a separate lot</button>'
+        + '<button type="button" class="cbb-btn" id="cbRemoveLot" hidden>Remove lot</button>'
         + '<button type="button" class="cbb-btn" id="cbCancel">Cancel</button></div>'
         + '</form>'
         + '<p class="cbb-honest">For reference \u2014 not your tax cost basis.</p>'
@@ -38426,6 +38451,11 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     var bSaveAs = bSheet.querySelector("#cbSaveAs");
     var bAddLot = bSheet.querySelector("#cbAddLot");
     var bEdit = bSheet.querySelector("#cbEdit");
+    var bRemoveLot = bSheet.querySelector("#cbRemoveLot");
+    var bConfirm = bSheet.querySelector("#cbConfirm");
+    var bConfirmQ = bSheet.querySelector("#cbConfirmQ");
+    var bActions = bSheet.querySelector("#cbActions");
+    var bImport = bSheet.querySelector("#cbImport");
     var formLot = -2;   /* -2: the entry form as shipped; -1: adding a lot; >= 0: editing that lot */
 
     var bubbleKey = null, bubbleMode = "form";
@@ -38472,12 +38502,12 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                and Add a lot carry the editing there. */
             bEdit.hidden = multi;
             bLots.innerHTML = "";
+            var lotsNow = multi ? fullLots(e) : null;
             if (multi) {
                 var head = document.createElement("p");
                 head.className = "cbb-cost";
                 head.textContent = e.lots.length + " lots \u00b7 avg $" + fmt(e.p);
                 bLots.appendChild(head);
-                var lotsNow = fullLots(e);
                 lotsNow.forEach(function (L, i) {
                     var rowEl = document.createElement("div");
                     rowEl.className = "cbb-lotrow";
@@ -38542,7 +38572,16 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                 bPnl.textContent = sgn(dol) + "$" + fmt(Math.abs(dol)) + " (" + sgn(pct) + Math.abs(pct).toFixed(1) + "%)";
                 bPnl.className = "cbb-pnl " + (pct >= 0 ? "cbb-gain" : "cbb-loss");
             } else { bPnl.textContent = ""; }
-            bTog.checked = !!e.on;
+            /* The master switch reads the lots (2026-12-07):
+               on while any lot is on, off when every lot is
+               off. A single lot keeps the entry flag's own
+               reading, as shipped. */
+            bTog.checked = multi ? lotsNow.some(function (L) { return L.on !== 0; }) : !!e.on;
+            /* Every fill rests the Remove confirm: the question
+               never survives a repaint, a reopen, or a write. */
+            bConfirm.hidden = true;
+            bActions.hidden = false;
+            bImport.hidden = false;
         } else {
             bubbleMode = "form";
             bView.hidden = true; bForm.hidden = false;
@@ -38555,6 +38594,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             bPf.value = formLot === -1 ? "" : (srcLot ? (srcLot.pf || "") : "");
             setColor(formLot === -1 ? "magenta" : (srcLot ? (srcLot.c || "magenta") : "magenta"));
             bSaveAs.hidden = !(e && formLot === -2);
+            /* Editing an existing lot offers its own Remove
+               (2026-12-07); adding a lot, or the entry form,
+               does not. */
+            bRemoveLot.hidden = !(e && formLot >= 0);
             bNote.textContent = "";
         }
     }
@@ -38622,9 +38665,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     function completeWrite(o) {
         if (!o || !o.key) return;
         if (o.action === "set" && o.entry) applySet(o.key, o.entry);
-        else if (o.action === "set-lots" && o.lots) applySetLots(o.key, o.lots);
+        else if (o.action === "set-lots" && o.lots) applySetLots(o.key, o.lots, o.on);
         else if (o.action === "remove") applyRemove(o.key);
         else if (o.action === "toggle") applyToggle(o.key, !!o.on);
+        else if (o.action === "master-toggle") applyMasterToggle(o.key, !!o.on);
         else if (o.action === "lot-toggle") applyLotToggle(o.key, o.idx | 0, !!o.on);
         else if (o.action === "all") applyAll(o.on ? 1 : 0);
         else return;
@@ -38733,9 +38777,32 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     });
     bSheet.querySelector("#cbRemove").addEventListener("click", function () {
         if (!bubbleKey) return;
-        /* A plain press, like the sheet editor's own Remove —
-           no confirm stands between the press and the write. */
+        /* Remove asks first (2026-12-07), in the site's own
+           confirm language: the question names what goes —
+           both lots, all N lots, or the single cost — and only
+           the confirm's own Remove sends the write. Keep it
+           puts the question away and nothing is written. */
+        var e = entryFor(bubbleKey);
+        if (!e) return;
+        var n = e.lots ? e.lots.length : 1;
+        bConfirmQ.textContent = n > 1
+            ? "Remove " + (n === 2 ? "both" : "all " + n) + " lots for " + bubbleKey + "? This deletes the stock\u2019s whole cost basis."
+            : "Remove the $" + fmt(e.p) + " cost for " + bubbleKey + "?";
+        bActions.hidden = true;
+        bImport.hidden = true;
+        bConfirm.hidden = false;
+    });
+    bSheet.querySelector("#cbConfirmYes").addEventListener("click", function () {
+        if (!bubbleKey) return;
+        bConfirm.hidden = true;
+        bActions.hidden = false;
+        bImport.hidden = false;
         gateWrite({ action: "remove", key: bubbleKey });
+    });
+    bSheet.querySelector("#cbConfirmNo").addEventListener("click", function () {
+        bConfirm.hidden = true;
+        bActions.hidden = false;
+        bImport.hidden = false;
     });
     bSheet.querySelector("#cbAllOn").addEventListener("click", function () {
         if (!bubbleKey) return;
@@ -38762,11 +38829,15 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         if (!bubbleKey) return;
         var want = bTog.checked;
         /* The switch shows the record, not the wish: it rests
-           at the entry's state until the write lands, and the
-           landing repaints it. */
+           at the record's state until the write lands, and the
+           landing repaints it. On a multi-lot entry the rest
+           state is the lots' (on while any lot is on), and the
+           write is the master write — the entry flag and every
+           lot move together. */
         var e = entryFor(bubbleKey);
-        bTog.checked = !!(e && e.on);
-        gateWrite({ action: "toggle", key: bubbleKey, on: want ? 1 : 0 });
+        var multi = !!(e && e.lots && e.lots.length > 1);
+        bTog.checked = e ? (multi ? fullLots(e).some(function (L) { return L.on !== 0; }) : !!e.on) : false;
+        gateWrite({ action: multi ? "master-toggle" : "toggle", key: bubbleKey, on: want ? 1 : 0 });
     });
     function readFormLot() {
         var pv = parseFloat(String(bPrice.value || "").replace(/[$,]/g, ""));
@@ -38803,6 +38874,25 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         if (keep0 && keep0.on != null) one.on = keep0.on;
         entry.lots = [one];
         gateWrite({ action: "set", key: k, entry: entry });
+    });
+    bRemoveLot.addEventListener("click", function () {
+        var k = bubbleKey;
+        if (!k || formLot < 0) return;
+        var existing = entryFor(k);
+        if (!existing) return;
+        /* Per-lot delete (2026-12-07): only the lot being
+           edited goes; the rest keep their values, colours and
+           switches, and the aggregate follows entryFromLots.
+           The last lot going removes the basis itself. */
+        var lots = fullLots(existing);
+        if (!lots[formLot]) return;
+        lots.splice(formLot, 1);
+        /* The entry flag follows the remaining lots (the master
+           rule): removing the only lot that was on turns the
+           basis off, as the widget's own Remove lot computes
+           it — the two surfaces write the same record. */
+        if (lots.length) gateWrite({ action: "set-lots", key: k, lots: lots, on: lots.some(function (L) { return L.on !== 0; }) ? 1 : 0 });
+        else gateWrite({ action: "remove", key: k });
     });
     bSaveAs.addEventListener("click", function () {
         var k = bubbleKey;

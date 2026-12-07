@@ -4436,6 +4436,12 @@
         var entry = {};
         Object.keys(old).forEach(function (f) { entry[f] = old[f]; });
         entry.lots = lots;
+        /* The master rule (2026-12-07): a multi-lot entry's own
+           flag mirrors its lots — on while any lot is on, off
+           when every lot is off — so the row switch, the Finance
+           chip and the chart never disagree with the lot
+           switches. */
+        entry.on = lots.some(function (L) { return L.on !== 0; }) ? 1 : 0;
         psrGate({ action: 'cost-set', tick: tick, entry: entry }, function () { psrCostSet(tick, entry); });
     }
     function psrCostRemove(tick) {
@@ -4449,7 +4455,21 @@
         var items = {};
         Object.keys(cur).forEach(function (k) { items[k] = cur[k]; });
         items[tick] = { p: cur[tick].p, s: cur[tick].s, d: cur[tick].d, on: on ? 1 : 0 };
-        if (cur[tick].lots) items[tick].lots = cur[tick].lots;
+        if (cur[tick].lots) {
+            items[tick].lots = cur[tick].lots;
+            /* The master rule (2026-12-07): the row switch on a
+               multi-lot entry moves every lot's own switch with
+               it. A single lot keeps the shipped semantics — the
+               entry flag alone moves. */
+            if (cur[tick].lots.length > 1) {
+                items[tick].lots = cur[tick].lots.map(function (L) {
+                    var o = {};
+                    Object.keys(L).forEach(function (f) { o[f] = L[f]; });
+                    o.on = on ? 1 : 0;
+                    return o;
+                });
+            }
+        }
         if (cur[tick].aggApprox) items[tick].aggApprox = 1;
         psrCostWrite(items);
     }
@@ -4546,6 +4566,7 @@
             + psrCostPfCFields(pf, c)
             + '</div>'
             + '<div class="psr-ed-actions"><button type="button" class="psr-btn psr-btn-main" data-psr-cost-lotsave="' + escA(k) + ':' + idx + '">Save lot</button>'
+            + (idx >= 0 ? '<button type="button" class="psr-btn" data-psr-cost-lotremove="' + escA(k) + ':' + idx + '">Remove lot</button>' : '')
             + '<button type="button" class="psr-btn" data-psr-cost-lotcancel>Cancel</button></div></div>';
     }
     function psrCostLotsHTML(k, r) {
@@ -4670,6 +4691,29 @@
         else lots.push(lot);
         psrCostLotEdit = null;
         psrCostWriteLots(tick, lots);
+    }
+    function psrCostRemoveLot(btn) {
+        /* Per-lot delete (2026-12-07): the lot editor's own
+           Remove — only that lot goes. The rest keep their
+           values, colours and switches; the aggregate follows
+           pciEntry, as on every lot write, and the entry flag
+           follows the master rule. Removing the last lot
+           removes the basis itself, through the same
+           cost-remove gate as the row's Delete. */
+        var parts = (btn.getAttribute('data-psr-cost-lotremove') || '').split(':');
+        var tick = parts[0], idx = parseInt(parts[1], 10);
+        var existing = psrCostItems()[tick];
+        if (!existing) return;
+        var lots = pciLotsOf(existing);
+        if (!lots[idx]) return;
+        lots.splice(idx, 1);
+        psrCostLotEdit = null; psrCostDraft = null; psrCostNote = '';
+        if (!lots.length) {
+            psrGate({ action: 'cost-remove', tick: tick }, function () { psrCostRemove(tick); });
+            return;
+        }
+        var entry = pciEntry(lots, lots.some(function (L) { return L.on !== 0; }) ? 1 : 0);
+        psrGate({ action: 'cost-set', tick: tick, entry: entry }, function () { psrCostSet(tick, entry); });
     }
     function psrOpenMyStocks(tick) {
         if (!scrim || scrim.hidden) return;
@@ -6414,6 +6458,8 @@
             if (clc) { psrCostLotEdit = null; psrCostDraft = null; psrCostNote = ''; renderPsr(); return; }
             var clsv = e.target.closest('[data-psr-cost-lotsave]');
             if (clsv) { psrCostSaveLot(clsv); return; }
+            var clrm = e.target.closest('[data-psr-cost-lotremove]');
+            if (clrm) { psrCostRemoveLot(clrm); return; }
             var csva = e.target.closest('[data-psr-cost-saveas]');
             if (csva) { psrCostSaveAs(csva); return; }
             if (e.target.closest('[data-psr-cost-cancel]')) {
