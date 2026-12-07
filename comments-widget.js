@@ -454,8 +454,8 @@
       // === THE MEMBER CARD (2026-12-06) ========================
       // On the board, an author's picture and name are doors to
       // the member card: the same glass bubble, carrying exactly
-      // the member's public face — picture, name, bio — and the
-      // one quiet line at its foot. The pressable identity reads
+      // the member's public face — picture, name, bio, and
+      // nothing else. The pressable identity reads
       // as what it is (a pointer, the name underlined on hover)
       // and nothing else on the post changes.
       '.jbo-comments .jc-author{cursor:pointer}' +
@@ -491,8 +491,6 @@
       'margin:0 0 .85rem}' +
       '.jc-member-note{font-size:.9rem;' +
       'color:var(--subtext-color,#9a958a);margin:0 0 .85rem}' +
-      '.jc-member-foot{font-size:.8rem;line-height:1.45;' +
-      'color:var(--subtext-color,#9a958a);margin:0}' +
       // === THE SQUARE: the empty invitation, the pill, motion ===
       // Presence survives only as the empty square's invitation
       // (2026-12-06): with posts on the board the line restated
@@ -1213,7 +1211,7 @@
   // On the board, a press on an author's picture or name raises
   // this card: a small glass bubble carrying exactly the
   // member's public face — their picture, their name, their
-  // bio — and the one quiet line at its foot. The read is the
+  // bio, and nothing else. The read is the
   // Worker's /member, keyed by the post alone; the answer holds
   // those three fields and nothing else about the member. A
   // member with no bio shows no bio line — no filler stands in
@@ -1262,9 +1260,6 @@
     }
     bubble.appendChild(el('div', 'jc-member-name', m.name || ''));
     if (m.bio) bubble.appendChild(el('p', 'jc-member-bio', m.bio));
-    bubble.appendChild(el('p', 'jc-member-foot',
-      'A member\u2019s public face is their picture, name, and ' +
-      'bio \u2014 everything else is private.'));
   }
 
   function raiseMemberCard(owner, c, trigger) {
@@ -1291,7 +1286,7 @@
       name: c.name, picture: c.avatar, bio: null,
     });
     var note = el('p', 'jc-member-note', 'One moment\u2026');
-    bubble.insertBefore(note, bubble.querySelector('.jc-member-foot'));
+    bubble.appendChild(note);
     scrim.appendChild(bubble);
     scrim.addEventListener('pointerdown', function (ev) {
       if (ev.target === scrim) closeMemberCard();
@@ -7076,15 +7071,15 @@
                 'class="psr-mini" data-psr-bio-edit>Edit bio</button></div>';
         } else {
             rows += '<div class="psr-row"><span class="psr-hint">No bio yet' +
-                ' \u2014 a line or two about you, shown on the message ' +
-                'board beside your name.</span></div>';
+                ' \u2014 a line or two about you.</span></div>';
             rows += '<div class="psr-row"><button type="button" ' +
                 'class="psr-mini" data-psr-bio-edit>Add a bio</button></div>';
         }
         return '<section class="psr-groupcard"><header ' +
             'class="psr-group-head"><h3 class="psr-group-name">' +
             'Bio</h3><p class="psr-group-line">Shown on the ' +
-            'message board with your picture and name.</p>' +
+            'message board with your picture and name \u2014 ' +
+            'everything else in your profile stays private.</p>' +
             '</header><div class="psr-sec">' + rows +
             '</div></section>';
     }
