@@ -292,6 +292,34 @@
       'border:1px solid var(--border-color,rgba(140,135,120,.25))}' +
       '.jbo-comments .jc-itemphoto-name{font-size:.86rem;' +
       'font-weight:600;color:var(--text-color,#e8e4da)}' +
+      // === THE ITEM PHOTO, EXPANDED (2026-12-07) =============
+      // A press on the photo raises it in the .jc-bubble glass:
+      // expanded enough to look closely, never fullscreen, the
+      // true aspect kept — the picture is never cropped or
+      // stretched to fill its frame, and never stretched past
+      // its own size. The item's name and the door onward stand
+      // under it.
+      '.jbo-comments a.jc-itemphoto{cursor:pointer}' +
+      '.jc-bubble.jc-photo{position:relative;max-width:560px;' +
+      'padding:.85rem;max-height:calc(100vh - 36px);' +
+      'overflow-y:auto}' +
+      '.jc-bubble .jc-photo-img{display:block;margin:0 auto;' +
+      'max-width:100%;max-height:62vh;width:auto;height:auto;' +
+      'border-radius:16px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.25))}' +
+      '.jc-bubble .jc-photo-name{font-weight:600;font-size:1rem;' +
+      'line-height:1.3;margin:.65rem 2.2rem .6rem}' +
+      '.jc-bubble a.jc-photo-door{text-decoration:none}' +
+      // The x floats over the picture itself here (the member
+      // card's never does), so it carries the sheet x's backed
+      // glass — a disc the eye can find on any corner of any
+      // photo, in either theme.
+      '.jc-bubble.jc-photo .jc-member-x{' +
+      'background:linear-gradient(165deg,rgba(255,255,255,.16),' +
+      'rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),' +
+      'color-mix(in srgb,var(--card-bg) 78%,transparent);' +
+      'box-shadow:inset 0 1px 0 rgba(255,255,255,.35),' +
+      '0 8px 20px -10px rgba(0,0,0,.50)}' +
       '.jbo-comments.jc-stream .jc-compose{margin-top:0}' +
       // The landed lens, named once: what is being shown, and the
       // one tap back to everything. Never a row of chips.
@@ -1317,6 +1345,88 @@
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape' || ev.keyCode === 27) {
       closeMemberCard();
+    }
+  });
+
+  // --- the item photo, expanded (2026-12-07) -------------------
+  // A press on a board entry's item photo raises the picture in
+  // the glass bubble: expanded enough to look closely, never
+  // fullscreen, its true aspect kept. The item's full name
+  // travels with the picture, and the door onward — View in
+  // View the World — stands under it: the deep link the
+  // thumbnail press used to perform, now a deliberate second
+  // step. The entry's own thread behaviour is untouched. Exits
+  // are the site law: the ×, Esc, or a press on the scrim, and
+  // every exit returns the reader to the exact place they were
+  // reading (S180) — the scroll position recorded at the press
+  // is restored and focus returns to the photo that was pressed.
+  var photoScrim = null;
+  var photoReturn = null;
+
+  function closePhotoBubble() {
+    if (!photoScrim) return;
+    var scrim = photoScrim;
+    photoScrim = null;
+    if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
+    var r = photoReturn;
+    photoReturn = null;
+    if (r) {
+      if (typeof r.y === 'number' &&
+          (window.scrollY || window.pageYOffset || 0) !== r.y) {
+        window.scrollTo(0, r.y);
+      }
+      if (r.el && document.contains(r.el) && r.el.focus) {
+        try { r.el.focus({ preventScroll: true }); }
+        catch (e) { try { r.el.focus(); } catch (e2) {} }
+      }
+    }
+  }
+
+  function raisePhotoBubble(found, link, trigger) {
+    closePhotoBubble();
+    injectStyle();
+    photoReturn = {
+      el: trigger || null,
+      y: window.scrollY || window.pageYOffset || 0,
+    };
+    var scrim = el('div', 'jc-bubble-scrim');
+    var bubble = el('div', 'jc-bubble jc-photo');
+    bubble.setAttribute('role', 'dialog');
+    bubble.setAttribute('aria-modal', 'true');
+    bubble.setAttribute('aria-label', found.name || 'Photo');
+    var x = el('button', 'jc-member-x', '✕');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', closePhotoBubble);
+    bubble.appendChild(x);
+    // The stub's og:image exactly as published — the full
+    // picture, not the thumbnail's crop of it. The bubble's CSS
+    // caps the picture at the frame and never stretches it past
+    // its own size, so a small source stands at its honest size.
+    var img = document.createElement('img');
+    img.className = 'jc-photo-img';
+    img.src = found.img;
+    img.alt = '';
+    bubble.appendChild(img);
+    bubble.appendChild(el('div', 'jc-photo-name', found.name));
+    var door = el('a', 'jc-gbtn jc-photo-door',
+      'View in View the World');
+    door.href = link;
+    bubble.appendChild(door);
+    scrim.appendChild(bubble);
+    scrim.addEventListener('pointerdown', function (ev) {
+      if (ev.target === scrim) closePhotoBubble();
+    });
+    document.body.appendChild(scrim);
+    photoScrim = scrim;
+    if (x.focus) {
+      try { x.focus({ preventScroll: true }); } catch (e) {}
+    }
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' || ev.keyCode === 27) {
+      closePhotoBubble();
     }
   });
 
@@ -3207,6 +3317,17 @@
         img.loading = 'lazy';
         slot.appendChild(img);
         slot.appendChild(el('span', 'jc-itemphoto-name', found.name));
+        // The press raises the bubble now (2026-12-07): the
+        // picture opens expanded in the glass, and the deep
+        // link the press used to perform stands inside the
+        // bubble as the door onward. The anchor keeps its
+        // href — the bubble is the press's behaviour, not a
+        // change of address.
+        slot.setAttribute('aria-haspopup', 'dialog');
+        slot.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          raisePhotoBubble(found, itemThreadLink(thread), slot);
+        });
       };
       if (thread in itemPhotoCache) {
         settle(itemPhotoCache[thread]);
