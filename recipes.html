@@ -877,7 +877,6 @@
     .recipe-steps > li.cook-step-on { background: var(--hover-bg); box-shadow: inset 3px 0 0 var(--link-color); border-radius: 0 6px 6px 0; transition: background-color 0.18s ease, box-shadow 0.18s ease; }
     @media (prefers-reduced-motion: reduce) { .cook-ing-tap, .recipe-steps > li.cook-step-on { transition: none; } }
     
-    .cook-head-btns { display: inline-flex; gap: 0.5rem; }
     #cookIngBtn { border-color: var(--link-color); color: var(--link-color); }
     #cookIngBtn[aria-expanded="true"] { background: var(--link-color); color: #fff; }
     #cookIngBtn[hidden] { display: none; }
@@ -14885,11 +14884,12 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 <div class="cook-head-actions">
                     <button type="button" id="cookViewAdd">＋ Add a recipe</button>
                     <button type="button" id="cookGroceryBtn">Grocery List</button>
+                    <button type="button" id="cookIngBtn" hidden aria-expanded="false" aria-controls="cookIngPop">Ingredients</button><button type="button" id="cookScoreToggle" aria-expanded="false" aria-controls="cookScorePanel">Scorecard <span class="sc-prev" id="cookScorePreview"></span></button>
                     <button type="button" id="cookViewClear">Clear</button>
                     <button type="button" id="cookViewClose">&times; Close</button>
                 </div>
             </div>
-            <div class="cook-head-meta"><span class="cook-score" id="cookScore" aria-live="polite" title="The verdict scores everything selected, at the servings shown, against a full day's nutrition targets."></span><span class="cook-head-btns"><button type="button" id="cookIngBtn" hidden aria-expanded="false" aria-controls="cookIngPop">Ingredients</button><button type="button" id="cookScoreToggle" aria-expanded="false" aria-controls="cookScorePanel">Scorecard <span class="sc-prev" id="cookScorePreview"></span></button></span></div>
+            <div class="cook-head-meta"><span class="cook-score" id="cookScore" aria-live="polite" title="The verdict scores everything selected, at the servings shown, against a full day's nutrition targets."></span></div>
         </div>
         <div id="cookPairRow" hidden><span class="cook-pair-label">Pairs well with <strong id="cookPairName"></strong></span><button type="button" id="cookPairBtn">Cook both</button></div>
         <div id="cookNav" hidden>
@@ -16278,6 +16278,12 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                     if (panelHolder.firstElementChild) oldPanel.replaceWith(panelHolder.firstElementChild);
                 }
             }
+            /* the score speaks once in the pane — in the pinned
+               strip's score row (2026-12-07): the card's score band
+               (.hb-score) does not ride into the pane; the strip's
+               row is the same door. The deck card keeps its band. */
+            var paneScoreBand = clone.querySelector('.recipe-content .hb-score');
+            if (paneScoreBand) paneScoreBand.remove();
             var cc = clone.querySelector('.recipe-content');
             if (cc) cc.classList.add('active');
             var tc = clone.querySelector('.recipe-topcluster');
@@ -16331,6 +16337,11 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 if (contentPhoto && contentPhoto.parentNode === paneContent) contentPhoto.after(servNote);
                 else paneContent.insertBefore(servNote, paneContent.firstChild);
             }
+            /* the full-width cover stays on the deck card (mobile
+               pane, 2026-12-07): the strip's thumbnail above already
+               carries its URL; the steps are the content while
+               cooking. Desktop keeps its photo column. */
+            if (cookView && cookView.classList.contains('cook-mobile') && panePhoto) panePhoto.remove();
             clone.insertBefore(strip, clone.firstChild);
             var section = document.createElement('section');
             section.className = 'cook-recipe glass-bubble';
@@ -16346,6 +16357,8 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             if (!cookWasOpen) cookReturnY = window.scrollY;
             cookView.classList.toggle('cook-mobile', !isDesktop.matches);
             cookView.classList.toggle('cook-two', selected.length === 2);
+            cookView.classList.remove('cook-slim');
+            parkCookPairRow();
             cookRecipes.innerHTML = '';
             unsplitAllCards();
             selected.forEach(function (id) {
@@ -16379,6 +16392,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             cookView.classList.remove('open');
             cookView.classList.remove('cook-mobile');
             cookView.classList.remove('cook-two');
+            cookView.classList.remove('cook-slim');
             document.body.classList.remove('cm-cook-open');
             if (cookRecipes) cookRecipes.style.scrollSnapType = '';
             setCookScore(false);
@@ -16419,6 +16433,16 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         var cookPairName = document.getElementById('cookPairName');
         var cookPairBtn = document.getElementById('cookPairBtn');
         var cookPairTarget = null;
+        function parkCookPairRow() {
+            /* the pairs line lives in the pane's pinned strip while
+               the sheet is open (2026-12-07); before any pane
+               teardown it parks back at its home slot under the
+               sheet head, so a rebuild can never destroy it */
+            if (!cookPairRow || !cookPairRow.parentNode) return;
+            if (!cookPairRow.parentNode.closest || !cookPairRow.parentNode.closest('#cookRecipes')) return;
+            var headEl = document.querySelector('.cook-view-head');
+            if (headEl && headEl.parentNode) headEl.parentNode.insertBefore(cookPairRow, headEl.nextSibling);
+        }
         function syncCookPairRow() {
             if (!cookPairRow) return;
             cookPairTarget = null;
@@ -16437,6 +16461,11 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             cookPairTarget = target.id;
             if (cookPairName) cookPairName.textContent = target.name;
             cookPairRow.hidden = false;
+            /* folded into the compact card header: the pairs line
+               rides as the pinned strip's last line, not as its
+               own row above the dish card (2026-12-07) */
+            var pairStrip = cookRecipes ? cookRecipes.querySelector('.cook-recipe .cook-pane-strip') : null;
+            if (pairStrip && cookPairRow.parentNode !== pairStrip) pairStrip.appendChild(cookPairRow);
         }
         function addCookDish(id) {
             if (!cookView || selected.indexOf(id) !== -1 || selected.length >= MAX_COOK) return;
@@ -16478,6 +16507,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         function removeCookDish(id) {
             var at = selected.indexOf(id);
             if (at === -1) return;
+            parkCookPairRow();
             var focusEl = document.activeElement;
             selected.splice(at, 1);
             cookToggles.forEach(refreshToggle);
@@ -17292,16 +17322,6 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         function save() {
             try { localStorage.setItem(KEY, JSON.stringify(pins())); } catch (e) {  }
         }
-        function nameFor(id) {
-            var content = document.getElementById(id);
-            var wrap = content ? content.closest('.recipe-wrapper') : null;
-            var t = wrap ? wrap.querySelector('.recipe-card-title') : null;
-            if (!t) return id;
-            var badge = t.querySelector('.standout-badge');
-            var name = t.textContent;
-            if (badge) name = name.replace(badge.textContent, '');
-            return name.replace(/\s+/g, ' ').trim();
-        }
         function render() {
             var p = pins();
             prevPins = p.slice();
@@ -17312,15 +17332,9 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 syncPinH();
                 return;
             }
+            /* the tray is one slim row (2026-12-07): the picked
+               names no longer ride it — they live in the sheet */
             chipsEl.innerHTML = '';
-            p.forEach(function (id) {
-                var chip = document.createElement('button');
-                chip.type = 'button';
-                chip.className = 'cookpin-chip';
-                chip.setAttribute('data-pin-open', id);
-                chip.textContent = nameFor(id);
-                chipsEl.appendChild(chip);
-            });
             openBtn.textContent = 'Cook ' + p.length + ' recipe' + (p.length === 1 ? '' : 's');
             bar.classList.add('show');
             document.body.classList.add('cookpins-visible');
@@ -23852,7 +23866,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (n === 1) { line = '1 picked — tap Cook to add more'; verb = 'Cook'; }
         else { line = n + ' picked'; verb = 'Cook them together'; }
         setText(trayCounts.bar, line);
-        setText(trayCounts.pin, line);
+        /* the phone tray is one slim row (2026-12-07): the count
+           alone rides it — the teaching clause lives in the sheet */
+        setText(trayCounts.pin, n === 1 ? '1 picked' : line);
         setText(document.getElementById('cookOpen'), verb);
         setText(document.getElementById('cookPinOpen'), verb);
     }
@@ -32507,6 +32523,133 @@ body:not(.light-mode) .gb-g-tag { color: #4ae88a; border-color: #4ae88a; }
 #cookView #cookScorePanel .sc-verdict, #cookView #cookScorePanel .sc-tile, #cookView #cookScorePanel .sc-lead, #cookView #cookScorePanel .sc-gauges,
 #combinerBar.expanded #combinerBarPanel .sc-verdict, #combinerBar.expanded #combinerBarPanel .sc-tile, #combinerBar.expanded #combinerBarPanel .sc-lead, #combinerBar.expanded #combinerBarPanel .sc-gauges { transform: none; }
 </style>
+<style id="csfStyle">
+/* ════════════════════════════════════════════════════════════════
+   COOK SPACE FIXES (2026-12-07). Johnny's rulings from his phone
+   recordings, under his governing principle: buttons are there
+   when you need them, but buttons and headers must not take up
+   the screen — the space comes from removing waste (dead gaps,
+   duplicated lines, the repeated score), never from squeezing
+   the controls; labels stay whole at comfortable size.
+   (A) The deck's picked tray (phone) is ONE slim row — count,
+   Cook, Clear; the score pill, the name chips and the note no
+   longer ride in it (the score lives in the cooking sheet, the
+   names live in the sheet). Desktop's bar is untouched.
+   (B) The cooking sheet: at open, a two-row head — title,
+   Grocery List, Clear, Close on the first row; Add a recipe,
+   Ingredients, Scorecard on the second — over a compact card
+   header (the pinned strip): thumbnail, title, servings, Remove;
+   the score once; dish size; the quantities/tips chips on their
+   own line so they never clip; the pairs line folded in as the
+   strip's last line. The verdict sentence and the Scorecard
+   preview number leave the mobile head (the score speaks once,
+   in the strip; the full verdict lives behind the Scorecard
+   door). The full-width cover stays on the deck card — the
+   thumbnail carries the image, the steps are the content.
+   While scrolling, the head recedes to a slim row (title +
+   Close) and the strip alone rides over the steps, on phone
+   and desktop alike. Desktop's head keeps its one-row form
+   with modestly tightened padding.
+   ════════════════════════════════════════════════════════════════ */
+#cookPinBar { flex-wrap: nowrap; }
+#cookPinBar #nutriPill, #cookPinBar .cookpin-note, #cookPinBar .cookpin-chips { display: none; }
+#cookPinBar .sc-tray-count { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cook-view-head { padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 0.9rem 0.45rem; }
+#cookView .cook-pane-strip #cookPairRow { width: 100%; margin-top: 0.4rem; padding: 0.3rem 0 0; border-top: 1px solid var(--border-color); }
+/* while scrolling: the head recedes to title + Close */
+#cookView.cook-slim .cook-view-head { padding-top: calc(0.25rem + env(safe-area-inset-top, 0px)); padding-bottom: 0.25rem; }
+#cookView.cook-slim #cookViewAdd, #cookView.cook-slim #cookGroceryBtn, #cookView.cook-slim #cookIngBtn,
+#cookView.cook-slim #cookScoreToggle, #cookView.cook-slim #cookViewClear, #cookView.cook-slim .cook-head-meta { display: none; }
+#cookView.cook-slim #cookNav, #cookView.cook-slim .cook-pane-strip #cookPairRow { display: none; }
+/* scroll containment (2026-12-07): a pane column scrolled to its
+   end must never chain its scroll to the sheet behind it — the
+   sheet can never shift or clip its own header */
+#cookView, #cookView #cookRecipes, #cookView .recipe-content, #cookView .cook-col-steps, #cookView .pane-col-rest { overscroll-behavior: contain; }
+@media (max-width: 768px) {
+    #cookView.cook-mobile .cook-view-head { padding: calc(0.3rem + env(safe-area-inset-top, 0px)) 0.55rem 0.2rem; }
+    .cook-head-main { flex-wrap: wrap; gap: 0.25rem 0.3rem; }
+    .cook-view-head h2 { font-size: 0.94rem; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .cook-view-head .cook-head-actions { display: contents; }
+    #cookGroceryBtn { order: 1; }
+    #cookViewClear { order: 2; }
+    #cookViewClose { order: 3; }
+    #cookViewAdd, #cookIngBtn, #cookScoreToggle { order: 4; }
+    .cook-view-head button { padding: 0.28rem 0.55rem; font-size: 0.82rem; line-height: 1.25; }
+    .cook-head-meta { display: none; }
+    #cookScore, #cookScorePreview { display: none; }
+    #cookPairRow { padding: 0.2rem 0.7rem 0.05rem; }
+    #cookPairRow .cook-pair-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #cookPairBtn { padding: 0.2rem 0.6rem; font-size: 0.82rem; line-height: 1.25; }
+    #cookNav { padding: 0 0.7rem; }
+    .cook-nav-chip { min-height: 26px; padding: 0.1rem 0.6rem; }
+    button.cook-nav-pos { min-height: 26px; padding: 0.15rem 0.55rem; }
+    #cookView.cook-mobile #cookRecipes { padding-top: 2px; }
+    .cook-pane-strip { padding-top: 0.35rem; padding-bottom: 0.3rem; }
+    .cook-pane-strip .cook-pane-head .recipe-card-title { line-height: 1.15; }
+    .cook-pane-strip .cook-pane-head .cook-pane-servrow { margin-top: 0; }
+    #cookView .cook-pane-strip #cookPairRow { margin-top: 0.2rem; padding-top: 0.2rem; }
+    /* the compact card header: smaller thumbnail, Remove keeps a
+       comfortable tap size, and the scaler wraps so the
+       quantities/tips chips take their own line instead of
+       clipping off the edge. Every settled label stays whole —
+       the 'Servings' word included (checker ruling, 2026-12-07:
+       hiding it was never commissioned). */
+    .cook-pane-strip .cook-strip-thumb { width: 36px; height: 36px; }
+    .cook-pane-strip .cook-pane-remove { min-height: 36px; }
+    .cook-pane-strip .cm-score-row { margin-top: 0.2rem; padding-top: 0.22rem; padding-bottom: 0.22rem; }
+    .cook-pane-strip .dish-scaler { flex-wrap: wrap; overflow: visible; row-gap: 0.2rem; margin-top: 0.2rem; }
+    /* the servings note clears the share button once the cover
+       photo no longer carries it */
+    #cookView.cook-mobile .cook-pane-servnote { padding-left: 40px; min-height: 36px; display: flex; align-items: center; }
+    .cook-recipe .recipe-section-title.ts-host { flex-wrap: wrap; row-gap: 0.2rem; }
+}
+/* Slice C — the deck card's photo is the picture's own area:
+   the title block comes out of the photo at every width (on
+   desktop it sat over the picture's lower half as a blurred
+   band), and the photo's frame goes from 6/5 to square (1/1),
+   so the dish's picture reads as its beauty shot again, not a
+   banner behind a title. The settled corner marks are
+   untouched, and nothing else overlays the picture. */
+.recipe-grid .recipe-wrapper:not(.expanded) .recipe-toggle { display: flex; flex-direction: column; aspect-ratio: auto; }
+.recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-photo { position: relative; inset: auto; flex: 0 0 auto; width: 100%; height: auto; aspect-ratio: 1 / 1; }
+.recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-video { aspect-ratio: 1 / 1; }
+.recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-body { position: relative; flex: 0 0 auto; width: 100%; box-sizing: border-box; background: var(--card-bg); border-top: 1px solid var(--border-color); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-title { color: var(--text-color); }
+.recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-tag { color: var(--subtext-color); }
+.recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow { color: #1d9e57; }
+body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow { color: #2e7d4f; }
+@media (max-width: 360px) {
+    .cook-pane-strip .cook-pane-servrow { gap: 0.35rem; }
+    .cook-pane-strip .cook-pane-remove { padding-left: 0.65rem; padding-right: 0.65rem; }
+    .cook-pane-strip .dish-scale { padding-left: 0.32rem; padding-right: 0.32rem; }
+    .cook-pane-strip .qty-toggle { padding-left: 0.45rem; padding-right: 0.45rem; }
+}
+</style>
+<script id="csfScript">
+(function () {
+    'use strict';
+    /* While-scrolling chrome (2026-12-07): once a pane's steps
+       scroll, the sheet head recedes to its slim row — title and
+       Close — and the pinned strip alone rides over the steps.
+       Back at the top, the full head returns. */
+    var view = document.getElementById('cookView');
+    if (!view) return;
+    view.addEventListener('scroll', function (e) {
+        var t = e.target;
+        if (!t || !t.classList) return;
+        if (t.classList.contains('recipe-content') || t.classList.contains('cook-col-steps') || t.classList.contains('pane-col-rest')) {
+            view.classList.toggle('cook-slim', t.scrollTop > 24);
+        }
+    }, true);
+    /* the slim state never survives a close: any press on an
+       opener or on Close resets it, so a reopened sheet always
+       starts with its full head */
+    document.addEventListener('click', function (e) {
+        var t = e.target;
+        if (t && t.closest && t.closest('#cookViewClose, #cookPinOpen, #cookOpen')) view.classList.remove('cook-slim');
+    }, true);
+})();
+</script>
 <script id="gbScript">
 (function () {
     'use strict';
