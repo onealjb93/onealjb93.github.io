@@ -14804,9 +14804,15 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
                 };
                 /* The face line is the headline script's compact line,
                    computed by window.btcHeadline from the published record on every render;
-                   the build's full sentence stays in the state for the
-                   email and is never painted on the face. */
+                   the price, its as-of and the published band ride
+                   beside the series so the headline can speak its
+                   valuation clause from the same record (Johnny's
+                   ruling, 2026-12-07: the sentence lands on the face,
+                   woven into the readout line). */
                 window.__btcSeries = (d && d.score_series) || null;
+                window.__btcPrice = (d && typeof d.price === 'number') ? d.price : null;
+                window.__btcAsOf = (d && d.as_of) || null;
+                window.__btcBand = (d && d.score && d.score.band) || null;
                 window.__btcAllFour = (d && d.all_four) || null;
                 window.__btcHistory = (d && d.history) || null;
                 window.__btcHalving = (d && d.cycle_extremes && d.cycle_extremes.halving) || null;
@@ -15370,6 +15376,10 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
        the line — reading, zone, sharpest fact — is recomputed
        here from the published score_series, so the words change
        as the facts change and never carry a hard-coded figure.
+       Since 2026-12-07 (Johnny's Option A ruling) the line also
+       carries the valuation clause — verdict and standing against
+       the power law's typical price — generated in btcHeadline
+       from the same published record.
        The bubble's history chart is a real chart on the page's
        own machinery (2026-12-06): the lowest reading of every
        week from the build's "history" object, the zone bands on
@@ -15449,7 +15459,25 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
                     fact = 'only ' + fmtInt(below) + ' of ' + fmtInt(total) + ' closes finished lower';
                 }
             }
-            el.innerHTML = '<b>' + liveTxt + '</b> \u00b7 ' + zoneName + ' \u00b7 ' + fact;
+            /* The valuation clause (Johnny's ruling, 2026-12-07,
+               Option A): the verdict word from the published band,
+               the standing of the published price against the power
+               law's typical price for the as-of day — generated from
+               the same published record as the reading itself, never
+               a hard-coded figure, and omitted whole when the record
+               carries no price, as-of or band. */
+            var clause = '';
+            if (typeof window.__btcPrice === 'number' && window.__btcAsOf && window.__btcBand) {
+                var pDays = Math.floor((Date.parse(window.__btcAsOf) - Date.UTC(2009, 0, 3)) / 86400000);
+                var pTyp = Math.pow(10, -16.493 + 5.688 * Math.log10(pDays));
+                var pDev = window.__btcPrice / pTyp - 1;
+                var pPct = Math.round(Math.abs(pDev) * 100);
+                var pWord = window.__btcBand === 'buy' ? 'Cheap' : window.__btcBand === 'sell' ? 'Expensive' : 'Fair';
+                clause = ' \u2014 ' + pWord + ': ' + (pPct === 0
+                    ? 'the price stands at the power law\u2019s typical price.'
+                    : 'the price stands ' + pPct + '% ' + (pDev < 0 ? 'below' : 'above') + ' the power law\u2019s typical price.');
+            }
+            el.innerHTML = '<b>' + liveTxt + '</b> \u00b7 ' + zoneName + ' \u00b7 ' + fact + clause;
             el.hidden = false;
             if (window.__btcHowtoOpen) drawHistory();
         };
