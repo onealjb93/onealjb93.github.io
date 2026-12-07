@@ -8294,12 +8294,17 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
       var ctx = c.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0);
       return {w:r.width, h:r.height};
     }
-    // Headroom (2026-12-06, Johnny's ruling): the time domain runs 5%
-    // of the span past the data at both ends inside the mapping
-    // itself, so every window — span, pinch, pan, wheel — shows
-    // the first and last points fully inside the plot; the
-    // gesture inversions below use the same mapping.
-    function X(t){ return plot.x + 12 + ((t-state.a)/(state.b-state.a)) * (plot.w - 24); }
+    // Headroom (2026-12-07, Johnny's ruling): xRFor is the right
+    // clearance in px for a window — the greater of the old 12px
+    // and the distance that stands for about one month (30 days)
+    // of that window, capped at half the plot. X and every
+    // gesture inversion below (pinch, pan, wheel, tap) use the
+    // same xRFor, so they stay consistent with the mapping; the
+    // volume pane shares X, so it stays aligned with the main
+    // pane. Axis ticks are placed from the window itself, so no
+    // future date is ever named.
+    function xRFor(spanMs){ var sd = spanMs / DAY; return Math.max(12, Math.min(30 * (plot.w - 12) / (sd + 30), (plot.w - 12) / 2)); }
+    function X(t){ return plot.x + 12 + ((t-state.a)/(state.b-state.a)) * (plot.w - 12 - xRFor(state.b-state.a)); }
     function Y(v){ return plot.y + (1-(v-plot.ymin)/(plot.ymax-plot.ymin))*plot.h; }
 
     function seriesValues(t){
@@ -8338,7 +8343,8 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
       plot.ymin=ymin; plot.ymax=ymax;
       // Chart fit (2026-12-06, Johnny's ruling): the left axis
       // column sizes to the widest label this view renders, plus
-      // a fixed gap; the end clearance is a fixed 12px (in X).
+      // a fixed gap; the end clearance is xRFor's headroom
+      // (2026-12-07, in X below).
       {
         var sRaw = (ymax-ymin)/4.2, sMag = Math.pow(10, Math.floor(Math.log10(sRaw))), sStep = sMag;
         var sMults = [1,2,2.5,5,10];
@@ -8670,9 +8676,9 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
           var d = Math.hypot(pv[0].x-pv[1].x, pv[0].y-pv[1].y);
           if (d>0 && pinch.d>0){
             var r = el.getBoundingClientRect();
-            var cxT = pinch.a + ((pinch.cx-r.left-plot.x-12) / (plot.w - 24))*(pinch.b-pinch.a);
+            var cxT = pinch.a + ((pinch.cx-r.left-plot.x-12) / (plot.w - 12 - xRFor(pinch.b-pinch.a)))*(pinch.b-pinch.a);
             var w = (pinch.b-pinch.a) * (pinch.d/d);
-            state.a = cxT - ((pinch.cx-r.left-plot.x-12) / (plot.w - 24))*w;
+            state.a = cxT - ((pinch.cx-r.left-plot.x-12) / (plot.w - 12 - xRFor(w)))*w;
             state.b = state.a + w; clampWin(); render();
           }
           return;
@@ -8684,7 +8690,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
           else if (Math.abs(dy)>10 && Math.abs(dy)>=Math.abs(dx)){ pan.yielded = true; return; }
           else return;
         }
-        var msPerPx = (pan.b-pan.a)/(plot.w - 24);
+        var msPerPx = (pan.b-pan.a)/(plot.w - 12 - xRFor(pan.b-pan.a));
         state.a = pan.a - dx*msPerPx; state.b = pan.b - dx*msPerPx;
         clampWin(); render();
       });
@@ -8703,10 +8709,13 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
       el.addEventListener("wheel", function (e){
         e.preventDefault();
         var r = el.getBoundingClientRect();
-        var fx = Math.max(-12 / (plot.w - 24), Math.min(1 + 12 / (plot.w - 24), (e.clientX-r.left-plot.x-12) / (plot.w - 24)));
+        var fxD = plot.w - 12 - xRFor(state.b-state.a);
+        var fx = Math.max(-12 / fxD, Math.min(1 + xRFor(state.b-state.a) / fxD, (e.clientX-r.left-plot.x-12) / fxD));
         var cT = state.a + fx*(state.b-state.a);
         var w = (state.b-state.a) * Math.exp(e.deltaY*0.0016);
-        state.a = cT - fx*w; state.b = state.a + w;
+        var fxD2 = plot.w - 12 - xRFor(w);
+        var fx2 = Math.max(-12 / fxD2, Math.min(1 + xRFor(w) / fxD2, (e.clientX-r.left-plot.x-12) / fxD2));
+        state.a = cT - fx2*w; state.b = state.a + w;
         clampWin(); render();
       }, {passive:false});
       function tapSelect(e){
@@ -8718,7 +8727,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
           if (!state.sel.has(s.t)) continue;   // only drawn lines can be tapped
           var f = F[s.t], st = fundStats(s.t); if (!st) continue;
           var lo=st.i0, hi=st.i1, idx=st.i0;
-          var tAt = state.a + ((px-plot.x-12) / (plot.w - 24))*(state.b-state.a);
+          var tAt = state.a + ((px-plot.x-12) / (plot.w - 12 - xRFor(state.b-state.a)))*(state.b-state.a);
           while (lo<=hi){ var m=(lo+hi)>>1; if (f.T[m]<=tAt){ idx=m; lo=m+1; } else hi=m-1; }
           [idx, Math.min(st.i1, idx+1)].forEach(function (i){
             var v = state.view==="perf" ? (f.P[i]/st.base-1)*100
@@ -13238,6 +13247,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             return (v && v.trim()) || fallback;
         }
         var sigPadL = 58;
+        var sigHeadR = 12;
         function drawChart() {
             var canvas = el("sigChart");
             if (!canvas || el("sigChartWrap").hidden) return;
@@ -13284,12 +13294,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // Chart fit (2026-12-06, Johnny's ruling): the left
             // axis column sizes to the widest of the five tick
             // labels this chart actually renders, plus a fixed
-            // gap; the end clearance is a fixed 12px at every span.
+            // gap; the end clearance follows the headroom rule
+            // below (2026-12-07).
             var padL = 34, padR = 10, padT = 10, padB = 22;
             for (var tg = 0; tg <= 4; tg++) { var tv = minV + (maxV - minV) * tg / 4; var tw = ctx.measureText(state.axisPct ? fmtPct(tv) : fmtAxis(tv)).width; if (Math.ceil(tw) + 8 > padL) padL = Math.ceil(tw) + 8; }
             sigPadL = padL;
             var iw = W - padL - padR, ih = H - padT - padB;
-            function X(i) { return padL + (n === 1 ? iw / 2 : 12 + (i / (n - 1)) * (iw - 24)); }
+            // Headroom (2026-12-07, Johnny's ruling): the right clearance is
+            // the greater of 12px and about one month (30 days)
+            // at this series' own day spacing, capped at half
+            // the plot. sigHeadR carries it to the inspection
+            // inversion below.
+            var sigSpanD = n > 1 ? (Date.parse(pts.dates[n - 1]) - Date.parse(pts.dates[0])) / 86400000 : 0;
+            sigHeadR = Math.max(12, Math.min(30 * (iw - 12) / (sigSpanD + 30), (iw - 12) / 2));
+            function X(i) { return padL + (n === 1 ? iw / 2 : 12 + (i / (n - 1)) * (iw - 12 - sigHeadR)); }
             function Y(v) { return padT + ih - ((v - minV) / (maxV - minV)) * ih; }
             ctx.strokeStyle = grid; ctx.fillStyle = sub; ctx.lineWidth = 1;
             ctx.textAlign = "right"; ctx.textBaseline = "middle";
@@ -13370,7 +13388,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var rect = canvas.getBoundingClientRect();
             var padL = sigPadL, padR = 10, iw = rect.width - padL - padR;
             var n = chartPts.dates.length;
-            var frac = (clientX - rect.left - padL - 12) / (iw - 24);
+            var frac = (clientX - rect.left - padL - 12) / (iw - 12 - sigHeadR);
             var i = Math.round(frac * (n - 1));
             if (i < 0) i = 0; if (i > n - 1) i = n - 1;
             inspectIdx = i;
@@ -14626,6 +14644,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
 
         var bkPadL = 58;
+        var bkHeadR = 12;
         function drawBkChart() {
             var canvas = el("bkChart");
             if (!canvas || !state.ready || view !== "basket") return;
@@ -14662,14 +14681,24 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // Chart fit (2026-12-06, Johnny's ruling): the left
             // axis column sizes to the widest of the five tick
             // labels this chart actually renders, plus a fixed
-            // gap; the end clearance is a fixed 12px at every span.
+            // gap; the end clearance follows the headroom rule
+            // below (2026-12-07).
             // The strip below shares this pad so the two time axes
             // stay aligned.
             var padL = 34, padR = 10, padT = 10, padB = 22;
             for (var tg = 0; tg <= 4; tg++) { var tv = minV + (maxV - minV) * tg / 4; var tw = ctx.measureText(state.axisPct ? fmtPct(tv) : fmtAxis(tv)).width; if (Math.ceil(tw) + 8 > padL) padL = Math.ceil(tw) + 8; }
             bkPadL = padL;
             var iw = W - padL - padR, ih = H - padT - padB;
-            function X(i) { return padL + (n === 1 ? iw / 2 : 12 + (i / (n - 1)) * (iw - 24)); }
+            // Headroom (2026-12-07, Johnny's ruling): the right clearance is
+            // the greater of 12px and about one month (30 days)
+            // at this run's own day spacing, capped at half the
+            // plot. bkHeadR carries it to the inspection
+            // inversion below. (bkStrip keeps its own mapping:
+            // it is the invested-share strip, excluded from
+            // this ruling's sweep as a strip, not a graph.)
+            var bkSpanD = n > 1 ? (Date.parse(pts.dates[n - 1]) - Date.parse(pts.dates[0])) / 86400000 : 0;
+            bkHeadR = Math.max(12, Math.min(30 * (iw - 12) / (bkSpanD + 30), (iw - 12) / 2));
+            function X(i) { return padL + (n === 1 ? iw / 2 : 12 + (i / (n - 1)) * (iw - 12 - bkHeadR)); }
             function Y(v) { return padT + ih - ((v - minV) / (maxV - minV)) * ih; }
             ctx.strokeStyle = grid; ctx.fillStyle = sub; ctx.lineWidth = 1;
             ctx.textAlign = "right"; ctx.textBaseline = "middle";
@@ -15099,7 +15128,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var rect = canvas.getBoundingClientRect();
                 var padL = bkPadL, padR = 10, iw = rect.width - padL - padR;
                 var n = pts.dates.length;
-                var frac = (clientX - rect.left - padL - 12) / (iw - 24);
+                var frac = (clientX - rect.left - padL - 12) / (iw - 12 - bkHeadR);
                 var i = Math.round(frac * (n - 1));
                 if (i < 0) i = 0; if (i > n - 1) i = n - 1;
                 inspectIdx = i;
@@ -17616,16 +17645,27 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var nX = n + (tailPt ? 1 : 0);
             var axisW = 58, axisH = 20, plotW = W - axisW - 12;
             var plotH = H - axisH - CHART_HEAD_H;
-            // Chart fit (2026-12-06, Johnny's ruling): the end
-            // clearance is a FIXED 12px at every span — the first
-            // and last bar centres sit 12px inside the plot, so the
-            // end bars, their dots and the live point draw fully
-            // inside with the same clear space after them on a
-            // 1-day view as on a 10-year one. Values, labels and
+            // Chart fit (2026-12-06, Johnny's ruling; the right
+            // clearance superseded 2026-12-07 — see hxRFor below):
+            // the first bar centre sits 12px inside the plot, and
+            // the last bar centre sits the headroom clearance
+            // inside it, so the end bars, their dots and the live
+            // point draw fully inside. Values, labels and
             // scales are untouched. hx0/hx1 are the first/last bar
             // centres; plotW itself is recomputed below, once the
             // axis labels' widths are measured.
-            var hx0 = 6 + 12, hx1 = 6 + plotW - 12;
+            // Headroom (2026-12-07, Johnny's ruling): the right clearance is the
+            // greater of the old fixed 12px and the distance that
+            // stands for about one month (30 days) at this
+            // window's own bar spacing, capped at half the plot
+            // so a very short window's data stays the subject.
+            // hxRFor gives that clearance in px for a plot width;
+            // every inversion (hover, pinch, wheel, pan, hit
+            // tests) reads hx0/hx1 from the layout, so they all
+            // follow the new mapping exactly.
+            var hxSpanD = (nX > 1 && bars[v.start] && bars[v.end]) ? ((typeof bars[v.end][0] === "number" ? bars[v.end][0] * 1000 : Date.parse(bars[v.end][0])) - (typeof bars[v.start][0] === "number" ? bars[v.start][0] * 1000 : Date.parse(bars[v.start][0]))) / 86400000 : 0;
+            var hxRFor = function (pw2) { return Math.max(12, Math.min(30 * (pw2 - 12) / (hxSpanD + 30), (pw2 - 12) / 2)); };
+            var hx0 = 6 + 12, hx1 = 6 + plotW - hxRFor(plotW);
             // Sub-pane heights: the RSI and P/E panes are slimmer
             // than they used to be (each gave up about a third) so
             // the price pane stays clearly dominant; volume keeps
@@ -17829,8 +17869,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // the fixed 4px gap the labels already draw with, never
             // a fixed generous reservation. The plot widens by
             // whatever the old 58px reservation was holding back,
-            // and hx0/hx1 keep the fixed 12px end clearance on the
-            // new width. The live dot is re-placed on the final
+            // and hx0/hx1 keep their clearances on the new width
+            // — 12px at the left, hxRFor's headroom at the right.
+            // The live dot is re-placed on the final
             // geometry (it was placed above on the provisional
             // one).
             {
@@ -17847,7 +17888,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (peLo !== null && !foldPe) { [0, 0.5, 1].forEach(function (f) { fitW = Math.max(fitW, ctx.measureText(fmtPE(peLo + (peHi - peLo) * f)).width); }); }
                 axisW = Math.max(30, Math.ceil(fitW) + 2);
                 plotW = W - axisW - 12;
-                hx0 = 6 + 12; hx1 = 6 + plotW - 12;
+                hx0 = 6 + 12; hx1 = 6 + plotW - hxRFor(plotW);
                 layout.plotW = plotW; layout.hx0 = hx0; layout.hx1 = hx1;
                 if (liveDotEl && tailPt && !(hover >= v.start && hover <= v.end)) {
                     liveDotEl.style.left = ((cv.offsetLeft || 0) + X(v.end + 1)) + "px";
@@ -18448,7 +18489,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // chart it floats over.
             stripGeom = { W: W, H: H, plotW: plotW, hx0: hx0, hx1: hx1, priceY: priceY, priceH: priceH,
                 volY: volY, volH: foldVol ? 0 : natVolH, rsiY: rsiY, rsiH: foldRsi ? 0 : natRsiH, peY: peY, peH: foldPe ? 0 : natPeH,
-                start: v.start, end: v.end, nX: nX, hover: hover,
+                start: v.start, end: v.end, nX: nX, hover: hover, spanD: hxSpanD,
                 maxV: (typeof maxV === "number" ? maxV : 0),
                 fbSkip: (typeof fbSkip !== "undefined" ? fbSkip : null),
                 peLo: peLo, peHi: peHi, textC: textC, subC: subC, gridC: gridC };
@@ -23373,13 +23414,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // Chart fit (2026-12-06, Johnny's ruling): the axis
             // column sizes to the widest of the five labels this
             // curve actually renders, plus a fixed gap; the end
-            // clearance is a fixed 12px at every span.
+            // clearance follows the headroom rule below
+            // (2026-12-07).
             ctx.font = "11px system-ui, sans-serif";
             var cvW = 0;
             for (var cg = 0; cg <= 4; cg++) cvW = Math.max(cvW, ctx.measureText(String(Math.round((lo + (hi - lo) * cg / 4) * 10) / 10)).width);
             axisW = Math.max(30, Math.ceil(cvW) + 4);
             plotW = W - axisW - 12;
-            function X(i) { return 6 + (s1 === s0 ? plotW / 2 : 12 + ((i - s0) / (s1 - s0)) * (plotW - 24)); }
+            // Headroom (2026-12-07, Johnny's ruling): the right
+            // clearance is the greater of 12px and about one month
+            // (30 days) at this slice's own day spacing, capped at
+            // half the plot. The tick labels come from xTicksFor
+            // over the slice itself, so no future date is named.
+            var cvSpanD = s1 > s0 ? (Date.parse(dates[s1]) - Date.parse(dates[s0])) / 86400000 : 0;
+            var cvR = Math.max(12, Math.min(30 * (plotW - 12) / (cvSpanD + 30), (plotW - 12) / 2));
+            function X(i) { return 6 + (s1 === s0 ? plotW / 2 : 12 + ((i - s0) / (s1 - s0)) * (plotW - 12 - cvR)); }
             function Y(v) { return 6 + topOff + (hi - v) / (hi - lo) * (plotH - 12); }
             ctx.font = "11px system-ui, sans-serif";
             for (var g = 0; g <= 4; g++) {
@@ -23994,7 +24043,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             ctx.clearRect(0, 0, W, H);
             var v = view, bars = v.s.bars, nX = g.nX, i;
             var subC = g.subC, textC = g.textC, gridC = g.gridC;
-            function BX(idx) { return nX <= 1 ? W / 2 : 12 + ((idx - g.start) / (nX - 1)) * (W - 24); }
+            // Headroom (2026-12-07, Johnny's ruling): the bubble
+            // redraws the main chart's own window, so it takes the
+            // same right clearance — the greater of 12px and about
+            // one month (30 days) at the window's own bar spacing
+            // (g.spanD, carried from the main draw), capped at
+            // half the bubble's width.
+            var bR = Math.max(12, Math.min(30 * (W - 12) / (((typeof g.spanD === "number" ? g.spanD : 0)) + 30), (W - 12) / 2));
+            function BX(idx) { return nX <= 1 ? W / 2 : 12 + ((idx - g.start) / (nX - 1)) * (W - 12 - bR); }
             var hov = (g.hover >= g.start && g.hover <= g.end) ? g.hover : -1;
             var idx = hov >= 0 ? hov : g.end;
             var FONT = "11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
@@ -24418,12 +24474,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     // runs the same free transform as every view.
                     d0x: Math.max(1, Math.abs(a.x - b.x)),
                     count: view.end - view.start + 1,
-                    anchor: view.start + Math.max(-((layout.hx0 - 6) / (layout.hx1 - layout.hx0)), Math.min(1 + ((layout.hx0 - 6) / (layout.hx1 - layout.hx0)), ((a.x + b.x) / 2 - rect.left - layout.hx0) / (layout.hx1 - layout.hx0))) * (view.end - view.start),
+                    anchor: view.start + Math.max(-((layout.hx0 - 6) / (layout.hx1 - layout.hx0)), Math.min(1 + ((6 + layout.plotW - layout.hx1) / (layout.hx1 - layout.hx0)), ((a.x + b.x) / 2 - rect.left - layout.hx0) / (layout.hx1 - layout.hx0))) * (view.end - view.start),
                     yOn: !!manualY
                 };
                 gWin = gest.intra ? null : seedGWin();
                 gest.win0 = gWin;
-                gest.fx0 = Math.max(-((layout.hx0 - 6) / (layout.hx1 - layout.hx0)), Math.min(1 + ((layout.hx0 - 6) / (layout.hx1 - layout.hx0)), ((a.x + b.x) / 2 - rect.left - layout.hx0) / (layout.hx1 - layout.hx0)));
+                gest.fx0 = Math.max(-((layout.hx0 - 6) / (layout.hx1 - layout.hx0)), Math.min(1 + ((6 + layout.plotW - layout.hx1) / (layout.hx1 - layout.hx0)), ((a.x + b.x) / 2 - rect.left - layout.hx0) / (layout.hx1 - layout.hx0)));
                 gest.fy0 = cl01(((a.y + b.y) / 2 - rect.top - layout.priceY) / layout.priceH);
                 // The Y half's begin state (2026-11-27): the
                 // begin finger distance, the begin price range and
@@ -24790,7 +24846,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (!dy) return;
                 var wCount = view.end - view.start + 1;
                 var wf = (e.clientX - rect.left - layout.hx0) / (layout.hx1 - layout.hx0);
-                wf = Math.max(-((layout.hx0 - 6) / (layout.hx1 - layout.hx0)), Math.min(1 + ((layout.hx0 - 6) / (layout.hx1 - layout.hx0)), wf));
+                wf = Math.max(-((layout.hx0 - 6) / (layout.hx1 - layout.hx0)), Math.min(1 + ((6 + layout.plotW - layout.hx1) / (layout.hx1 - layout.hx0)), wf));
                 var wAnchor = view.start + wf * (view.end - view.start);
                 var wC = wCount * Math.exp(dy * 0.0016);
                 var wS = wAnchor - wf * (wC - 1);
@@ -27419,9 +27475,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var a = sbPtrs[ids[0]], b = sbPtrs[ids[1]];
             var rect = canvas.getBoundingClientRect();
             if (!rect.width || !sbGeom.plotW) return false;
-            var f = ((a.x + b.x) / 2 - rect.left - sbGeom.leftPad) / sbGeom.plotW;
-            f = Math.max(0, Math.min(1, f));
             var vMin = sbWin ? sbWin.min : sbDataMin, vMax = sbWin ? sbWin.max : sbDataMax;
+            // The pointer's date under the drawn (padded) domain,
+            // expressed as a fraction of the window itself — with
+            // the 2026-12-07 headroom the plot fraction and the
+            // window fraction differ by the pad, so the anchor is
+            // converted through sbGeom's own domain.
+            var msAt = sbGeom.minMs + (((a.x + b.x) / 2 - rect.left - sbGeom.leftPad) / sbGeom.plotW) * (sbGeom.maxMs - sbGeom.minMs);
+            var f = (msAt - vMin) / (vMax - vMin);
+            f = Math.max(0, Math.min(1, f));
             sbGest = {
                 ids: ids,
                 d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
@@ -27448,7 +27510,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!rect.width || !sbGeom.plotW) return;
             var d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
             var span = sbGest.span * sbGest.d0 / d;
-            var f = ((a.x + b.x) / 2 - rect.left - sbGeom.leftPad) / sbGeom.plotW;
+            var msAt2 = sbGeom.minMs + (((a.x + b.x) / 2 - rect.left - sbGeom.leftPad) / sbGeom.plotW) * (sbGeom.maxMs - sbGeom.minMs);
+            var cMin = sbWin ? sbWin.min : sbDataMin, cMax = sbWin ? sbWin.max : sbDataMax;
+            var f = (msAt2 - cMin) / (cMax - cMin);
             f = Math.max(0, Math.min(1, f));
             var wMin = sbGest.anchor - f * span;
             sbSetWin(wMin, wMin + span);
@@ -27792,17 +27856,23 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             } else {
                 plotW = wCss - leftPad - (Math.ceil(sbWPct) + 8);
             }
-            // Headroom (2026-12-06, Johnny's ruling): the visible domain
-            // runs 5% of its span past the data at both ends, so the
-            // first and last weeks draw fully inside the plot with
-            // clear space after them. The window the visitor picked
+            // Headroom (2026-12-07, Johnny's ruling, superseding
+            // the 2026-12-06 pad on the right): the visible domain
+            // still runs the old 12px-equivalent pad past the first
+            // week, and past the last week it runs the greater of
+            // that pad and about one month (30 days), capped at
+            // half the window's span. The window the visitor picked
             // (sbWin) and every value stay exactly as they were —
             // only the drawn domain reaches into empty time, and
             // the cached geometry below carries the same domain, so
-            // the pointer still reads the week it stands on.
+            // the pointer still reads the week it stands on. Axis
+            // labels never pass sbEdgeMax, the window's own last
+            // date, so no future date is ever named.
             var sbSpanMs = vMax - vMin;
             var sbPadMs = plotW > 24 ? sbSpanMs * 12 / (plotW - 24) : sbSpanMs * 0.05;
-            vMin -= sbPadMs; vMax += sbPadMs;
+            var sbEdgeMax = vMax;
+            var sbPadR = Math.max(sbPadMs, Math.min(30 * 24 * 3600 * 1000, sbSpanMs / 2));
+            vMin -= sbPadMs; vMax += sbPadR;
             var X = function (ms) { return leftPad + ((ms - vMin) / (vMax - vMin)) * plotW; };
             ctx.font = "11px system-ui, sans-serif";
             for (var g = 0; g <= 4; g++) {
@@ -27861,7 +27931,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var y0 = new Date(vMin).getUTCFullYear(), y1 = new Date(vMax).getUTCFullYear();
                 for (var yr = y0; yr <= y1; yr++) {
                     var yms = Date.UTC(yr, 0, 1);
-                    if (yms < vMin || yms > vMax) continue;
+                    if (yms < vMin || yms > sbEdgeMax) continue;
                     ctx.fillText(String(yr), X(yms), hCss - 6);
                 }
             } else {
@@ -27869,7 +27939,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var mAnchor = new Date(vMin);
                 var mCur = Date.UTC(mAnchor.getUTCFullYear(), mAnchor.getUTCMonth(), 1);
                 var mIdx = 0;
-                while (mCur <= vMax) {
+                while (mCur <= sbEdgeMax) {
                     if (mCur >= vMin && mIdx % mStep === 0) {
                         var mDate = new Date(mCur);
                         ctx.fillText(SB_MONTHS[mDate.getUTCMonth()] + " " + String(mDate.getUTCFullYear()).slice(2), X(mCur), hCss - 6);
@@ -31498,10 +31568,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             min -= pad; max += pad;
             var top = 6, bottom = key === "price" ? 16 : 6;
             var ph = H - top - bottom;
-            // Headroom (2026-12-06, Johnny's ruling): the index domain runs
-            // 5% of the panel width past the first and last days
-            // at both ends, so the end dots draw fully inside.
-            function X(i) { return rows.length === 1 ? W / 2 : 13 + (i / (rows.length - 1)) * ((W - 2) - 24); }
+            // Headroom (2026-12-07, Johnny's ruling): the right
+            // clearance is the greater of the old 13px and the
+            // distance that stands for about one month (30 days)
+            // at this window's own day spacing, capped at half
+            // the panel. dilR is kept on the state so the scrub
+            // inversion reads the same mapping.
+            var dilR = Math.max(13, Math.min(30 * (W - 13) / ((rows.length > 1 ? rows[rows.length - 1].day - rows[0].day : 0) + 30), (W - 13) / 2));
+            state.dilR = dilR;
+            function X(i) { return rows.length === 1 ? W / 2 : 13 + (i / (rows.length - 1)) * (W - 13 - dilR); }
             function Y(v) { return top + (max - v) / (max - min) * ph; }
             var grid = cssVar("--border-color", "#888");
             var sub = cssVar("--subtext-color", "#999");
@@ -31661,7 +31736,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var rows = state.view && state.view.rows;
             if (!rows || rows.length < 2) return;
             var rect = panelsEl.getBoundingClientRect();
-            var f = ((clientX - rect.left) - 13) / ((rect.width - 2) - 24);
+            var f = ((clientX - rect.left) - 13) / (rect.width - 13 - (state.dilR || 13));
             f = Math.max(0, Math.min(1, f));
             var idx = Math.round(f * (rows.length - 1));
             if (idx !== state.scrub) {
