@@ -1848,11 +1848,12 @@
   // ONE tag set for the whole square (2026-12-04; the rendering
   // of it changed 2026-12-06): the stream's tags — the Worker's
   // TAGS, in its order. They are no longer rendered as a row
-  // anywhere: a tag reaches a post through the lens a reader
-  // landed under (?tag=, seeded below) or through the composer's
-  // one recognised suggestion, and it shows on the post itself.
-  // No choice is ever required, and none is ever displayed as a
-  // wall of chips again.
+  // anywhere: a tag reaches a post only through the composer's
+  // one recognised suggestion, offered and accepted out loud —
+  // never through the lens or filter the reader happens to be
+  // reading under (the filing fix, 2026-12-07) — and it shows
+  // on the post itself. No choice is ever required, and none
+  // is ever displayed as a wall of chips again.
   var STREAM_TAGS = ['Finance', 'Health', 'Sustainability',
     'Cooking', "View the World", 'Message Board'];
   var TAG_THREADS = {
@@ -2019,12 +2020,13 @@
         q = alias[cat] || '';
       }
       if (STREAM_TAGS.indexOf(q) !== -1) this.tag = q;
-      // A post takes the lens the reader landed under: the
-      // composer's standing tag starts as the lens's tag.
-      if (this.tag) {
-        this.postTag = this.tag;
-        this.postThread = TAG_THREADS[this.tag] || 'board/general';
-      }
+      // The lens is a reading lens only — it never reaches
+      // the composer. A post made on the board files on the
+      // board itself (the standing postTag/postThread above),
+      // whatever lens the reader landed under: a post's
+      // category comes from where it is genuinely composed,
+      // never from the view it was composed under (the
+      // filing fix, 2026-12-07).
     }
     // A pending post survives the redirect sign-in round trip, on
     // every surface: the intent was stashed with the draft when
@@ -2461,8 +2463,8 @@
   // board says so on one slim line with its own way back —
   // "Showing Finance posts · Show everything". There is no
   // other filter control; the unfiltered board shows no line at
-  // all. Clearing the lens also returns the composer's standing
-  // tag to the board itself (the one-instrument rule, kept).
+  // all. The lens governs reading alone; the composer never
+  // took its tag, so clearing it changes nothing about posting.
   Widget.prototype.renderLens = function () {
     if (!this.lens) return;
     var self = this;
@@ -2477,7 +2479,6 @@
     all.type = 'button';
     all.addEventListener('click', function () {
       self.tag = '';
-      self.setPostTag('Message Board');
       self.renderLens();
       self.loadComments();
     });
@@ -2660,12 +2661,14 @@
   // lens into its own hands, as the source cuts ruled
   // before: a landed ?tag= lens gives way to the reader's
   // own cut, and the board re-reads the whole square behind
-  // it. One tag set for the composer, as the lens has
-  // always ruled: a post takes the standing view's tag —
-  // View the World under its own cut, the board itself
-  // under every other, a yours view included (a post made
-  // from Liked is a board post; it joins that view when
-  // the reader hearts it, not before).
+  // it. The row is a lens for reading, never a filing
+  // category: a tap changes what the reader sees and
+  // nothing about where a new post belongs — a post made
+  // on the board files on the board itself under every
+  // standing view, this one included. (The trap this
+  // replaced filed a board post under View the World
+  // because that chip happened to be standing when it
+  // was written — the filing fix, 2026-12-07.)
   Widget.prototype.setFilterView = function (v) {
     if (!this.stream) return;
     if ((v === 'liked' || v === 'saved' ||
@@ -2684,8 +2687,6 @@
     }
     this.fView = v;
     this._syncViewMirror();
-    this.setPostTag(v === 'vtw' ? 'View the World'
-      : 'Message Board');
     this.applyFilters();
     if (hadLens) this.loadComments();
   };
@@ -3010,8 +3011,10 @@
   // Post in a single row — the X shape. The field starts at one
   // line and grows with the words, to a cap. The avatar is the
   // signed-in visitor's own photo, or the empty portrait signed
-  // out — a face, never a sign-in line. No tag row: the post
-  // takes the lens's tag (setPostTag, driven by the filters).
+  // out — a face, never a sign-in line. No tag row: a post
+  // made here files on the board itself; the one exception
+  // is the suggestion line below, which names its page out
+  // loud before the reader accepts it.
   Widget.prototype.composeBox = function () {
     var self = this;
     var box = el('div');
@@ -3163,16 +3166,6 @@
     box.hidden = true;
   };
 
-  // The composer's standing tag: the landed lens's tag, nothing
-  // else. The constructor seeds it from the landing lens, and
-  // clearing the lens (renderLens) returns it here. General —
-  // the board itself — is the standing default with no lens. An
-  // accepted suggestion overrides it for one post, in post().
-  Widget.prototype.setPostTag = function (tag) {
-    this.postTag = tag;
-    this.postThread = TAG_THREADS[tag] || 'board/general';
-  };
-
   Widget.prototype.renderCompose = function () {
     if (Auth.user === undefined) return; // not settled yet
     // A rebuild must not steal the visitor's place mid-sentence:
@@ -3210,9 +3203,11 @@
     var text = ta.value.trim();
     if (!text) return;
     this.note.hidden = true;
-    // An accepted suggestion files this one post under its page;
-    // otherwise the standing thread rules (the landed lens's tag,
-    // or the board itself).
+    // An accepted suggestion files this one post under its page
+    // — it was offered in the composer's own line and accepted
+    // out loud. Otherwise the post files where it was composed:
+    // on the board, the board itself, whatever view or lens
+    // stands over the reading.
     var thread = this.stream
       ? (this._sugAccepted
           ? (TAG_THREADS[this._sugAccepted] || this.postThread)
@@ -3235,14 +3230,22 @@
           self.paintSuggest();
         }
         self.loadComments();
-        // Under a reader's lens that excludes the new post's tag,
-        // the stream correctly does not show it — say where it
-        // landed instead of letting it look lost.
-        if (self.stream && self.tag && res.body.comment &&
-            res.body.comment.tag && res.body.comment.tag !== self.tag) {
-          self.note.textContent = 'Posted — it stands in the ' +
-            'stream under ' + res.body.comment.tag + '.';
-          self.note.hidden = false;
+        // Under a standing view that excludes the new post — a
+        // lens, a source cut, a yours cut — the stream correctly
+        // does not show it here: say where it landed instead of
+        // letting it look lost.
+        if (self.stream && res.body.comment &&
+            res.body.comment.tag) {
+          var ptag = res.body.comment.tag;
+          var vtag = self.tag ||
+            (self.fView === 'vtw' ? 'View the World'
+            : self.fView === 'general' ? 'Message Board' : '');
+          if ((vtag && ptag !== vtag) ||
+              self.fView === 'liked' || self.fView === 'saved') {
+            self.note.textContent = 'Posted — it stands in the ' +
+              'stream under ' + ptag + '.';
+            self.note.hidden = false;
+          }
         }
       } else {
         self.note.textContent = res.body.error ||
