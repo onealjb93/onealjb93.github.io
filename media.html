@@ -882,7 +882,8 @@
             box-shadow:0 18px 44px rgba(31,41,55,.20),inset 0 1px 0 rgba(255,255,255,.65)}
           /* the card's own Share door recedes while the guide is presented */
           #pwaGuideIOS.pwa-presenting .pwa-share-btn,
-          #pwaGuideWebview.pwa-presenting .pwa-share-btn{opacity:.30;filter:saturate(.35)}
+          #pwaGuideWebview.pwa-presenting .pwa-share-btn,
+          #pwaGuideDesktop.pwa-presenting .pwa-share-btn{opacity:.30;filter:saturate(.35)}
           .pwa-share-btn{transition:opacity .25s ease,filter .25s ease}
           /* step buttons at the top of the glass */
           .pwa-steps{display:flex;gap:8px;justify-content:center;margin-bottom:12px}
@@ -1004,6 +1005,13 @@
               </div>
               <div class="pwa-bubble" id="pwaGuideWVBubble" hidden></div>
             </div>
+            <div id="pwaGuideDesktop" hidden>
+              <div class="pwa-guide-actions">
+                <button type="button" class="pwa-install-btn" id="pwaGuideInstallDesktop" aria-expanded="false" aria-controls="pwaGuideDesktopBubble">Download app</button>
+                <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
+              </div>
+              <div class="pwa-bubble" id="pwaGuideDesktopBubble" hidden></div>
+            </div>
             <div id="pwaGuideText" hidden>
               <div class="pwa-guide-step" id="pwaGuideTextLine"></div>
             </div>
@@ -1053,6 +1061,7 @@
             document.getElementById('pwaGuideIOS').hidden=(v!=='ios');
             document.getElementById('pwaGuideAndroid').hidden=(v!=='android');
             document.getElementById('pwaGuideWebview').hidden=(v!=='webview');
+            document.getElementById('pwaGuideDesktop').hidden=(v!=='desktop');
             document.getElementById('pwaGuideText').hidden=(v!=='text');
           }
           function showText(line){
@@ -1069,7 +1078,7 @@
           else if(isAndroid&&isSamsung) showText('Tap the menu (\u2261), then \u2018Add page to\u2019 \u2192 \u2018Home screen\u2019, to add it as an app.');
           else if(isMacSafari) showText('To add it as an app: in Safari, choose File \u2192 Add to Dock.');
           else if(isFirefox) showText('Firefox can\u2019t install this site as an app. Bookmark it instead (Ctrl+D, or Cmd+D on a Mac) \u2014 or open it in Chrome, Edge or Safari to install.');
-          else if(!isAndroid&&/Chrome\//.test(ua)) showText('To add it as an app: in Chrome or Edge, open the browser menu and choose \u2018Install app\u2019.');
+          else if(!isAndroid&&/Chrome\//.test(ua)) show('desktop');
           document.getElementById('pwaGuideInstall').addEventListener('click',function(){
             if(!bipEvent) return;
             bipEvent.prompt();
@@ -1807,6 +1816,34 @@
             wvBox.classList.remove('pwa-presenting');
             restoreScroll();
           }
+          // ---- desktop Chrome/Edge: the doors are the guider. Pressing
+          // Download app presents the bubble with the install steps; if
+          // Chrome's install event fires, the listener above upgrades the
+          // card to the install-button variant, exactly as before. ----
+          var deskBox=document.getElementById('pwaGuideDesktop');
+          var deskBtn=document.getElementById('pwaGuideInstallDesktop');
+          var deskBubble=document.getElementById('pwaGuideDesktopBubble');
+          var deskOpen=false;
+          function deskPresent(){
+            if(deskOpen) return;
+            noteOpen();
+            deskBubble.textContent='To add it as an app: in Chrome or Edge, open the browser menu and choose \u2018Install app\u2019.';
+            deskBubble.hidden=false; deskOpen=true;
+            deskBox.classList.add('pwa-presenting');
+            deskBtn.setAttribute('aria-expanded','true');
+            landGuide(false);
+          }
+          function deskDismiss(){
+            if(!deskOpen) return;
+            deskOpen=false; deskBubble.hidden=true;
+            deskBox.classList.remove('pwa-presenting');
+            deskBtn.setAttribute('aria-expanded','false');
+            restoreScroll();
+          }
+          deskBtn.addEventListener('click',function(){
+            if(deskOpen){ deskDismiss(); return; }
+            deskPresent();
+          });
           // ---- shared structural exits: tap outside the card, or Esc ----
           // Judge "inside" by the event's composed path, not contains():
           // tapping the frame's glowing control re-renders the frame
@@ -1816,10 +1853,10 @@
           document.addEventListener('click',function(e){
             var path=(e.composedPath?e.composedPath():null);
             var inside=path?(path.indexOf(card)>=0):card.contains(e.target);
-            if(!inside){ iosDismiss(); wvDismiss(); }
+            if(!inside){ iosDismiss(); wvDismiss(); deskDismiss(); }
           });
           document.addEventListener('keydown',function(e){
-            if(e.key==='Escape'||e.key==='Esc'){ iosDismiss(); wvDismiss(); }
+            if(e.key==='Escape'||e.key==='Esc'){ iosDismiss(); wvDismiss(); deskDismiss(); }
           });
           // ---- Addendum 4: restore a mid-journey guide after a reload ----
           // (standalone suppression already returned above, so an installed
