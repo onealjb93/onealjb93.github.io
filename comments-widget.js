@@ -3717,6 +3717,23 @@
             settled[ns] = cycle(ns);
         }, 600);
     }
+    /* flush(ns): run a namespace's cycle NOW, cancelling its
+       debounce (2026-12-07 escalation). changed() waits 600 ms
+       before its cycle even starts, and the cycle's first act is
+       a full account read — so a user-authored write sat in the
+       device mirror alone for the better part of a second, in a
+       store that an auth settle's device-clear can wipe. A Save
+       press that hands its payload to flush() puts the write on
+       the wire immediately; the mirror becomes a cache again,
+       not the only copy. Same guards as changed(). */
+    function flush(ns) {
+        if (!signedIn()) return Promise.resolve(false);
+        if (drivers[ns] || (ns === 'cooking' && layerPresent())) return Promise.resolve(true);
+        if (!ADAPTERS[ns]) return Promise.resolve(true);
+        if (changeTimers[ns]) { clearTimeout(changeTimers[ns]); delete changeTimers[ns]; }
+        settled[ns] = cycle(ns);
+        return settled[ns];
+    }
 
     /* ---------- sign-out: the device keeps nothing account-bound -- */
     var prevUser; // undefined until the first settle
@@ -3846,6 +3863,7 @@
         pullNamespace: pullNamespace,
         kick: kickPulls,
         changed: changed,
+        flush: flush,
         signedIn: signedIn,
         ownerId: ownerId,
         localVisible: function () {
@@ -6380,16 +6398,33 @@
             };
         } catch (e) { return { text: '', t: 0 }; }
     }
+    /* psrBioWrite returns whether the device copy actually
+       holds the payload afterwards (2026-12-07 escalation): the
+       setItem was swallowed whole, so a refused write (storage
+       full, storage denied) looked exactly like a saved bio —
+       the sheet re-rendered from the same empty mirror and the
+       sync cycle reconciled nothing, silently. Now the write is
+       read back, the account cycle is flushed immediately (no
+       600 ms debounce for a Save press), and a write that did
+       not stick is reported to the caller so the editor can keep
+       the member's words in front of them instead of dropping
+       them. */
     function psrBioWrite(text) {
         var payload = { v: 1, bio: { text: text, t: Date.now() } };
-        try { localStorage.setItem(ID_LS, JSON.stringify(payload)); } catch (e) {}
+        var raw = JSON.stringify(payload);
+        try { localStorage.setItem(ID_LS, raw); } catch (e) {}
+        var stuck = false;
+        try { stuck = localStorage.getItem(ID_LS) === raw; } catch (e) {}
         if (window.__jboAccountSync) {
-            window.__jboAccountSync.changed('identity');
+            if (window.__jboAccountSync.flush) window.__jboAccountSync.flush('identity');
+            else window.__jboAccountSync.changed('identity');
         }
         try { document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-bio' } })); } catch (e) {}
+        return stuck;
     }
     var psrBioEdit = false;
     var psrBioDraft = null;
+    var psrBioFailed = false;
     function psrBioHTML() {
         var b = psrBioLocal();
         var rows = '';
@@ -6401,6 +6436,11 @@
                 esc(draft) + '</textarea>';
             rows += '<div class="psr-bio-count" data-psr-bio-count>' +
                 draft.length + ' / 160</div>';
+            if (psrBioFailed) {
+                rows += '<div class="psr-status" role="alert">' +
+                    'That didn\u2019t save on this device \u2014 your ' +
+                    'words are still here. Try saving again.</div>';
+            }
             rows += '<div class="psr-row"><button type="button" ' +
                 'class="psr-mini" data-psr-bio-save>Save bio</button>' +
                 '<button type="button" class="psr-mini" ' +
@@ -6863,14 +6903,14 @@
                 return;
             }
             if (e.target.closest('[data-psr-bio-edit]')) {
-                psrBioEdit = true; psrBioDraft = null;
+                psrBioEdit = true; psrBioDraft = null; psrBioFailed = false;
                 renderPsr();
                 var bin = scrim.querySelector('[data-psr-bio-in]');
                 if (bin) { bin.focus(); bin.setSelectionRange(bin.value.length, bin.value.length); }
                 return;
             }
             if (e.target.closest('[data-psr-bio-cancel]')) {
-                psrBioEdit = false; psrBioDraft = null;
+                psrBioEdit = false; psrBioDraft = null; psrBioFailed = false;
                 renderPsr();
                 return;
             }
@@ -6878,8 +6918,16 @@
                 var bin2 = scrim.querySelector('[data-psr-bio-in]');
                 var bv = bin2 ? bin2.value : (psrBioDraft || '');
                 bv = bv.replace(/\s+$/g, '').slice(0, 160);
-                psrBioEdit = false; psrBioDraft = null;
-                psrBioWrite(bv);
+                if (!psrBioWrite(bv)) {
+                    /* The device refused the write: keep the
+                       editor open on the member's own words with
+                       the failure stated — never drop the text
+                       and show "No bio yet" as if it saved. */
+                    psrBioEdit = true; psrBioDraft = bv; psrBioFailed = true;
+                    renderPsr();
+                    return;
+                }
+                psrBioEdit = false; psrBioDraft = null; psrBioFailed = false;
                 renderPsr();
                 return;
             }
@@ -7049,7 +7097,7 @@
         /* The moved-in editor goes home first, wherever the sheet
            closes from, so the page's own surfaces keep their node. */
         psrRestoreEditor();
-        psrBioEdit = false; psrBioDraft = null;
+        psrBioEdit = false; psrBioDraft = null; psrBioFailed = false;
         if (scrim) {
             scrim.hidden = true;
             document.body.style.overflow = savedOverflow;
