@@ -4231,7 +4231,7 @@
         { key: 'politicians', name: 'Politicians\u2019 trades alerts', desc: 'New trades disclosed by members of Congress.' },
         { key: 'insiders', name: 'Insiders\u2019 trades alerts', desc: 'New open-market buys and sells by company insiders, from SEC Form 4 filings.' }
     ];
-    var subsState = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false, mutes: null, peopleOpen: '', people: {}, peopleStatus: '', peopleQuery: {}, peopleScroll: 0 };
+    var subsState = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false, mutes: null, peopleOpen: '', people: {}, peopleStatus: '', peopleQuery: {}, peopleScroll: 0, finScope: null, scopeOpen: false, stocks: { phase: 'idle', list: [] }, scopeStatus: '', scopeQuery: '', scopeScroll: 0 };
     function subsApiBase() {
         var tag = document.querySelector('script[data-api]');
         return (tag && tag.getAttribute('data-api')) || 'https://comments.johnbryantoneal.workers.dev';
@@ -4285,6 +4285,9 @@
                     subsState.mutes = (d.mutes && typeof d.mutes === 'object')
                         ? { politicians: d.mutes.politicians || [], insiders: d.mutes.insiders || [] }
                         : null;
+                    subsState.finScope = (d.fin_scope && typeof d.fin_scope === 'object')
+                        ? { mode: d.fin_scope.mode || 'johnnys', tickers: d.fin_scope.tickers || [] }
+                        : null;
                 }
                 else throw new Error('resolve');
                 renderPsr();
@@ -4302,6 +4305,7 @@
                 if (res.status === 200 && res.data) {
                     subsState.alerts = res.data.alerts; subsState.unsubscribed_all = !!res.data.unsubscribed_all;
                     if (res.data.mutes) subsState.mutes = res.data.mutes;
+                    if (res.data.fin_scope) subsState.finScope = res.data.fin_scope;
                     subsState.status = name + (on ? ' on.' : ' off.');
                 } else {
                     subsState.status = 'That didn\u2019t save \u2014 your ' + name + ' are still ' + (on ? 'off' : 'on') + '. Try again.';
@@ -4341,6 +4345,7 @@
                 if (res.status === 200 && res.data) {
                     subsState.alerts = res.data.alerts; subsState.unsubscribed_all = true; subsState.confirmOpen = false;
                     if (res.data.mutes) subsState.mutes = res.data.mutes;
+                    if (res.data.fin_scope) subsState.finScope = res.data.fin_scope;
                     subsState.status = 'Unsubscribed from everything.';
                 } else {
                     subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.';
@@ -4460,6 +4465,150 @@
         out += '<div class="psr-status" role="status">' + esc(st.peopleStatus) + '</div></div>';
         return out;
     }
+
+    /* ---------- Subscriptions: the Finance scope ----------
+       Johnny settled the choice 2026-11-23 and approved the
+       surface 2026-12-06: which stocks a subscriber's
+       Johnny's indicator emails cover — Johnny's stocks (the
+       default; nothing changes for anyone who never chooses),
+       all stocks the site covers, or your own stocks, picked
+       from the covered universe only. The scope lives with
+       the subscription (the alert-prefs service, beside the
+       mutes) and is read in exactly two places: this manager,
+       and the email composer. The website itself never reads
+       it: every page always shows every stock. The panel
+       opens INLINE under the Finance pick's bar, like the
+       people chooser above. The market benchmarks ride with
+       every choice — they are the section's context, not
+       stocks being chosen. */
+    function subsScopeLine() {
+        var sc = subsState.finScope;
+        if (!sc) return '';
+        if (sc.mode === 'all') return 'All stocks';
+        if (sc.mode === 'own') {
+            var n = (sc.tickers || []).length;
+            return n ? (n + (n === 1 ? ' stock' : ' stocks') + ' of your own') : 'None chosen yet';
+        }
+        return 'Johnny\u2019s stocks';
+    }
+    /* The list the checklist starts from before a person has
+       a stored own list: their own stocks as the sheet already
+       knows them — the My Stocks cost-basis items and the
+       watch list — cut to the covered universe. */
+    function subsScopePretick(covered) {
+        var set = {};
+        Object.keys(psrCostItems()).forEach(function (t) { set[t] = true; });
+        (finMirror().watch || []).forEach(function (t) { set[t] = true; });
+        return covered.filter(function (t) { return set[t]; });
+    }
+    function subsScopeOwnSet() {
+        var st = subsState;
+        if (st.finScope && st.finScope.mode === 'own') return (st.finScope.tickers || []).slice();
+        if (st.stocks.phase === 'ready') return subsScopePretick(st.stocks.list);
+        return [];
+    }
+    function subsScopeScrollSave() {
+        var el = scrim ? scrim.querySelector('[data-psr-scope-list]') : null;
+        if (el) subsState.scopeScroll = el.scrollTop;
+    }
+    function subsRestoreScopeScroll() {
+        var el = scrim ? scrim.querySelector('[data-psr-scope-list]') : null;
+        if (el && subsState.scopeScroll) el.scrollTop = subsState.scopeScroll;
+    }
+    function subsStocksLoad() {
+        var S = subsState.stocks;
+        S.phase = 'loading'; renderPsr();
+        fetch(PREFS_API + '/stocks?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { headers: { 'X-Prefs-Request': '1' } })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
+            .then(function (res) {
+                if (res.status === 200 && res.data && res.data.stocks) {
+                    S.list = res.data.stocks; S.phase = 'ready';
+                    if (res.data.fin_scope) subsState.finScope = res.data.fin_scope;
+                } else { S.phase = 'error'; }
+                renderPsr(); subsRestoreScopeScroll();
+            })
+            .catch(function () { S.phase = 'error'; renderPsr(); });
+    }
+    function subsScopePost(body, okStatus, failStatus) {
+        fetch(PREFS_API + '/scope?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify(body) })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
+            .then(function (res) {
+                if (res.status === 200 && res.data && res.data.fin_scope) {
+                    subsState.finScope = res.data.fin_scope;
+                    if (res.data.mutes) subsState.mutes = res.data.mutes;
+                    subsState.scopeStatus = okStatus;
+                } else {
+                    subsState.scopeStatus = failStatus;
+                }
+                renderPsr(); subsRestoreScopeScroll();
+            })
+            .catch(function () {
+                subsState.scopeStatus = failStatus;
+                renderPsr(); subsRestoreScopeScroll();
+            });
+    }
+    function subsScopeSetMode(mode) {
+        subsScopeScrollSave();
+        subsState.scopeStatus = '';
+        if (mode === 'own') {
+            subsScopePost({ mode: 'own', tickers: subsScopeOwnSet() },
+                'Your indicator emails now cover your own stocks.',
+                'That didn\u2019t save \u2014 your stock choice is unchanged. Try again.');
+        } else {
+            subsScopePost({ mode: mode },
+                mode === 'all' ? 'Your indicator emails now cover all stocks.' : 'Your indicator emails now cover Johnny\u2019s stocks.',
+                'That didn\u2019t save \u2014 your stock choice is unchanged. Try again.');
+        }
+    }
+    function subsScopeToggle(input) {
+        var tick = input.getAttribute('data-psr-scope-toggle');
+        var on = input.checked;
+        subsScopeScrollSave();
+        subsState.scopeStatus = '';
+        var set = {};
+        subsScopeOwnSet().forEach(function (t) { set[t] = true; });
+        if (on) set[tick] = true; else delete set[tick];
+        var tickers = Object.keys(set).sort();
+        subsScopePost({ mode: 'own', tickers: tickers },
+            tick + (on ? ' is in your stocks.' : ' is out of your stocks.'),
+            'That didn\u2019t save \u2014 ' + tick + ' is still ' + (on ? 'out' : 'in') + '. Try again.');
+    }
+    function psrScopePanelHTML() {
+        var st = subsState;
+        if (!st.finScope) return '';
+        var mode = st.finScope.mode || 'johnnys';
+        var out = '<div class="psr-people-panel" data-psr-scope-panel>'
+            + '<div class="psr-sub">Choose which stocks your Johnny\u2019s indicator emails cover. The market benchmarks \u2014 the S&amp;P 500, Nasdaq, gold and Bitcoin \u2014 come with every choice: they are the section\u2019s market readings, not stocks. Only your emails change \u2014 the website always shows every stock.</div>'
+            + '<div class="psr-seg" role="group" aria-label="Which stocks" style="margin-top:10px">'
+            + '<button type="button" data-psr-scope-mode="johnnys" aria-pressed="' + (mode === 'johnnys') + '">Johnny\u2019s</button>'
+            + '<button type="button" data-psr-scope-mode="all" aria-pressed="' + (mode === 'all') + '">All</button>'
+            + '<button type="button" data-psr-scope-mode="own" aria-pressed="' + (mode === 'own') + '">Your own</button></div>'
+            + '<div class="psr-sub">' + (mode === 'johnnys' ? 'Johnny\u2019s stocks \u2014 the stocks Johnny follows himself.' : mode === 'all' ? 'All stocks \u2014 every stock this site covers.' : 'Your own stocks \u2014 only the ones switched on below.') + '</div>';
+        if (mode === 'own') {
+            var S = st.stocks;
+            if (S.phase === 'loading' || S.phase === 'idle') {
+                out += '<div class="psr-sub" style="margin-top:10px">Loading the stock list\u2026</div>';
+            } else if (S.phase === 'error') {
+                out += '<div class="psr-sub" style="margin-top:10px">The stock list could not be loaded.</div><button type="button" class="psr-btn" data-psr-scope-retry>Try again</button>';
+            } else {
+                out += '<div class="psr-people-q"><input class="psr-input" type="search" data-psr-scope-q placeholder="Search tickers" value="' + escA(st.scopeQuery || '') + '" autocomplete="off" aria-label="Search tickers"></div>';
+                var chosen = {};
+                subsScopeOwnSet().forEach(function (t) { chosen[t] = true; });
+                var q = (st.scopeQuery || '').trim().toLowerCase();
+                var rowsHtml = '';
+                S.list.forEach(function (tick) {
+                    var show = !q || tick.toLowerCase().indexOf(q) !== -1;
+                    rowsHtml += '<div class="psr-subrow" data-psr-scope-row' + (show ? '' : ' style="display:none"') + '><div class="psr-rowtext"><div class="psr-rowname">' + esc(tick) + '</div></div>'
+                        + '<label class="switch"><input type="checkbox" data-psr-scope-toggle="' + escA(tick) + '"' + (chosen[tick] ? ' checked' : '') + (st.unsubscribed_all ? ' disabled' : '') + '><span class="slider"></span></label></div>';
+                });
+                out += '<div class="psr-people-list" data-psr-scope-list>' + rowsHtml + '</div>';
+                var n = subsScopeOwnSet().length;
+                out += '<div class="psr-sub" style="margin-top:8px">' + (n ? (n + (n === 1 ? ' stock' : ' stocks') + ' in your list.') : 'No stocks chosen yet \u2014 switch on the ones you want to hear about.') + '</div>';
+            }
+        }
+        out += '<div class="psr-status" role="status">' + esc(st.scopeStatus) + '</div></div>';
+        return out;
+    }
     function psrSubsHTML() {
         var st = subsState;
         var body = '';
@@ -4491,6 +4640,10 @@
                     var mc = subsMutedCount(d.key);
                     rows += '<div class="psr-peoplebar"><button type="button" class="psr-btn" data-psr-people-open="' + d.key + '">' + (st.peopleOpen === d.key ? 'Close the list' : 'Choose who you hear from') + '</button><span class="psr-sub">' + (mc ? (mc + ' muted') : 'Everyone on') + '</span></div>';
                     if (st.peopleOpen === d.key) rows += psrPeoplePanelHTML(d.key);
+                }
+                if (d.key === 'finance' && st.finScope) {
+                    rows += '<div class="psr-peoplebar"><button type="button" class="psr-btn" data-psr-scope-open>' + (st.scopeOpen ? 'Close the list' : 'Choose your stocks') + '</button><span class="psr-sub">' + esc(subsScopeLine()) + '</span></div>';
+                    if (st.scopeOpen) rows += psrScopePanelHTML();
                 }
             });
             body += '<div class="psr-sec">' + rows + '<div class="psr-status" role="status">' + esc(st.status) + '</div></div>';
@@ -4723,6 +4876,8 @@
             if (tgl) subsToggle(tgl.getAttribute('data-psr-subs-toggle'), tgl);
             var ptgl = e.target.closest ? e.target.closest('[data-psr-person-toggle]') : null;
             if (ptgl) subsPersonToggle(ptgl.getAttribute('data-psr-person-toggle'), ptgl);
+            var stgl = e.target.closest ? e.target.closest('[data-psr-scope-toggle]') : null;
+            if (stgl) subsScopeToggle(stgl);
             var ctgl = e.target.closest ? e.target.closest('[data-psr-cost-tog]') : null;
             if (ctgl) {
                 var ctk = ctgl.getAttribute('data-psr-cost-tog');
@@ -4732,15 +4887,28 @@
         });
         scrim.addEventListener('input', function (e) {
             var q = e.target.closest ? e.target.closest('[data-psr-people-q]') : null;
-            if (!q) return;
-            var feed = q.getAttribute('data-psr-people-q');
-            subsState.peopleQuery[feed] = q.value || '';
-            var needle = (q.value || '').trim().toLowerCase();
-            var list = scrim.querySelector('[data-psr-people-list="' + feed + '"]');
-            if (!list) return;
-            list.querySelectorAll('[data-psr-person-row]').forEach(function (row) {
+            if (q) {
+                var feed = q.getAttribute('data-psr-people-q');
+                subsState.peopleQuery[feed] = q.value || '';
+                var needle = (q.value || '').trim().toLowerCase();
+                var list = scrim.querySelector('[data-psr-people-list="' + feed + '"]');
+                if (!list) return;
+                list.querySelectorAll('[data-psr-person-row]').forEach(function (row) {
+                    var nm = row.querySelector('.psr-rowname');
+                    var show = !needle || (nm && nm.textContent.toLowerCase().indexOf(needle) !== -1);
+                    row.style.display = show ? '' : 'none';
+                });
+                return;
+            }
+            var sq = e.target.closest ? e.target.closest('[data-psr-scope-q]') : null;
+            if (!sq) return;
+            subsState.scopeQuery = sq.value || '';
+            var sNeedle = (sq.value || '').trim().toLowerCase();
+            var sList = scrim.querySelector('[data-psr-scope-list]');
+            if (!sList) return;
+            sList.querySelectorAll('[data-psr-scope-row]').forEach(function (row) {
                 var nm = row.querySelector('.psr-rowname');
-                var show = !needle || (nm && nm.textContent.toLowerCase().indexOf(needle) !== -1);
+                var show = !sNeedle || (nm && nm.textContent.toLowerCase().indexOf(sNeedle) !== -1);
                 row.style.display = show ? '' : 'none';
             });
         });
@@ -4785,6 +4953,17 @@
             if (pb) { subsPeopleBulk(pb.getAttribute('data-psr-feed'), pb.getAttribute('data-psr-people-bulk')); return; }
             var pr = e.target.closest('[data-psr-people-retry]');
             if (pr) { subsPeopleLoad(pr.getAttribute('data-psr-people-retry')); return; }
+            if (e.target.closest('[data-psr-scope-open]')) {
+                subsState.scopeStatus = '';
+                if (subsState.scopeOpen) { subsState.scopeOpen = false; renderPsr(); return; }
+                subsState.scopeOpen = true;
+                if (subsState.stocks.phase === 'idle' || subsState.stocks.phase === 'error') { subsStocksLoad(); }
+                else { renderPsr(); subsRestoreScopeScroll(); }
+                return;
+            }
+            var sm = e.target.closest('[data-psr-scope-mode]');
+            if (sm) { subsScopeSetMode(sm.getAttribute('data-psr-scope-mode')); return; }
+            if (e.target.closest('[data-psr-scope-retry]')) { subsStocksLoad(); return; }
             var col = e.target.closest('[data-psr-collapse]');
             if (col) {
                 var k = col.getAttribute('data-psr-collapse');
