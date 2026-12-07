@@ -37892,21 +37892,42 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
 </div>
 <script>
 /* ================================================================
-   Cost Basis (2026-12-06) — the Finance chart's side of My Stocks.
+   Cost Basis (2026-12-06; the bubble amendment, 2026-12-06 18:20)
+   — the Finance chart's side of My Stocks.
    The basis lives in the finance record (localStorage key
    jbo-finance-lists-v1, field "cost": {t, items: {KEY: {p, s, d,
    on}}}) — the same record the profile sheet's My Stocks section
    edits and the account sync carries, so there is exactly one
-   record and this module only reads it (and flips an entry's "on"
-   from the stock face's CB chip, through the same store discipline).
-   The line is a DOM overlay on the chart frame, positioned from
-   the chart engine's own layout (window.jboChart.state().layout),
-   so it rides pan, zoom, resize and fullscreen without the canvas
-   ever knowing it exists. The readout stat is the readout's own
-   .fin-stat markup, kept present whenever a basis exists for the
-   stock on show — line on or off — so toggling never reflows the
-   readout. Curve mode (the Politicians overlay chart) hides all
-   three traces: that chart is not the price chart.
+   record and every write below moves it whole, under its stamp
+   rule. The line is a DOM overlay on the chart frame, positioned
+   from the chart engine's own layout (window.jboChart.state().
+   layout), so it rides pan, zoom, resize and fullscreen without
+   the canvas ever knowing it exists. The readout stat is the
+   readout's own .fin-stat markup, kept present whenever a basis
+   exists for the stock on show — line on or off — so toggling
+   never reflows the readout. Curve mode (the Politicians overlay
+   chart) hides all three traces: that chart is not the price
+   chart.
+
+   The chip's press (Johnny's ruling, 2026-12-06 18:20 — it
+   amends the 17:35 tap semantics an hour after they shipped):
+   the CB chip ALWAYS opens a small liquid-glass bubble for the
+   stock on the chart, on the About sheet's own shell pattern
+   (scrim + glass sheet, the same open/close motion, Esc and the
+   scrim and the grab drag all closing it, the page behind
+   illegible while it is open). The bubble carries the stock's
+   basis: the view state shows your cost, the live gain/loss and
+   the Show on graph toggle, with Edit and Remove; the form
+   state edits price per share, shares and date bought. A stock
+   with no basis opens straight onto the form. The instant
+   toggle on chip press is retired, and the chip no longer
+   routes to the profile sheet — My Stocks in the sheet remains
+   the list manager for a bunch of tickers at once. Every write
+   the bubble makes (set, toggle, remove) passes the sign-in
+   gate the sheet's own writes take: signed in, it lands at
+   once; signed out, the glass Google sign-in popup rises and
+   the press completes itself after sign-in, the pending write
+   riding sessionStorage so the redirect flow completes too.
    ================================================================ */
 (function () {
     "use strict";
@@ -37931,7 +37952,52 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         + ".cb-chip.on:hover{color:#fff}"
         + ".cb-chip:active{transform:scale(.96)}"
         + ".cb-gain{color:#22c55e!important}html.light-mode .cb-gain{color:#16a34a!important}"
-        + ".cb-loss{color:#ef4444!important}html.light-mode .cb-loss{color:#dc2626!important}";
+        + ".cb-loss{color:#ef4444!important}html.light-mode .cb-loss{color:#dc2626!important}"
+        /* The bubble: the About sheet's shell at a small size —
+           same scrim, same glass, same motion, so the page behind
+           is illegible while it is open and closing returns the
+           visitor to exactly where they were. */
+        + ".cbb-scrim{position:fixed;inset:0;background:var(--scrim-bg);opacity:0;pointer-events:none;transition:opacity .28s;z-index:1190}"
+        + ".cbb-scrim[hidden]{display:none}"
+        + ".cbb-scrim.on{opacity:1;pointer-events:auto}"
+        + ".cbb-sheet{position:fixed;left:50%;bottom:0;z-index:1200;width:min(430px,100%);max-height:88dvh;transform:translate(-50%,105%);transition:transform .34s cubic-bezier(.32,.9,.3,1);background:var(--glass-bg);-webkit-backdrop-filter:blur(20px) saturate(1.35);backdrop-filter:blur(20px) saturate(1.35);border:1px solid var(--border-color);border-bottom:0;border-radius:26px 26px 0 0;box-shadow:var(--glass-shadow);display:flex;flex-direction:column;color:var(--text-color)}"
+        + ".cbb-sheet[hidden]{display:none}"
+        + ".cbb-sheet.on{transform:translate(-50%,0)}"
+        + "@media (min-width:760px){.cbb-sheet{bottom:auto;top:50%;border-radius:26px;border-bottom:1px solid var(--border-color);transform:translate(-50%,-46%) scale(.97);opacity:0;pointer-events:none;transition:transform .3s,opacity .3s}.cbb-sheet.on{transform:translate(-50%,-50%) scale(1);opacity:1;pointer-events:auto}}"
+        + ".cbb-sheet .sb-panel-close{position:absolute;top:2px;right:2px;z-index:5}"
+        + ".cbb-body{overflow-y:auto;padding:4px 22px 26px;overscroll-behavior:contain;touch-action:pan-y;transform:translateZ(0)}"
+        + ".cbb-head{display:flex;align-items:baseline;gap:10px;margin:6px 0 2px}"
+        + ".cbb-title{font-size:1.3rem;font-weight:700;margin:0;letter-spacing:.01em}"
+        + ".cbb-live{margin-left:auto;font-size:1.05rem;font-weight:600}"
+        + ".cbb-cost{font-size:1.02rem;margin:10px 0 0}"
+        + ".cbb-meta{font-size:.88rem;color:var(--subtext-color);margin:2px 0 0}"
+        + ".cbb-meta[hidden]{display:none}"
+        + ".cbb-pnl{font-size:1.02rem;font-weight:700;margin:6px 0 0}"
+        + ".cbb-pnl:empty{display:none}"
+        + ".cbb-gain{color:#22c55e}html.light-mode .cbb-gain{color:#16a34a}"
+        + ".cbb-loss{color:#ef4444}html.light-mode .cbb-loss{color:#dc2626}"
+        + ".cbb-togrow{display:flex;align-items:center;gap:12px;padding-top:12px;margin-top:12px;border-top:1px solid var(--border-color)}"
+        + ".cbb-toglabel{flex:1 1 auto;font-size:.95rem;font-weight:600}"
+        + ".cbb-switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}"
+        + ".cbb-switch input{opacity:0;width:0;height:0;position:absolute;margin:0}"
+        + ".cbb-slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}"
+        + "html:not(.light-mode) .cbb-slider{background:#30363d}"
+        + ".cbb-slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}"
+        + "html:not(.light-mode) .cbb-slider:before{background:#0d1117}"
+        + ".cbb-switch input:checked + .cbb-slider{background:var(--link-color)}"
+        + ".cbb-switch input:checked + .cbb-slider:before{transform:translateX(20px)}"
+        + ".cbb-switch input:focus-visible + .cbb-slider{outline:2px solid var(--link-color);outline-offset:2px}"
+        + ".cbb-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}"
+        + ".cbb-btn{display:inline-flex;align-items:center;gap:6px;padding:.45rem .9rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}"
+        + ".cbb-btn:active{transform:scale(.96)}"
+        + ".cbb-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}"
+        + ".cbb-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}"
+        + ".cbb-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}"
+        + ".cbb-field input{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}"
+        + ".cbb-note{margin:8px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}"
+        + ".cbb-note:empty{display:none}"
+        + ".cbb-honest{margin:14px 0 0;font-size:.82rem;color:var(--subtext-color)}"
+        + "#cbView[hidden],#cbForm[hidden]{display:none}";
     document.head.appendChild(style);
 
     var lineEl = document.createElement("div"); lineEl.className = "cb-line"; lineEl.style.display = "none";
@@ -37955,49 +38021,101 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     function curveActive() {
         try { return !!(window.__polChartCurve && window.__polChartCurve.active()); } catch (e) { return false; }
     }
-    function openMyStocks(k) {
-        if (typeof window.__jboOpenMyStocks === "function") window.__jboOpenMyStocks(k);
-        else if (typeof window.__jboOpenProfileSheet === "function") window.__jboOpenProfileSheet();
-    }
-    /* The chip's own write: flip "on" in the shared record, stamp
-       it, and raise the same signals the profile sheet raises, so
-       the sheet, the picker and the account sync all see it. */
-    function flipOn(k, e) {
-        var m = readAll();
+
+    /* ---- the writes: one record, moved whole under its stamp
+       rule, with the same signals the profile sheet raises, so
+       the sheet, the picker and the account sync all see them. */
+    function copyItems() {
+        var cur = (readAll().cost || {}).items || {};
         var items = {};
-        var cur = (m.cost && m.cost.items) || {};
         Object.keys(cur).forEach(function (x) { items[x] = cur[x]; });
-        items[k] = { p: e.p, s: e.s, d: e.d, on: e.on ? 0 : 1 };
+        return items;
+    }
+    function writeCost(items, source) {
+        var m = readAll();
         m.cost = { t: Date.now(), items: items };
         m.v = 1;
         if (!Array.isArray(m.own)) m.own = [];
         if (!Array.isArray(m.watch)) m.watch = [];
         try { window.localStorage.setItem(LS, JSON.stringify(m)); } catch (err) {}
-        try { document.dispatchEvent(new CustomEvent("jbo-profile", { detail: { source: "cost-toggle" } })); } catch (err) {}
+        try { document.dispatchEvent(new CustomEvent("jbo-profile", { detail: { source: source } })); } catch (err) {}
         try { if (window.__jboAccountSync && window.__jboAccountSync.signedIn()) window.__jboAccountSync.changed("finance"); } catch (err) {}
         lastSig = "";
         render();
     }
-    /* The CB chip on the stock face, beside the About chip and
-       the heart (Johnny's ruling, 2026-12-06 17:35 — it replaces
-       the Chart Tools button): a stock WITH a basis toggles its
-       line; a stock WITHOUT one opens My Stocks at that stock. */
-    function chipActivate() {
-        var st = chartState(); var k = st && st.key;
-        if (!k) return;
+    function applySet(k, entry) {
+        var items = copyItems();
+        items[k] = entry;
+        writeCost(items, "cost-set");
+    }
+    function applyRemove(k) {
+        var items = copyItems();
+        delete items[k];
+        writeCost(items, "cost-remove");
+    }
+    function applyToggle(k, on) {
         var e = entryFor(k);
-        if (!e) { openMyStocks(k); return; }
-        flipOn(k, e);
+        if (!e) return;
+        var items = copyItems();
+        items[k] = { p: e.p, s: e.s, d: e.d, on: on ? 1 : 0 };
+        writeCost(items, "cost-toggle");
     }
-    if (chip) {
-        /* The chip sits inside the stock face's head, whose own
-           press opens the picker — the press must not reach it
-           (the heart and the About chip stop theirs the same way). */
-        chip.addEventListener("click", function (ev) { ev.stopPropagation(); chipActivate(); });
-        chip.addEventListener("keydown", function (ev) {
-            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); chipActivate(); }
-        });
-    }
+
+    /* ---- the bubble's DOM (built once, filled per open) ---- */
+    var bScrim = document.createElement("div");
+    bScrim.className = "cbb-scrim"; bScrim.id = "cbScrim"; bScrim.hidden = true;
+    var bSheet = document.createElement("section");
+    bSheet.className = "cbb-sheet"; bSheet.id = "cbSheet";
+    bSheet.setAttribute("role", "dialog");
+    bSheet.setAttribute("aria-modal", "true");
+    bSheet.setAttribute("aria-labelledby", "cbSheetTitle");
+    bSheet.hidden = true;
+    bSheet.innerHTML = ""
+        + '<div class="sa-grab" id="cbGrab"><i></i></div>'
+        + '<button type="button" class="sb-panel-close" id="cbClose" aria-label="Close">&times;</button>'
+        + '<div class="cbb-body">'
+        + '<div class="cbb-head"><h2 class="cbb-title" id="cbSheetTitle"></h2><span class="cbb-live" id="cbLive"></span></div>'
+        + '<div id="cbView">'
+        + '<p class="cbb-cost" id="cbCost"></p>'
+        + '<p class="cbb-meta" id="cbMeta"></p>'
+        + '<p class="cbb-pnl" id="cbPnl"></p>'
+        + '<div class="cbb-togrow"><span class="cbb-toglabel" id="cbTogLabel">Show on graph</span>'
+        + '<label class="cbb-switch"><input type="checkbox" id="cbShowTog" aria-labelledby="cbTogLabel"><span class="cbb-slider"></span></label></div>'
+        + '<div class="cbb-actions"><button type="button" class="cbb-btn" id="cbEdit">Edit</button>'
+        + '<button type="button" class="cbb-btn" id="cbRemove">Remove</button></div>'
+        + '</div>'
+        + '<form id="cbForm" novalidate>'
+        + '<div class="cbb-grid">'
+        + '<label class="cbb-field"><span>Price per share</span><input id="cbPrice" type="text" inputmode="decimal" placeholder="e.g. 100.00" autocomplete="off"></label>'
+        + '<label class="cbb-field"><span>Shares (optional)</span><input id="cbShares" type="text" inputmode="decimal" placeholder="e.g. 100" autocomplete="off"></label>'
+        + '<label class="cbb-field"><span>Date bought (optional)</span><input id="cbDate" type="date"></label>'
+        + '</div>'
+        + '<p class="cbb-note" id="cbNote" role="status"></p>'
+        + '<div class="cbb-actions"><button type="submit" class="cbb-btn cbb-btn-main" id="cbSave">Save</button>'
+        + '<button type="button" class="cbb-btn" id="cbCancel">Cancel</button></div>'
+        + '</form>'
+        + '<p class="cbb-honest">For reference \u2014 not your tax cost basis.</p>'
+        + '</div>';
+    /* The bubble and its scrim live inside the chart section,
+       like the About sheet's do, so they still render when the
+       section is fullscreen. */
+    var chartSec = document.getElementById("chart");
+    (chartSec || document.body).appendChild(bScrim);
+    (chartSec || document.body).appendChild(bSheet);
+    var bTitle = bSheet.querySelector("#cbSheetTitle");
+    var bLive = bSheet.querySelector("#cbLive");
+    var bView = bSheet.querySelector("#cbView");
+    var bCost = bSheet.querySelector("#cbCost");
+    var bMeta = bSheet.querySelector("#cbMeta");
+    var bPnl = bSheet.querySelector("#cbPnl");
+    var bTog = bSheet.querySelector("#cbShowTog");
+    var bForm = bSheet.querySelector("#cbForm");
+    var bPrice = bSheet.querySelector("#cbPrice");
+    var bShares = bSheet.querySelector("#cbShares");
+    var bDate = bSheet.querySelector("#cbDate");
+    var bNote = bSheet.querySelector("#cbNote");
+
+    var bubbleKey = null, bubbleMode = "form";
 
     function latestPrice(k) {
         var st = chartState();
@@ -38022,6 +38140,220 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             }
         } catch (e) {}
         return null;
+    }
+
+    function fillBubble() {
+        var k = bubbleKey;
+        if (!k) return;
+        var e = entryFor(k);
+        var price = latestPrice(k);
+        bTitle.textContent = k;
+        bLive.textContent = price !== null ? "$" + fmt(price) : "";
+        if (bubbleMode === "view" && e) {
+            bView.hidden = false; bForm.hidden = true;
+            bCost.textContent = "Your cost $" + fmt(e.p);
+            var meta = [];
+            if (e.s) meta.push(String(e.s) + " shares");
+            if (e.d) meta.push("bought " + e.d);
+            bMeta.textContent = meta.join(" \u00b7 ");
+            bMeta.hidden = !meta.length;
+            /* The gain/loss is the My Stocks rows' own
+               computation, from the same live price the title
+               carries, so the two never disagree. */
+            if (price !== null && e.p > 0) {
+                var pct = (price / e.p - 1) * 100;
+                var dol = (e.s ? e.s : 1) * (price - e.p);
+                bPnl.textContent = sgn(dol) + "$" + fmt(Math.abs(dol)) + " (" + sgn(pct) + Math.abs(pct).toFixed(1) + "%)";
+                bPnl.className = "cbb-pnl " + (pct >= 0 ? "cbb-gain" : "cbb-loss");
+            } else { bPnl.textContent = ""; }
+            bTog.checked = !!e.on;
+        } else {
+            bubbleMode = "form";
+            bView.hidden = true; bForm.hidden = false;
+            bPrice.value = e ? String(e.p) : "";
+            bShares.value = e && e.s ? String(e.s) : "";
+            bDate.value = e && e.d ? e.d : "";
+            bNote.textContent = "";
+        }
+    }
+
+    function openBubble() {
+        var st = chartState();
+        var k = st && st.key;
+        if (!k) return;
+        bubbleKey = k;
+        bubbleMode = entryFor(k) ? "view" : "form";
+        fillBubble();
+        bSheet.hidden = false; bScrim.hidden = false;
+        requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+                bSheet.classList.add("on"); bScrim.classList.add("on");
+            });
+        });
+        document.body.style.overflow = "hidden";
+        if (chip) chip.setAttribute("aria-expanded", "true");
+    }
+    function closeBubble(instant) {
+        if (!bubbleKey) return;
+        bSheet.classList.remove("on"); bScrim.classList.remove("on");
+        document.body.style.overflow = "";
+        if (chip) chip.setAttribute("aria-expanded", "false");
+        bubbleKey = null;
+        var s = bSheet, sc = bScrim;
+        setTimeout(function () {
+            // A reopen inside the close animation must not be
+            // hidden by this stale timer (the About sheet's rule).
+            if (!bubbleKey) { s.hidden = true; sc.hidden = true; s.style.transform = ""; }
+        }, instant ? 0 : 360);
+    }
+
+    /* ---- the sign-in gate (the sheet's own rule, mirrored):
+       a write by a signed-out visitor raises the glass Google
+       sign-in popup and completes itself after sign-in — never
+       a quiet device-only write. The pending write rides
+       sessionStorage so the redirect flow completes too. */
+    var CB_PENDING_LS = "jbo-cb-pending-v1";
+    function stashWrite(o) {
+        try {
+            o.ts = Date.now();
+            window.sessionStorage.setItem(CB_PENDING_LS, JSON.stringify(o));
+        } catch (e) { /* the in-memory press still rides the popup path */ }
+    }
+    function takeStash() {
+        try {
+            var raw = window.sessionStorage.getItem(CB_PENDING_LS);
+            if (!raw) return null;
+            window.sessionStorage.removeItem(CB_PENDING_LS);
+            var o = JSON.parse(raw);
+            if (o && (Date.now() - (o.ts || 0)) < 30 * 60 * 1000) return o;
+        } catch (e) { /* no stash, no pending */ }
+        return null;
+    }
+    function completeWrite(o) {
+        if (!o || !o.key) return;
+        if (o.action === "set" && o.entry) applySet(o.key, o.entry);
+        else if (o.action === "remove") applyRemove(o.key);
+        else if (o.action === "toggle") applyToggle(o.key, !!o.on);
+        else return;
+        if (bubbleKey === o.key) {
+            if (o.action === "set") bubbleMode = "view";
+            else if (o.action === "remove") bubbleMode = "form";
+            fillBubble();
+        }
+    }
+    function gateWrite(resume) {
+        var A = window.__jboAuth;
+        if (A && A.user) { completeWrite(resume); return; }
+        if (A && A.user === undefined && typeof A.ensure === "function") {
+            A.ensure().then(function () { gateWrite(resume); });
+            return;
+        }
+        if (A) {
+            stashWrite(resume);
+            if (typeof window.__jboOpenGooglePopup === "function") window.__jboOpenGooglePopup();
+            return;
+        }
+        /* No auth core on the page: the device write is the
+           only write there is (the retired chip toggle's own
+           discipline). */
+        completeWrite(resume);
+    }
+    function settleStash() {
+        var o = takeStash();
+        if (o) completeWrite(o);
+    }
+    (function watchAuth(tries) {
+        var A = window.__jboAuth;
+        if (A) {
+            if (typeof A.on === "function") A.on(function (u) { if (u) settleStash(); });
+            if (A.user) settleStash();
+            else if (A.user === undefined && typeof A.ensure === "function") {
+                A.ensure().then(function () { if (A.user) settleStash(); });
+            }
+            return;
+        }
+        if (tries < 50) setTimeout(function () { watchAuth(tries + 1); }, 200);
+    })(0);
+    document.addEventListener("jbo-identity", function () { settleStash(); });
+
+    /* ---- the bubble's own controls ---- */
+    bScrim.addEventListener("click", function () { closeBubble(); });
+    bSheet.querySelector("#cbClose").addEventListener("click", function () { closeBubble(); });
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && bubbleKey) closeBubble();
+    });
+    /* Swipe-down on the grabber dismisses (phone layout) — the
+       About sheet's gesture, mirrored. */
+    var bGrab = bSheet.querySelector("#cbGrab");
+    var dragY = null, dragDy = 0;
+    bGrab.addEventListener("pointerdown", function (e) { dragY = e.clientY; dragDy = 0; try { bGrab.setPointerCapture(e.pointerId); } catch (err) { /* no capture */ } });
+    bGrab.addEventListener("pointermove", function (e) {
+        if (dragY === null) return;
+        dragDy = Math.max(0, e.clientY - dragY);
+        if (window.innerWidth < 760) bSheet.style.transform = "translate(-50%," + dragDy + "px)";
+    });
+    bGrab.addEventListener("pointerup", function () {
+        if (dragY === null) return;
+        if (dragDy > 70) closeBubble(); else bSheet.style.transform = "";
+        dragY = null;
+    });
+    bSheet.querySelector("#cbEdit").addEventListener("click", function () {
+        if (!bubbleKey) return;
+        bubbleMode = "form";
+        fillBubble();
+    });
+    bSheet.querySelector("#cbCancel").addEventListener("click", function () {
+        if (!bubbleKey) return;
+        if (entryFor(bubbleKey)) { bubbleMode = "view"; fillBubble(); }
+        else closeBubble();
+    });
+    bSheet.querySelector("#cbRemove").addEventListener("click", function () {
+        if (!bubbleKey) return;
+        /* A plain press, like the sheet editor's own Remove —
+           no confirm stands between the press and the write. */
+        gateWrite({ action: "remove", key: bubbleKey });
+    });
+    bTog.addEventListener("change", function () {
+        if (!bubbleKey) return;
+        var want = bTog.checked;
+        /* The switch shows the record, not the wish: it rests
+           at the entry's state until the write lands, and the
+           landing repaints it. */
+        var e = entryFor(bubbleKey);
+        bTog.checked = !!(e && e.on);
+        gateWrite({ action: "toggle", key: bubbleKey, on: want ? 1 : 0 });
+    });
+    bForm.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var k = bubbleKey;
+        if (!k) return;
+        var pv = parseFloat(String(bPrice.value || "").replace(/[$,]/g, ""));
+        var svRaw = String(bShares.value || "").replace(/,/g, "").trim();
+        var sv = svRaw ? parseFloat(svRaw) : null;
+        var dv = String(bDate.value || "").trim();
+        if (!isFinite(pv) || pv <= 0) { bNote.textContent = "Enter the price you paid per share."; return; }
+        if (svRaw && (!isFinite(sv) || sv <= 0)) { bNote.textContent = "Shares must be a number above zero \u2014 or leave it empty."; return; }
+        var existing = entryFor(k);
+        var entry = { p: pv, s: (sv && isFinite(sv)) ? sv : null, d: dv || null, on: existing && existing.on != null ? existing.on : 1 };
+        bNote.textContent = "";
+        gateWrite({ action: "set", key: k, entry: entry });
+    });
+
+    /* The CB chip on the stock face, beside the About chip and
+       the heart (Johnny's ruling, 2026-12-06 17:35 set the chip;
+       the 18:20 ruling sets its press): every press opens the
+       bubble for the stock on the chart. The chip's face still
+       reads the line's state — filled magenta while the shown
+       stock's line is on, outline while it is off. */
+    function chipActivate() { openBubble(); }
+    if (chip) {
+        /* The chip sits inside the stock face's head, whose own
+           press opens the picker — the press must not reach it
+           (the heart and the About chip stop theirs the same way). */
+        chip.addEventListener("click", function (ev) { ev.stopPropagation(); chipActivate(); });
+        chip.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); chipActivate(); }
+        });
     }
 
     function syncStat(k, e, curve) {
@@ -38062,10 +38394,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             var con = !!(e && e.on);
             chip.classList.toggle("on", con);
             chip.setAttribute("aria-pressed", con ? "true" : "false");
-            chip.setAttribute("aria-label", !e ? ("Set your cost basis for " + k)
-                : con ? ("Hide your cost line for " + k) : ("Show your cost line for " + k));
-            chip.title = !e ? "Cost basis — set yours in My Stocks"
-                : con ? "Cost line on — press to hide" : "Cost line off — press to show";
+            if (k) {
+                chip.setAttribute("aria-label", "Cost basis for " + k);
+                chip.title = "Cost basis";
+            }
         }
         syncStat(k, e, curve);
         var L = st && st.layout;
@@ -38124,9 +38456,22 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                    st && st.tipOpen].join("|");
         if (sig !== lastSig) { lastSig = sig; render(); }
     }
-    document.addEventListener("jbo-profile", function () { lastSig = ""; tick(); });
-    window.addEventListener("jbo-cost-sync", function () { lastSig = ""; tick(); });
-    document.addEventListener("jbo:chart-key", function () { lastSig = ""; tick(); });
+    document.addEventListener("jbo-profile", function () {
+        lastSig = ""; tick();
+        if (bubbleKey && bubbleMode === "view") fillBubble();
+    });
+    window.addEventListener("jbo-cost-sync", function () {
+        lastSig = ""; tick();
+        if (bubbleKey && bubbleMode === "view") fillBubble();
+    });
+    document.addEventListener("jbo:chart-key", function (e) {
+        lastSig = ""; tick();
+        /* The bubble belongs to one stock: a chart move to
+           another closes it rather than refilling it under the
+           visitor. */
+        var nk = e && e.detail && e.detail.key;
+        if (bubbleKey && nk && nk !== bubbleKey) closeBubble(true);
+    });
     window.addEventListener("resize", function () { lastSig = ""; tick(); });
     (function loop() { tick(); window.requestAnimationFrame(loop); })();
 })();
