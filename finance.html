@@ -38112,7 +38112,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     style.setAttribute("data-jbo-costbasis", "");
     style.textContent = ""
         + ".cb-line{position:absolute;height:0;border-top:2.5px dashed #e84393;pointer-events:none;z-index:6}"
-        + ".cb-line-label{position:absolute;transform:translate(-100%,-100%);font-size:11.5px;font-weight:700;color:#e84393;white-space:nowrap;pointer-events:none;z-index:6;padding-bottom:2px}"
+        + ".cb-line-label{position:absolute;font-size:11.5px;font-weight:700;color:#e84393;white-space:nowrap;pointer-events:none;z-index:6;padding:2px 6px;border-radius:6px;background:var(--card-bg)}"
         + ".cb-tab{position:absolute;transform:translate(-100%,-50%);background:#e84393;color:#fff;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;pointer-events:none;z-index:6;box-shadow:0 2px 8px rgba(0,0,0,.25)}"
         + ".cb-chip{flex:none;width:21px;height:21px;margin-left:2px;border:1.5px solid var(--subtext-color);border-radius:50%;color:var(--subtext-color);font-size:8.5px;font-weight:800;letter-spacing:.02em;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}"
         + ".cb-chip[hidden]{display:none}"
@@ -38156,6 +38156,9 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         + ".cbb-switch input:checked + .cbb-slider{background:var(--link-color)}"
         + ".cbb-switch input:checked + .cbb-slider:before{transform:translateX(20px)}"
         + ".cbb-switch input:focus-visible + .cbb-slider{outline:2px solid var(--link-color);outline-offset:2px}"
+        + ".cbb-allbtns{display:flex;gap:8px;flex:0 0 auto}"
+        + ".cbb-import{display:inline-flex;align-items:center;gap:6px;margin-top:14px;padding:2px 0;border:0;background:none;color:var(--link-color);font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}"
+        + ".cbb-import:active{transform:scale(.96)}"
         + ".cbb-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}"
         + ".cbb-btn{display:inline-flex;align-items:center;gap:6px;padding:.45rem .9rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}"
         + ".cbb-btn:active{transform:scale(.96)}"
@@ -38237,6 +38240,26 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         items[k] = { p: e.p, s: e.s, d: e.d, on: on ? 1 : 0 };
         writeCost(items, "cost-toggle");
     }
+    /* The master control (Johnny, 2026-12-06 23:02): one bulk
+       write of the existing `on` flags — every basis in the
+       record, BTC included. Each entry is copied whole, so no
+       field is dropped and none is created; a stock with no
+       basis is not in the record and gains nothing. */
+    function applyAll(on) {
+        var items = copyItems();
+        var keys = Object.keys(items);
+        if (!keys.length) return;
+        keys.forEach(function (x) {
+            var e = items[x];
+            if (e && typeof e === "object") {
+                var c = {};
+                Object.keys(e).forEach(function (f) { c[f] = e[f]; });
+                c.on = on ? 1 : 0;
+                items[x] = c;
+            }
+        });
+        writeCost(items, on ? "cost-all-on" : "cost-all-off");
+    }
 
     /* ---- the bubble's DOM (built once, filled per open) ---- */
     var bScrim = document.createElement("div");
@@ -38258,8 +38281,12 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         + '<p class="cbb-pnl" id="cbPnl"></p>'
         + '<div class="cbb-togrow"><span class="cbb-toglabel" id="cbTogLabel">Show on graph</span>'
         + '<label class="cbb-switch"><input type="checkbox" id="cbShowTog" aria-labelledby="cbTogLabel"><span class="cbb-slider"></span></label></div>'
+        + '<div class="cbb-togrow"><span class="cbb-toglabel" id="cbAllLabel">All cost lines</span>'
+        + '<span class="cbb-allbtns"><button type="button" class="cbb-btn" id="cbAllOn" aria-labelledby="cbAllLabel">On</button>'
+        + '<button type="button" class="cbb-btn" id="cbAllOff" aria-labelledby="cbAllLabel">Off</button></span></div>'
         + '<div class="cbb-actions"><button type="button" class="cbb-btn" id="cbEdit">Edit</button>'
         + '<button type="button" class="cbb-btn" id="cbRemove">Remove</button></div>'
+        + '<button type="button" class="cbb-import" id="cbImport">Import all your cost basis <span aria-hidden="true">\u2192</span></button>'
         + '</div>'
         + '<form id="cbForm" novalidate>'
         + '<div class="cbb-grid">'
@@ -38411,6 +38438,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         if (o.action === "set" && o.entry) applySet(o.key, o.entry);
         else if (o.action === "remove") applyRemove(o.key);
         else if (o.action === "toggle") applyToggle(o.key, !!o.on);
+        else if (o.action === "all") applyAll(o.on ? 1 : 0);
         else return;
         if (bubbleKey === o.key) {
             if (o.action === "set") bubbleMode = "view";
@@ -38490,6 +38518,27 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
            no confirm stands between the press and the write. */
         gateWrite({ action: "remove", key: bubbleKey });
     });
+    bSheet.querySelector("#cbAllOn").addEventListener("click", function () {
+        if (!bubbleKey) return;
+        gateWrite({ action: "all", key: bubbleKey, on: 1 });
+    });
+    bSheet.querySelector("#cbAllOff").addEventListener("click", function () {
+        if (!bubbleKey) return;
+        gateWrite({ action: "all", key: bubbleKey, on: 0 });
+    });
+    bSheet.querySelector("#cbImport").addEventListener("click", function () {
+        /* The import bubble is the import lane's, raised through
+           its window opener hook when it lands; until then the
+           press closes this bubble and fires the jbo-cost-import
+           event the import flow will listen for. Either way the
+           close returns the visitor to exactly where they were. */
+        closeBubble();
+        if (typeof window.__jboOpenCostImport === "function") {
+            try { window.__jboOpenCostImport(); } catch (err) {}
+            return;
+        }
+        try { document.dispatchEvent(new CustomEvent("jbo-cost-import")); } catch (err) {}
+    });
     bTog.addEventListener("change", function () {
         if (!bubbleKey) return;
         var want = bTog.checked;
@@ -38561,6 +38610,102 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         lineEl.style.display = "none"; labelEl.style.display = "none"; tabEl.style.display = "none";
     }
 
+    /* Label placement (Johnny, 2026-12-06 23:10 — a hard rule):
+       the label must never be blocked or blinded by chart
+       content. The plot strip the label would occupy, just above
+       its line, is sampled from the canvas bitmap; a pixel counts
+       as ink when it sits far from the strip's own background
+       tone — the price line, the two moving averages and the
+       signal dots do, the faint gridlines do not. The label box
+       goes on the emptiest stretch of its line (ties go to the
+       right-hand end, where the label has always lived), and the
+       label's backing plate is painted in that sampled
+       background tone, so even the least-crowded fallback keeps
+       gridlines from striking through the text. A bitmap that
+       cannot be read falls back to the right-hand end with the
+       CSS plate. The scan re-runs only when the label's text,
+       its line's height, or the plot geometry changes, so the
+       label holds still while the visitor hovers. When several
+       lots share a ticker, each later label will reserve its box
+       here and the scan will count reserved boxes as ink. */
+    var labelPlaceKey = "";
+    function placeLabel(left, right, relX, relY, y) {
+        var lw = labelEl.offsetWidth, lh = labelEl.offsetHeight;
+        if (!lw || !lh) return;
+        var top = y - 3 - lh;
+        var pKey = [labelEl.textContent, left, right, top, canvas.width, canvas.height].join("|");
+        if (pKey === labelPlaceKey) return;
+        labelPlaceKey = pKey;
+        var placed = Math.max(left, right - lw);
+        try {
+            var cr = canvas.getBoundingClientRect();
+            if (!cr.width || !cr.height) throw new Error("no canvas box");
+            var ctx = canvas.getContext("2d");
+            var kx = canvas.width / cr.width, ky = canvas.height / cr.height;
+            var sx0 = Math.max(0, Math.floor((left - relX) * kx));
+            var sx1 = Math.min(canvas.width, Math.ceil((right - relX) * kx));
+            var sy0 = Math.max(0, Math.floor((top - relY) * ky));
+            var sy1 = Math.min(canvas.height, Math.ceil((top + lh - relY) * ky));
+            if (sx1 <= sx0 || sy1 <= sy0) throw new Error("no strip");
+            var img = ctx.getImageData(sx0, sy0, sx1 - sx0, sy1 - sy0);
+            var d = img.data, W = img.width, H = img.height;
+            var counts = {}, bg = null, bgN = -1;
+            for (var i = 0; i < d.length; i += 16) {
+                var bk = (d[i] >> 4) + "," + (d[i + 1] >> 4) + "," + (d[i + 2] >> 4) + "," + (d[i + 3] >> 4);
+                counts[bk] = (counts[bk] || 0) + 1;
+                if (counts[bk] > bgN) { bgN = counts[bk]; bg = [d[i], d[i + 1], d[i + 2], d[i + 3]]; }
+            }
+            if (!bg) throw new Error("no bg");
+            /* The plate is the chart's own background tone: the
+               canvas bitmap composites over the frame's CSS
+               background, so a transparent sampled tone is
+               resolved through the first opaque ancestor before
+               it becomes the plate. */
+            var plateBg = bg;
+            if (bg[3] < 255) {
+                var under = null, anc = frame;
+                while (anc && !under) {
+                    var mm = /rgba?\(([^)]+)\)/.exec(getComputedStyle(anc).backgroundColor || "");
+                    if (mm) {
+                        var parts = mm[1].split(",").map(function (s) { return parseFloat(s); });
+                        if (parts.length === 3) parts.push(1);
+                        if (parts[3] > 0) under = parts;
+                    }
+                    anc = anc.parentElement;
+                }
+                if (!under) under = [13, 17, 23, 1];
+                var af = bg[3] / 255;
+                plateBg = [Math.round(bg[0] * af + under[0] * (1 - af)), Math.round(bg[1] * af + under[1] * (1 - af)), Math.round(bg[2] * af + under[2] * (1 - af)), 255];
+            }
+            labelEl.style.background = "rgb(" + plateBg[0] + "," + plateBg[1] + "," + plateBg[2] + ")";
+            var pre = [0];
+            for (var xx = 0; xx < W; xx++) {
+                var col = 0;
+                for (var yy = 0; yy < H; yy++) {
+                    var o = (yy * W + xx) * 4;
+                    var dist = Math.abs(d[o] - bg[0]) + Math.abs(d[o + 1] - bg[1]) + Math.abs(d[o + 2] - bg[2]) + 2 * Math.abs(d[o + 3] - bg[3]);
+                    if (dist > 90) col++;
+                }
+                pre.push(pre[xx] + col);
+            }
+            var lwPx = Math.max(1, Math.round(lw * kx));
+            var maxOff = Math.max(0, (right - lw) - left);
+            var offs = [];
+            for (var oo = 0; oo <= maxOff; oo += 2) offs.push(oo);
+            if (offs[offs.length - 1] !== maxOff) offs.push(maxOff);
+            var bestInk = Infinity, bestOff = maxOff;
+            for (var oi = 0; oi < offs.length; oi++) {
+                var ax = Math.round((left + offs[oi] - relX) * kx) - sx0;
+                var bx = Math.min(W, ax + lwPx);
+                var ink = pre[bx] - pre[Math.max(0, ax)];
+                if (ink < bestInk || (ink === bestInk && offs[oi] > bestOff)) { bestInk = ink; bestOff = offs[oi]; }
+            }
+            placed = left + bestOff;
+        } catch (e) { /* unreadable bitmap: the right-hand end, plated by CSS */ }
+        labelEl.style.left = placed + "px";
+        labelEl.style.top = top + "px";
+    }
+
     function render() {
         var st = chartState();
         var k = st && st.key;
@@ -38609,8 +38754,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             tabEl.style.display = "none";
             labelEl.style.display = "";
             labelEl.textContent = "Your cost $" + fmt(price);
-            labelEl.style.left = right + "px";
-            labelEl.style.top = (y - 3) + "px";
+            placeLabel(left, right, relX, relY, y);
         }
     }
 
