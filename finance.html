@@ -10551,7 +10551,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
     <!-- Global shared script handling theme toggle & interactions -->
     <script src="script.js"></script>
     <script>window.__jboBuildFinance = 'wl2-1798867686e4';</script>
-    <script src="comments-widget.js?v=mc2-379a6cddc63d" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+    <script src="comments-widget.js?v=pv1-8fb808ac7fa7" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
     <script>
         // Stock table data comes from finance-data.json (written weekdays by the
         // GitHub Action from Alpha Vantage closes and SEC EDGAR / Alpha Vantage
@@ -19790,6 +19790,23 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function msAccountSignedIn() {
             try { return !!(window.__jboAccountSync && window.__jboAccountSync.signedIn()); } catch (e) { return false; }
         }
+        /* Privacy gate (Johnny's ruling, 2026-12-06): the
+           personal lists render only for the settled account
+           they belong to. Until identity settles — and whenever
+           it settles signed out, or onto a different account
+           than the one the local copy is stamped for — the
+           picker group and the heart render EMPTY. This gates
+           what paints, never what the record holds. */
+        function msListsVisible() {
+            try {
+                var S = window.__jboAccountSync;
+                if (S && S.localVisible) return S.localVisible();
+            } catch (e) {}
+            if (!msUserKnown || !msUser) return false;
+            var oid = "";
+            try { oid = window.localStorage.getItem("jbo-profile-owner-v1") || ""; } catch (e) {}
+            return !oid || oid === String(msUser.id);
+        }
         function msDeviceKey() {
             try { return (window.__jboDeviceKey && window.__jboDeviceKey()) || ""; } catch (e) { return ""; }
         }
@@ -19949,7 +19966,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var built = 0;
             if (chartData && chartData.series) {
                 var before = ddRows.length;
-                msLists.watch.forEach(function (k) {
+                (msListsVisible() ? msLists.watch : []).forEach(function (k) {
                     if (chartData.series[k]) {
                         var row = stockOption(k);
                         var x = document.createElement("span");
@@ -19972,7 +19989,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // has entries; empty, the list carries the sheet's
             // quiet line and a quick-add row in place of rows.
             if (panel) panel.classList.add("has-pers");
-            if (!msLists.watch.length) listEl.appendChild(msEmptyBlock());
+            if (!(msListsVisible() && msLists.watch.length)) listEl.appendChild(msEmptyBlock());
             if (built > 0) { syncStockFace(); probeDdQuotes(); }
             msSyncHeart();
         }
@@ -20058,7 +20075,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var ok = msIsStockKey(msCurKey);
             heart.hidden = !ok;
             if (!ok) return;
-            var on = msInWatch(msCurKey);
+            var on = msListsVisible() && msInWatch(msCurKey);
             heart.classList.toggle("on", on);
             heart.setAttribute("aria-pressed", on ? "true" : "false");
             heart.setAttribute("aria-label", (on ? "Remove " : "Add ") + msCurKey + (on ? " from" : " to") + " My Watchlist");
@@ -20294,7 +20311,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var d = null;
             try {
                 var raw = window.localStorage.getItem(MS_LS);
-                if (!raw) return;
+                if (!raw) {
+                    /* The record is gone from this device — a
+                       sign-out clear removed it. The in-memory
+                       copy follows it down: lists empty, heart
+                       off, the group standing present and empty. */
+                    msLists.own = []; msLists.watch = [];
+                    renderPersGroup();
+                    msSyncHeart();
+                    return;
+                }
                 d = JSON.parse(raw);
             } catch (e) { return; }
             if (!d) return;
@@ -20324,6 +20350,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             msSyncHeart();
         }
         document.addEventListener("jbo-profile", msAdoptExternal);
+        document.addEventListener("jbo-identity", msAdoptExternal);
         window.addEventListener("jbo-fin-lists", msAdoptExternal);
         window.addEventListener("storage", function (e) {
             if (e.key === MS_LS) msAdoptExternal();
@@ -37561,7 +37588,17 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             try { return JSON.parse(localStorage.getItem(LS) || "{}") || {}; } catch (e) { return {}; }
         }
         function blank() { return { t: 0, ind: {}, pol: {}, ins: {} }; }
+        function sigVisible() {
+            var S = window.__jboAccountSync;
+            return !!(S && S.localVisible && S.localVisible());
+        }
         function load() {
+            /* Privacy gate: the switches are account data in
+               this same record. Unsettled, signed out, or a
+               different account reads the blank default; the
+               re-reads below restore the owner's own switches
+               the moment identity settles. */
+            if (!sigVisible()) return blank();
             var sig = readLS().sig, out = blank();
             if (sig && typeof sig === "object") {
                 out.t = sig.t || 0;
@@ -37633,6 +37670,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             });
         }
         function setFam(src, fam, on) {
+            if (!sigVisible()) return;
             if (src === "ind" && fam === "buyall") {
                 ["main", "standin", "quality", "b1", "nopeg", "zone"].forEach(function (f) { state.ind[f] = on ? 1 : 0; });
             } else {
@@ -37645,6 +37683,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         // lands here (the chart module calls this hook), so the
         // rows, the key and the account record all follow.
         window.__sigFamFromSide = function (kind, side) {
+            if (!sigVisible()) return;
             var b = side !== "sell", s = side !== "buy";
             if (famOn(kind, "buy") === b && famOn(kind, "sell") === s) return;
             state[kind].buy = b ? 1 : 0;
@@ -37702,6 +37741,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         // after it applies a pulled record) re-reads the state.
         window.addEventListener("jbo-sig-sync", function () { state = load(); publish(); syncKey(); refreshRows(); repaint(); });
         document.addEventListener("jbo-profile", function () { state = load(); publish(); syncKey(); refreshRows(); repaint(); });
+        document.addEventListener("jbo-identity", function () { state = load(); publish(); syncKey(); refreshRows(); repaint(); });
     })();
     </script>
 
@@ -38009,6 +38049,14 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     function sgn(n) { return n < 0 ? "\u2212" : "+"; }
 
     function readAll() {
+        /* Privacy gate: cost bases are account data in this
+           record. Unsettled, signed out, or a different account
+           reads an empty record — the rAF tick below re-reads
+           every frame, so the owner's own bases paint the
+           moment identity settles, and a departed account's
+           bases vanish with the same tick. */
+        var S = window.__jboAccountSync;
+        if (!S || !S.localVisible || !S.localVisible()) return {};
         try { return JSON.parse(window.localStorage.getItem(LS) || "{}") || {}; } catch (e) { return {}; }
     }
     function entryFor(k) {
