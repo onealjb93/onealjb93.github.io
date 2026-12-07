@@ -6616,3 +6616,580 @@
         if (tries < 25) setTimeout(function () { psrResumeBoot(tries + 1); }, 200);
     })(0);
 })();
+
+  // === ADMIN — the owner's queues, in the Explore menu =======
+  // (2026-12-07, Johnny's ruling): no separate admin page and
+  // nothing on the avatar — Admin is one more row inside the
+  // Explore pages menu, and the waiting count rides the Explore
+  // toggle itself, app-badge style, so he can see he has
+  // something without opening the menu. Both counts and the row
+  // exist ONLY for the owner: the gate is the data, exactly as
+  // the ticker queue gates itself — the module asks the comments
+  // Worker for GET /owner/counts on the owner's session, and
+  // only a 200 (user 1, answered server-side) ever renders a
+  // thing. Every other visitor's page never carries the row,
+  // the badges, or this bubble's contents.
+  //
+  // The counts are the Worker's, counted live from the three
+  // sets at the moment of the call (S164: a count is computed
+  // from the set itself, never stored). Pressing Admin opens a
+  // liquid-glass bubble — the site's glass pattern, the
+  // .jc-bubble family widened for queue work — holding the
+  // three queues with their own decisions in place:
+  //   · stock tickers — /tickers/pending + /tickers/approve /
+  //     /tickers/reject on the owner's session (the Finance
+  //     queue's own routes, unchanged);
+  //   · recipes held — the inbox's /pending filtered to the
+  //     publication gate's holds (review.held), decided through
+  //     the inbox's own /approve and /delete with the owner key
+  //     this browser already keeps for the Cooking page's owner
+  //     mode (localStorage jbo-recipe-owner, entered once);
+  //   · comments held — /owner/held + /owner/approve /
+  //     /owner/reject on the owner's session, calling the same
+  //     handlers the admin-token routes call.
+  // A decision re-reads the counts, so the badges move with the
+  // queues and disappear at zero without a reload. Closing the
+  // bubble returns the page to exactly where it was (the
+  // close-returns rule): the scroll recorded at open is the
+  // scroll at close.
+  (function () {
+    'use strict';
+    if (window.__jboAdmin) return;
+    window.__jboAdmin = true;
+
+    var INBOX = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var OWNER_LS = 'jbo-recipe-owner';
+    var counts = null;      // {tickers, recipes, comments, total}
+    var ownerKnown = false; // a 200 from /owner/counts this view
+    var rowEl = null, rowBadge = null, toggleBadge = null;
+    var scrim = null, subEl = null, bubbleScrollY = 0, savedOverflow = '';
+
+    function el(tag, cls, text) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = text;
+      return n;
+    }
+
+    function injectAdminStyle() {
+      if (document.getElementById('jbo-admin-style')) return;
+      var css =
+        '.jbo-admin-badge{display:inline-flex;align-items:center;' +
+        'justify-content:center;min-width:18px;height:18px;' +
+        'padding:0 5px;border-radius:999px;background:#ff3b30;' +
+        'color:#fff;font-size:11px;font-weight:700;line-height:1;' +
+        'font-style:normal;flex:none}' +
+        '.jbo-admin-badge[hidden]{display:none}' +
+        '.jbo-admin-toggle-badge{margin-left:6px;vertical-align:2px}' +
+        '.jbo-admin-row{display:flex;align-items:center;' +
+        'justify-content:space-between;gap:.6rem;width:100%;' +
+        'box-sizing:border-box;padding:8px 12px;border:none;' +
+        'border-radius:8px;background:none;cursor:pointer;' +
+        'color:var(--text-color,#e8e4da);font:inherit;' +
+        'font-size:.9rem;font-weight:500;text-align:left;' +
+        'white-space:nowrap}' +
+        '.jbo-admin-row:hover{background:var(--hover-bg,' +
+        'rgba(140,135,120,.16))}' +
+        // The bubble: the .jc-bubble glass, widened for queues —
+        // same scrim, same material, same blur; the interior
+        // scrolls under a fixed head so a long queue never pushes
+        // the panel off the screen (one-screen discipline).
+        '.jc-bubble.jc-admin{max-width:560px;text-align:left;' +
+        'display:flex;flex-direction:column;' +
+        'max-height:min(720px,calc(100dvh - 36px));padding:0;' +
+        'overflow:hidden}' +
+        '.jc-admin-head{display:flex;align-items:center;gap:.6rem;' +
+        'padding:1rem 1.15rem .7rem;flex:none}' +
+        '.jc-admin-title{font-size:1.05rem;font-weight:700;flex:1;' +
+        'min-width:0}' +
+        '.jc-admin-sub{color:var(--subtext-color,#9a958a);' +
+        'font-size:.85rem;padding:0 1.15rem .6rem;flex:none}' +
+        '.jc-admin-x{flex:none;width:32px;height:32px;' +
+        'border-radius:50%;border:1px solid var(--border-color,' +
+        'rgba(140,135,120,.4));background:none;cursor:pointer;' +
+        'color:var(--text-color,#e8e4da);font-size:1rem;' +
+        'line-height:1;padding:0}' +
+        '.jc-admin-body{overflow-y:auto;padding:0 1.15rem 1.1rem;' +
+        '-webkit-overflow-scrolling:touch}' +
+        '.jc-admin-sec{margin-top:.9rem}' +
+        '.jc-admin-sec:first-child{margin-top:.1rem}' +
+        '.jc-admin-sec h3{margin:0 0 .45rem;font-size:.8rem;' +
+        'font-weight:700;letter-spacing:.06em;text-transform:' +
+        'uppercase;color:var(--subtext-color,#9a958a)}' +
+        '.jc-admin-empty{color:var(--subtext-color,#9a958a);' +
+        'font-size:.9rem;margin:.1rem 0 .2rem}' +
+        '.jc-admin-item{border:1px solid var(--border-color,' +
+        'rgba(140,135,120,.35));border-radius:14px;' +
+        'padding:.65rem .75rem;margin-bottom:.55rem;' +
+        'background:var(--card-bg,rgba(38,36,31,.6))}' +
+        '.jc-admin-item-head{display:flex;align-items:baseline;' +
+        'gap:.5rem;flex-wrap:wrap}' +
+        '.jc-admin-item-title{font-weight:700;font-size:.95rem}' +
+        '.jc-admin-item-meta{color:var(--subtext-color,#9a958a);' +
+        'font-size:.8rem}' +
+        '.jc-admin-item-body{font-size:.9rem;line-height:1.4;' +
+        'margin-top:.3rem;white-space:pre-wrap;' +
+        'word-break:break-word}' +
+        '.jc-admin-flag{font-size:.85rem;margin-top:.3rem;' +
+        'color:var(--text-color,#e8e4da)}' +
+        '.jc-admin-flag b{font-weight:700}' +
+        '.jc-admin-btns{display:flex;gap:.5rem;margin-top:.6rem}' +
+        '.jc-admin-btns button{font:inherit;font-weight:600;' +
+        'cursor:pointer;border-radius:999px;padding:.42rem .95rem;' +
+        'border:1px solid var(--border-color,' +
+        'rgba(140,135,120,.4));background:var(--glass-bg,' +
+        'rgba(60,58,50,.35));color:var(--text-color,#e8e4da)}' +
+        '.jc-admin-btns button:hover{border-color:var(--link-color,' +
+        '#7db4e8)}' +
+        '.jc-admin-btns button[disabled]{opacity:.5;cursor:default}' +
+        '.jc-admin-btns .jc-admin-approve{' +
+        'border-color:var(--link-color,#7db4e8);' +
+        'color:var(--link-color,#7db4e8)}' +
+        '.jc-admin-err{color:#ff8a75;font-size:.85rem;' +
+        'margin-top:.45rem}';
+      var st = el('style');
+      st.id = 'jbo-admin-style';
+      st.textContent = css;
+      document.head.appendChild(st);
+    }
+
+    function ownerKey() {
+      try { return localStorage.getItem(OWNER_LS) || ''; }
+      catch (e) { return ''; }
+    }
+
+    function when(ms) {
+      if (!ms) return '';
+      try {
+        return new Date(ms).toLocaleString(undefined, {
+          month: 'short', day: 'numeric',
+          hour: 'numeric', minute: '2-digit',
+        });
+      } catch (e) { return ''; }
+    }
+
+    // --- the counts ------------------------------------------------
+    function fetchCounts() {
+      var A = window.__jboAuth;
+      if (!A || !A.call) return Promise.resolve(null);
+      return A.call('/owner/counts', {
+        headers: { 'X-Comments-Request': '1' },
+      }).then(function (res) {
+        if (res.status === 200 && res.body &&
+            typeof res.body.total === 'number') {
+          ownerKnown = true;
+          counts = res.body;
+          renderChrome();
+          if (scrim && subEl) {
+            subEl.textContent = counts.total > 0
+              ? counts.total + ' waiting on you'
+              : 'Nothing waiting on you.';
+          }
+          return counts;
+        }
+        if (res.status === 401 || res.status === 403) {
+          ownerKnown = false;
+          counts = null;
+          teardownChrome();
+        }
+        return null;
+      }).catch(function () { return null; });
+    }
+
+    function makeBadge(cls) {
+      var b = el('span', 'jbo-admin-badge ' + (cls || ''));
+      b.hidden = true;
+      return b;
+    }
+
+    function paintBadges() {
+      var total = counts ? counts.total : 0;
+      [rowBadge, toggleBadge].forEach(function (b) {
+        if (!b) return;
+        b.hidden = !(total > 0);
+        b.textContent = total > 0 ? String(total) : '';
+      });
+    }
+
+    function renderChrome() {
+      if (!ownerKnown) return;
+      var menu = document.getElementById('nav-menu');
+      var toggle = document.getElementById('nav-toggle');
+      if (!menu || !toggle) return;
+      injectAdminStyle();
+      if (!rowEl) {
+        rowEl = el('button', 'jbo-admin-row');
+        rowEl.type = 'button';
+        rowEl.setAttribute('role', 'menuitem');
+        var label = el('span', null, 'Admin');
+        rowBadge = makeBadge('');
+        rowEl.appendChild(label);
+        rowEl.appendChild(rowBadge);
+        rowEl.addEventListener('click', function () {
+          closePagesMenu();
+          openAdmin();
+        });
+        menu.appendChild(rowEl);
+      }
+      if (!toggleBadge) {
+        toggleBadge = makeBadge('jbo-admin-toggle-badge');
+        toggle.appendChild(toggleBadge);
+      }
+      paintBadges();
+    }
+
+    function teardownChrome() {
+      if (rowEl) { rowEl.remove(); rowEl = null; rowBadge = null; }
+      if (toggleBadge) {
+        toggleBadge.remove();
+        toggleBadge = null;
+      }
+      closeAdmin();
+    }
+
+    function closePagesMenu() {
+      var menu = document.getElementById('nav-menu');
+      var toggle = document.getElementById('nav-toggle');
+      if (menu) menu.classList.remove('open');
+      if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    }
+
+    // --- the bubble --------------------------------------------------
+    function closeAdmin() {
+      if (!scrim) return;
+      scrim.remove();
+      scrim = null;
+      subEl = null;
+      document.documentElement.style.overflow = savedOverflow;
+      if (window.scrollY !== bubbleScrollY) {
+        window.scrollTo(0, bubbleScrollY);
+      }
+    }
+
+    function itemShell(title, meta) {
+      var box = el('div', 'jc-admin-item');
+      var head = el('div', 'jc-admin-item-head');
+      head.appendChild(el('span', 'jc-admin-item-title', title));
+      if (meta) head.appendChild(el('span', 'jc-admin-item-meta', meta));
+      box.appendChild(head);
+      return box;
+    }
+
+    function btnRow(buttons) {
+      var row = el('div', 'jc-admin-btns');
+      buttons.forEach(function (b) { row.appendChild(b); });
+      return row;
+    }
+
+    function mkBtn(label, cls, fn) {
+      var b = el('button', cls || '', label);
+      b.type = 'button';
+      b.addEventListener('click', function () { fn(b); });
+      return b;
+    }
+
+    // One decision's whole life: lock the row's buttons, run the
+    // queue's own call, and on success take the row out and
+    // re-read the counts so every number on the page — the
+    // section heading, the row badge, the Explore badge — is the
+    // queues' own truth again. A refusal leaves the row standing
+    // with the reason under it.
+    function decide(box, sec, callFn) {
+      var btns = box.querySelectorAll('button');
+      btns.forEach(function (b) { b.disabled = true; });
+      var old = box.querySelector('.jc-admin-err');
+      if (old) old.remove();
+      return callFn().then(function (ok) {
+        if (ok) {
+          box.remove();
+          sec.count--;
+          paintSecHead(sec);
+          return fetchCounts();
+        }
+        btns.forEach(function (b) { b.disabled = false; });
+        box.appendChild(el('div', 'jc-admin-err',
+          'That didn’t go through — try again.'));
+        return null;
+      });
+    }
+
+    function paintSecHead(sec) {
+      sec.head.textContent = sec.name + ' · ' + sec.count;
+      if (sec.count === 0 && !sec.list.firstChild) {
+        sec.list.appendChild(
+          el('p', 'jc-admin-empty', 'Nothing waiting.'));
+      }
+    }
+
+    function section(body, name) {
+      var sec = { name: name, count: 0 };
+      var wrap = el('div', 'jc-admin-sec');
+      sec.head = el('h3', null, name + ' · 0');
+      sec.list = el('div');
+      wrap.appendChild(sec.head);
+      wrap.appendChild(sec.list);
+      body.appendChild(wrap);
+      return sec;
+    }
+
+    function authCall(path, opts) {
+      opts = opts || {};
+      opts.headers = opts.headers || { 'X-Comments-Request': '1' };
+      return window.__jboAuth.call(path, opts);
+    }
+
+    function fillFailed(sec) {
+      sec.count = 0;
+      sec.head.textContent = sec.name;
+      sec.list.textContent = '';
+      sec.list.appendChild(el('p', 'jc-admin-empty',
+        'Couldn’t load this queue — close and try again.'));
+    }
+
+    function fillTickers(sec, items) {
+      sec.count = items.length;
+      sec.list.textContent = '';
+      if (!items.length) {
+        sec.list.appendChild(
+          el('p', 'jc-admin-empty', 'Nothing waiting.'));
+      }
+      items.forEach(function (t) {
+        var meta = [t.exchange || '', t.submitter ? 'from ' + t.submitter : '',
+          when(t.created_at)].filter(Boolean).join(' · ');
+        var box = itemShell(t.symbol || '', meta);
+        if (t.name) {
+          box.appendChild(el('div', 'jc-admin-item-body', t.name));
+        }
+        if (t.note) {
+          box.appendChild(el('div', 'jc-admin-item-body', t.note));
+        }
+        box.appendChild(btnRow([
+          mkBtn('Approve', 'jc-admin-approve', function () {
+            decide(box, sec, function () {
+              return authCall('/tickers/approve', {
+                method: 'POST', body: JSON.stringify({ id: t.id }),
+              }).then(function (r) { return r.status === 200; })
+                .catch(function () { return false; });
+            });
+          }),
+          mkBtn('Reject', '', function () {
+            decide(box, sec, function () {
+              return authCall('/tickers/reject', {
+                method: 'POST', body: JSON.stringify({ id: t.id }),
+              }).then(function (r) { return r.status === 200; })
+                .catch(function () { return false; });
+            });
+          }),
+        ]));
+        sec.list.appendChild(box);
+      });
+      paintSecHead(sec);
+    }
+
+    function fillComments(sec, items) {
+      sec.count = items.length;
+      sec.list.textContent = '';
+      if (!items.length) {
+        sec.list.appendChild(
+          el('p', 'jc-admin-empty', 'Nothing waiting.'));
+      }
+      items.forEach(function (c) {
+        var meta = [c.thread || '', when(c.created_at)]
+          .filter(Boolean).join(' · ');
+        var box = itemShell(c.name || 'A visitor', meta);
+        var body = String(c.body || '');
+        if (body.length > 220) body = body.slice(0, 220) + '…';
+        box.appendChild(el('div', 'jc-admin-item-body', body));
+        box.appendChild(btnRow([
+          mkBtn('Approve', 'jc-admin-approve', function () {
+            decide(box, sec, function () {
+              return authCall('/owner/approve', {
+                method: 'POST', body: JSON.stringify({ id: c.id }),
+              }).then(function (r) { return r.status === 200; })
+                .catch(function () { return false; });
+            });
+          }),
+          mkBtn('Reject', '', function () {
+            decide(box, sec, function () {
+              return authCall('/owner/reject', {
+                method: 'POST', body: JSON.stringify({ id: c.id }),
+              }).then(function (r) { return r.status === 200; })
+                .catch(function () { return false; });
+            });
+          }),
+        ]));
+        sec.list.appendChild(box);
+      });
+      paintSecHead(sec);
+    }
+
+    function inboxCall(path, opts) {
+      opts = opts || {};
+      opts.headers = opts.headers || {};
+      opts.headers['X-Owner-Key'] = ownerKey();
+      if (opts.body) opts.headers['Content-Type'] = 'application/json';
+      return fetch(INBOX + path, opts).then(function (r) {
+        return r.json().catch(function () { return {}; })
+          .then(function (body) { return { status: r.status, body: body }; });
+      });
+    }
+
+    function fillRecipes(sec, items) {
+      sec.count = items.length;
+      sec.list.textContent = '';
+      if (!items.length) {
+        sec.list.appendChild(
+          el('p', 'jc-admin-empty', 'Nothing waiting.'));
+      }
+      items.forEach(function (rec) {
+        var title = rec.name || rec.title || 'Untitled recipe';
+        var box = itemShell(title, when(rec.ts));
+        var flags = (rec.review && rec.review.flags) || [];
+        flags.forEach(function (f) {
+          var line = el('div', 'jc-admin-flag');
+          var b = el('b', null, (f.gate || 'held') + ': ');
+          line.appendChild(b);
+          line.appendChild(document.createTextNode(f.detail || ''));
+          box.appendChild(line);
+        });
+        box.appendChild(btnRow([
+          mkBtn('Approve', 'jc-admin-approve', function () {
+            decide(box, sec, function () {
+              return inboxCall('/approve', {
+                method: 'POST', body: JSON.stringify({ id: rec.id }),
+              }).then(function (r) {
+                return r.status === 200 && r.body && r.body.ok;
+              }).catch(function () { return false; });
+            });
+          }),
+          mkBtn('Delete', '', function () {
+            if (!window.confirm('Delete this pending recipe?')) return;
+            decide(box, sec, function () {
+              return inboxCall('/delete', {
+                method: 'POST', body: JSON.stringify({ id: rec.id }),
+              }).then(function (r) {
+                return r.status === 200 && r.body && r.body.ok;
+              }).catch(function () { return false; });
+            });
+          }),
+        ]));
+        sec.list.appendChild(box);
+      });
+      paintSecHead(sec);
+    }
+
+    function fillRecipesNoKey(sec) {
+      sec.count = counts ? counts.recipes : 0;
+      sec.list.textContent = '';
+      var p = el('p', 'jc-admin-empty',
+        'Recipe review uses the owner key kept in this browser.');
+      sec.list.appendChild(p);
+      var b = mkBtn('Enter owner key', '', function () {
+        var entered = window.prompt(
+          'Owner key — entered once, kept in this browser:');
+        if (!entered) return;
+        try { localStorage.setItem(OWNER_LS, entered); } catch (e) {}
+        loadRecipes(sec);
+      });
+      var row = el('div', 'jc-admin-btns');
+      row.appendChild(b);
+      sec.list.appendChild(row);
+      paintSecHead(sec);
+    }
+
+    function loadRecipes(sec) {
+      if (!ownerKey()) { fillRecipesNoKey(sec); return; }
+      inboxCall('/pending').then(function (r) {
+        if (r.status === 401) { fillRecipesNoKey(sec); return; }
+        if (r.status !== 200 || !r.body || !r.body.recipes) {
+          fillFailed(sec);
+          return;
+        }
+        var held = r.body.recipes.filter(function (rec) {
+          return rec.review && rec.review.held === true;
+        });
+        fillRecipes(sec, held);
+      }).catch(function () { fillFailed(sec); });
+    }
+
+    function openAdmin() {
+      if (scrim) return;
+      injectAdminStyle();
+      bubbleScrollY = window.scrollY || 0;
+      savedOverflow = document.documentElement.style.overflow || '';
+      document.documentElement.style.overflow = 'hidden';
+      var scr = el('div', 'jc-bubble-scrim');
+      var bubble = el('div', 'jc-bubble jc-admin');
+      bubble.setAttribute('role', 'dialog');
+      bubble.setAttribute('aria-modal', 'true');
+      bubble.setAttribute('aria-label', 'Admin — what’s waiting on you');
+      var head = el('div', 'jc-admin-head');
+      head.appendChild(el('div', 'jc-admin-title', 'Admin'));
+      var x = el('button', 'jc-admin-x', '×');
+      x.type = 'button';
+      x.setAttribute('aria-label', 'Close');
+      x.addEventListener('click', closeAdmin);
+      head.appendChild(x);
+      bubble.appendChild(head);
+      var sub = el('div', 'jc-admin-sub', 'Loading…');
+      subEl = sub;
+      bubble.appendChild(sub);
+      var body = el('div', 'jc-admin-body');
+      bubble.appendChild(body);
+      scr.appendChild(bubble);
+      scr.addEventListener('pointerdown', function (ev) {
+        if (ev.target === scr) closeAdmin();
+      });
+      document.body.appendChild(scr);
+      scrim = scr;
+
+      var secT = section(body, 'Stock tickers');
+      var secR = section(body, 'Recipes held');
+      var secC = section(body, 'Comments held');
+      // A fresh counts read on every open: the badges and the
+      // subline repaint from the queues' own answer, and
+      // fetchCounts writes the subline the moment it lands.
+      if (counts) {
+        sub.textContent = counts.total > 0
+          ? counts.total + ' waiting on you'
+          : 'Nothing waiting on you.';
+      }
+      fetchCounts();
+      authCall('/tickers/pending').then(function (r) {
+        if (r.status === 200 && r.body && r.body.pending) {
+          fillTickers(secT, r.body.pending);
+        } else fillFailed(secT);
+      }).catch(function () { fillFailed(secT); });
+      loadRecipes(secR);
+      authCall('/owner/held').then(function (r) {
+        if (r.status === 200 && r.body && r.body.held) {
+          fillComments(secC, r.body.held);
+        } else fillFailed(secC);
+      }).catch(function () { fillFailed(secC); });
+    }
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' || ev.keyCode === 27) closeAdmin();
+    });
+    window.addEventListener('pagehide', closeAdmin);
+
+    // --- boot ---------------------------------------------------------
+    // Settle with the one Auth core: when it settles on a signed-in
+    // visitor, ask the counts route who this is. Only the owner's
+    // 200 renders anything; a sign-out tears it back down.
+    (function boot(tries) {
+      var A = window.__jboAuth;
+      if (A && A.on) {
+        A.on(function (u) {
+          if (u) fetchCounts();
+          else { ownerKnown = false; counts = null; teardownChrome(); }
+        });
+        if (A.user) fetchCounts();
+        else if (A.user === null) { /* signed out: nothing to show */ }
+        return;
+      }
+      if (tries < 25) {
+        window.setTimeout(function () { boot(tries + 1); }, 200);
+      }
+    })(0);
+  })();
