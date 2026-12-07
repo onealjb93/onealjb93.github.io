@@ -2697,6 +2697,35 @@
   if (document.readyState === 'complete') openProfileFromHash();
   else window.addEventListener('load', openProfileFromHash);
 
+  // === GROCERY LIST DEEP LINK ==============================
+  // The profile sheet's "Grocery List" door points at
+  // recipes.html#grocery from every other page. This receiver
+  // answers that hash on the Cooking page — on arrival and on
+  // hashchange — by calling the page's own grocery toggle,
+  // the same press the page's Grocery List button makes. The
+  // toggle is defined by a page script that can run after
+  // this file, so a landing is retried briefly before giving
+  // up; a list already open is left open (the toggle would
+  // close it).
+  function groceryIsOpen() {
+    var r = document.getElementById('gbRoot');
+    return !!(r && !r.hidden && r.className.indexOf('gb-mode-grocery') !== -1);
+  }
+  function openGroceryFromHash() {
+    if ((window.location.hash || '') !== '#grocery') return;
+    var tries = 0;
+    (function attempt() {
+      if (typeof window.__jboToggleGrocery === 'function') {
+        if (!groceryIsOpen()) window.__jboToggleGrocery(document.getElementById('groceryListBtn'));
+        return;
+      }
+      if (++tries <= 10) window.setTimeout(attempt, 300);
+    })();
+  }
+  window.addEventListener('hashchange', openGroceryFromHash);
+  if (document.readyState === 'complete') openGroceryFromHash();
+  else window.addEventListener('load', openGroceryFromHash);
+
   function buildChip(menuWrap) {
     if (menuWrap.__jboChip || !API) return;
     var toggle = menuWrap.querySelector('#nav-toggle');
@@ -3783,6 +3812,52 @@
         var c = w.querySelector('.recipe-content');
         var h = c ? (c.querySelector('h2') || c.querySelector('h3')) : null;
         return h ? h.textContent.trim() : '';
+    }
+    /* ---------- the Grocery List door's count ----------
+       The list lives on the Cooking page: its state (the
+       picked recipes, the hand-added extras, the ticks) is
+       kept in local storage by that page, and its items are
+       derived from the picked recipes there. The count of
+       things still to buy is computed live, never carried:
+       on the Cooking page from the page's own count
+       (__jboGroceryToBuy — the same derivation the bubble
+       renders); on any other page from the snapshot the
+       Cooking page last published, accepted only while the
+       stored state it was taken from is unchanged. When no
+       true count exists the row shows none — a count is
+       never guessed. */
+    var PSR_GROC_LS = 'jbo-grocery-v1';
+    var PSR_GROC_SNAP_LS = 'jbo-grocery-count-v1';
+    function psrGroceryIsOpen() {
+        var r = document.getElementById('gbRoot');
+        return !!(r && !r.hidden && r.className.indexOf('gb-mode-grocery') !== -1);
+    }
+    function psrGrocerySnapTake(res) {
+        if (!res || typeof res.n !== 'number') return;
+        lsSet(PSR_GROC_SNAP_LS, { n: res.n, picks: res.picks || [], extra: res.extra || [], checks: res.checks || {} });
+    }
+    function psrGroceryToBuy() {
+        if (typeof window.__jboGroceryToBuy === 'function') {
+            try {
+                var res = window.__jboGroceryToBuy();
+                if (res && typeof res.n === 'number') { psrGrocerySnapTake(res); return res.n; }
+            } catch (e) {}
+        }
+        var st = lsGet(PSR_GROC_LS) || {};
+        var picks = st.picks || [], extra = st.extra || [], checks = st.checks || {};
+        if (!picks.length) {
+            /* No picked recipes: the list is the extras alone,
+               and those read straight from the state. */
+            var n = 0;
+            extra.forEach(function (x, i) { if (!checks['extra:' + i]) n++; });
+            return n;
+        }
+        var snap = lsGet(PSR_GROC_SNAP_LS);
+        if (snap && typeof snap.n === 'number'
+            && JSON.stringify(snap.picks || []) === JSON.stringify(picks)
+            && JSON.stringify(snap.extra || []) === JSON.stringify(extra)
+            && JSON.stringify(snap.checks || {}) === JSON.stringify(checks)) return snap.n;
+        return null;
     }
     var SAVED_TITLES_LS = 'jbo-saved-titles-v1';
     function psrSavedItems() {
@@ -6110,6 +6185,8 @@
         var mine = psrMineItems();
         var watch = finVisible() ? finMirror().watch : [];
         var savedState = saved.length ? (saved.length + (saved.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
+        var grocN = psrGroceryToBuy();
+        var grocState = grocN === null ? '' : (grocN === 0 ? 'Nothing to buy' : (grocN + (grocN === 1 ? ' thing to buy' : ' things to buy')));
         var mineState = mine.length ? (mine.length + (mine.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
         var watchState = watch.length ? (watch.length + (watch.length === 1 ? ' stock' : ' stocks')) : 'None yet';
 
@@ -6122,6 +6199,7 @@
             'counts, never names.</p>';
         h += '<div data-psr-catpanel="bio">' + psrBioHTML() + '</div>';
         h += '<div data-psr-catpanel="cooking"><section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Cooking</h3></header>'
+            + '<div class="psr-sec"><button type="button" class="psr-card-head" data-psr-door="grocery"><span class="psr-card-title">Grocery List</span><span class="psr-card-state">' + grocState + '</span><span class="psr-chev">\u203a</span></button></div>'
             + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Nutrition targets</span><span class="psr-card-state">' + (tSet ? '' : esc(tLine)) + '</span></div>'
             + (tSet
                 ? '<div class="psr-sub">' + esc(psrBasis(prof)) + '</div>'
@@ -6434,6 +6512,20 @@
                 var which = doorEl.getAttribute('data-psr-door');
                 closeSheet();
                 if (which === 'submit') { var sb = document.getElementById('submitRecipeBtn'); if (sb) sb.click(); }
+                else if (which === 'grocery') {
+                    /* The Grocery List door (Johnny, 2026-12-07):
+                       on the Cooking page the page's own toggle
+                       opens the list in place (a list already
+                       open is left open — the toggle would
+                       close it); from any other page the door
+                       travels to recipes.html#grocery, whose
+                       receiver below opens the list on arrival. */
+                    if (typeof window.__jboToggleGrocery === 'function') {
+                        if (!psrGroceryIsOpen()) window.__jboToggleGrocery(document.getElementById('groceryListBtn'));
+                    } else {
+                        window.location.href = 'recipes.html#grocery';
+                    }
+                }
                 else { var f = document.querySelector('.recipe-filters'); if (f) f.scrollIntoView({ block: 'start' }); }
                 return;
             }
@@ -6694,6 +6786,12 @@
         if (gpop && !gpop.hidden) closeGooglePopup();
     }
     window.addEventListener('pagehide', closeSheetChrome);
+    /* The Grocery List count's snapshot is refreshed as the
+       Cooking page is left, so the sheet's row stays true on
+       every other page (see psrGroceryToBuy). */
+    window.addEventListener('pagehide', function () {
+        if (typeof window.__jboGroceryToBuy === 'function') { try { psrGroceryToBuy(); } catch (e) {} }
+    });
     window.addEventListener('pageshow', function (e) {
         if (e.persisted) closeSheetChrome();
     });
