@@ -14812,15 +14812,14 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
                 };
                 /* The face line is the headline script's compact line,
                    computed by window.btcHeadline from the published record on every render;
-                   the price, its as-of and the published band ride
+                   the published band and the four legs' parts ride
                    beside the series so the headline can speak its
-                   valuation clause from the same record (Johnny's
+                   indicator clause from the same record (Johnny's
                    ruling, 2026-12-07: the sentence lands on the face,
                    woven into the readout line). */
                 window.__btcSeries = (d && d.score_series) || null;
-                window.__btcPrice = (d && typeof d.price === 'number') ? d.price : null;
-                window.__btcAsOf = (d && d.as_of) || null;
                 window.__btcBand = (d && d.score && d.score.band) || null;
+                window.__btcParts = (d && d.score && d.score.parts) || null;
                 window.__btcAllFour = (d && d.all_four) || null;
                 window.__btcHistory = (d && d.history) || null;
                 window.__btcHalving = (d && d.cycle_extremes && d.cycle_extremes.halving) || null;
@@ -15385,9 +15384,11 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
        here from the published score_series, so the words change
        as the facts change and never carry a hard-coded figure.
        Since 2026-12-07 (Johnny's Option A ruling) the line also
-       carries the valuation clause — verdict and standing against
-       the power law's typical price — generated in btcHeadline
-       from the same published record.
+       carries a valuation clause, generated in btcHeadline from
+       the same published record; later the same day Johnny
+       replaced its power-law standing with two facts about the
+       indicator itself — how rare the reading is in the
+       score's own history, and which of the four legs drives it.
        The bubble's history chart is a real chart on the page's
        own machinery (2026-12-06): the lowest reading of every
        week from the build's "history" object, the zone bands on
@@ -15407,6 +15408,56 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             return String(Math.round(p));
         }
         function bandOf(v) { return v <= 7.79 ? 'buy' : v >= 92.91 ? 'sell' : 'between'; }
+        /* The driver half of the indicator clause: the one
+           sharpest true fact about the four legs' published parts,
+           in today's direction — a floor or ceiling cluster
+           first (the holdout leg named when three sit at the
+           extreme), then all four legs in one zone, then the
+           single leg furthest in today's direction. Null when the
+           record carries no usable parts. */
+        function btcDriver(parts, dirLow) {
+            if (!parts) return null;
+            var KEYS = [['powerlaw', 'Power law'], ['cost', 'Production cost'],
+                        ['mayer', 'Mayer'], ['mvrv', 'MVRV']];
+            var legs = [];
+            for (var i = 0; i < KEYS.length; i++) {
+                var v = parts[KEYS[i][0]];
+                if (typeof v !== 'number' || !isFinite(v)) return null;
+                legs.push({ name: KEYS[i][1], value: v });
+            }
+            var ext = dirLow ? 0 : 100;
+            var atExt = legs.filter(function (l) {
+                return Math.round(l.value * 10) / 10 === ext;
+            });
+            if (atExt.length === 4) {
+                return 'all four legs at ' + fmtLive(ext);
+            }
+            if (atExt.length === 3) {
+                var hold = legs.filter(function (l) {
+                    return Math.round(l.value * 10) / 10 !== ext;
+                })[0];
+                return dirLow
+                    ? hold.name + ' alone above zero, at ' + fmtLive(hold.value)
+                    : hold.name + ' alone below 100, at ' + fmtLive(hold.value);
+            }
+            if (atExt.length === 2) return 'two legs at ' + fmtLive(ext);
+            if (atExt.length === 1) {
+                return atExt[0].name + ' alone at ' + fmtLive(ext);
+            }
+            var bands = legs.map(function (l) { return bandOf(l.value); });
+            var sameBand = bands.every(function (b) { return b === bands[0]; });
+            if (sameBand) {
+                return 'all four legs in '
+                    + (bands[0] === 'buy' ? 'the buy zone'
+                       : bands[0] === 'sell' ? 'the sell zone' : 'Hold');
+            }
+            var pick = legs[0];
+            legs.forEach(function (l) {
+                if (dirLow ? l.value < pick.value : l.value > pick.value) pick = l;
+            });
+            return pick.name + (dirLow ? ' lowest, at ' : ' highest, at ')
+                + fmtLive(pick.value);
+        }
         window.btcHeadline = function (live) {
             var series = window.__btcSeries;
             var el = document.getElementById('btcValLine');
@@ -15467,23 +15518,42 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
                     fact = 'only ' + fmtInt(below) + ' of ' + fmtInt(total) + ' closes finished lower';
                 }
             }
-            /* The valuation clause (Johnny's ruling, 2026-12-07,
-               Option A): the verdict word from the published band,
-               the standing of the published price against the power
-               law's typical price for the as-of day — generated from
-               the same published record as the reading itself, never
-               a hard-coded figure, and omitted whole when the record
-               carries no price, as-of or band. */
+            /* The indicator clause (Johnny's ruling, 2026-12-07,
+               replacing the Option A power-law clause the same day):
+               the verdict word from the published band, then two
+               facts the tiles cannot show — how rare this reading
+               is in the score's own published history (the count of
+               days at least this extreme in today's direction), and
+               the driver, the one sharpest fact about the four legs'
+               published parts. Each half is computed here on every
+               render from the same published record, never a
+               hard-coded figure; a half whose inputs are absent is
+               omitted, and the clause is omitted whole when both
+               are. */
             var clause = '';
-            if (typeof window.__btcPrice === 'number' && window.__btcAsOf && window.__btcBand) {
-                var pDays = Math.floor((Date.parse(window.__btcAsOf) - Date.UTC(2009, 0, 3)) / 86400000);
-                var pTyp = Math.pow(10, -16.493 + 5.688 * Math.log10(pDays));
-                var pDev = window.__btcPrice / pTyp - 1;
-                var pPct = Math.round(Math.abs(pDev) * 100);
-                var pWord = window.__btcBand === 'buy' ? 'Cheap' : window.__btcBand === 'sell' ? 'Expensive' : 'Fair';
-                clause = ' \u2014 ' + pWord + ': ' + (pPct === 0
-                    ? 'the price stands at the power law\u2019s typical price.'
-                    : 'the price stands ' + pPct + '% ' + (pDev < 0 ? 'below' : 'above') + ' the power law\u2019s typical price.');
+            var halves = [];
+            var dirLow = liveBand === 'buy'
+                || (liveBand === 'between' && live <= 50);
+            var rareN = 0;
+            values.forEach(function (v) {
+                if (dirLow ? v <= live : v >= live) rareN++;
+            });
+            if (total > 0) {
+                halves.push(rareN === 0
+                    ? (dirLow ? 'this low on none of the '
+                              : 'this high on none of the ')
+                        + fmtInt(total) + ' days'
+                    : (dirLow ? 'this low on ' : 'this high on ')
+                        + (liveBand !== 'between' ? 'only ' : '')
+                        + fmtInt(rareN) + ' of ' + fmtInt(total) + ' days');
+            }
+            var drv = btcDriver(window.__btcParts, dirLow);
+            if (drv) halves.push(drv);
+            if (halves.length) {
+                var bandWord = window.__btcBand || liveBand;
+                var cWord = bandWord === 'buy' ? 'Cheap'
+                    : bandWord === 'sell' ? 'Expensive' : 'Fair';
+                clause = ' \u2014 ' + cWord + ': ' + halves.join('; ') + '.';
             }
             el.innerHTML = '<b>' + liveTxt + '</b> \u00b7 ' + zoneName + ' \u00b7 ' + fact + clause;
             el.hidden = false;
