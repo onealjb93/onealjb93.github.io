@@ -1789,6 +1789,8 @@
       } else if (!Auth.user) {
         self._pendingPost = false;
         self.clearPending();
+        self._pendingAction = null;
+        self.clearPendingAction();
       }
       // A heart or save armed before the sign-in lands now.
       if (Auth.user && self._pendingAction) {
@@ -2973,9 +2975,14 @@
     var MIRROR_KEY = 'jbo-nutrition-profile-v1';
     var SAVED_LS = 'jbo-saved-recipes-v1';
     var UI_LS = 'jbo-profile-ui-v1';
+    var OWNER_KEY = 'jbo-profile-owner-v1';
     var ID_LS = 'jbo-identity-v1';
     var CLEAR_KEYS = [FIN_LS, ROSTER_KEY, MIRROR_KEY, SAVED_LS, UI_LS,
-        ID_LS, 'jbo-my-recipes-v1', 'rg-loved-v1'];
+        ID_LS, 'jbo-my-recipes-v1', 'rg-loved-v1', 'jbo-nutrition-mode-v1',
+        'jbo-nutrition-mode-u-v1', 'jbo-saved-titles-v1', 'jbo-claimed-v1',
+        'jbo-ts-pending', 'jbo-ts-watch'];
+    var CLEAR_SESSION_KEYS = ['jbo-psr-resume-v1', 'jbo-cb-pending-v1',
+        'jbo-ms-pending', 'jbo-jv-pending-v1', 'jbo-pending-action:__stream'];
 
     function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
     function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -3357,29 +3364,70 @@
 
     /* ---------- sign-out: the device keeps nothing account-bound -- */
     var prevUser; // undefined until the first settle
+    function ownerId() {
+        try { return localStorage.getItem(OWNER_KEY) || ''; } catch (e) { return ''; }
+    }
+    function setOwnerId(id) {
+        try {
+            if (id) localStorage.setItem(OWNER_KEY, String(id));
+            else localStorage.removeItem(OWNER_KEY);
+        } catch (e) {}
+    }
     function clearDevice() {
         CLEAR_KEYS.forEach(lsDel);
-        try { sessionStorage.removeItem('jbo-psr-resume-v1'); } catch (e) {}
+        CLEAR_SESSION_KEYS.forEach(function (k) {
+            try { sessionStorage.removeItem(k); } catch (e) {}
+        });
         settled = {};
         document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'account-signout' } }));
+    }
+    /* The local profile caches carry the id of the account they
+       belong to. A settle must reconcile that provenance BEFORE
+       any pull can merge the local copy: a copy stamped for one
+       account is discarded whole when a different account (or no
+       account) settles, so it can neither render nor seed/merge
+       into the wrong record. An unstamped copy is the legacy
+       device-local case and keeps the settled first-sign-in
+       migration semantics; the first signed-in settle stamps it. */
+    function reconcileOwner(u, wasUser) {
+        var oid = ownerId();
+        if (!u) {
+            if (oid) { clearDevice(); setOwnerId(null); }
+            return;
+        }
+        if ((oid && oid !== String(u.id)) ||
+            (wasUser && wasUser.id != null && String(wasUser.id) !== String(u.id))) {
+            clearDevice();
+        }
+        setOwnerId(u.id);
     }
     function watchAuth(tries) {
         var A = Auth();
         if (A && A.on) {
             A.on(function (u) {
                 var was = prevUser;
-                prevUser = u;
                 if (u) {
+                    reconcileOwner(u, was);
+                    prevUser = u;
                     kickPulls().then(function () {
                         document.dispatchEvent(new CustomEvent('jbo-identity'));
                     });
-                } else if (was) {
+                } else if (was || ownerId()) {
+                    prevUser = u;
                     /* A real sign-out (a settled user became no
-                       user) — not a signed-out page load. */
+                       user), or a signed-out settle on a device
+                       still holding a stamped account copy (its
+                       token died between visits): either way the
+                       account-bound copy leaves the device, and
+                       the owner stamp is consumed by the clear:
+                       anything written while signed out starts
+                       unstamped, as this device's own local data,
+                       never as the departed account's. */
                     clearDevice();
+                    setOwnerId(null);
                 }
             });
-            if (A.user) { prevUser = A.user; kickPulls(); }
+            if (A.user) { prevUser = A.user; reconcileOwner(A.user); kickPulls(); }
             return;
         }
         if (tries < 50) setTimeout(function () { watchAuth(tries + 1); }, 200);
@@ -3416,6 +3464,13 @@
         kick: kickPulls,
         changed: changed,
         signedIn: signedIn,
+        ownerId: ownerId,
+        localVisible: function () {
+            var A = Auth();
+            if (!A || A.user === undefined || !A.user) return false;
+            var oid = ownerId();
+            return !oid || oid === String(A.user.id);
+        },
         registerDriver: function (ns, drv) { if (ns && drv && typeof drv.pull === 'function') drivers[ns] = drv; },
     };
     window.__jboAccountPull = function (ns) { return pullNamespace(ns || 'cooking'); };
@@ -3473,27 +3528,38 @@
 
     /* ---------- live state ---------- */
     var bound = false;
+    function profileLocalVisible() {
+        var S = window.__jboAccountSync;
+        if (S && S.localVisible) return S.localVisible();
+        var A = window.__jboAuth;
+        if (!A || A.user === undefined || !A.user) return false;
+        var oid = '';
+        try { oid = localStorage.getItem('jbo-profile-owner-v1') || ''; } catch (e) {}
+        return !oid || oid === String(A.user.id);
+    }
     function signedOut() { return !!ui().signedOut; }
     function roster() { return lsGet(ROSTER_KEY); }
     function activeEntry() {
+        if (!profileLocalVisible()) return null;
         var r = roster();
         if (r && r.list && r.list.length) return r.list[Math.min(r.active || 0, r.list.length - 1)];
         return null;
     }
     function profileName() {
-        if (signedOut()) return '';
+        if (signedOut() || !profileLocalVisible()) return '';
         var e = activeEntry();
         if (e && e.name && String(e.name).trim()) return String(e.name).trim();
         return (ui().name || '');
     }
     function savedCount() {
+        if (!profileLocalVisible()) return 0;
         try { if (window.__jboSavedCount) return window.__jboSavedCount(); } catch (e) {}
         try { if (window.__jboProfileState) return window.__jboProfileState.savedCount; } catch (e) {}
         var s = lsGet(SAVED_LS);
         return Array.isArray(s) ? s.length : 0;
     }
     function hasPresence() {
-        if (signedOut()) return false;
+        if (signedOut() || !profileLocalVisible()) return false;
         var r = roster();
         if (r && r.list && r.list.length) return true;
         if (savedCount() > 0) return true;
@@ -3618,6 +3684,7 @@
     var PSR_ACT_FACTOR = { sedentary: 1.2, light: 1.375, moderate: 1.55, very: 1.725, extra: 1.9 };
     var PSR_ACT_LABEL = { sedentary: 'Sedentary', light: 'Lightly active', moderate: 'Moderately active', very: 'Very active', extra: 'Extra active' };
     function psrProfile() {
+        if (!profileLocalVisible()) return null;
         /* The targets mirror key — the same localStorage key the
            profile layer mirrors the active entry into. */
         try { return JSON.parse(localStorage.getItem('jbo-nutrition-profile-v1') || 'null'); } catch (e) { return null; }
@@ -3667,6 +3734,7 @@
     }
     var SAVED_TITLES_LS = 'jbo-saved-titles-v1';
     function psrSavedItems() {
+        if (!profileLocalVisible()) return [];
         var keys = lsGet(SAVED_LS) || [];
         var titles = {};
         document.querySelectorAll('.recipe-wrapper').forEach(function (w) {
@@ -3766,6 +3834,7 @@
 
     /* ---------- my recipes: the visitor's own submissions ---------- */
     function psrMineItems() {
+        if (!profileLocalVisible()) return [];
         var list = lsGet(MINE_KEY) || [];
         return list.map(function (r) {
             var chip;
@@ -3809,6 +3878,7 @@
         try { document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-watch' } })); } catch (e) {}
     }
     function finSignedIn() { var S = window.__jboAccountSync; return !!(S && S.signedIn()); }
+    function finVisible() { return profileLocalVisible(); }
     /* The finance namespace's transport: the ACCOUNT store while
        signed in (the sync engine in this file's earlier block),
        the device-key inbox exactly as before while signed out.
@@ -4168,6 +4238,7 @@
        this check existed. Runs when the sheet opens, once the
        universe is known; a list already clean is untouched. */
     function psrPruneWatch() {
+        if (!finVisible()) return;
         var C = window.__jboCovered;
         if (!C || !C.keys().length) return;
         var st = finMirror();
@@ -4239,7 +4310,7 @@
     function psrRefreshQuotes() {
         if (!scrim || scrim.hidden) return;
         var qkeys = {};
-        (finMirror().watch || []).forEach(function (k) { qkeys[k] = 1; });
+        (finVisible() ? (finMirror().watch || []) : []).forEach(function (k) { qkeys[k] = 1; });
         Object.keys(psrCostItems()).forEach(function (k) { qkeys[k] = 1; });
         Object.keys(qkeys).forEach(function (k) {
             var q = psrQuotes[k];
@@ -4262,6 +4333,7 @@
         }, 30000);
     }
     function psrWatchAdd(tick) {
+        if (!finVisible()) return;
         var C = window.__jboCovered;
         if (C && C.has(tick) === false) { psrSetTickNote('Not a stock this site covers.'); return; }
         psrSetTickNote('');
@@ -4271,6 +4343,7 @@
         finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
     }
     function psrWatchRemove(tick) {
+        if (!finVisible()) return;
         var st = finMirror();
         st.watch = st.watch.filter(function (t) { return t !== tick; });
         st.wu = Date.now();
@@ -4290,8 +4363,9 @@
        shows. p = price paid per share; s = shares (optional);
        d = date bought (optional); on = the line shows. */
     function psrCostMoney(n) { return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-    function psrCostItems() { var c = finMirror().cost; return (c && c.items) || {}; }
+    function psrCostItems() { if (!finVisible()) return {}; var c = finMirror().cost; return (c && c.items) || {}; }
     function psrCostWrite(items) {
+        if (!finVisible()) return;
         var st = finMirror();
         st.cost = { t: Date.now(), items: items };
         finPersistMirror();
@@ -4438,7 +4512,33 @@
         { key: 'politicians', name: 'Politicians\u2019 trades alerts', desc: 'New trades disclosed by members of Congress.' },
         { key: 'insiders', name: 'Insiders\u2019 trades alerts', desc: 'New open-market buys and sells by company insiders, from SEC Form 4 filings.' }
     ];
-    var subsState = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false, mutes: null, peopleOpen: '', people: {}, peopleStatus: '', peopleQuery: {}, peopleScroll: 0, finScope: null, scopeOpen: false, stocks: { phase: 'idle', list: [] }, scopeStatus: '', scopeQuery: '', scopeScroll: 0 };
+    var SUBS_INITIAL = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false, mutes: null, peopleOpen: '', people: {}, peopleStatus: '', peopleQuery: {}, peopleScroll: 0, finScope: null, scopeOpen: false, stocks: { phase: 'idle', list: [] }, scopeStatus: '', scopeQuery: '', scopeScroll: 0 };
+    var subsState = JSON.parse(JSON.stringify(SUBS_INITIAL));
+    var subsIdentityKey = '__unset';
+    var subsGeneration = 0;
+    function subsCapture() { return { g: subsGeneration, s: subsState.s, t: subsState.t }; }
+    function subsCurrent(cap) { return !!cap && cap.g === subsGeneration && cap.s === subsState.s && cap.t === subsState.t; }
+    /* The subscription state is account data held only in this
+       block's memory: it must follow the settled identity, never
+       the last identity the sheet happened to load. Any identity
+       change — sign-out, or a different account — retires the
+       whole state (tokens, picks, mutes, scope, people lists)
+       and the sheet's other account-bound drafts with it, so a
+       reopened sheet loads the current account from scratch. */
+    function resetIdentityState() {
+        var A = window.__jboAuth;
+        var key = (A && A.user) ? String(A.user.id) : 'signed-out';
+        if (key === subsIdentityKey) return;
+        subsIdentityKey = key;
+        subsGeneration++;
+        subsState = JSON.parse(JSON.stringify(SUBS_INITIAL));
+        psrOwnEd = null;
+        psrCostEdit = null;
+        psrCostDraft = null;
+        psrCostNote = '';
+        psrTickNote = '';
+        psrCardNote = null;
+    }
     function subsApiBase() {
         var tag = document.querySelector('script[data-api]');
         return (tag && tag.getAttribute('data-api')) || 'https://comments.johnbryantoneal.workers.dev';
@@ -4458,10 +4558,12 @@
         return '';
     }
     function subsLoad() {
+        resetIdentityState();
         if (subsState.phase !== 'idle' && subsState.phase !== 'error') return;
         var A = window.__jboAuth;
         if (!A || !A.user) { subsState.phase = 'signedout'; renderPsr(); return; }
         subsState.phase = 'loading'; renderPsr();
+        var loadIdentity = subsIdentityKey;
         var token = '';
         try { token = window.localStorage.getItem('jbo-session') || ''; } catch (e) {}
         var headers = { 'Content-Type': 'application/json', 'X-Comments-Request': '1' };
@@ -4474,6 +4576,8 @@
                     .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); });
             })
             .then(function (res) {
+                resetIdentityState();
+                if (loadIdentity !== subsIdentityKey) return;
                 var d = res.data;
                 /* The resolve contract (alert-prefs Worker): a
                    found subscription answers the state itself —
@@ -4499,16 +4603,22 @@
                 else throw new Error('resolve');
                 renderPsr();
             })
-            .catch(function () { subsState.phase = 'error'; renderPsr(); });
+            .catch(function () {
+                resetIdentityState();
+                if (loadIdentity !== subsIdentityKey) return;
+                subsState.phase = 'error'; renderPsr();
+            });
     }
     function subsToggle(key, input) {
         var on = input.checked;
         var name = key;
         SUBS_DEFS.forEach(function (d) { if (d.key === key) name = d.name; });
         subsState.status = '';
+        var cap = subsCapture();
         fetch(PREFS_API + '/prefs?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ alert: key, on: on }) })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
+                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data) {
                     subsState.alerts = res.data.alerts; subsState.unsubscribed_all = !!res.data.unsubscribed_all;
                     if (res.data.mutes) subsState.mutes = res.data.mutes;
@@ -4520,6 +4630,7 @@
                 renderPsr();
             })
             .catch(function () {
+                if (!subsCurrent(cap)) return;
                 subsState.status = 'That didn\u2019t save \u2014 your ' + name + ' are still ' + (on ? 'off' : 'on') + '. Try again.';
                 renderPsr();
             });
@@ -4529,9 +4640,11 @@
         var v = input ? input.value.trim() : '';
         subsState.emailDraft = v; subsState.emailErr = ''; subsState.emailNote = '';
         if (!v || v.indexOf('@') < 1) { subsState.emailErr = 'Enter the new email address first.'; renderPsr(); return; }
+        var cap = subsCapture();
         fetch(PREFS_API + '/email/change?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ new_email: v }) })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
+                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.ok) {
                     subsState.formOpen = false; subsState.emailDraft = '';
                     var note = 'Confirmation sent to <b>' + esc(v) + '</b>. Nothing changes until you press the confirmation link in that email \u2014 this address keeps receiving your alerts until then.';
@@ -4543,12 +4656,14 @@
                 }
                 renderPsr();
             })
-            .catch(function () { subsState.emailErr = 'That didn\u2019t go through \u2014 check the address and try again.'; renderPsr(); });
+            .catch(function () { if (!subsCurrent(cap)) return; subsState.emailErr = 'That didn\u2019t go through \u2014 check the address and try again.'; renderPsr(); });
     }
     function subsUnsubAll() {
+        var cap = subsCapture();
         fetch(PREFS_API + '/unsubscribe-all?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'X-Prefs-Request': '1' } })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
+                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data) {
                     subsState.alerts = res.data.alerts; subsState.unsubscribed_all = true; subsState.confirmOpen = false;
                     if (res.data.mutes) subsState.mutes = res.data.mutes;
@@ -4559,7 +4674,7 @@
                 }
                 renderPsr();
             })
-            .catch(function () { subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.'; renderPsr(); });
+            .catch(function () { if (!subsCurrent(cap)) return; subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.'; renderPsr(); });
     }
 
     /* ---------- Subscriptions: per-person mutes ----------
@@ -4588,19 +4703,23 @@
     function subsPeopleLoad(feed) {
         var P = subsState.people[feed] || (subsState.people[feed] = { phase: 'idle', list: [] });
         P.phase = 'loading'; renderPsr();
+        var cap = subsCapture();
         fetch(PREFS_API + '/people?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t) + '&feed=' + encodeURIComponent(feed), { headers: { 'X-Prefs-Request': '1' } })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
+                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.people) { P.list = res.data.people; P.phase = 'ready'; }
                 else { P.phase = 'error'; }
                 renderPsr(); subsRestorePeopleScroll();
             })
-            .catch(function () { P.phase = 'error'; renderPsr(); });
+            .catch(function () { if (!subsCurrent(cap)) return; P.phase = 'error'; renderPsr(); });
     }
     function subsMutesPost(body, okStatus, failStatus) {
+        var cap = subsCapture();
         fetch(PREFS_API + '/mutes?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify(body) })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
+                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.mutes) {
                     subsState.mutes = res.data.mutes;
                     subsState.peopleStatus = okStatus;
@@ -4610,6 +4729,7 @@
                 renderPsr(); subsRestorePeopleScroll();
             })
             .catch(function () {
+                if (!subsCurrent(cap)) return;
                 subsState.peopleStatus = failStatus;
                 renderPsr(); subsRestorePeopleScroll();
             });
@@ -4726,7 +4846,7 @@
     function subsScopePretick(covered) {
         var set = {};
         Object.keys(psrCostItems()).forEach(function (t) { set[t] = true; });
-        (finMirror().watch || []).forEach(function (t) { set[t] = true; });
+        (finVisible() ? (finMirror().watch || []) : []).forEach(function (t) { set[t] = true; });
         return covered.filter(function (t) { return set[t]; });
     }
     function subsScopeOwnSet() {
@@ -4746,21 +4866,25 @@
     function subsStocksLoad() {
         var S = subsState.stocks;
         S.phase = 'loading'; renderPsr();
+        var cap = subsCapture();
         fetch(PREFS_API + '/stocks?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { headers: { 'X-Prefs-Request': '1' } })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
+                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.stocks) {
                     S.list = res.data.stocks; S.phase = 'ready';
                     if (res.data.fin_scope) subsState.finScope = res.data.fin_scope;
                 } else { S.phase = 'error'; }
                 renderPsr(); subsRestoreScopeScroll();
             })
-            .catch(function () { S.phase = 'error'; renderPsr(); });
+            .catch(function () { if (!subsCurrent(cap)) return; S.phase = 'error'; renderPsr(); });
     }
     function subsScopePost(body, okStatus, failStatus) {
+        var cap = subsCapture();
         fetch(PREFS_API + '/scope?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify(body) })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
+                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.fin_scope) {
                     subsState.finScope = res.data.fin_scope;
                     if (res.data.mutes) subsState.mutes = res.data.mutes;
@@ -4771,6 +4895,7 @@
                 renderPsr(); subsRestoreScopeScroll();
             })
             .catch(function () {
+                if (!subsCurrent(cap)) return;
                 subsState.scopeStatus = failStatus;
                 renderPsr(); subsRestoreScopeScroll();
             });
@@ -5029,6 +5154,7 @@
     }
     function renderPsr() {
         if (!scrim) return;
+        resetIdentityState();
         var A = window.__jboAuth;
         var u = A ? A.user : null;
         var nm = profileName() || (u && u.name) || 'Your profile';
@@ -5044,7 +5170,7 @@
         var tLine = tSet ? ('About ' + fmtNum(psrKcal(prof)) + ' kcal a day') : 'No target set yet';
         var saved = psrSavedItems();
         var mine = psrMineItems();
-        var watch = finMirror().watch;
+        var watch = finVisible() ? finMirror().watch : [];
         var savedState = saved.length ? (saved.length + (saved.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
         var mineState = mine.length ? (mine.length + (mine.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
         var watchState = watch.length ? (watch.length + (watch.length === 1 ? ' stock' : ' stocks')) : 'None yet';
