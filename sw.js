@@ -10,7 +10,7 @@
  * VERSION: bump this constant on every push that changes any served file,
  * so the activate step evicts every older cache.
  */
-const VERSION = 'jbo-pwa-v16';
+const VERSION = 'jbo-pwa-v17';
 const STATIC_CACHE = VERSION + '-static';
 const PAGE_CACHE = VERSION + '-pages';
 const OFFLINE_URL = '/offline.html';
