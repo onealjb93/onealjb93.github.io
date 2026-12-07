@@ -8362,6 +8362,19 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         function draw() {
             var w = cv.clientWidth, h = cv.clientHeight;
             if (!w || !h) return;
+            /* Chart fit: while the view stands exactly on a frame,
+               its pad is re-derived from the frame's data window at
+               the canvas's current width, so a resize (rotation,
+               fullscreen) keeps the fixed 12px clearance exact. A
+               gesture moves VX off the frame's values first, so
+               this never fires mid-gesture. */
+            if (frameWin && VX0 === frameWin.vx0 && VX1 === frameWin.vx1) {
+                var iwD = w - (w < 520 ? 52 : 64) - 14;
+                var lxD0 = Math.log10(frameWin.d0), lxD1 = Math.log10(frameWin.d1);
+                var lpD = iwD > 24 ? (lxD1 - lxD0) * 12 / (iwD - 24) : (lxD1 - lxD0) * 0.05;
+                VX0 = lxD0 - lpD; VX1 = lxD1 + lpD;
+                frameWin.vx0 = VX0; frameWin.vx1 = VX1;
+            }
             var dpr = window.devicePixelRatio || 1;
             /* Repaint cleanly (2026-11-22): the backing store is only
                reallocated when the size actually changed — resetting
@@ -9152,14 +9165,18 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             var end = PTS[PTS.length - 1][0];
             var d1 = end, d0 = end - spanDays;
             if (d0 < PTS[0][0]) d0 = PTS[0][0];
-            /* Headroom (2026-12-06, Johnny's ruling): the visible
-               domain runs a few percent of the span past the data at
-               both ends, so the first and last points draw fully
-               inside the plot with clear space after them. No value,
-               label or fit changes — the domain reaches into empty
-               time only, and state() keeps reporting the data window
-               itself while the view still stands on the frame. */
-            var lx0 = Math.log10(d0), lx1 = Math.log10(d1), lpad = (lx1 - lx0) * 0.05;
+            /* Chart fit (2026-12-06, Johnny's ruling): the visible
+               domain runs a FIXED 12px of plot width past the data
+               at both ends — the pad is computed from the canvas's
+               own width, so the first and last points draw fully
+               inside with the same clear space on a 1-year frame as
+               on a 10-year one. No value, label or fit changes —
+               the domain reaches into empty time only, and state()
+               keeps reporting the data window itself while the view
+               still stands on the frame. */
+            var lx0 = Math.log10(d0), lx1 = Math.log10(d1);
+            var iwF = cv.clientWidth - (cv.clientWidth < 520 ? 52 : 64) - 14;
+            var lpad = iwF > 24 ? (lx1 - lx0) * 12 / (iwF - 24) : (lx1 - lx0) * 0.05;
             VX0 = lx0 - lpad; VX1 = lx1 + lpad;
             frameWin = { d0: d0, d1: d1, vx0: VX0, vx1: VX1 };
             fitFrameY(d0, d1);
@@ -9572,6 +9589,18 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         function draw() {
             var w = cv.clientWidth, h = cv.clientHeight;
             if (!w || !h) return;
+            /* Chart fit: while the view stands exactly on a frame,
+               its pad is re-derived from the frame's data window at
+               the canvas's current width, so a resize (rotation,
+               fullscreen) keeps the fixed 12px clearance exact. A
+               gesture moves VX off the frame's values first, so
+               this never fires mid-gesture. */
+            if (frameWin && VX0 === frameWin.vx0 && VX1 === frameWin.vx1) {
+                var iwD = w - (w < 520 ? 52 : 64) - 14;
+                var dpD = iwD > 24 ? (frameWin.d1 - frameWin.d0) * 12 / (iwD - 24) : (frameWin.d1 - frameWin.d0) * 0.05;
+                VX0 = frameWin.d0 - dpD; VX1 = frameWin.d1 + dpD;
+                frameWin.vx0 = VX0; frameWin.vx1 = VX1;
+            }
             var dpr = window.devicePixelRatio || 1;
             var bw = Math.round(w * dpr), bh = Math.round(h * dpr);
             if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
@@ -10224,14 +10253,17 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             var end = PTS[PTS.length - 1][0];
             var d1 = end, d0 = end - spanDays;
             if (d0 < PTS[0][0]) d0 = PTS[0][0];
-            /* Headroom (2026-12-06, Johnny's ruling): the visible
-               domain runs a few percent of the span past the data at
-               both ends, so the first and last points draw fully
-               inside the plot with clear space after them. No value,
-               label or fit changes — the domain reaches into empty
-               time only, and state() keeps reporting the data window
-               itself while the view still stands on the frame. */
-            var dpad = (d1 - d0) * 0.05;
+            /* Chart fit (2026-12-06, Johnny's ruling): the visible
+               domain runs a FIXED 12px of plot width past the data
+               at both ends — the pad is computed from the canvas's
+               own width, so the first and last points draw fully
+               inside with the same clear space on a 1-year frame as
+               on a 10-year one. No value, label or fit changes —
+               the domain reaches into empty time only, and state()
+               keeps reporting the data window itself while the view
+               still stands on the frame. */
+            var iwF = cv.clientWidth - (cv.clientWidth < 520 ? 52 : 64) - 14;
+            var dpad = iwF > 24 ? (d1 - d0) * 12 / (iwF - 24) : (d1 - d0) * 0.05;
             VX0 = d0 - dpad; VX1 = d1 + dpad;
             frameWin = { d0: d0, d1: d1, vx0: VX0, vx1: VX1 };
             fitFrameY(d0, d1);
@@ -10587,6 +10619,18 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         function draw() {
             var w = cv.clientWidth, h = cv.clientHeight;
             if (!w || !h) return;
+            /* Chart fit: while the view stands exactly on a frame,
+               its pad is re-derived from the frame's data window at
+               the canvas's current width, so a resize (rotation,
+               fullscreen) keeps the fixed 12px clearance exact. A
+               gesture moves VX off the frame's values first, so
+               this never fires mid-gesture. */
+            if (frameWin && VX0 === frameWin.vx0 && VX1 === frameWin.vx1) {
+                var iwD = w - (w < 520 ? 52 : 64) - 14;
+                var dpD = iwD > 24 ? (frameWin.d1 - frameWin.d0) * 12 / (iwD - 24) : (frameWin.d1 - frameWin.d0) * 0.05;
+                VX0 = frameWin.d0 - dpD; VX1 = frameWin.d1 + dpD;
+                frameWin.vx0 = VX0; frameWin.vx1 = VX1;
+            }
             var dpr = window.devicePixelRatio || 1;
             var bw = Math.round(w * dpr), bh = Math.round(h * dpr);
             if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
@@ -11211,14 +11255,17 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             var end = PTS[PTS.length - 1][0];
             var d1 = end, d0 = end - spanDays;
             if (d0 < PTS[0][0]) d0 = PTS[0][0];
-            /* Headroom (2026-12-06, Johnny's ruling): the visible
-               domain runs a few percent of the span past the data at
-               both ends, so the first and last points draw fully
-               inside the plot with clear space after them. No value,
-               label or fit changes — the domain reaches into empty
-               time only, and state() keeps reporting the data window
-               itself while the view still stands on the frame. */
-            var dpad = (d1 - d0) * 0.05;
+            /* Chart fit (2026-12-06, Johnny's ruling): the visible
+               domain runs a FIXED 12px of plot width past the data
+               at both ends — the pad is computed from the canvas's
+               own width, so the first and last points draw fully
+               inside with the same clear space on a 1-year frame as
+               on a 10-year one. No value, label or fit changes —
+               the domain reaches into empty time only, and state()
+               keeps reporting the data window itself while the view
+               still stands on the frame. */
+            var iwF = cv.clientWidth - (cv.clientWidth < 520 ? 52 : 64) - 14;
+            var dpad = iwF > 24 ? (d1 - d0) * 12 / (iwF - 24) : (d1 - d0) * 0.05;
             VX0 = d0 - dpad; VX1 = d1 + dpad;
             frameWin = { d0: d0, d1: d1, vx0: VX0, vx1: VX1 };
             fitFrameY(d0, d1);
@@ -11634,6 +11681,18 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         function draw() {
             var w = cv.clientWidth, h = cv.clientHeight;
             if (!w || !h) return;
+            /* Chart fit: while the view stands exactly on a frame,
+               its pad is re-derived from the frame's data window at
+               the canvas's current width, so a resize (rotation,
+               fullscreen) keeps the fixed 12px clearance exact. A
+               gesture moves VX off the frame's values first, so
+               this never fires mid-gesture. */
+            if (frameWin && VX0 === frameWin.vx0 && VX1 === frameWin.vx1) {
+                var iwD = w - (w < 520 ? 52 : 64) - 14;
+                var dpD = iwD > 24 ? (frameWin.d1 - frameWin.d0) * 12 / (iwD - 24) : (frameWin.d1 - frameWin.d0) * 0.05;
+                VX0 = frameWin.d0 - dpD; VX1 = frameWin.d1 + dpD;
+                frameWin.vx0 = VX0; frameWin.vx1 = VX1;
+            }
             var dpr = window.devicePixelRatio || 1;
             var bw = Math.round(w * dpr), bh = Math.round(h * dpr);
             if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
@@ -12254,14 +12313,17 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             var end = PTS[PTS.length - 1][0];
             var d1 = end, d0 = end - spanDays;
             if (d0 < PTS[0][0]) d0 = PTS[0][0];
-            /* Headroom (2026-12-06, Johnny's ruling): the visible
-               domain runs a few percent of the span past the data at
-               both ends, so the first and last points draw fully
-               inside the plot with clear space after them. No value,
-               label or fit changes — the domain reaches into empty
-               time only, and state() keeps reporting the data window
-               itself while the view still stands on the frame. */
-            var dpad = (d1 - d0) * 0.05;
+            /* Chart fit (2026-12-06, Johnny's ruling): the visible
+               domain runs a FIXED 12px of plot width past the data
+               at both ends — the pad is computed from the canvas's
+               own width, so the first and last points draw fully
+               inside with the same clear space on a 1-year frame as
+               on a 10-year one. No value, label or fit changes —
+               the domain reaches into empty time only, and state()
+               keeps reporting the data window itself while the view
+               still stands on the frame. */
+            var iwF = cv.clientWidth - (cv.clientWidth < 520 ? 52 : 64) - 14;
+            var dpad = iwF > 24 ? (d1 - d0) * 12 / (iwF - 24) : (d1 - d0) * 0.05;
             VX0 = d0 - dpad; VX1 = d1 + dpad;
             frameWin = { d0: d0, d1: d1, vx0: VX0, vx1: VX1 };
             fitFrameY(d0, d1);
@@ -14827,18 +14889,19 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
         function hcInitView(d) {
             HC.firstDay = d.weeks[0][0];
             HC.lastDay = d.lastDay;
-            /* Headroom (2026-12-06, Johnny's ruling): the time
-               domain runs 5% of the span past the first week and
-               6% past the last close, so the first point and the
-               Now dot draw fully inside the plot with clear space
-               after them (the gate holds the Now dot's clearance
-               at or above the +10.24px the headroom build measured
-               on the static picture). Every value and year label
-               keeps its true position — the domain reaches into
-               empty time only. */
+            /* Chart fit (2026-12-06, Johnny's ruling): the time
+               domain runs a FIXED 12px of plot width past the data
+               at both ends — computed from the canvas's own width —
+               so the first point and the Now dot (whose label seats
+               to its left) draw fully inside with the same clear
+               space at every span. Every value and year label keeps
+               its true position — the domain reaches into empty
+               time only. */
             var span = Math.max(1, HC.lastDay - HC.firstDay);
-            HC.dom0 = HC.firstDay - span * 0.05;
-            HC.dom1 = HC.lastDay + span * 0.06;
+            var iwH = (HC.cv && HC.cv.clientWidth ? HC.cv.clientWidth : 0) - HC_PADL - HC_PADR;
+            var padH = iwH > 24 ? span * 12 / (iwH - 24) : span * 0.055;
+            HC.dom0 = HC.firstDay - padH;
+            HC.dom1 = HC.lastDay + padH;
             HC.vx0 = HC.dom0; HC.vx1 = HC.dom1;
             HC.hover = -1;
         }
@@ -15125,8 +15188,9 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
             else {
                 var end = HC.lastDay, start = Math.max(HC.firstDay, end - days);
                 var span = Math.max(1, end - start);
-                HC.vx0 = start - span * 0.05;
-                HC.vx1 = end + span * 0.06;
+                var iwS = hcGeom().iw, padS = iwS > 24 ? span * 12 / (iwS - 24) : span * 0.055;
+                HC.vx0 = start - padS;
+                HC.vx1 = end + padS;
             }
             HC.hover = -1;
             hcRestReadout(d);
