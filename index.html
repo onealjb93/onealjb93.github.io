@@ -1088,11 +1088,11 @@
     #btcHistRanges .bs-tick.on { color: #f7931a; font-weight: 700; }
     body.light-mode #btcHistRanges .bs-tick.on { color: #a35c06; }
     .btc-history-note { font-size: 0.88rem; line-height: 1.45; color: var(--text-color); margin: 8px 0 0; text-align: center; }
-    .btc-howto-panel .btc-zones-defs { margin: 12px 2px 0; }
-    .btc-howto-panel .btc-zones-defs p { font-size: 0.85rem; line-height: 1.4; margin: 6px 0 0; }
+    .btc-howto-panel .btc-zones-defs { margin: 16px 2px 0; }
+    .btc-howto-panel .btc-zones-defs p { font-size: 0.85rem; line-height: 1.4; margin: 16px 0 0; }
     .btc-howto-panel .btc-howto-head { margin-bottom: 6px; }
     .btc-howto-panel .btc-zones-defs p:first-of-type { margin-top: 0; }
-    .btc-howto-panel .btc-phase-line { margin: 10px 2px 0; }
+    .btc-howto-panel .btc-phase-line { margin: 16px 2px 0; }
     /* The history chart is a canvas now (2026-12-06): its
        palette lives in the chart script, in the page's own
        chart colours; the old .bh-* SVG rules retired with
@@ -14628,19 +14628,58 @@ window.BTC_FINE = (function () {
                 b.addEventListener('click', function () { glideTo(i); });
                 ticksEl.appendChild(b);
             });
-            row.addEventListener('pointerdown', function (e) {
-                if (e.target && e.target.closest && e.target.closest('.bs-tick')) return;
+            /* A press that lands on a tick label is a jump when it
+               stays a press — the tick's own click glides — but a
+               press that starts moving is a drag, from any tick,
+               the first one included: at the minimum the thumb
+               sits at the track's edge and the 1D label beneath it
+               is the surface a grab lands on, and a grab the tick
+               swallowed left the handle dead at 0 (found in
+               Johnny's own test, 2026-12-07). So a tick press is
+               held as a maybe-drag: past a few pixels of travel it
+               becomes the slider's drag, and the click it would
+               have fired is eaten once. A glide already running is
+               cancelled whenever a drag takes over, so the two
+               never fight over the handle. */
+            var pressTick = null, eatTickClick = false;
+            function beginDrag(e) {
+                if (glide) { cancelAnimationFrame(glide); glide = null; driving = false; }
                 dragging = true;
                 try { row.setPointerCapture(e.pointerId); } catch (err) {}
                 thumb.focus({ preventScroll: true });
                 driving = true; showBubble();
                 setFromClientX(e.clientX);
+            }
+            row.addEventListener('pointerdown', function (e) {
+                eatTickClick = false;
+                if (e.target && e.target.closest && e.target.closest('.bs-tick')) {
+                    pressTick = { x: e.clientX, y: e.clientY, id: e.pointerId };
+                    return;
+                }
+                pressTick = null;
+                beginDrag(e);
                 e.preventDefault();
             });
-            row.addEventListener('pointermove', function (e) { if (dragging) setFromClientX(e.clientX); });
-            var endDrag = function () { if (dragging) { dragging = false; driving = false; hideBubbleSoon(500); } };
+            row.addEventListener('pointermove', function (e) {
+                if (pressTick && e.pointerId === pressTick.id) {
+                    if (Math.abs(e.clientX - pressTick.x) + Math.abs(e.clientY - pressTick.y) > 6) {
+                        pressTick = null;
+                        eatTickClick = true;
+                        beginDrag(e);
+                    }
+                    return;
+                }
+                if (dragging) setFromClientX(e.clientX);
+            });
+            var endDrag = function () {
+                pressTick = null;
+                if (dragging) { dragging = false; driving = false; hideBubbleSoon(500); }
+            };
             row.addEventListener('pointerup', endDrag);
             row.addEventListener('pointercancel', endDrag);
+            row.addEventListener('click', function (e) {
+                if (eatTickClick) { eatTickClick = false; e.stopPropagation(); e.preventDefault(); }
+            }, true);
             thumb.addEventListener('keydown', function (e) {
                 var step = e.shiftKey ? 0.05 : 0.012, handled = true;
                 if (e.key === 'ArrowRight' || e.key === 'ArrowUp') bsRawU = Math.min(1, bsRawU + step);
