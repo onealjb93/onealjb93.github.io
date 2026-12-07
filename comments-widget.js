@@ -391,48 +391,6 @@
       '.jc-bubble .jc-delbtn{background:#9c3226;border-color:#9c3226;' +
       'color:#fff;font-weight:600}' +
       '.jc-bubble .jc-delbtn:hover{border-color:#c0452f}' +
-      // === THE MEMBER CARD (2026-12-06) ========================
-      // On the board, an author's picture and name are doors to
-      // the member card: the same glass bubble, carrying exactly
-      // the member's public face — picture, name, bio — and the
-      // one quiet line at its foot. The pressable identity reads
-      // as what it is (a pointer, the name underlined on hover)
-      // and nothing else on the post changes.
-      '.jbo-comments .jc-author{cursor:pointer}' +
-      '.jbo-comments .jc-name.jc-author:hover{' +
-      'text-decoration:underline}' +
-      '.jbo-comments .jc-author:focus-visible{outline:2px solid ' +
-      'var(--link-color,#7db4e8);outline-offset:2px;' +
-      'border-radius:6px}' +
-      '.jc-bubble.jc-member{position:relative;' +
-      'padding-top:1.35rem;max-width:320px}' +
-      '.jc-member-x{position:absolute;top:.55rem;right:.55rem;' +
-      'width:32px;height:32px;border-radius:50%;display:flex;' +
-      'align-items:center;justify-content:center;padding:0;' +
-      'font:inherit;font-size:.85rem;cursor:pointer;' +
-      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
-      'background:transparent;' +
-      'color:var(--text-color,#e8e4da)}' +
-      '.jc-member-x:hover{border-color:var(--link-color,#7db4e8)}' +
-      '.jc-member-ava{width:72px;height:72px;border-radius:50%;' +
-      'object-fit:cover;display:block;margin:0 auto .55rem}' +
-      '.jc-member-ava-fallback{width:72px;height:72px;' +
-      'border-radius:50%;display:flex;align-items:center;' +
-      'justify-content:center;margin:0 auto .55rem;' +
-      'font-size:1.5rem;font-weight:700;' +
-      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
-      'background:var(--glass-bg,rgba(60,58,50,.35));' +
-      'color:var(--subtext-color,#9a958a)}' +
-      '.jc-member-name{font-weight:700;font-size:1.12rem;' +
-      'line-height:1.25;margin:0 0 .35rem;' +
-      'overflow-wrap:anywhere}' +
-      '.jc-member-bio{font-size:.95rem;line-height:1.5;' +
-      'white-space:pre-wrap;word-break:break-word;' +
-      'margin:0 0 .85rem}' +
-      '.jc-member-note{font-size:.9rem;' +
-      'color:var(--subtext-color,#9a958a);margin:0 0 .85rem}' +
-      '.jc-member-foot{font-size:.8rem;line-height:1.45;' +
-      'color:var(--subtext-color,#9a958a);margin:0}' +
       // === THE SQUARE: the empty invitation, the pill, motion ===
       // Presence survives only as the empty square's invitation
       // (2026-12-06): with posts on the board the line restated
@@ -1149,140 +1107,6 @@
     }
   });
 
-  // --- the member card (2026-12-06) ------------------------------
-  // On the board, a press on an author's picture or name raises
-  // this card: a small glass bubble carrying exactly the
-  // member's public face — their picture, their name, their
-  // bio — and the one quiet line at its foot. The read is the
-  // Worker's /member, keyed by the post alone; the answer holds
-  // those three fields and nothing else about the member. A
-  // member with no bio shows no bio line — no filler stands in
-  // its place. Exits: the ×, Esc, or a press on the scrim, and
-  // every exit returns the reader to the exact place they were
-  // reading (S180): the scroll position recorded at the press
-  // is restored and focus returns to the name or picture that
-  // was pressed.
-  var memberScrim = null;
-  var memberReturn = null;
-
-  function closeMemberCard() {
-    if (!memberScrim) return;
-    var scrim = memberScrim;
-    memberScrim = null;
-    if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
-    var r = memberReturn;
-    memberReturn = null;
-    if (r) {
-      if (typeof r.y === 'number' &&
-          (window.scrollY || window.pageYOffset || 0) !== r.y) {
-        window.scrollTo(0, r.y);
-      }
-      if (r.el && document.contains(r.el) && r.el.focus) {
-        try { r.el.focus({ preventScroll: true }); }
-        catch (e) { try { r.el.focus(); } catch (e2) {} }
-      }
-    }
-  }
-
-  function paintMemberCard(bubble, m) {
-    // The × is the card's own furniture and survives the paint.
-    var x = bubble.querySelector('.jc-member-x');
-    bubble.textContent = '';
-    if (x) bubble.appendChild(x);
-    if (m.picture) {
-      var img = document.createElement('img');
-      img.className = 'jc-member-ava';
-      img.src = m.picture;
-      img.alt = '';
-      bubble.appendChild(img);
-    } else {
-      var fb = el('div', 'jc-member-ava-fallback',
-        (m.name || '?').charAt(0));
-      bubble.appendChild(fb);
-    }
-    bubble.appendChild(el('div', 'jc-member-name', m.name || ''));
-    if (m.bio) bubble.appendChild(el('p', 'jc-member-bio', m.bio));
-    bubble.appendChild(el('p', 'jc-member-foot',
-      'A member\u2019s public face is their picture, name, and ' +
-      'bio \u2014 everything else is private.'));
-  }
-
-  function raiseMemberCard(owner, c, trigger) {
-    closeMemberCard();
-    injectStyle();
-    memberReturn = {
-      el: trigger || null,
-      y: window.scrollY || window.pageYOffset || 0,
-    };
-    var scrim = el('div', 'jc-bubble-scrim');
-    var bubble = el('div', 'jc-bubble jc-member');
-    bubble.setAttribute('role', 'dialog');
-    bubble.setAttribute('aria-modal', 'true');
-    bubble.setAttribute('aria-label', 'About ' + (c.name || 'a member'));
-    var x = el('button', 'jc-member-x', '\u2715');
-    x.type = 'button';
-    x.setAttribute('aria-label', 'Close');
-    x.addEventListener('click', closeMemberCard);
-    bubble.appendChild(x);
-    // The post itself already carries the name and picture the
-    // board renders: the card opens on them, and the read then
-    // confirms them and brings the bio.
-    paintMemberCard(bubble, {
-      name: c.name, picture: c.avatar, bio: null,
-    });
-    var note = el('p', 'jc-member-note', 'One moment\u2026');
-    bubble.insertBefore(note, bubble.querySelector('.jc-member-foot'));
-    scrim.appendChild(bubble);
-    scrim.addEventListener('pointerdown', function (ev) {
-      if (ev.target === scrim) closeMemberCard();
-    });
-    document.body.appendChild(scrim);
-    memberScrim = scrim;
-    if (x.focus) {
-      try { x.focus({ preventScroll: true }); } catch (e) {}
-    }
-    owner.call('/member?post=' + encodeURIComponent(c.id))
-      .then(function (res) {
-        if (!memberScrim || memberScrim !== scrim) return;
-        if (res.status === 200 && res.body && res.body.name) {
-          paintMemberCard(bubble, {
-            name: res.body.name,
-            picture: res.body.picture,
-            bio: typeof res.body.bio === 'string' && res.body.bio
-              ? res.body.bio : null,
-          });
-        } else if (note.parentNode) {
-          note.parentNode.removeChild(note);
-        }
-      }).catch(function () {
-        if (note.parentNode) note.parentNode.removeChild(note);
-      });
-  }
-
-  document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' || ev.keyCode === 27) {
-      closeMemberCard();
-    }
-  });
-
-  // The pressable identity on a board post: the picture and the
-  // name both raise the member card, by click or by keyboard.
-  function wireAuthor(node, owner, c) {
-    node.classList.add('jc-author');
-    node.setAttribute('role', 'button');
-    node.setAttribute('tabindex', '0');
-    node.setAttribute('aria-label', 'About ' + (c.name || 'a member'));
-    node.addEventListener('click', function () {
-      raiseMemberCard(owner, c, node);
-    });
-    node.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter' || ev.key === ' ') {
-        ev.preventDefault();
-        raiseMemberCard(owner, c, node);
-      }
-    });
-  }
-
   // --- a post's actions menu (2026-12-06) -------------------------
   // One menu at a time, a small glass popover under the post's
   // "···". It carries Delete alone — Heart and Respond live on
@@ -1789,8 +1613,6 @@
       } else if (!Auth.user) {
         self._pendingPost = false;
         self.clearPending();
-        self._pendingAction = null;
-        self.clearPendingAction();
       }
       // A heart or save armed before the sign-in lands now.
       if (Auth.user && self._pendingAction) {
@@ -2481,14 +2303,11 @@
       var img = document.createElement('img');
       img.src = c.avatar;
       img.alt = '';
-      if (self.stream) wireAuthor(img, self, c);
       li.appendChild(img);
     }
     var main = el('div', 'jc-main');
     var head = el('div', 'jc-head');
-    var nameEl = el('span', 'jc-name', c.name);
-    if (self.stream) wireAuthor(nameEl, self, c);
-    head.appendChild(nameEl);
+    head.appendChild(el('span', 'jc-name', c.name));
     head.appendChild(el('span', 'jc-when', when(c.created_at)));
     if (withTags && c.tag && c.tag !== 'Message Board' && !opts.isReply) {
       head.appendChild(el('span', 'jc-tagchip', c.tag));
@@ -2945,8 +2764,8 @@
    Johnny's ruling: once a visitor is signed in with Google, their
    account — watchlist, nutrition targets, saved recipes, Johnny's
    View hearts — is present, current, and usable on ANY device.
-   The shared profile store's namespaces (cooking · finance · jv
-   · identity) live in the comments Worker's D1 keyed by the ACCOUNT
+   The shared profile store's namespaces (cooking · finance · jv)
+   live in the comments Worker's D1 keyed by the ACCOUNT
    (/profile/account); this engine is the client half:
 
    - on sign-in settle it pulls every namespace, unions the device
@@ -2975,14 +2794,8 @@
     var MIRROR_KEY = 'jbo-nutrition-profile-v1';
     var SAVED_LS = 'jbo-saved-recipes-v1';
     var UI_LS = 'jbo-profile-ui-v1';
-    var OWNER_KEY = 'jbo-profile-owner-v1';
-    var ID_LS = 'jbo-identity-v1';
     var CLEAR_KEYS = [FIN_LS, ROSTER_KEY, MIRROR_KEY, SAVED_LS, UI_LS,
-        ID_LS, 'jbo-my-recipes-v1', 'rg-loved-v1', 'jbo-nutrition-mode-v1',
-        'jbo-nutrition-mode-u-v1', 'jbo-saved-titles-v1', 'jbo-claimed-v1',
-        'jbo-ts-pending', 'jbo-ts-watch'];
-    var CLEAR_SESSION_KEYS = ['jbo-psr-resume-v1', 'jbo-cb-pending-v1',
-        'jbo-ms-pending', 'jbo-jv-pending-v1', 'jbo-pending-action:__stream'];
+        'jbo-my-recipes-v1', 'rg-loved-v1'];
 
     function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
     function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -3207,32 +3020,6 @@
         if (p.tint) { var ui = lsGet(UI_LS) || {}; if (ui.tint !== p.tint) { ui.tint = p.tint; lsSet(UI_LS, ui); } }
         document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'account-sync' } }));
     }
-    /* The identity namespace (2026-12-06): the member's bio —
-       the one field of the record a member publishes about
-       themselves. The payload is {v:1, bio:{text, t}} and rides
-       the stamp discipline of the finance record's whole-object
-       fields: the newer-stamped bio wins whole, so a bio cleared
-       on one device clears everywhere and an older copy can
-       never resurrect it. */
-    function identityShape(d) {
-        var b = (d && d.bio) || {};
-        return { v: 1, bio: {
-            text: typeof b.text === 'string' ? b.text : '',
-            t: typeof b.t === 'number' ? b.t : 0,
-        } };
-    }
-    function identityLocal() { return identityShape(lsGet(ID_LS)); }
-    function mergeIdentity(local, remote) {
-        var r = identityShape(remote);
-        return r.bio.t > local.bio.t ? r : local;
-    }
-    function applyIdentity(p) {
-        lsSet(ID_LS, identityShape(p));
-        document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'account-sync', ns: 'identity' } }));
-    }
-    function identityHasContent(p) {
-        return !!(p && p.bio && p.bio.text);
-    }
     function cookingHasContent(p) {
         return !!((p.roster && p.roster.list && p.roster.list.length) || (p.saved && p.saved.length));
     }
@@ -3244,7 +3031,6 @@
     var ADAPTERS = {
         finance: { local: finLocal, merge: mergeFinance, apply: applyFinance, has: financeHasContent },
         cooking: { local: cookingLocal, merge: mergeCooking, apply: applyCooking, has: cookingHasContent },
-        identity: { local: identityLocal, merge: mergeIdentity, apply: applyIdentity, has: identityHasContent },
     };
     var drivers = {};   // ns -> { pull: () -> Promise<boolean> }
     var settled = {};   // ns -> Promise<boolean> of the last cycle
@@ -3347,7 +3133,7 @@
     }
     function kickPulls() {
         settled = {};
-        var ps = ['finance', 'jv', 'identity'].map(pullNamespace);
+        var ps = ['finance', 'jv'].map(pullNamespace);
         ps.push(pullNamespace('cooking'));
         return Promise.all(ps);
     }
@@ -3364,70 +3150,29 @@
 
     /* ---------- sign-out: the device keeps nothing account-bound -- */
     var prevUser; // undefined until the first settle
-    function ownerId() {
-        try { return localStorage.getItem(OWNER_KEY) || ''; } catch (e) { return ''; }
-    }
-    function setOwnerId(id) {
-        try {
-            if (id) localStorage.setItem(OWNER_KEY, String(id));
-            else localStorage.removeItem(OWNER_KEY);
-        } catch (e) {}
-    }
     function clearDevice() {
         CLEAR_KEYS.forEach(lsDel);
-        CLEAR_SESSION_KEYS.forEach(function (k) {
-            try { sessionStorage.removeItem(k); } catch (e) {}
-        });
+        try { sessionStorage.removeItem('jbo-psr-resume-v1'); } catch (e) {}
         settled = {};
         document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'account-signout' } }));
-    }
-    /* The local profile caches carry the id of the account they
-       belong to. A settle must reconcile that provenance BEFORE
-       any pull can merge the local copy: a copy stamped for one
-       account is discarded whole when a different account (or no
-       account) settles, so it can neither render nor seed/merge
-       into the wrong record. An unstamped copy is the legacy
-       device-local case and keeps the settled first-sign-in
-       migration semantics; the first signed-in settle stamps it. */
-    function reconcileOwner(u, wasUser) {
-        var oid = ownerId();
-        if (!u) {
-            if (oid) { clearDevice(); setOwnerId(null); }
-            return;
-        }
-        if ((oid && oid !== String(u.id)) ||
-            (wasUser && wasUser.id != null && String(wasUser.id) !== String(u.id))) {
-            clearDevice();
-        }
-        setOwnerId(u.id);
     }
     function watchAuth(tries) {
         var A = Auth();
         if (A && A.on) {
             A.on(function (u) {
                 var was = prevUser;
+                prevUser = u;
                 if (u) {
-                    reconcileOwner(u, was);
-                    prevUser = u;
                     kickPulls().then(function () {
                         document.dispatchEvent(new CustomEvent('jbo-identity'));
                     });
-                } else if (was || ownerId()) {
-                    prevUser = u;
+                } else if (was) {
                     /* A real sign-out (a settled user became no
-                       user), or a signed-out settle on a device
-                       still holding a stamped account copy (its
-                       token died between visits): either way the
-                       account-bound copy leaves the device, and
-                       the owner stamp is consumed by the clear:
-                       anything written while signed out starts
-                       unstamped, as this device's own local data,
-                       never as the departed account's. */
+                       user) — not a signed-out page load. */
                     clearDevice();
-                    setOwnerId(null);
                 }
             });
-            if (A.user) { prevUser = A.user; reconcileOwner(A.user); kickPulls(); }
+            if (A.user) { prevUser = A.user; kickPulls(); }
             return;
         }
         if (tries < 50) setTimeout(function () { watchAuth(tries + 1); }, 200);
@@ -3464,13 +3209,6 @@
         kick: kickPulls,
         changed: changed,
         signedIn: signedIn,
-        ownerId: ownerId,
-        localVisible: function () {
-            var A = Auth();
-            if (!A || A.user === undefined || !A.user) return false;
-            var oid = ownerId();
-            return !oid || oid === String(A.user.id);
-        },
         registerDriver: function (ns, drv) { if (ns && drv && typeof drv.pull === 'function') drivers[ns] = drv; },
     };
     window.__jboAccountPull = function (ns) { return pullNamespace(ns || 'cooking'); };
@@ -3483,7 +3221,7 @@
 (function () {
     var el = document.createElement('style');
     el.setAttribute('data-jbo-psr', '1');
-    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}\n/* Scroll-smear class fix (2026-12-05): NO backdrop-filter on .psr-sheet. The sheet rides the scrim's own scroll, so on iOS every scroll frame re-blurred and re-composited the whole sheet and its sections double-painted (the ghosting in Johnny's recording) - the same engine the Finance holdings card's note documents. Since 2026-12-06 the sheet's background composites to fully opaque (the card colour layered over the page background colour), so the removal is invisible; the scrim keeps its own static blur. Glass blur stays for small transient popups only. */\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#07090e);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.48)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#F7F1E3);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:18px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:11px 16px 9px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:9px 16px 10px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:6px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:.45rem .9rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:10px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:14px;padding:8px 12px;margin-top:8px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.15rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:6px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:6px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.34rem .7rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:8px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.45rem .75rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px}\n    .psr-bindnote{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 6px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:12px;padding:7px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:6px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:16px 14px 12px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-tick-price{font-weight:500;color:var(--subtext-color)}\n.psr-addnote{margin:6px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n.psr-empty .psr-sub{display:none!important}\n\n.psr-peoplebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 8px}\n.psr-peoplebar .psr-btn{margin-top:0}\n.psr-people-list{max-height:320px;overflow-y:auto;margin-top:6px;-webkit-overflow-scrolling:touch}\n.psr-people-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n.psr-people-tools .psr-btn{margin-top:0}\n.psr-people-q{margin-top:10px;display:flex}\n.psr-people-panel{margin:0 0 10px;padding:10px 12px 12px;border:1px solid var(--border-color);border-radius:14px;background:color-mix(in srgb,var(--text-color) 4%,var(--card-bg))}\n.psr-people-panel .psr-people-q{margin-top:8px}\n.psr-people-panel .psr-people-tools{margin-top:8px}\n\n\n.psr-cost-tick{font-weight:700;font-size:.95rem;color:var(--text-color);min-width:52px;flex:none}\n\n.psr-cost-pnl{font-weight:700;font-size:.88rem;white-space:nowrap}\n.psr-cost-gain{color:#22c55e}html.light-mode .psr-cost-gain{color:#16a34a}\n.psr-cost-loss{color:#ef4444}html.light-mode .psr-cost-loss{color:#dc2626}\n\n.psr-cost-honest{margin-top:10px;font-size:.82rem;color:var(--subtext-color)}\n.psr-cost-item{border-top:1px solid var(--border-color)}\n.psr-cost-item-first{border-top:0}\n.psr-cost-rowline{display:flex;align-items:center;gap:10px}\n.psr-cost-main{display:grid;grid-template-columns:1fr auto;grid-template-areas:\"tick live\" \"cost pnl\";column-gap:10px;row-gap:1px;align-items:center;flex:1 1 auto;min-width:0;background:none;border:0;color:inherit;font:inherit;line-height:1.25;text-align:left;cursor:pointer;padding:6px 0;touch-action:manipulation}\n.psr-cost-tick{grid-area:tick}\n.psr-cost-live{grid-area:live;font-weight:600;font-size:.92rem;color:var(--text-color);white-space:nowrap;text-align:right}\n.psr-cost-cost{grid-area:cost;font-size:.84rem;color:var(--subtext-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}\n.psr-cost-pnl{grid-area:pnl;text-align:right}\n.psr-cost-editor{margin:0 0 10px;border-top:1px dashed var(--border-color);padding-top:8px}\n.psr-cost-ed-head{display:flex;align-items:baseline;gap:8px}\n.psr-cost-ed-name{font-weight:700;font-size:.95rem}\n.psr-cost-ed-new{font-size:.8rem;color:var(--subtext-color)}\n.psr-cost-ed-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}\n@media (max-width:400px){.psr-cost-ed-grid{grid-template-columns:1fr 1fr}.psr-cost-ed-grid .psr-ed-field-date{grid-column:1/-1}.psr-cost-ed-grid .psr-ed-field-date input{width:50%}}\n@media (max-width:340px){.psr-cost-rowline{gap:6px}.psr-cost-main{column-gap:8px}.psr-cost-tick{font-size:.88rem;min-width:0}.psr-cost-live{font-size:.85rem}.psr-cost-cost{font-size:.8rem}.psr-cost-pnl{font-size:.74rem}}\n.psr-cost-ed-head{line-height:1.2}\n.psr-cost-editor .psr-ed-field>span{line-height:1.2;margin-bottom:3px}\n.psr-cost-editor .psr-ed-field input{padding:.45rem .6rem;line-height:1.3}\n.psr-cost-editor .psr-ed-actions .psr-btn{padding:.38rem .8rem;line-height:1.3}\n.psr-cost-editor .psr-ed-actions{margin-top:10px}\n.psr-cost-addrow{display:flex;gap:8px;margin-top:10px}\n.psr-cost-addrow .psr-input{flex:1 1 auto;min-width:0}\n.psr-cost-addrow .psr-btn{margin-top:0;flex:none}\n.psr-seg7{display:flex;flex-wrap:wrap;max-width:100%}\n.psr-privnote{font-size:.86rem;color:var(--subtext-color);line-height:1.5;margin:14px 4px 0}\n.psr-bio-text{white-space:pre-wrap;word-break:break-word}\n.psr-textarea{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px;resize:vertical;min-height:66px;margin-top:8px}\n.psr-bio-count{font-size:.8rem;color:var(--subtext-color);margin-top:4px;text-align:right}\n.psr-bio-count:empty{display:none}";
+    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}\n/* Scroll-smear class fix (2026-12-05): NO backdrop-filter on .psr-sheet. The sheet rides the scrim's own scroll, so on iOS every scroll frame re-blurred and re-composited the whole sheet and its sections double-painted (the ghosting in Johnny's recording) - the same engine the Finance holdings card's note documents. Since 2026-12-06 the sheet's background composites to fully opaque (the card colour layered over the page background colour), so the removal is invisible; the scrim keeps its own static blur. Glass blur stays for small transient popups only. */\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#07090e);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.48)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#F7F1E3);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--border-color);background:transparent;color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:18px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:11px 16px 9px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:9px 16px 10px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:6px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:.45rem .9rem;border-radius:999px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main{background:var(--text-color);color:var(--bg-color);border-color:transparent}\n.psr-empty{display:flex;align-items:center;gap:10px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:14px;padding:8px 12px;margin-top:8px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.15rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:6px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:6px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-tickers{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}\n.psr-tick{font-size:.9rem;font-weight:650;padding:.34rem .7rem;border-radius:999px;border:1px solid var(--border-color);background:var(--badge-bg)}\n.psr-addrow{display:flex;gap:8px;margin-top:8px}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.45rem .75rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px}\n    .psr-bindnote{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 6px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:12px;padding:7px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:6px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:var(--card-bg);color:var(--text-color);box-shadow:inset 0 0 0 1px var(--border-color)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:16px 14px 12px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch pill's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-tick{display:inline-flex;align-items:center;gap:2px}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-tick-price{font-weight:500;color:var(--subtext-color)}\n.psr-addnote{margin:6px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n.psr-empty .psr-sub{display:none!important}\n\n.psr-peoplebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 8px}\n.psr-peoplebar .psr-btn{margin-top:0}\n.psr-people-list{max-height:320px;overflow-y:auto;margin-top:6px;-webkit-overflow-scrolling:touch}\n.psr-people-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n.psr-people-tools .psr-btn{margin-top:0}\n.psr-people-q{margin-top:10px;display:flex}\n.psr-people-panel{margin:0 0 10px;padding:10px 12px 12px;border:1px solid var(--border-color);border-radius:14px;background:color-mix(in srgb,var(--text-color) 4%,var(--card-bg))}\n.psr-people-panel .psr-people-q{margin-top:8px}\n.psr-people-panel .psr-people-tools{margin-top:8px}\n\n\n.psr-cost-tick{font-weight:700;font-size:.95rem;color:var(--text-color);min-width:52px;flex:none}\n\n.psr-cost-pnl{font-weight:700;font-size:.88rem;white-space:nowrap}\n.psr-cost-gain{color:#22c55e}html.light-mode .psr-cost-gain{color:#16a34a}\n.psr-cost-loss{color:#ef4444}html.light-mode .psr-cost-loss{color:#dc2626}\n\n.psr-cost-honest{margin-top:10px;font-size:.82rem;color:var(--subtext-color)}\n.psr-cost-item{border-top:1px solid var(--border-color)}\n.psr-cost-item-first{border-top:0}\n.psr-cost-rowline{display:flex;align-items:center;gap:10px}\n.psr-cost-main{display:grid;grid-template-columns:1fr auto;grid-template-areas:\"tick live\" \"cost pnl\";column-gap:10px;row-gap:1px;align-items:center;flex:1 1 auto;min-width:0;background:none;border:0;color:inherit;font:inherit;line-height:1.25;text-align:left;cursor:pointer;padding:6px 0;touch-action:manipulation}\n.psr-cost-tick{grid-area:tick}\n.psr-cost-live{grid-area:live;font-weight:600;font-size:.92rem;color:var(--text-color);white-space:nowrap;text-align:right}\n.psr-cost-cost{grid-area:cost;font-size:.84rem;color:var(--subtext-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}\n.psr-cost-pnl{grid-area:pnl;text-align:right}\n.psr-cost-editor{margin:0 0 10px;border-top:1px dashed var(--border-color);padding-top:8px}\n.psr-cost-ed-head{display:flex;align-items:baseline;gap:8px}\n.psr-cost-ed-name{font-weight:700;font-size:.95rem}\n.psr-cost-ed-new{font-size:.8rem;color:var(--subtext-color)}\n.psr-cost-ed-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}\n@media (max-width:400px){.psr-cost-ed-grid{grid-template-columns:1fr 1fr}.psr-cost-ed-grid .psr-ed-field-date{grid-column:1/-1}.psr-cost-ed-grid .psr-ed-field-date input{width:50%}}\n@media (max-width:340px){.psr-cost-rowline{gap:6px}.psr-cost-main{column-gap:8px}.psr-cost-tick{font-size:.88rem;min-width:0}.psr-cost-live{font-size:.85rem}.psr-cost-cost{font-size:.8rem}.psr-cost-pnl{font-size:.74rem}}\n.psr-cost-ed-head{line-height:1.2}\n.psr-cost-editor .psr-ed-field>span{line-height:1.2;margin-bottom:3px}\n.psr-cost-editor .psr-ed-field input{padding:.45rem .6rem;line-height:1.3}\n.psr-cost-editor .psr-ed-actions .psr-btn{padding:.38rem .8rem;line-height:1.3}\n.psr-cost-editor .psr-ed-actions{margin-top:10px}\n.psr-cost-addrow{display:flex;gap:8px;margin-top:10px}\n.psr-cost-addrow .psr-input{flex:1 1 auto;min-width:0}\n.psr-cost-addrow .psr-btn{margin-top:0;flex:none}\n.psr-seg7{display:flex;flex-wrap:wrap;max-width:100%}";
     document.head.appendChild(el);
 })();
 
@@ -3528,38 +3266,27 @@
 
     /* ---------- live state ---------- */
     var bound = false;
-    function profileLocalVisible() {
-        var S = window.__jboAccountSync;
-        if (S && S.localVisible) return S.localVisible();
-        var A = window.__jboAuth;
-        if (!A || A.user === undefined || !A.user) return false;
-        var oid = '';
-        try { oid = localStorage.getItem('jbo-profile-owner-v1') || ''; } catch (e) {}
-        return !oid || oid === String(A.user.id);
-    }
     function signedOut() { return !!ui().signedOut; }
     function roster() { return lsGet(ROSTER_KEY); }
     function activeEntry() {
-        if (!profileLocalVisible()) return null;
         var r = roster();
         if (r && r.list && r.list.length) return r.list[Math.min(r.active || 0, r.list.length - 1)];
         return null;
     }
     function profileName() {
-        if (signedOut() || !profileLocalVisible()) return '';
+        if (signedOut()) return '';
         var e = activeEntry();
         if (e && e.name && String(e.name).trim()) return String(e.name).trim();
         return (ui().name || '');
     }
     function savedCount() {
-        if (!profileLocalVisible()) return 0;
         try { if (window.__jboSavedCount) return window.__jboSavedCount(); } catch (e) {}
         try { if (window.__jboProfileState) return window.__jboProfileState.savedCount; } catch (e) {}
         var s = lsGet(SAVED_LS);
         return Array.isArray(s) ? s.length : 0;
     }
     function hasPresence() {
-        if (signedOut() || !profileLocalVisible()) return false;
+        if (signedOut()) return false;
         var r = roster();
         if (r && r.list && r.list.length) return true;
         if (savedCount() > 0) return true;
@@ -3684,7 +3411,6 @@
     var PSR_ACT_FACTOR = { sedentary: 1.2, light: 1.375, moderate: 1.55, very: 1.725, extra: 1.9 };
     var PSR_ACT_LABEL = { sedentary: 'Sedentary', light: 'Lightly active', moderate: 'Moderately active', very: 'Very active', extra: 'Extra active' };
     function psrProfile() {
-        if (!profileLocalVisible()) return null;
         /* The targets mirror key — the same localStorage key the
            profile layer mirrors the active entry into. */
         try { return JSON.parse(localStorage.getItem('jbo-nutrition-profile-v1') || 'null'); } catch (e) { return null; }
@@ -3734,7 +3460,6 @@
     }
     var SAVED_TITLES_LS = 'jbo-saved-titles-v1';
     function psrSavedItems() {
-        if (!profileLocalVisible()) return [];
         var keys = lsGet(SAVED_LS) || [];
         var titles = {};
         document.querySelectorAll('.recipe-wrapper').forEach(function (w) {
@@ -3834,7 +3559,6 @@
 
     /* ---------- my recipes: the visitor's own submissions ---------- */
     function psrMineItems() {
-        if (!profileLocalVisible()) return [];
         var list = lsGet(MINE_KEY) || [];
         return list.map(function (r) {
             var chip;
@@ -3878,7 +3602,6 @@
         try { document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-watch' } })); } catch (e) {}
     }
     function finSignedIn() { var S = window.__jboAccountSync; return !!(S && S.signedIn()); }
-    function finVisible() { return profileLocalVisible(); }
     /* The finance namespace's transport: the ACCOUNT store while
        signed in (the sync engine in this file's earlier block),
        the device-key inbox exactly as before while signed out.
@@ -4238,7 +3961,6 @@
        this check existed. Runs when the sheet opens, once the
        universe is known; a list already clean is untouched. */
     function psrPruneWatch() {
-        if (!finVisible()) return;
         var C = window.__jboCovered;
         if (!C || !C.keys().length) return;
         var st = finMirror();
@@ -4260,6 +3982,26 @@
     var psrQuotes = {};
     var psrQuoteTimer = null;
     function psrFetchQuote(k) {
+        if (k === 'BTC') {
+            /* Bitcoin's live price is the Bitcoin block's own
+               source — Coinbase spot, the feed the block's live
+               registry reads — with the published btc-state.json
+               price behind it. The quote Worker's universe is
+               stocks; it does not carry BTC. */
+            return fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot', { cache: 'no-store' })
+                .then(function (r) { return r.json(); })
+                .then(function (j) {
+                    var v = parseFloat(j && j.data && j.data.amount);
+                    if (v > 0) return { price: v };
+                    throw new Error('spot');
+                })
+                .catch(function () {
+                    return fetch('btc-state.json', { cache: 'no-store' })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) { return (d && typeof d.price === 'number' && d.price > 0) ? { price: d.price } : null; })
+                        .catch(function () { return null; });
+                });
+        }
         var syms = [k];
         if (k.indexOf('.') >= 0) syms.push(k.replace('.', '-'));
         var attempt = function (i) {
@@ -4310,8 +4052,9 @@
     function psrRefreshQuotes() {
         if (!scrim || scrim.hidden) return;
         var qkeys = {};
-        (finVisible() ? (finMirror().watch || []) : []).forEach(function (k) { qkeys[k] = 1; });
+        (finMirror().watch || []).forEach(function (k) { qkeys[k] = 1; });
         Object.keys(psrCostItems()).forEach(function (k) { qkeys[k] = 1; });
+        qkeys['BTC'] = 1;   /* the pinned Bitcoin row always shows its live price */
         Object.keys(qkeys).forEach(function (k) {
             var q = psrQuotes[k];
             if (q && (Date.now() - q.t) < 25000) return;
@@ -4333,7 +4076,6 @@
         }, 30000);
     }
     function psrWatchAdd(tick) {
-        if (!finVisible()) return;
         var C = window.__jboCovered;
         if (C && C.has(tick) === false) { psrSetTickNote('Not a stock this site covers.'); return; }
         psrSetTickNote('');
@@ -4343,7 +4085,6 @@
         finPut().then(function () { if (scrim && !scrim.hidden) renderPsr(); });
     }
     function psrWatchRemove(tick) {
-        if (!finVisible()) return;
         var st = finMirror();
         st.watch = st.watch.filter(function (t) { return t !== tick; });
         st.wu = Date.now();
@@ -4363,9 +4104,8 @@
        shows. p = price paid per share; s = shares (optional);
        d = date bought (optional); on = the line shows. */
     function psrCostMoney(n) { return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-    function psrCostItems() { if (!finVisible()) return {}; var c = finMirror().cost; return (c && c.items) || {}; }
+    function psrCostItems() { var c = finMirror().cost; return (c && c.items) || {}; }
     function psrCostWrite(items) {
-        if (!finVisible()) return;
         var st = finMirror();
         st.cost = { t: Date.now(), items: items };
         finPersistMirror();
@@ -4400,38 +4140,63 @@
         var shares = d.s != null ? d.s : (r && r.s ? String(r.s) : '');
         var date = d.d != null ? d.d : (r && r.d ? r.d : '');
         var tick = k || d.tick || '';
+        var btc = tick === 'BTC';
         var h = '<div class="psr-cost-editor" data-psr-cost-editor>'
             + '<div class="psr-cost-ed-head"><span class="psr-cost-ed-name">' + esc(tick) + '</span>' + (k ? '' : '<span class="psr-cost-ed-new">New cost basis</span>') + '</div>'
             + '<input type="hidden" data-psr-cost-tick value="' + escA(tick) + '">'
             + '<div class="psr-cost-ed-grid">'
-            + '<label class="psr-ed-field"><span>Price per share</span><input data-psr-cost-price type="text" inputmode="decimal" placeholder="e.g. 100.00" value="' + escA(price) + '"></label>'
-            + '<label class="psr-ed-field"><span>Shares (optional)</span><input data-psr-cost-shares type="text" inputmode="decimal" placeholder="e.g. 100" value="' + escA(shares) + '"></label>'
+            + '<label class="psr-ed-field"><span>' + (btc ? 'Price per coin' : 'Price per share') + '</span><input data-psr-cost-price type="text" inputmode="decimal" placeholder="' + (btc ? 'e.g. 50000.00' : 'e.g. 100.00') + '" value="' + escA(price) + '"></label>'
+            + '<label class="psr-ed-field"><span>' + (btc ? 'Amount in BTC (optional)' : 'Shares (optional)') + '</span><input data-psr-cost-shares type="text" inputmode="decimal" placeholder="' + (btc ? 'e.g. 0.5' : 'e.g. 100') + '" value="' + escA(shares) + '"></label>'
             + '<label class="psr-ed-field psr-ed-field-date"><span>Date bought (optional)</span><input data-psr-cost-date type="date" value="' + escA(date) + '"></label>'
             + '</div>'
             + '<div class="psr-ed-actions"><button type="button" class="psr-btn psr-btn-main" data-psr-cost-save="' + escA(k || 'add') + '">Save</button>'
-            + (k ? '<button type="button" class="psr-btn" data-psr-cost-remove="' + escA(k) + '">Delete</button>' : '')
+            + ((k && r) ? '<button type="button" class="psr-btn" data-psr-cost-remove="' + escA(k) + '">Delete</button>' : '')
             + '<button type="button" class="psr-btn" data-psr-cost-cancel>Cancel</button></div></div>';
         return h;
+    }
+    function psrCostRowHTML(k, r, first) {
+        var h = '<div class="psr-cost-item' + (first ? ' psr-cost-item-first' : '') + '">'
+            + '<div class="psr-cost-rowline">'
+            + '<button type="button" class="psr-cost-main" data-psr-cost-edit="' + escA(k) + '" aria-expanded="' + (psrCostEdit === k ? 'true' : 'false') + '" aria-label="Edit the cost basis for ' + escA(k) + '">'
+            + '<span class="psr-cost-tick">' + esc(k) + '</span>'
+            + '<span class="psr-cost-live" data-psr-cost-live="' + escA(k) + '"></span>'
+            + '<span class="psr-cost-cost">Cost $' + psrCostMoney(r.p) + '</span>'
+            + '<span class="psr-cost-pnl" data-psr-cost-pnl="' + escA(k) + '" data-psr-cost-p="' + (r.p || 0) + '" data-psr-cost-s="' + (r.s || 0) + '"></span>'
+            + '</button>'
+            + '<label class="switch"><input type="checkbox" data-psr-cost-tog="' + escA(k) + '"' + (r.on ? ' checked' : '') + ' aria-label="Show the cost line for ' + escA(k) + '"><span class="slider"></span></label>'
+            + '</div>';
+        if (psrCostEdit === k) h += psrCostEditorHTML(k, r);
+        return h + '</div>';
     }
     function psrCostHTML() {
         var items = psrCostItems();
         var keys = Object.keys(items).sort();
         var state = keys.length ? (keys.length + (keys.length === 1 ? ' stock' : ' stocks')) : 'None yet';
         var h = '<div class="psr-sec" data-psr-mystocks><div class="psr-card-head"><span class="psr-card-title">My Stocks</span><span class="psr-card-state">' + state + '</span></div>';
+        /* Bitcoin is pinned first (2026-12-06): its basis is the
+           same record's "BTC" entry, edited with the BTC field
+           set. With no basis yet the row still stands first,
+           carrying its live price and an invitation in the cost
+           slot; pressing it opens the BTC editor. */
+        if (items.BTC) {
+            h += psrCostRowHTML('BTC', items.BTC, true);
+        } else {
+            h += '<div class="psr-cost-item psr-cost-item-first">'
+                + '<div class="psr-cost-rowline">'
+                + '<button type="button" class="psr-cost-main" data-psr-cost-edit="BTC" aria-expanded="' + (psrCostEdit === 'BTC' ? 'true' : 'false') + '" aria-label="Add the cost basis for BTC">'
+                + '<span class="psr-cost-tick">BTC</span>'
+                + '<span class="psr-cost-live" data-psr-cost-live="BTC"></span>'
+                + '<span class="psr-cost-cost">No cost basis</span>'
+                + '<span class="psr-cost-pnl"></span>'
+                + '</button>'
+                + '</div>';
+            if (psrCostEdit === 'BTC') h += psrCostEditorHTML('BTC', null);
+            h += '</div>';
+        }
+        keys = keys.filter(function (k) { return k !== 'BTC'; });
         keys.forEach(function (k, i) {
             var r = items[k] || {};
-            h += '<div class="psr-cost-item' + (i === 0 ? ' psr-cost-item-first' : '') + '">'
-                + '<div class="psr-cost-rowline">'
-                + '<button type="button" class="psr-cost-main" data-psr-cost-edit="' + escA(k) + '" aria-expanded="' + (psrCostEdit === k ? 'true' : 'false') + '" aria-label="Edit the cost basis for ' + escA(k) + '">'
-                + '<span class="psr-cost-tick">' + esc(k) + '</span>'
-                + '<span class="psr-cost-live" data-psr-cost-live="' + escA(k) + '"></span>'
-                + '<span class="psr-cost-cost">Cost $' + psrCostMoney(r.p) + '</span>'
-                + '<span class="psr-cost-pnl" data-psr-cost-pnl="' + escA(k) + '" data-psr-cost-p="' + (r.p || 0) + '" data-psr-cost-s="' + (r.s || 0) + '"></span>'
-                + '</button>'
-                + '<label class="switch"><input type="checkbox" data-psr-cost-tog="' + escA(k) + '"' + (r.on ? ' checked' : '') + ' aria-label="Show the cost line for ' + escA(k) + '"><span class="slider"></span></label>'
-                + '</div>';
-            if (psrCostEdit === k) h += psrCostEditorHTML(k, r);
-            h += '</div>';
+            h += psrCostRowHTML(k, r, false);
         });
         if (psrCostEdit === 'add') h += psrCostEditorHTML('', null);
         else h += '<div class="psr-cost-addrow"><input class="psr-input" data-psr-cost-addtick list="psrTickList" placeholder="Add a ticker \u2014 e.g. NVDA" autocomplete="off" autocapitalize="characters" aria-label="Add a ticker to My Stocks"><button type="button" class="psr-btn" data-psr-cost-addgo>Add</button></div>';
@@ -4454,8 +4219,8 @@
         var dv = ((dateIn && dateIn.value) || '').trim();
         var draft = { tick: tick, p: (priceIn && priceIn.value) || '', s: svRaw, d: dv };
         if (!tick) { psrCostDraft = draft; psrCostNote = 'Type the ticker first \u2014 for example NVDA.'; renderPsr(); return; }
-        if (!isFinite(pv) || pv <= 0) { psrCostDraft = draft; psrCostNote = 'Enter the price you paid per share.'; renderPsr(); return; }
-        if (svRaw && (!isFinite(sv) || sv <= 0)) { psrCostDraft = draft; psrCostNote = 'Shares must be a number above zero \u2014 or leave it empty.'; renderPsr(); return; }
+        if (!isFinite(pv) || pv <= 0) { psrCostDraft = draft; psrCostNote = tick === 'BTC' ? 'Enter the price you paid per coin.' : 'Enter the price you paid per share.'; renderPsr(); return; }
+        if (svRaw && (!isFinite(sv) || sv <= 0)) { psrCostDraft = draft; psrCostNote = tick === 'BTC' ? 'Amount must be a number above zero \u2014 or leave it empty.' : 'Shares must be a number above zero \u2014 or leave it empty.'; renderPsr(); return; }
         var existing = psrCostItems()[tick];
         var entry = { p: pv, s: (sv && isFinite(sv)) ? sv : null, d: dv || null, on: existing && existing.on != null ? existing.on : 1 };
         var finish = function () {
@@ -4512,33 +4277,7 @@
         { key: 'politicians', name: 'Politicians\u2019 trades alerts', desc: 'New trades disclosed by members of Congress.' },
         { key: 'insiders', name: 'Insiders\u2019 trades alerts', desc: 'New open-market buys and sells by company insiders, from SEC Form 4 filings.' }
     ];
-    var SUBS_INITIAL = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false, mutes: null, peopleOpen: '', people: {}, peopleStatus: '', peopleQuery: {}, peopleScroll: 0, finScope: null, scopeOpen: false, stocks: { phase: 'idle', list: [] }, scopeStatus: '', scopeQuery: '', scopeScroll: 0 };
-    var subsState = JSON.parse(JSON.stringify(SUBS_INITIAL));
-    var subsIdentityKey = '__unset';
-    var subsGeneration = 0;
-    function subsCapture() { return { g: subsGeneration, s: subsState.s, t: subsState.t }; }
-    function subsCurrent(cap) { return !!cap && cap.g === subsGeneration && cap.s === subsState.s && cap.t === subsState.t; }
-    /* The subscription state is account data held only in this
-       block's memory: it must follow the settled identity, never
-       the last identity the sheet happened to load. Any identity
-       change — sign-out, or a different account — retires the
-       whole state (tokens, picks, mutes, scope, people lists)
-       and the sheet's other account-bound drafts with it, so a
-       reopened sheet loads the current account from scratch. */
-    function resetIdentityState() {
-        var A = window.__jboAuth;
-        var key = (A && A.user) ? String(A.user.id) : 'signed-out';
-        if (key === subsIdentityKey) return;
-        subsIdentityKey = key;
-        subsGeneration++;
-        subsState = JSON.parse(JSON.stringify(SUBS_INITIAL));
-        psrOwnEd = null;
-        psrCostEdit = null;
-        psrCostDraft = null;
-        psrCostNote = '';
-        psrTickNote = '';
-        psrCardNote = null;
-    }
+    var subsState = { phase: 'idle', s: '', t: '', email: '', alerts: null, unsubscribed_all: false, status: '', formOpen: false, emailNote: '', emailErr: '', emailDraft: '', confirmOpen: false, mutes: null, peopleOpen: '', people: {}, peopleStatus: '', peopleQuery: {}, peopleScroll: 0, finScope: null, scopeOpen: false, stocks: { phase: 'idle', list: [] }, scopeStatus: '', scopeQuery: '', scopeScroll: 0 };
     function subsApiBase() {
         var tag = document.querySelector('script[data-api]');
         return (tag && tag.getAttribute('data-api')) || 'https://comments.johnbryantoneal.workers.dev';
@@ -4558,12 +4297,10 @@
         return '';
     }
     function subsLoad() {
-        resetIdentityState();
         if (subsState.phase !== 'idle' && subsState.phase !== 'error') return;
         var A = window.__jboAuth;
         if (!A || !A.user) { subsState.phase = 'signedout'; renderPsr(); return; }
         subsState.phase = 'loading'; renderPsr();
-        var loadIdentity = subsIdentityKey;
         var token = '';
         try { token = window.localStorage.getItem('jbo-session') || ''; } catch (e) {}
         var headers = { 'Content-Type': 'application/json', 'X-Comments-Request': '1' };
@@ -4576,8 +4313,6 @@
                     .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); });
             })
             .then(function (res) {
-                resetIdentityState();
-                if (loadIdentity !== subsIdentityKey) return;
                 var d = res.data;
                 /* The resolve contract (alert-prefs Worker): a
                    found subscription answers the state itself —
@@ -4603,22 +4338,16 @@
                 else throw new Error('resolve');
                 renderPsr();
             })
-            .catch(function () {
-                resetIdentityState();
-                if (loadIdentity !== subsIdentityKey) return;
-                subsState.phase = 'error'; renderPsr();
-            });
+            .catch(function () { subsState.phase = 'error'; renderPsr(); });
     }
     function subsToggle(key, input) {
         var on = input.checked;
         var name = key;
         SUBS_DEFS.forEach(function (d) { if (d.key === key) name = d.name; });
         subsState.status = '';
-        var cap = subsCapture();
         fetch(PREFS_API + '/prefs?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ alert: key, on: on }) })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
-                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data) {
                     subsState.alerts = res.data.alerts; subsState.unsubscribed_all = !!res.data.unsubscribed_all;
                     if (res.data.mutes) subsState.mutes = res.data.mutes;
@@ -4630,7 +4359,6 @@
                 renderPsr();
             })
             .catch(function () {
-                if (!subsCurrent(cap)) return;
                 subsState.status = 'That didn\u2019t save \u2014 your ' + name + ' are still ' + (on ? 'off' : 'on') + '. Try again.';
                 renderPsr();
             });
@@ -4640,11 +4368,9 @@
         var v = input ? input.value.trim() : '';
         subsState.emailDraft = v; subsState.emailErr = ''; subsState.emailNote = '';
         if (!v || v.indexOf('@') < 1) { subsState.emailErr = 'Enter the new email address first.'; renderPsr(); return; }
-        var cap = subsCapture();
         fetch(PREFS_API + '/email/change?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify({ new_email: v }) })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
-                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.ok) {
                     subsState.formOpen = false; subsState.emailDraft = '';
                     var note = 'Confirmation sent to <b>' + esc(v) + '</b>. Nothing changes until you press the confirmation link in that email \u2014 this address keeps receiving your alerts until then.';
@@ -4656,14 +4382,12 @@
                 }
                 renderPsr();
             })
-            .catch(function () { if (!subsCurrent(cap)) return; subsState.emailErr = 'That didn\u2019t go through \u2014 check the address and try again.'; renderPsr(); });
+            .catch(function () { subsState.emailErr = 'That didn\u2019t go through \u2014 check the address and try again.'; renderPsr(); });
     }
     function subsUnsubAll() {
-        var cap = subsCapture();
         fetch(PREFS_API + '/unsubscribe-all?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'X-Prefs-Request': '1' } })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
-                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data) {
                     subsState.alerts = res.data.alerts; subsState.unsubscribed_all = true; subsState.confirmOpen = false;
                     if (res.data.mutes) subsState.mutes = res.data.mutes;
@@ -4674,7 +4398,7 @@
                 }
                 renderPsr();
             })
-            .catch(function () { if (!subsCurrent(cap)) return; subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.'; renderPsr(); });
+            .catch(function () { subsState.status = 'That didn\u2019t go through \u2014 your alerts are unchanged. Try again.'; renderPsr(); });
     }
 
     /* ---------- Subscriptions: per-person mutes ----------
@@ -4703,23 +4427,19 @@
     function subsPeopleLoad(feed) {
         var P = subsState.people[feed] || (subsState.people[feed] = { phase: 'idle', list: [] });
         P.phase = 'loading'; renderPsr();
-        var cap = subsCapture();
         fetch(PREFS_API + '/people?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t) + '&feed=' + encodeURIComponent(feed), { headers: { 'X-Prefs-Request': '1' } })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
-                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.people) { P.list = res.data.people; P.phase = 'ready'; }
                 else { P.phase = 'error'; }
                 renderPsr(); subsRestorePeopleScroll();
             })
-            .catch(function () { if (!subsCurrent(cap)) return; P.phase = 'error'; renderPsr(); });
+            .catch(function () { P.phase = 'error'; renderPsr(); });
     }
     function subsMutesPost(body, okStatus, failStatus) {
-        var cap = subsCapture();
         fetch(PREFS_API + '/mutes?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify(body) })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
-                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.mutes) {
                     subsState.mutes = res.data.mutes;
                     subsState.peopleStatus = okStatus;
@@ -4729,7 +4449,6 @@
                 renderPsr(); subsRestorePeopleScroll();
             })
             .catch(function () {
-                if (!subsCurrent(cap)) return;
                 subsState.peopleStatus = failStatus;
                 renderPsr(); subsRestorePeopleScroll();
             });
@@ -4846,7 +4565,7 @@
     function subsScopePretick(covered) {
         var set = {};
         Object.keys(psrCostItems()).forEach(function (t) { set[t] = true; });
-        (finVisible() ? (finMirror().watch || []) : []).forEach(function (t) { set[t] = true; });
+        (finMirror().watch || []).forEach(function (t) { set[t] = true; });
         return covered.filter(function (t) { return set[t]; });
     }
     function subsScopeOwnSet() {
@@ -4866,25 +4585,21 @@
     function subsStocksLoad() {
         var S = subsState.stocks;
         S.phase = 'loading'; renderPsr();
-        var cap = subsCapture();
         fetch(PREFS_API + '/stocks?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { headers: { 'X-Prefs-Request': '1' } })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
-                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.stocks) {
                     S.list = res.data.stocks; S.phase = 'ready';
                     if (res.data.fin_scope) subsState.finScope = res.data.fin_scope;
                 } else { S.phase = 'error'; }
                 renderPsr(); subsRestoreScopeScroll();
             })
-            .catch(function () { if (!subsCurrent(cap)) return; S.phase = 'error'; renderPsr(); });
+            .catch(function () { S.phase = 'error'; renderPsr(); });
     }
     function subsScopePost(body, okStatus, failStatus) {
-        var cap = subsCapture();
         fetch(PREFS_API + '/scope?s=' + encodeURIComponent(subsState.s) + '&t=' + encodeURIComponent(subsState.t), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Prefs-Request': '1' }, body: JSON.stringify(body) })
             .then(function (r) { return r.json().catch(function () { return null; }).then(function (d) { return { status: r.status, data: d }; }); })
             .then(function (res) {
-                if (!subsCurrent(cap)) return;
                 if (res.status === 200 && res.data && res.data.fin_scope) {
                     subsState.finScope = res.data.fin_scope;
                     if (res.data.mutes) subsState.mutes = res.data.mutes;
@@ -4895,7 +4610,6 @@
                 renderPsr(); subsRestoreScopeScroll();
             })
             .catch(function () {
-                if (!subsCurrent(cap)) return;
                 subsState.scopeStatus = failStatus;
                 renderPsr(); subsRestoreScopeScroll();
             });
@@ -5016,75 +4730,6 @@
         out += '<div class="psr-status" role="status">' + esc(st.scopeStatus) + '</div></div>';
         return out;
     }
-    /* ---------- BIO (2026-12-06) ----------
-       The member's bio: a short plain-text line about
-       themselves, edited here in their own sheet and nowhere
-       else. It lives in the one account record (the identity
-       namespace) under the stamp discipline — every save stamps
-       it fresh, so a bio cleared here clears everywhere and no
-       older copy can bring it back. It is the one field of the
-       record the member publishes: it appears on their member
-       card on the board, beside their picture and name.
-       Owner-only by construction: the sheet exists only signed
-       in, the record is read only with the account's own
-       session, and the mirror in this device's storage is wiped
-       on sign-out with the rest. */
-    var ID_LS = 'jbo-identity-v1';
-    function psrBioLocal() {
-        try {
-            var d = JSON.parse(localStorage.getItem(ID_LS) || 'null');
-            var b = (d && d.bio) || {};
-            return {
-                text: typeof b.text === 'string' ? b.text : '',
-                t: typeof b.t === 'number' ? b.t : 0
-            };
-        } catch (e) { return { text: '', t: 0 }; }
-    }
-    function psrBioWrite(text) {
-        var payload = { v: 1, bio: { text: text, t: Date.now() } };
-        try { localStorage.setItem(ID_LS, JSON.stringify(payload)); } catch (e) {}
-        if (window.__jboAccountSync) {
-            window.__jboAccountSync.changed('identity');
-        }
-        try { document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'sheet-bio' } })); } catch (e) {}
-    }
-    var psrBioEdit = false;
-    var psrBioDraft = null;
-    function psrBioHTML() {
-        var b = psrBioLocal();
-        var rows = '';
-        if (psrBioEdit) {
-            var draft = psrBioDraft !== null ? psrBioDraft : b.text;
-            rows += '<textarea class="psr-textarea" data-psr-bio-in ' +
-                'maxlength="160" rows="3" aria-label="Your bio" ' +
-                'placeholder="A line or two about you">' +
-                esc(draft) + '</textarea>';
-            rows += '<div class="psr-bio-count" data-psr-bio-count>' +
-                draft.length + ' / 160</div>';
-            rows += '<div class="psr-row"><button type="button" ' +
-                'class="psr-mini" data-psr-bio-save>Save bio</button>' +
-                '<button type="button" class="psr-mini" ' +
-                'data-psr-bio-cancel>Cancel</button></div>';
-        } else if (b.text) {
-            rows += '<div class="psr-row"><span class="psr-bio-text">' +
-                esc(b.text) + '</span></div>';
-            rows += '<div class="psr-row"><button type="button" ' +
-                'class="psr-mini" data-psr-bio-edit>Edit bio</button></div>';
-        } else {
-            rows += '<div class="psr-row"><span class="psr-hint">No bio yet' +
-                ' \u2014 a line or two about you, shown on the message ' +
-                'board beside your name.</span></div>';
-            rows += '<div class="psr-row"><button type="button" ' +
-                'class="psr-mini" data-psr-bio-edit>Add a bio</button></div>';
-        }
-        return '<section class="psr-groupcard"><header ' +
-            'class="psr-group-head"><h3 class="psr-group-name">' +
-            'Bio</h3><p class="psr-group-line">Shown on the ' +
-            'message board with your picture and name.</p>' +
-            '</header><div class="psr-sec">' + rows +
-            '</div></section>';
-    }
-
     function psrSubsHTML() {
         var st = subsState;
         var body = '';
@@ -5154,7 +4799,6 @@
     }
     function renderPsr() {
         if (!scrim) return;
-        resetIdentityState();
         var A = window.__jboAuth;
         var u = A ? A.user : null;
         var nm = profileName() || (u && u.name) || 'Your profile';
@@ -5170,19 +4814,12 @@
         var tLine = tSet ? ('About ' + fmtNum(psrKcal(prof)) + ' kcal a day') : 'No target set yet';
         var saved = psrSavedItems();
         var mine = psrMineItems();
-        var watch = finVisible() ? finMirror().watch : [];
+        var watch = finMirror().watch;
         var savedState = saved.length ? (saved.length + (saved.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
         var mineState = mine.length ? (mine.length + (mine.length === 1 ? ' recipe' : ' recipes')) : 'None yet';
         var watchState = watch.length ? (watch.length + (watch.length === 1 ? ' stock' : ' stocks')) : 'None yet';
 
         var h = '';
-        /* The privacy statement (Johnny's ruling, 2026-12-06):
-           one quiet line at the head of the personal sections,
-           in the owner's own sheet, exactly once. */
-        h += '<p class="psr-privnote">Only you can see your lists, ' +
-            'saves, likes, and targets. Hearts around the site show ' +
-            'counts, never names.</p>';
-        h += psrBioHTML();
         h += '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Cooking</h3></header>'
             + '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Nutrition targets</span><span class="psr-card-state">' + (tSet ? '' : esc(tLine)) + '</span></div>'
             + (tSet
@@ -5370,13 +5007,6 @@
             }
         });
         scrim.addEventListener('input', function (e) {
-            var bioIn = e.target.closest ? e.target.closest('[data-psr-bio-in]') : null;
-            if (bioIn) {
-                psrBioDraft = bioIn.value;
-                var bc = scrim.querySelector('[data-psr-bio-count]');
-                if (bc) bc.textContent = bioIn.value.length + ' / 160';
-                return;
-            }
             var q = e.target.closest ? e.target.closest('[data-psr-people-q]') : null;
             if (q) {
                 var feed = q.getAttribute('data-psr-people-q');
@@ -5492,27 +5122,6 @@
                 if (inp) { inp.focus(); inp.scrollIntoView({ block: 'nearest' }); }
                 return;
             }
-            if (e.target.closest('[data-psr-bio-edit]')) {
-                psrBioEdit = true; psrBioDraft = null;
-                renderPsr();
-                var bin = scrim.querySelector('[data-psr-bio-in]');
-                if (bin) { bin.focus(); bin.setSelectionRange(bin.value.length, bin.value.length); }
-                return;
-            }
-            if (e.target.closest('[data-psr-bio-cancel]')) {
-                psrBioEdit = false; psrBioDraft = null;
-                renderPsr();
-                return;
-            }
-            if (e.target.closest('[data-psr-bio-save]')) {
-                var bin2 = scrim.querySelector('[data-psr-bio-in]');
-                var bv = bin2 ? bin2.value : (psrBioDraft || '');
-                bv = bv.replace(/\s+$/g, '').slice(0, 160);
-                psrBioEdit = false; psrBioDraft = null;
-                psrBioWrite(bv);
-                renderPsr();
-                return;
-            }
             if (e.target.closest('[data-psr-addtick]')) {
                 var inp2 = scrim.querySelector('[data-psr-tickin]');
                 var v = inp2 ? (inp2.value || '').trim().toUpperCase() : '';
@@ -5535,6 +5144,13 @@
                 if (!av) { psrCostNote = 'Type the ticker first \u2014 for example NVDA.'; renderPsr(); refocusAdd(); return; }
                 if (psrCostItems()[av]) {
                     psrCostEdit = av; psrCostDraft = null; psrCostNote = '';
+                    renderPsr();
+                    return;
+                }
+                if (av === 'BTC') {
+                    /* Bitcoin is not a covered stock — it is the
+                       pinned row; its editor is the BTC editor. */
+                    psrCostEdit = 'BTC'; psrCostDraft = null; psrCostNote = '';
                     renderPsr();
                     return;
                 }
@@ -5649,7 +5265,6 @@
         /* The moved-in editor goes home first, wherever the sheet
            closes from, so the page's own surfaces keep their node. */
         psrRestoreEditor();
-        psrBioEdit = false; psrBioDraft = null;
         if (scrim) {
             scrim.hidden = true;
             document.body.style.overflow = savedOverflow;
