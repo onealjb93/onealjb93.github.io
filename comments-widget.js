@@ -298,6 +298,11 @@
       // post leaving its own view (the bookmark or heart tapped
       // off) fades the way posts arrive, then the view repaints
       // without it.
+      // === THE FILTER ROW (2026-12-07, later) =================
+      // The switch grew into the square's filter row (the rules
+      // below): the same pills in two families and a sort. The
+      // row itself stands for every reader; the yours family
+      // alone is signed-in-only, hidden whole when signed out.
       '.jbo-comments .jc-views{display:flex;align-items:center;' +
       'gap:.35rem;margin:.6rem 0 .1rem}' +
       '.jbo-comments .jc-views[hidden]{display:none}' +
@@ -306,6 +311,24 @@
       '.jbo-comments .jc-views button[aria-pressed="true"]{' +
       'color:var(--text-color,#e8e4da);font-weight:600;' +
       'border-color:var(--link-color,#7db4e8)}' +
+      // The filter row (2026-12-07, the community square):
+      // two families of the same pills — where it happened,
+      // and the reader's own part in it — then the sort,
+      // standing apart at the row's end. The families are
+      // separated by a hairline, the counts ride quiet inside
+      // their chips, and the row wraps whole on a narrow
+      // screen rather than squeezing.
+      '.jbo-comments .jc-filters{flex-wrap:wrap;row-gap:.35rem}' +
+      '.jbo-comments .jc-fgroup{display:inline-flex;' +
+      'align-items:center;gap:.35rem}' +
+      '.jbo-comments .jc-fgroup[hidden]{display:none}' +
+      '.jbo-comments .jc-fyours,.jbo-comments .jc-fsort{' +
+      'border-left:1px solid ' +
+      'var(--border-color,rgba(140,135,120,.4));' +
+      'padding-left:.55rem;margin-left:.2rem}' +
+      '.jbo-comments .jc-fsort{margin-left:auto}' +
+      '.jbo-comments .jc-fcount{opacity:.6;font-weight:400;' +
+      'margin-left:.32rem}' +
       '.jbo-comments .jc-viewempty{' +
       'color:var(--subtext-color,#9a958a);font-size:.92rem;' +
       'padding:1.1rem 0 .6rem}' +
@@ -1387,6 +1410,16 @@
   // off inside its view takes the post out of that view, in the
   // board's own motion. Coming back to All restores the feed
   // and the exact scroll the reader left it at.
+  //
+  // THE FILTER ROW (2026-12-07, later — Johnny's GO on the
+  // proposed design): the switch grew into the square's one
+  // filter row. The views are its yours family now — Liked ·
+  // Saved · Commented on — standing beside a source family
+  // (All · General · View the World, keyed on the store's own
+  // tag on every row) and a sort (Newest · Most active). The
+  // families combine, every chip carries its live count off
+  // the record itself, and the eviction below follows the
+  // standing filter whole (rowStands), not one view.
   var HEART_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
     'stroke-width="1.8" stroke-linecap="round" ' +
@@ -1436,7 +1469,7 @@
         c.hearted_at = c.hearted
           ? (c.hearted_at || Date.now()) : null;
         syncActionRow(owner, c, li, opts);
-        if (owner.stream && owner.view === 'liked' && !c.hearted) {
+        if (owner.stream && !owner.rowStands(c)) {
           owner.evictFromView(li);
         }
       } else {
@@ -1477,7 +1510,7 @@
         c.saved_at = c.saved
           ? (c.saved_at || Date.now()) : null;
         syncActionRow(owner, c, li, opts);
-        if (owner.stream && owner.view === 'saved' && !c.saved) {
+        if (owner.stream && !owner.rowStands(c)) {
           owner.evictFromView(li);
         }
       } else {
@@ -1821,6 +1854,16 @@
     this.viewEmpty = null;
     this._allComments = null;
     this._viewScrollY = null;
+    // The filter row's standing state (stream only): the
+    // source cut (all of the square, the board's own posts,
+    // or View the World's), the reader's own cut (none, or
+    // Liked / Saved / Commented on), and the sort (newest,
+    // or most active). this.view above stays as the mirror
+    // the older paths read: liked / saved when that cut
+    // stands, all otherwise.
+    this.fSource = 'all';
+    this.fYours = null;
+    this.fSort = 'new';
     if (this.stream) {
       // A reader may land with a lens already chosen: ?tag=<name>,
       // or the old board deep links (?category=finance and its
@@ -2124,8 +2167,8 @@
       if (self.interactionBusy()) { self._liveHeld = true; return; }
       self._liveHeld = false;
       self._pollKey = key;
-      if (self.view && self.view !== 'all') {
-        self.loadComments(); // the view re-cuts itself, quietly
+      if (self.filtersActive()) {
+        self.loadComments(); // the cut re-cuts itself, quietly
         return;
       }
       // Arrivals that belong to the reader's current lens.
@@ -2170,25 +2213,67 @@
       // The global square (2026-12-06 shape): the composer is
       // the front door; under it, at most one slim line naming a
       // landed lens; then the stream itself — real posts, real
-      // names — is the invitation. No chip row stands here.
+      // names — is the invitation. (2026-12-07, later: Johnny's
+      // filter row stands under the composer after all — the
+      // square had outgrown one stream with no way to cut it;
+      // the row below is that ruling's, in the lens line's own
+      // pill language, and the stream stays the front door.)
       this.root.classList.add('jc-stream');
-      this.views = el('div', 'jc-views');
+      // The filter row (2026-12-07): one row of the board's
+      // own pills in two families and a sort — where it
+      // happened (All · General · View the World), the
+      // reader's own part in it (Liked · Saved · Commented
+      // on, signed-in readers alone), and how the standing
+      // set is ordered (Newest · Most active). The families
+      // combine: a source and a yours stand together, and
+      // tapping a standing chip clears its family back.
+      this.views = el('div', 'jc-views jc-filters');
       this.views.setAttribute('role', 'group');
-      this.views.setAttribute('aria-label', 'Your views of the board');
-      var viewNames = [['all', 'All'], ['saved', 'Saved'],
-        ['liked', 'Liked']];
+      this.views.setAttribute('aria-label', 'Filter the board');
       var vself = this;
-      viewNames.forEach(function (pair) {
-        var b = el('button', null, pair[1]);
+      function filterChip(group, attr, value, label) {
+        var b = el('button');
         b.type = 'button';
-        b.setAttribute('data-view', pair[0]);
-        b.setAttribute('aria-pressed',
-          vself.view === pair[0] ? 'true' : 'false');
+        b.setAttribute(attr, value);
+        b.appendChild(document.createTextNode(label));
+        var n = el('span', 'jc-fcount');
+        b.appendChild(n);
         b.addEventListener('click', function () {
-          vself.setView(pair[0]);
+          if (group === 'source') vself.setSource(value);
+          else if (group === 'yours') vself.setYours(value);
+          else vself.setSort(value);
         });
-        vself.views.appendChild(b);
-      });
+        return b;
+      }
+      var srcGroup = el('span', 'jc-fgroup');
+      srcGroup.setAttribute('role', 'group');
+      srcGroup.setAttribute('aria-label', 'Where it happened');
+      srcGroup.appendChild(filterChip('source', 'data-source',
+        'all', 'All'));
+      srcGroup.appendChild(filterChip('source', 'data-source',
+        'general', 'General'));
+      srcGroup.appendChild(filterChip('source', 'data-source',
+        'vtw', 'View the World'));
+      this.views.appendChild(srcGroup);
+      this.yoursGroup = el('span', 'jc-fgroup jc-fyours');
+      this.yoursGroup.setAttribute('role', 'group');
+      this.yoursGroup.setAttribute('aria-label',
+        'Your part in it');
+      this.yoursGroup.appendChild(filterChip('yours',
+        'data-yours', 'liked', 'Liked'));
+      this.yoursGroup.appendChild(filterChip('yours',
+        'data-yours', 'saved', 'Saved'));
+      this.yoursGroup.appendChild(filterChip('yours',
+        'data-yours', 'commented', 'Commented on'));
+      this.views.appendChild(this.yoursGroup);
+      var sortGroup = el('span', 'jc-fgroup jc-fsort');
+      sortGroup.setAttribute('role', 'group');
+      sortGroup.setAttribute('aria-label', 'Sort the board');
+      sortGroup.appendChild(filterChip('sort', 'data-sort',
+        'new', 'Newest'));
+      sortGroup.appendChild(filterChip('sort', 'data-sort',
+        'active', 'Most active'));
+      this.views.appendChild(sortGroup);
       this.views.hidden = true; // renderViewSwitch settles it
       this.viewEmpty = el('div', 'jc-viewempty');
       this.viewEmpty.hidden = true;
@@ -2256,47 +2341,162 @@
     this.lens.hidden = false;
   };
 
-  // --- the reader's own views ----------------------------------
-  // All · Saved · Liked (2026-12-07): the switch stands at the
-  // head of the board for a signed-in reader alone. Signed out
-  // it is hidden and the standing view is All — the board is
-  // exactly the board of before. The views are cuts of the one
-  // record loadComments keeps (_allComments): no second read,
-  // no second store, nothing public added.
+  // --- the filter row ------------------------------------------
+  // The community square's one row (2026-12-07, Johnny's GO on
+  // the proposed design). Two families of cuts over the one
+  // record loadComments keeps (_allComments) — no second read,
+  // no second store — and a sort. WHERE IT HAPPENED: All, the
+  // board's own posts (General: the rows the store tags
+  // 'Message Board'), and View the World's (the rows tagged
+  // 'View the World' — comments on its pictures and quotes,
+  // the same tag the store derives from each row's thread).
+  // THE READER'S OWN PART: Liked and Saved, the cuts this
+  // morning's switch stood up, and Commented on — the threads
+  // this reader has spoken in, read off the rows' own mine
+  // flags, which the store computes for the requesting reader
+  // alone. The families combine as an intersection, and
+  // tapping a standing chip clears its own family back. The
+  // yours family stands for a signed-in reader alone: signed
+  // out, the row shows the source family and the sort, and no
+  // yours cut stands. Nothing here makes public anything that
+  // was not: the yours cuts and their counts are this reader's
+  // own flags; the source counts count the square's threads.
   Widget.prototype.renderViewSwitch = function () {
     if (!this.views) return;
     var signed = !!Auth.user;
-    if (!signed && this.view !== 'all') this.view = 'all';
-    this.views.hidden = !signed;
-    if (!signed) return;
-    var view = this.view;
+    if (!signed && this.fYours) {
+      // A sign-out ends the yours cuts where they stand; the
+      // repaint keeps the board from holding a cut whose
+      // owner is gone.
+      this.fYours = null;
+      this._syncViewMirror();
+      if (this._allComments) this.paintStream();
+    }
+    this.views.hidden = false;
+    if (this.yoursGroup) this.yoursGroup.hidden = !signed;
+    this.paintFilterRow();
+  };
+
+  // The row's pressed states and live counts, read off the
+  // record the board holds: source chips count threads (the
+  // conversations that would stand); Liked and Saved count
+  // this reader's own flagged posts; Commented on counts the
+  // threads this reader has spoken in. Before the first read
+  // lands there is nothing to count, and the chips stand
+  // without numbers rather than with invented ones.
+  Widget.prototype.paintFilterRow = function () {
+    if (!this.views) return;
+    var counts = this.filterCounts();
+    var src = this.fSource, yours = this.fYours,
+      sort = this.fSort;
     Array.prototype.forEach.call(
       this.views.querySelectorAll('button'), function (b) {
-        b.setAttribute('aria-pressed',
-          b.getAttribute('data-view') === view ? 'true' : 'false');
+        var on = false, n = null;
+        if (b.hasAttribute('data-source')) {
+          var sv = b.getAttribute('data-source');
+          on = sv === src;
+          n = counts ? counts.source[sv] : null;
+        } else if (b.hasAttribute('data-yours')) {
+          var yv = b.getAttribute('data-yours');
+          on = yv === yours;
+          n = counts ? counts.yours[yv] : null;
+        } else if (b.hasAttribute('data-sort')) {
+          on = b.getAttribute('data-sort') === sort;
+        }
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        var span = b.querySelector('.jc-fcount');
+        if (span) span.textContent = n == null ? '' : String(n);
       });
   };
 
-  Widget.prototype.setView = function (v) {
-    if (!this.stream || v === this.view) {
-      this.renderViewSwitch();
-      return;
+  Widget.prototype._syncViewMirror = function () {
+    this.view = this.fYours === 'liked' ? 'liked'
+      : this.fYours === 'saved' ? 'saved' : 'all';
+  };
+
+  Widget.prototype.filtersActive = function () {
+    return this.fSource !== 'all' || !!this.fYours ||
+      this.fSort !== 'new';
+  };
+
+  // The square's threads, mapped once per question: every
+  // row's root, and each thread's activity — its answers
+  // plus every heart on its rows — the Most active measure.
+  Widget.prototype.threadMaps = function () {
+    var comments = this._allComments || [];
+    var byId = {};
+    comments.forEach(function (c) { byId[c.id] = c; });
+    var rootOf = {};
+    comments.forEach(function (c) {
+      var cur = c, guard = 0;
+      while (cur.board_parent && byId[cur.board_parent] &&
+             guard++ < 100) {
+        cur = byId[cur.board_parent];
+      }
+      rootOf[c.id] = cur.id;
+    });
+    var activity = {};
+    comments.forEach(function (c) {
+      var r = rootOf[c.id];
+      activity[r] = (activity[r] || 0) + (c.hearts || 0) +
+        (c.board_parent ? 1 : 0);
+    });
+    return { byId: byId, rootOf: rootOf, activity: activity };
+  };
+
+  Widget.prototype.filterCounts = function () {
+    if (!this._allComments) return null;
+    var maps = this.threadMaps();
+    var source = { all: 0, general: 0, vtw: 0 };
+    var yours = { liked: 0, saved: 0, commented: 0 };
+    var commentedRoots = {};
+    this._allComments.forEach(function (c) {
+      if (!c.board_parent) {
+        source.all++;
+        if (c.tag === 'Message Board') source.general++;
+        else if (c.tag === 'View the World') source.vtw++;
+      }
+      if (c.hearted) yours.liked++;
+      if (c.saved) yours.saved++;
+      if (c.mine) commentedRoots[maps.rootOf[c.id]] = true;
+    });
+    yours.commented = Object.keys(commentedRoots).length;
+    return { source: source, yours: yours };
+  };
+
+  // Whether one row stands under the standing filter — the
+  // question the heart and the bookmark ask when a tap
+  // changes a row's own flags inside its own cut.
+  Widget.prototype.rowStands = function (c) {
+    if (!this.filtersActive()) return true;
+    if (this.fSource === 'general' &&
+        c.tag !== 'Message Board') return false;
+    if (this.fSource === 'vtw' &&
+        c.tag !== 'View the World') return false;
+    if (this.fYours === 'liked') return !!c.hearted;
+    if (this.fYours === 'saved') return !!c.saved;
+    if (this.fYours === 'commented') {
+      var maps = this.threadMaps();
+      var root = maps.rootOf[c.id];
+      return (this._allComments || []).some(function (r) {
+        return r.mine && maps.rootOf[r.id] === root;
+      });
     }
-    if (this.view === 'all') {
-      // The reader's place in the feed is theirs to come back
-      // to (the close-returns discipline, applied to a switch).
-      this._viewScrollY = window.scrollY;
-    }
-    this.view = v;
+    return true;
+  };
+
+  // Every chip lands through here: the row re-settles, the
+  // cut repaints, and a return to the plain square restores
+  // the scroll the reader left it at — the paint is
+  // synchronous but the layout is not, so the scroll is
+  // named again on the next frame, once the restored feed
+  // has its height (the views' own rule, kept whole).
+  Widget.prototype.applyFilters = function () {
     this.renderViewSwitch();
     this.paintStream();
-    if (v === 'all' && this._viewScrollY != null) {
+    if (!this.filtersActive() && this._viewScrollY != null) {
       var y = this._viewScrollY;
       this._viewScrollY = null;
-      // The paint is synchronous but the layout is not: a
-      // scroll named now would clamp against the short view
-      // still on screen. Name it again on the next frame, once
-      // the restored feed has its height.
       window.scrollTo(0, y);
       window.requestAnimationFrame(function () {
         window.scrollTo(0, y);
@@ -2304,36 +2504,196 @@
     }
   };
 
-  // The paint for the standing view: All is the record as read;
-  // Saved and Liked are its cuts — the reader's own flagged
-  // posts, newest tap first — painted by the same renderList
-  // hand as the feed. A reply in a view whose post is not in it
-  // stands on its own for this paint (its post keeps it nested
-  // in All); the record itself is never rearranged.
+  Widget.prototype.setSource = function (s) {
+    if (!this.stream) return;
+    if (s !== 'all' && s === this.fSource) s = 'all';
+    if (s === this.fSource) { this.renderViewSwitch(); return; }
+    if (!this.filtersActive()) {
+      // The reader's place in the feed is theirs to come
+      // back to (the close-returns discipline, applied to
+      // a filter).
+      this._viewScrollY = window.scrollY;
+    }
+    // The row takes the lens into its own hands: a landed
+    // ?tag= lens gives way to the reader's own cut, and the
+    // board re-reads the whole square behind it.
+    var hadLens = !!this.tag;
+    if (hadLens) {
+      this.tag = '';
+      this.renderLens();
+    }
+    this.fSource = s;
+    // One tag set, as the lens has always ruled: a post
+    // takes the standing source's tag — the board itself
+    // for All and General, View the World for its own.
+    this.setPostTag(s === 'vtw' ? 'View the World'
+      : 'Message Board');
+    this.applyFilters();
+    if (hadLens) this.loadComments();
+  };
+
+  Widget.prototype.setYours = function (y) {
+    if (!this.stream || !Auth.user) return;
+    if (y === this.fYours) y = null;
+    if (y === this.fYours) { this.renderViewSwitch(); return; }
+    if (!this.filtersActive()) {
+      this._viewScrollY = window.scrollY;
+    }
+    this.fYours = y;
+    this._syncViewMirror();
+    this.applyFilters();
+  };
+
+  Widget.prototype.setSort = function (s) {
+    if (!this.stream || s === this.fSort) {
+      this.renderViewSwitch();
+      return;
+    }
+    if (!this.filtersActive()) {
+      this._viewScrollY = window.scrollY;
+    }
+    this.fSort = s;
+    this.applyFilters();
+  };
+
+  // Kept for the paths that still speak in views: a view
+  // names a yours cut, and All clears it.
+  Widget.prototype.setView = function (v) {
+    if (v === 'saved' || v === 'liked') this.setYours(v);
+    else this.setYours(null);
+  };
+
+  // The paint for the standing filter: the plain square is
+  // the record as read; every other standing state is its
+  // cut, painted by the same renderList hand as the feed.
+  // The source cuts keep their threads whole — a tag is a
+  // thread's, so cutting by tag never splits a conversation.
+  // Liked and Saved stand the reader's own flagged posts,
+  // newest tap first; a reply in the cut whose post is not
+  // in it stands on its own for this paint (its post keeps
+  // it nested in the plain square). Commented on stands
+  // whole threads the reader has spoken in, the thread of
+  // their latest word first. Most active reorders the
+  // standing threads by their answers plus their hearts,
+  // the newest first on a tie. The record itself is never
+  // rearranged.
   Widget.prototype.paintStream = function () {
     var comments = this._allComments || [];
-    var view = this.view || 'all';
-    if (view === 'all') {
+    this.paintFilterRow();
+    if (!this.filtersActive()) {
       if (this.viewEmpty) this.viewEmpty.hidden = true;
       this.renderList(comments, true);
       return;
     }
-    var flag = view === 'saved' ? 'saved' : 'hearted';
-    var stamp = view === 'saved' ? 'saved_at' : 'hearted_at';
-    var list = comments.filter(function (c) { return !!c[flag]; });
-    list.sort(function (a, b) {
-      return ((b[stamp] || 0) - (a[stamp] || 0)) || (b.id - a.id);
-    });
-    var inView = {};
-    list.forEach(function (c) { inView[c.id] = true; });
+    var maps = this.threadMaps();
+    var rows = comments;
+    if (this.fSource === 'general') {
+      rows = rows.filter(function (c) {
+        return c.tag === 'Message Board';
+      });
+    } else if (this.fSource === 'vtw') {
+      rows = rows.filter(function (c) {
+        return c.tag === 'View the World';
+      });
+    }
+    var list;
     var detached = [];
-    list.forEach(function (c) {
-      if (c.board_parent && !inView[c.board_parent]) {
-        detached.push(c);
-        c._viewParent = c.board_parent;
-        c.board_parent = null;
+    var emptyText = null;
+    if (this.fYours === 'liked' || this.fYours === 'saved') {
+      var flag = this.fYours === 'saved' ? 'saved' : 'hearted';
+      var stamp = this.fYours === 'saved'
+        ? 'saved_at' : 'hearted_at';
+      list = rows.filter(function (c) { return !!c[flag]; });
+      if (this.fSort === 'active') {
+        list.sort(function (a, b) {
+          return ((maps.activity[maps.rootOf[b.id]] || 0) -
+                  (maps.activity[maps.rootOf[a.id]] || 0)) ||
+            ((b[stamp] || 0) - (a[stamp] || 0)) ||
+            (b.id - a.id);
+        });
+      } else {
+        list.sort(function (a, b) {
+          return ((b[stamp] || 0) - (a[stamp] || 0)) ||
+            (b.id - a.id);
+        });
       }
-    });
+      var inView = {};
+      list.forEach(function (c) { inView[c.id] = true; });
+      list.forEach(function (c) {
+        if (c.board_parent && !inView[c.board_parent]) {
+          detached.push(c);
+          c._viewParent = c.board_parent;
+          c.board_parent = null;
+        }
+      });
+      emptyText = this.fYours === 'saved'
+        ? 'Nothing saved yet — tap the bookmark on any post ' +
+          'to keep it here.'
+        : 'Nothing liked yet — tap the heart on any post ' +
+          'to keep it here.';
+    } else if (this.fYours === 'commented') {
+      var mineAt = {};
+      rows.forEach(function (c) {
+        if (c.mine) {
+          var r = maps.rootOf[c.id];
+          if ((mineAt[r] || 0) < (c.created_at || 0)) {
+            mineAt[r] = c.created_at || 0;
+          }
+        }
+      });
+      var croots = Object.keys(mineAt).map(Number);
+      if (this.fSort === 'active') {
+        croots.sort(function (a, b) {
+          return ((maps.activity[b] || 0) -
+                  (maps.activity[a] || 0)) ||
+            ((mineAt[b] || 0) - (mineAt[a] || 0));
+        });
+      } else {
+        croots.sort(function (a, b) {
+          return (mineAt[b] || 0) - (mineAt[a] || 0);
+        });
+      }
+      list = [];
+      croots.forEach(function (r) {
+        rows.forEach(function (c) {
+          if (maps.rootOf[c.id] === r) list.push(c);
+        });
+      });
+      emptyText = 'Nothing here yet — comment on any post ' +
+        'and its thread will stand here.';
+    } else if (this.fSort === 'active') {
+      var createdOf = {};
+      comments.forEach(function (c) {
+        createdOf[c.id] = c.created_at || 0;
+      });
+      var aroots = [];
+      rows.forEach(function (c) {
+        if (!c.board_parent) aroots.push(c.id);
+      });
+      aroots.sort(function (a, b) {
+        return ((maps.activity[b] || 0) -
+                (maps.activity[a] || 0)) ||
+          ((createdOf[b] || 0) - (createdOf[a] || 0));
+      });
+      list = [];
+      aroots.forEach(function (r) {
+        rows.forEach(function (c) {
+          if (maps.rootOf[c.id] === r) list.push(c);
+        });
+      });
+      emptyText = this.fSource === 'general'
+        ? 'Nothing general yet — posts made right here on ' +
+          'the board will stand here.'
+        : 'Nothing from View the World yet — comments on ' +
+          'its pictures and quotes will stand here.';
+    } else {
+      list = rows;
+      emptyText = this.fSource === 'general'
+        ? 'Nothing general yet — posts made right here on ' +
+          'the board will stand here.'
+        : 'Nothing from View the World yet — comments on ' +
+          'its pictures and quotes will stand here.';
+    }
     if (list.length) {
       if (this.viewEmpty) this.viewEmpty.hidden = true;
       this.renderList(list, true);
@@ -2342,11 +2702,7 @@
       closeReplyBox(false);
       this.list.textContent = '';
       if (this.viewEmpty) {
-        this.viewEmpty.textContent = view === 'saved'
-          ? 'Nothing saved yet — tap the bookmark on any post ' +
-            'to keep it here.'
-          : 'Nothing liked yet — tap the heart on any post ' +
-            'to keep it here.';
+        this.viewEmpty.textContent = emptyText;
         this.viewEmpty.hidden = false;
       }
     }
