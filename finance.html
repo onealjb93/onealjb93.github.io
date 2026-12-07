@@ -38112,7 +38112,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     style.setAttribute("data-jbo-costbasis", "");
     style.textContent = ""
         + ".cb-line{position:absolute;height:0;border-top:2.5px dashed #e84393;pointer-events:none;z-index:6}"
-        + ".cb-line-label{position:absolute;font-size:11.5px;font-weight:700;color:#e84393;white-space:nowrap;pointer-events:none;z-index:6;padding:2px 6px;border-radius:6px;background:var(--card-bg)}"
+        + ".cb-axis-tick{position:absolute;font:11px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;white-space:nowrap;pointer-events:none;z-index:6;transform:translateY(-50%)}"
         + ".cb-tab{position:absolute;transform:translate(-100%,-50%);background:#e84393;color:#fff;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;pointer-events:none;z-index:6;box-shadow:0 2px 8px rgba(0,0,0,.25)}"
         + ".cb-chip{flex:none;width:21px;height:21px;margin-left:2px;border:1.5px solid var(--subtext-color);border-radius:50%;color:var(--subtext-color);font-size:8.5px;font-weight:800;letter-spacing:.02em;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}"
         + ".cb-chip[hidden]{display:none}"
@@ -38172,10 +38172,20 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         + "#cbView[hidden],#cbForm[hidden]{display:none}";
     document.head.appendChild(style);
 
-    var lineEl = document.createElement("div"); lineEl.className = "cb-line"; lineEl.style.display = "none";
-    var labelEl = document.createElement("div"); labelEl.className = "cb-line-label"; labelEl.style.display = "none";
-    var tabEl = document.createElement("div"); tabEl.className = "cb-tab"; tabEl.style.display = "none";
-    frame.appendChild(lineEl); frame.appendChild(labelEl); frame.appendChild(tabEl);
+    /* One dashed line, one axis tick and one off-scale tab per
+       lot, pooled: the elements are made on first need and
+       reused on every frame after. */
+    var lotEls = [];
+    function lotEl(i) {
+        while (lotEls.length <= i) {
+            var ln = document.createElement("div"); ln.className = "cb-line"; ln.style.display = "none";
+            var tk = document.createElement("div"); tk.className = "cb-axis-tick"; tk.style.display = "none";
+            var tb = document.createElement("div"); tb.className = "cb-tab"; tb.style.display = "none";
+            frame.appendChild(ln); frame.appendChild(tk); frame.appendChild(tb);
+            lotEls.push({ line: ln, tick: tk, tab: tb });
+        }
+        return lotEls[i];
+    }
 
     function fmt(n) { return Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     function sgn(n) { return n < 0 ? "\u2212" : "+"; }
@@ -38607,104 +38617,83 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     }
 
     function hideLine() {
-        lineEl.style.display = "none"; labelEl.style.display = "none"; tabEl.style.display = "none";
+        for (var i = 0; i < lotEls.length; i++) {
+            lotEls[i].line.style.display = "none";
+            lotEls[i].tick.style.display = "none";
+            lotEls[i].tab.style.display = "none";
+        }
     }
 
-    /* Label placement (Johnny, 2026-12-06 23:10 — a hard rule):
-       the label must never be blocked or blinded by chart
-       content. The plot strip the label would occupy, just above
-       its line, is sampled from the canvas bitmap; a pixel counts
-       as ink when it sits far from the strip's own background
-       tone — the price line, the two moving averages and the
-       signal dots do, the faint gridlines do not. The label box
-       goes on the emptiest stretch of its line (ties go to the
-       right-hand end, where the label has always lived), and the
-       label's backing plate is painted in that sampled
-       background tone, so even the least-crowded fallback keeps
-       gridlines from striking through the text. A bitmap that
-       cannot be read falls back to the right-hand end with the
-       CSS plate. The scan re-runs only when the label's text,
-       its line's height, or the plot geometry changes, so the
-       label holds still while the visitor hovers. When several
-       lots share a ticker, each later label will reserve its box
-       here and the scan will count reserved boxes as ink. */
-    var labelPlaceKey = "";
-    function placeLabel(left, right, relX, relY, y) {
-        var lw = labelEl.offsetWidth, lh = labelEl.offsetHeight;
-        if (!lw || !lh) return;
-        var top = y - 3 - lh;
-        var pKey = [labelEl.textContent, left, right, top, canvas.width, canvas.height].join("|");
-        if (pKey === labelPlaceKey) return;
-        labelPlaceKey = pKey;
-        var placed = Math.max(left, right - lw);
-        try {
-            var cr = canvas.getBoundingClientRect();
-            if (!cr.width || !cr.height) throw new Error("no canvas box");
-            var ctx = canvas.getContext("2d");
-            var kx = canvas.width / cr.width, ky = canvas.height / cr.height;
-            var sx0 = Math.max(0, Math.floor((left - relX) * kx));
-            var sx1 = Math.min(canvas.width, Math.ceil((right - relX) * kx));
-            var sy0 = Math.max(0, Math.floor((top - relY) * ky));
-            var sy1 = Math.min(canvas.height, Math.ceil((top + lh - relY) * ky));
-            if (sx1 <= sx0 || sy1 <= sy0) throw new Error("no strip");
-            var img = ctx.getImageData(sx0, sy0, sx1 - sx0, sy1 - sy0);
-            var d = img.data, W = img.width, H = img.height;
-            var counts = {}, bg = null, bgN = -1;
-            for (var i = 0; i < d.length; i += 16) {
-                var bk = (d[i] >> 4) + "," + (d[i + 1] >> 4) + "," + (d[i + 2] >> 4) + "," + (d[i + 3] >> 4);
-                counts[bk] = (counts[bk] || 0) + 1;
-                if (counts[bk] > bgN) { bgN = counts[bk]; bg = [d[i], d[i + 1], d[i + 2], d[i + 3]]; }
-            }
-            if (!bg) throw new Error("no bg");
-            /* The plate is the chart's own background tone: the
-               canvas bitmap composites over the frame's CSS
-               background, so a transparent sampled tone is
-               resolved through the first opaque ancestor before
-               it becomes the plate. */
-            var plateBg = bg;
-            if (bg[3] < 255) {
-                var under = null, anc = frame;
-                while (anc && !under) {
-                    var mm = /rgba?\(([^)]+)\)/.exec(getComputedStyle(anc).backgroundColor || "");
-                    if (mm) {
-                        var parts = mm[1].split(",").map(function (s) { return parseFloat(s); });
-                        if (parts.length === 3) parts.push(1);
-                        if (parts[3] > 0) under = parts;
-                    }
-                    anc = anc.parentElement;
-                }
-                if (!under) under = [13, 17, 23, 1];
-                var af = bg[3] / 255;
-                plateBg = [Math.round(bg[0] * af + under[0] * (1 - af)), Math.round(bg[1] * af + under[1] * (1 - af)), Math.round(bg[2] * af + under[2] * (1 - af)), 255];
-            }
-            labelEl.style.background = "rgb(" + plateBg[0] + "," + plateBg[1] + "," + plateBg[2] + ")";
-            var pre = [0];
-            for (var xx = 0; xx < W; xx++) {
-                var col = 0;
-                for (var yy = 0; yy < H; yy++) {
-                    var o = (yy * W + xx) * 4;
-                    var dist = Math.abs(d[o] - bg[0]) + Math.abs(d[o + 1] - bg[1]) + Math.abs(d[o + 2] - bg[2]) + 2 * Math.abs(d[o + 3] - bg[3]);
-                    if (dist > 90) col++;
-                }
-                pre.push(pre[xx] + col);
-            }
-            var lwPx = Math.max(1, Math.round(lw * kx));
-            var maxOff = Math.max(0, (right - lw) - left);
-            var offs = [];
-            for (var oo = 0; oo <= maxOff; oo += 2) offs.push(oo);
-            if (offs[offs.length - 1] !== maxOff) offs.push(maxOff);
-            var bestInk = Infinity, bestOff = maxOff;
-            for (var oi = 0; oi < offs.length; oi++) {
-                var ax = Math.round((left + offs[oi] - relX) * kx) - sx0;
-                var bx = Math.min(W, ax + lwPx);
-                var ink = pre[bx] - pre[Math.max(0, ax)];
-                if (ink < bestInk || (ink === bestInk && offs[oi] > bestOff)) { bestInk = ink; bestOff = offs[oi]; }
-            }
-            placed = left + bestOff;
-        } catch (e) { /* unreadable bitmap: the right-hand end, plated by CSS */ }
-        labelEl.style.left = placed + "px";
-        labelEl.style.top = top + "px";
+    /* The label (Johnny, 2026-12-06 23:32 — the axis form,
+       superseding the in-chart words and the canvas placement
+       scan of the same night): the cost value leaves the chart's
+       face and joins the right-hand axis as one more tick, in
+       the lot's colour, in the axis's own number format. The
+       ladder below mirrors the chart's own — its nice-step
+       choice, its tick loop, its formatter family (full numbers
+       under five figures, the compact k family above) — so the
+       tick can find its grey neighbours. A tick that would land
+       within one label height of a grey neighbour is nudged the
+       minimum that clears it, above or below, whichever side is
+       nearer and has the room; both numbers stay readable and
+       the dashed line itself never moves (Johnny's correction,
+       23:33). Several lots stack the same way: each lot's tick
+       also keeps clear of the ticks already placed. */
+    var LOT_COLORS = { magenta: "#e84393", cyan: "#0891b2", yellow: "#e3a008", coral: "#ff6b57" };
+    function axNiceStep(range) {
+        if (!(range > 0) || !isFinite(range)) return 1;
+        var mag = Math.pow(10, Math.floor(Math.log10(range))), cands = [];
+        [mag / 10, mag, mag * 10].forEach(function (m) { [1, 2, 2.5, 5].forEach(function (k) { cands.push(k * m); }); });
+        cands.sort(function (a, b) { return a - b; });
+        var best = cands[cands.length - 1], bestScore = Infinity;
+        cands.forEach(function (s) {
+            var n = Math.ceil(range / s - 1e-9);
+            if (n < 1) return;
+            var score = Math.abs(n - 5) + (n > 6 ? 100 : 0) + (n < 4 ? 50 : 0);
+            if (score < bestScore) { bestScore = score; best = s; }
+        });
+        return best;
     }
+    function axTicks(lo, hi) {
+        var step = axNiceStep(hi - lo), out = [];
+        for (var tm = Math.ceil(lo / step) * step; tm <= hi + 1e-9; tm += step) out.push(tm);
+        return out.length ? out : [lo, hi];
+    }
+    function axFmt(ticks) {
+        var top = 0;
+        for (var i = 0; i < ticks.length; i++) top = Math.max(top, Math.abs(ticks[i]));
+        if (top >= 10000) return function (v) {
+            if (v === 0) return "0";
+            var k = Math.round((v / 1000) * 100) / 100;
+            return (Object.is(k, -0) ? 0 : k).toString() + "k";
+        };
+        return fmt;
+    }
+    function axY(L, p) { return L.priceY + (L.hi - p) / (L.hi - L.lo) * L.priceH; }
+    function tickCentre(L, price, obstacles) {
+        var CLEAR = 12; /* the 11px axis font's rise (9) + fall (3) */
+        var loB = 6, hiB = L.priceY + L.priceH - 6;
+        var m = axY(L, price);
+        for (var pass = 0; pass < 4; pass++) {
+            var hit = null;
+            for (var i = 0; i < obstacles.length; i++) {
+                if (Math.abs(m - obstacles[i]) < CLEAR) { hit = obstacles[i]; break; }
+            }
+            if (hit === null) break;
+            var cands = [];
+            if (hit - CLEAR >= loB) cands.push(hit - CLEAR);
+            if (hit + CLEAR <= hiB) cands.push(hit + CLEAR);
+            if (!cands.length) break;
+            cands.sort(function (a, b) { return Math.abs(a - m) - Math.abs(b - m); });
+            m = cands[0];
+        }
+        return Math.max(loB, Math.min(hiB, m));
+    }
+    function lotsOf(e) {
+        if (e.lots && e.lots.length) return e.lots;
+        return [{ p: e.p, c: "magenta" }];
+    }
+
 
     function render() {
         var st = chartState();
@@ -38729,32 +38718,61 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         if (!cr.width || !cr.height) { hideLine(); return; }
         var relX = cr.left - fr.left, relY = cr.top - fr.top;
         var left = relX + 6, width = L.plotW, right = left + width;
-        var price = e.p;
-        lineEl.style.left = left + "px";
-        lineEl.style.width = width + "px";
-        if (price > L.hi) {
-            var yTop = relY + L.priceY + 3;
-            lineEl.style.display = ""; lineEl.style.top = yTop + "px";
-            labelEl.style.display = "none";
-            tabEl.style.display = "";
-            tabEl.textContent = "$" + fmt(price) + " \u2191";
-            tabEl.style.left = (relX + cr.width - 2) + "px";
-            tabEl.style.top = yTop + "px";
-        } else if (price < L.lo) {
-            var yBot = relY + L.priceY + L.priceH - 3;
-            lineEl.style.display = ""; lineEl.style.top = yBot + "px";
-            labelEl.style.display = "none";
-            tabEl.style.display = "";
-            tabEl.textContent = "$" + fmt(price) + " \u2193";
-            tabEl.style.left = (relX + cr.width - 2) + "px";
-            tabEl.style.top = yBot + "px";
-        } else {
-            var y = relY + L.priceY + (L.hi - price) / (L.hi - L.lo) * L.priceH;
-            lineEl.style.display = ""; lineEl.style.top = y + "px";
-            tabEl.style.display = "none";
-            labelEl.style.display = "";
-            labelEl.textContent = "Your cost $" + fmt(price);
-            placeLabel(left, right, relX, relY, y);
+        var lots = lotsOf(e);
+        var ticks = axTicks(L.lo, L.hi);
+        var fmtAx = axFmt(ticks);
+        /* the grey labels' glyph centres: each sits on its tick
+           with the chart's own edge clamp — baseline
+           axisY(gy + 3, 0, priceY + priceH), the font rising 9
+           and falling 3 — so a centre is the clamped baseline
+           less the 3px fall */
+        var obstacles = [];
+        for (var ti = 0; ti < ticks.length; ti++) {
+            var gy = axY(L, ticks[ti]);
+            obstacles.push(Math.max(9, Math.min(L.priceY + L.priceH - 3, gy + 3)) - 3);
+        }
+        var tabUp = 0, tabDn = 0;
+        for (var li = 0; li < lots.length; li++) {
+            var price = +lots[li].p;
+            var els = lotEl(li);
+            els.line.style.display = "none"; els.tick.style.display = "none"; els.tab.style.display = "none";
+            if (!(price > 0)) continue;
+            var col = LOT_COLORS[lots[li].c] || LOT_COLORS.magenta;
+            els.line.style.left = left + "px";
+            els.line.style.width = width + "px";
+            els.line.style.borderTopColor = col;
+            if (price > L.hi) {
+                var yTop = relY + L.priceY + 3 + tabUp * 22; tabUp++;
+                els.line.style.display = ""; els.line.style.top = yTop + "px";
+                els.tab.style.display = "";
+                els.tab.style.background = col;
+                els.tab.textContent = "$" + fmt(price) + " \u2191";
+                els.tab.style.left = (relX + cr.width - 2) + "px";
+                els.tab.style.top = yTop + "px";
+            } else if (price < L.lo) {
+                var yBot = relY + L.priceY + L.priceH - 3 - tabDn * 22; tabDn++;
+                els.line.style.display = ""; els.line.style.top = yBot + "px";
+                els.tab.style.display = "";
+                els.tab.style.background = col;
+                els.tab.textContent = "$" + fmt(price) + " \u2193";
+                els.tab.style.left = (relX + cr.width - 2) + "px";
+                els.tab.style.top = yBot + "px";
+            } else {
+                var y = relY + axY(L, price);
+                els.line.style.display = ""; els.line.style.top = y + "px";
+                var centre = tickCentre(L, price, obstacles);
+                obstacles.push(centre);
+                els.tick.style.display = "";
+                els.tick.style.color = col;
+                els.tick.textContent = fmtAx(price);
+                els.tick.style.left = (relX + L.plotW + 10) + "px";
+                els.tick.style.top = (relY + centre) + "px";
+            }
+        }
+        for (var xi = lots.length; xi < lotEls.length; xi++) {
+            lotEls[xi].line.style.display = "none";
+            lotEls[xi].tick.style.display = "none";
+            lotEls[xi].tab.style.display = "none";
         }
     }
 
