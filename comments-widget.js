@@ -1569,7 +1569,7 @@
     }
   }
 
-  function raisePhotoBubble(found, link, trigger) {
+  function raisePhotoBubble(found, link, trigger, doorLabel) {
     closePhotoBubble();
     injectStyle();
     photoReturn = {
@@ -1597,7 +1597,7 @@
     bubble.appendChild(img);
     bubble.appendChild(el('div', 'jc-photo-name', found.name));
     var door = el('a', 'jc-gbtn jc-photo-door',
-      'View in View the World');
+      doorLabel || 'View in View the World');
     door.href = link;
     bubble.appendChild(door);
     scrim.appendChild(bubble);
@@ -2798,6 +2798,8 @@
       cutsGroup.appendChild(filterChip('all', 'All'));
       cutsGroup.appendChild(filterChip('general', 'General'));
       cutsGroup.appendChild(filterChip('finance', 'Finance'));
+      cutsGroup.appendChild(filterChip('cooking',
+        'Cooking'));
       cutsGroup.appendChild(filterChip('vtw',
         'View the World'));
       this.views.appendChild(cutsGroup);
@@ -3059,7 +3061,7 @@
   Widget.prototype.filterCounts = function () {
     if (!this._allComments) return null;
     var maps = this.threadMaps();
-    var counts = { all: 0, general: 0, finance: 0, vtw: 0,
+    var counts = { all: 0, general: 0, finance: 0, vtw: 0, cooking: 0,
       liked: 0, saved: 0, commented: 0 };
     var commentedRoots = {};
     this._allComments.forEach(function (c) {
@@ -3068,6 +3070,7 @@
         if (c.tag === 'Message Board') counts.general++;
         else if (c.tag === 'Finance') counts.finance++;
         else if (c.tag === 'View the World') counts.vtw++;
+        else if (c.tag === 'Cooking') counts.cooking++;
       }
       if (c.hearted) counts.liked++;
       if (c.saved) counts.saved++;
@@ -3100,6 +3103,7 @@
     }
     if (view === 'finance') return c.tag === 'Finance';
     if (view === 'vtw') return c.tag === 'View the World';
+    if (view === 'cooking') return c.tag === 'Cooking';
     if (view === 'liked') return !!c.hearted;
     if (view === 'saved') return !!c.saved;
     if (view === 'commented') {
@@ -3252,6 +3256,10 @@
       rows = rows.filter(function (c) {
         return c.tag === 'View the World';
       });
+    } else if (view === 'cooking') {
+      rows = rows.filter(function (c) {
+        return c.tag === 'Cooking';
+      });
     }
     var list;
     var detached = [];
@@ -3347,6 +3355,9 @@
           : view === 'vtw'
             ? 'Nothing from View the World yet — comments on ' +
               'its pictures and quotes will stand here.'
+          : view === 'cooking'
+            ? 'Nothing from Cooking yet — comments on its ' +
+              'recipes will stand here.'
             : 'No posts yet — yours could be the first voice ' +
               'here.';
     } else {
@@ -3360,6 +3371,9 @@
           : view === 'vtw'
             ? 'Nothing from View the World yet — comments on ' +
               'its pictures and quotes will stand here.'
+          : view === 'cooking'
+            ? 'Nothing from Cooking yet — comments on its ' +
+              'recipes will stand here.'
             : 'No posts yet — yours could be the first voice ' +
               'here.';
     }
@@ -4078,6 +4092,111 @@
     });
   }
 
+  // --- the dish behind a Cooking post ----------------------------
+  // A recipe thread's key is "recipe/<id>" — the same identity as
+  // the dish's share doorway. Recipes get a PARALLEL resolver in
+  // the item resolver's form, not an extension of it: the item
+  // resolver stays scoped to the View the World pools by design.
+  // The dish's photo and name live in its share stub
+  // (/s/recipe/<id>.html — the same doorway the card's Share
+  // button uses), resolved by thread key alone, under the same
+  // truth rules: the stub's og:image exactly as published,
+  // relative values resolved against the site root, the site logo
+  // settling as no photo, an unloadable image removing its slot
+  // and never being re-offered, an unreadable stub settling
+  // nothing this paint.
+  function recipeThreadParts(thread) {
+    if (!thread) return null;
+    var slash = thread.indexOf('/');
+    if (slash < 1) return null;
+    var pool = thread.slice(0, slash), id = thread.slice(slash + 1);
+    if (!id || pool !== 'recipe') return null;
+    return { pool: pool, id: id };
+  }
+  function recipeStubUrl(p) {
+    return '/s/recipe/' + p.id + '.html';
+  }
+  function recipeThreadLink(thread) {
+    var p = recipeThreadParts(thread);
+    if (!p) return null;
+    return 'recipes.html#' + encodeURIComponent(p.id);
+  }
+  var recipePhotoCache = {}; // thread -> {img, name} | null (settled)
+  function resolveRecipePhotos(root) {
+    if (!root || !root.querySelectorAll) return;
+    var slots = root.querySelectorAll(
+      'a.jc-itemphoto[data-recipethread]:not([data-resolved])');
+    Array.prototype.forEach.call(slots, function (slot) {
+      slot.setAttribute('data-resolved', '1');
+      var thread = slot.getAttribute('data-recipethread');
+      var p = recipeThreadParts(thread);
+      if (!p) { slot.remove(); return; }
+      var settle = function (found) {
+        if (!slot.isConnected) return;
+        if (!found) { slot.remove(); return; }
+        var img = document.createElement('img');
+        img.className = 'jc-itemphoto-img';
+        // A photo that cannot load is no photo: the slot removes
+        // itself and the thread is never offered it again, so a
+        // broken image can never stand in for the dish.
+        img.onerror = function () {
+          recipePhotoCache[thread] = null;
+          if (slot.isConnected) slot.remove();
+        };
+        img.src = found.img;
+        img.alt = '';
+        img.loading = 'lazy';
+        slot.appendChild(img);
+        slot.appendChild(el('span', 'jc-itemphoto-name', found.name));
+        // The press raises the photo bubble, with the door
+        // onward labelled for the recipe; the anchor keeps its
+        // href — the bubble is the press's behaviour, not a
+        // change of address.
+        slot.setAttribute('aria-haspopup', 'dialog');
+        slot.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          raisePhotoBubble(found, recipeThreadLink(thread), slot,
+            'See the recipe');
+        });
+      };
+      if (thread in recipePhotoCache) {
+        settle(recipePhotoCache[thread]);
+        return;
+      }
+      var stub = recipeStubUrl(p);
+      fetch(stub).then(function (res) {
+        if (!res.ok) throw new Error('stub ' + res.status);
+        return res.text();
+      }).then(function (html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var meta = doc.querySelector('meta[property="og:image"]');
+        var title = doc.querySelector('meta[property="og:title"]');
+        var found = null;
+        if (meta && meta.content && title && title.content) {
+          // Relative og:image values are written against the
+          // site root — the base their generator authored them
+          // for — not against the stub's own folder.
+          var abs = new URL(meta.content, location.origin + '/').href;
+          // The site logo is the stubs' generic fallback: it is
+          // not the dish's photo, so it settles as no photo —
+          // never a stand-in image.
+          if (abs.indexOf('JBO') === -1 ||
+              abs.indexOf('Logo') === -1) {
+            // The stub's og:image is used exactly as published.
+            // Truth over thrift.
+            found = { img: abs, name: title.content };
+          }
+        }
+        recipePhotoCache[thread] = found;
+        settle(found);
+      }).catch(function () {
+        // A stub that cannot be read settles nothing: the slot is
+        // removed for this paint and a later paint may retry.
+        if (slot.isConnected) slot.remove();
+      });
+    });
+  }
+
   // One post, painted: head (the full name — wrapping on the
   // board, never truncated — the moment quiet beside it: on
   // the board the fuller clock, date and time, with a quiet
@@ -4136,10 +4255,12 @@
       // label everywhere else and stays one — the lens that filters
       // the square is a separate control, untouched by this.
       var itemLink = itemThreadLink(c.thread);
-      if (itemLink) {
+      var recipeLink = recipeThreadLink(c.thread);
+      if (itemLink || recipeLink) {
         var tagLink = el('a', 'jc-tagchip', c.tag);
-        tagLink.href = itemLink;
-        tagLink.title = 'See it in View the World';
+        tagLink.href = itemLink || recipeLink;
+        tagLink.title = itemLink
+          ? 'See it in View the World' : 'See the recipe';
         head.appendChild(tagLink);
       } else {
         head.appendChild(el('span', 'jc-tagchip', c.tag));
@@ -4199,6 +4320,16 @@
       photoSlot.href = itemThreadLink(c.thread);
       photoSlot.setAttribute('data-itemthread', c.thread);
       main.appendChild(photoSlot);
+    }
+    // A post made on a recipe names its dish here:
+    // resolveRecipePhotos fills this anchor with the dish's
+    // photo and name once its share stub answers — and removes
+    // it, silently, when the dish has no photo of its own.
+    if (self.stream && !opts.isReply && recipeThreadLink(c.thread)) {
+      var recipeSlot = el('a', 'jc-itemphoto');
+      recipeSlot.href = recipeThreadLink(c.thread);
+      recipeSlot.setAttribute('data-recipethread', c.thread);
+      main.appendChild(recipeSlot);
     }
     li.appendChild(main);
     if (self.stream) syncActionRow(self, c, li, opts);
@@ -4272,6 +4403,7 @@
       // Posts made on View the World entries grow their entry's
       // photo here (async; the slots settle or vanish in place).
       resolveItemPhotos(this.list);
+      resolveRecipePhotos(this.list);
       // Ticker chips and the lens line take their company
       // names from the chart file, the same lazy read.
       resolveTickerChips(this.root || this.list);

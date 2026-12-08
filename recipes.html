@@ -15118,6 +15118,291 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
     </div>
     
     <div id="combinerScrim" class="glass-scrim" hidden></div>
+
+    <div class="notes-scrim glass-scrim" id="rcNotesScrim" hidden>
+        <div class="notes-bubble glass-bubble" role="dialog" aria-modal="true" aria-labelledby="rcNotesTitle">
+            <div class="notes-head">
+                <div>
+                    <h2 class="notes-title" id="rcNotesTitle">Notes &amp; questions</h2>
+                    <p class="notes-item" id="rcNotesItem"></p>
+                </div>
+                <button type="button" class="notes-close" id="rcNotesClose" aria-label="Close notes &amp; questions">&times;</button>
+            </div>
+            <div class="notes-embed" id="rcNotesEmbed"></div>
+        </div>
+    </div>
+
+    <script>
+    /* Notes & questions on every dish (2026-12-07): each card's
+       face gains View the World's notes chip — the same glass
+       circle and speech-bubble glyph, at the Finance host scale
+       (26px) — seated in the one quiet place the settled face
+       leaves: the title band's foot row, absolutely, before the
+       arrow, taking no flow height, so the face measures exactly
+       as it did. The chip opens the dish's thread
+       ("recipe/<id>") in the liquid-glass notes bubble above —
+       the same thread the card's own inline "Notes & questions"
+       expander carries (that surface is untouched; it gains only
+       the matching count pill, painted at runtime). Counts are
+       live store reads: one read of the stream yields every
+       recipe thread's count (recipe threads hold only top-level
+       rows, so the stream count IS the thread count); a dish's
+       exact count refreshes that dish alone on bubble close and
+       on its notes-toggle opening. The badge is present only
+       above zero; the aria-label always carries the count. A
+       dish's name comes from its own card title, cloned with the
+       standout badge stripped — the share button's own method —
+       never invented and never read from the share stub. */
+    (function () {
+        "use strict";
+        var scrim = document.getElementById("rcNotesScrim");
+        var embed = document.getElementById("rcNotesEmbed");
+        var itemEl = document.getElementById("rcNotesItem");
+        var closeBtn = document.getElementById("rcNotesClose");
+        if (!scrim || !embed) return;
+        var API = "https://comments.johnbryantoneal.workers.dev";
+        try {
+            var wtag = document.querySelector('script[src*="comments-widget.js"]');
+            if (wtag && wtag.getAttribute("data-api")) API = wtag.getAttribute("data-api");
+        } catch (e) { /* the literal above is the widget's own */ }
+        var counts = {}; // thread -> count (absent: not read yet)
+        var dishes = {}; // thread -> { chip, badge, toggle, toggleBadge, name }
+        var openState = null; // { term, invoker, prevOverflow }
+
+        var style = document.createElement("style");
+        style.setAttribute("data-jbo-rc-notes", "");
+        style.textContent = ""
+            + ".recipe-card-foot{position:relative}"
+            + ".rc-chip{position:absolute;right:22px;top:50%;transform:translateY(-50%);width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:var(--card-bg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--border-color);box-shadow:0 10px 30px rgba(0,0,0,.15);color:var(--subtext-color);line-height:1;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;z-index:2}"
+            + ".rc-chip::after{content:'';position:absolute;inset:-4px;border-radius:50%}"
+            + ".rc-chip:hover{border-color:var(--link-color);color:var(--link-color)}"
+            + ".rc-chip:focus-visible{outline:2px solid var(--link-color);outline-offset:2px}"
+            + ".rc-chip:active{transform:translateY(-50%) scale(.96)}"
+            + ".rc-chip-count{position:absolute;top:-4px;right:-4px;min-width:14px;height:14px;padding:0 4px;border-radius:999px;background:var(--link-color);color:#fff;font-size:.58rem;font-weight:700;line-height:14px;text-align:center;box-sizing:border-box;pointer-events:none;z-index:1}"
+            + ".rc-chip-count[hidden]{display:none}"
+            + ".rc-notes-count{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:auto;margin-right:.1rem;border-radius:999px;background:var(--link-color);color:#fff;font-size:.62rem;font-weight:700;line-height:16px;text-align:center;box-sizing:border-box}"
+            + ".rc-notes-count[hidden]{display:none}"
+            + ".notes-scrim{position:fixed;inset:0;z-index:3200;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}"
+            + ".notes-scrim[hidden]{display:none!important}"
+            + ".notes-bubble{width:min(680px,100%);max-height:100%;overflow-y:auto;box-sizing:border-box;padding:1rem 1.1rem 1.1rem;color:var(--text-color)}"
+            + ".notes-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem}"
+            + ".notes-title{margin:0;font-size:1rem}"
+            + ".notes-item{margin:.15rem 0 0;color:var(--subtext-color);font-size:.88rem}"
+            + ".notes-close{flex:none;width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:50%;background:transparent;border:1px solid var(--border-color);color:var(--text-color);font-size:1.05rem;line-height:1;cursor:pointer}"
+            + ".notes-close:hover{border-color:var(--link-color)}"
+            + ".notes-close:focus-visible{outline:2px solid var(--link-color);outline-offset:2px}"
+            + ".notes-embed{min-height:120px}";
+        document.head.appendChild(style);
+
+        var GLYPH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.5 8.5 0 1 1 16.1-3.8z"/></svg>';
+
+        function dishName(wrap) {
+            var titleEl = wrap ? wrap.querySelector(".recipe-card-title") : null;
+            if (!titleEl) return "";
+            var clone = titleEl.cloneNode(true);
+            var badge = clone.querySelector(".standout-badge");
+            if (badge) badge.remove();
+            return clone.textContent.replace(/\s+/g, " ").trim();
+        }
+        function paint(term) {
+            var d = dishes[term];
+            if (!d) return;
+            var n = counts[term];
+            var known = typeof n === "number";
+            if (d.badge) {
+                if (known && n > 0) {
+                    d.badge.textContent = String(n);
+                    d.badge.hidden = false;
+                } else {
+                    d.badge.hidden = true;
+                }
+            }
+            if (d.toggleBadge) {
+                if (known && n > 0) {
+                    d.toggleBadge.textContent = String(n);
+                    d.toggleBadge.hidden = false;
+                } else {
+                    d.toggleBadge.hidden = true;
+                }
+            }
+            var label = "Notes & questions for " + (d.name || "this recipe") +
+                (known ? " \u2014 " + n + (n === 1 ? " comment" : " comments") : "");
+            d.chip.setAttribute("aria-label", label);
+            d.chip.title = "Notes & questions";
+            if (d.toggle && known) {
+                d.toggle.setAttribute("aria-label",
+                    "Notes & questions \u2014 " + n +
+                    (n === 1 ? " comment" : " comments"));
+            }
+        }
+        function buildChip(box) {
+            if (box.getAttribute("data-rc-built")) return;
+            var term = box.getAttribute("data-notes-term");
+            if (!term) return;
+            // Cook-mode clones are not dishes: the clone guard the
+            // inline surface already keeps.
+            if (box.closest && box.closest("#cookView")) return;
+            var wrap = box.closest ? box.closest(".recipe-wrapper") : null;
+            if (!wrap) return;
+            var foot = wrap.querySelector(".recipe-card-foot");
+            if (!foot) return;
+            box.setAttribute("data-rc-built", "1");
+            var chip = document.createElement("span");
+            chip.className = "rc-chip";
+            chip.setAttribute("role", "button");
+            chip.setAttribute("tabindex", "0");
+            chip.setAttribute("data-rc-term", term);
+            chip.innerHTML = GLYPH;
+            var badge = document.createElement("span");
+            badge.className = "rc-chip-count";
+            badge.hidden = true;
+            badge.textContent = "0";
+            chip.appendChild(badge);
+            foot.appendChild(chip);
+            var toggle = box.querySelector(".notes-toggle");
+            var toggleBadge = null;
+            if (toggle) {
+                toggleBadge = document.createElement("span");
+                toggleBadge.className = "rc-notes-count";
+                toggleBadge.hidden = true;
+                toggleBadge.textContent = "0";
+                var chev = toggle.querySelector(".notes-chevron");
+                if (chev) toggle.insertBefore(toggleBadge, chev);
+                else toggle.appendChild(toggleBadge);
+            }
+            dishes[term] = {
+                chip: chip, badge: badge, toggle: toggle,
+                toggleBadge: toggleBadge, name: dishName(wrap),
+            };
+            chip.addEventListener("click", function (e) {
+                e.stopPropagation();
+                e.preventDefault();
+                openNotes(term, chip);
+            });
+            chip.addEventListener("keydown", function (e) {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    openNotes(term, chip);
+                }
+            });
+            paint(term);
+        }
+        function buildAll(root) {
+            var boxes = (root || document).querySelectorAll("[data-notes-term]");
+            Array.prototype.forEach.call(boxes, buildChip);
+        }
+        function refreshAll() {
+            fetch(API + "/stream")
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (body) {
+                    if (!body || !body.comments) return;
+                    var seen = {};
+                    body.comments.forEach(function (c) {
+                        if (c.thread && c.thread.indexOf("recipe/") === 0) {
+                            seen[c.thread] = (seen[c.thread] || 0) + 1;
+                        }
+                    });
+                    Object.keys(dishes).forEach(function (term) {
+                        counts[term] = seen[term] || 0;
+                        paint(term);
+                    });
+                })
+                .catch(function () { /* a failed read leaves counts as they were */ });
+        }
+        function refreshOne(term) {
+            fetch(API + "/comments?thread=" + encodeURIComponent(term))
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (body) {
+                    if (!body) return;
+                    counts[term] = (body.comments || []).length;
+                    paint(term);
+                })
+                .catch(function () { /* a failed read leaves the count as it was */ });
+        }
+        function mount(term) {
+            embed.innerHTML = "";
+            var c = document.createElement("div");
+            c.className = "jbo-comments";
+            c.setAttribute("data-thread", term);
+            embed.appendChild(c);
+            if (window.JBOComments) window.JBOComments.mount();
+        }
+        function openNotes(term, chip) {
+            var d = dishes[term];
+            openState = { term: term, invoker: chip,
+                          prevOverflow: document.body.style.overflow };
+            itemEl.textContent = d ? d.name : "";
+            mount(term);
+            scrim.hidden = false;
+            document.body.style.overflow = "hidden";
+            closeBtn.focus();
+        }
+        function closeNotes() {
+            if (!openState) return;
+            var term = openState.term;
+            var invoker = openState.invoker;
+            document.body.style.overflow = openState.prevOverflow || "";
+            openState = null;
+            scrim.hidden = true;
+            embed.innerHTML = "";
+            if (invoker && invoker.focus) invoker.focus();
+            // A post just made inside the bubble moves its own
+            // dish's badge at once (the VtW rule).
+            refreshOne(term);
+        }
+        closeBtn.addEventListener("click", closeNotes);
+        scrim.addEventListener("click", function (e) {
+            e.stopPropagation();
+            if (e.target === scrim) closeNotes();
+        });
+        // Capture phase, so Escape closes only this layer.
+        document.addEventListener("keydown", function (e) {
+            if (e.key === "Escape" && openState) {
+                e.stopPropagation();
+                closeNotes();
+            }
+        }, true);
+        // Door A's exact count: opening a dish's inline expander
+        // refreshes that dish alone. The toggle's own behaviour is
+        // untouched — this listener only reads.
+        document.addEventListener("click", function (e) {
+            var t = e.target && e.target.closest ? e.target.closest(".notes-toggle") : null;
+            if (!t) return;
+            var box = t.closest ? t.closest("[data-notes-term]") : null;
+            if (!box) return;
+            var term = box.getAttribute("data-notes-term");
+            window.setTimeout(function () {
+                if (box.classList.contains("open")) refreshOne(term);
+            }, 0);
+        });
+        // Cards added after load (live recipes) gain chips too:
+        // a debounced observer, each box built once.
+        var pending = false;
+        var mo = new MutationObserver(function () {
+            if (pending) return;
+            pending = true;
+            window.setTimeout(function () {
+                pending = false;
+                buildAll(document);
+            }, 250);
+        });
+        if (document.body) {
+            mo.observe(document.body, { childList: true, subtree: true });
+        }
+        // The liveness discipline (View the World's own): a
+        // five-second tick while the page is visible, a catch-up
+        // read on return.
+        setInterval(function () {
+            if (!document.hidden) refreshAll();
+        }, 5000);
+        document.addEventListener("visibilitychange", function () {
+            if (!document.hidden) refreshAll();
+        });
+        buildAll(document);
+        refreshAll();
+    })();
+    </script>
     
     <div id="combinerBar" role="group" aria-label="Combined nutrition totals">
         <div id="combinerBarRow">
@@ -31898,7 +32183,7 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
 </style>
 <!-- The profile sheet lives in the shared core now (comments-widget.js, 2026-12-05): Manage profile opens it in place on every page, this one included. -->
 
-<script src="comments-widget.js?v=stk-5899c87ab407" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script src="comments-widget.js?v=rcc-292aa7c669b0" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
 <script>
 /* =====================================================================
    GOOGLE LINKING (build, 2026-12-03): the account is the link.
