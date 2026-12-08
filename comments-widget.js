@@ -331,6 +331,32 @@
       'font-weight:600}' +
       '.jbo-comments .jc-lens button{padding:.16rem .65rem;' +
       'font-size:.8rem}' +
+      // === THE STOCK ON A POST (2026-12-07) ==================
+      // A post made on a stock carries the stock's own chip
+      // under its words: the ticker in bold, the company's name
+      // quiet beside it (filled by resolveTickerChips from the
+      // chart file's names; a name that cannot be read is never
+      // invented — the ticker stands alone). The chip is a
+      // pressable lens: pressing it narrows the square to that
+      // stock's conversation, pressing the standing chip again
+      // clears it. Form: the mock's ticker chip, in the widget's
+      // own chip language.
+      '.jbo-comments .jc-tickrow{margin-top:.45rem}' +
+      '.jbo-comments .jc-tickchip{display:inline-flex;' +
+      'align-items:center;gap:.4rem;font-size:.78rem;' +
+      'padding:.22rem .7rem;border-radius:999px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:transparent;' +
+      'color:var(--subtext-color,#9a958a);cursor:pointer}' +
+      '.jbo-comments .jc-tickchip b{font-weight:700;' +
+      'letter-spacing:.02em;color:var(--text-color,#e8e4da)}' +
+      '.jbo-comments .jc-tickchip .jc-ticknm{' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jbo-comments .jc-tickchip:hover{' +
+      'border-color:var(--link-color,#7db4e8)}' +
+      '.jbo-comments .jc-tickchip[aria-pressed="true"]{' +
+      'border-color:var(--link-color,#7db4e8);' +
+      'color:var(--text-color,#e8e4da);font-weight:600}' +
       // === THE READER'S OWN VIEWS (2026-12-07) =================
       // All · Saved · Liked: one small switch at the head of the
       // board, in the lens line's own language — quiet pills, the
@@ -2329,6 +2355,7 @@
     this._sugDismissedText = null;
     this.suggest = null;
     this.lens = null;
+    this.tickLens = null;
     // The reader's own views (stream only): which of All /
     // Saved / Liked stands, the last full record read (the views
     // are cut from it — there is no second read and no second
@@ -2347,6 +2374,10 @@
     // saved when that view stands, all otherwise.
     this.fView = 'all';
     this.fSort = 'new';
+    // The ticker lens (stream only, 2026-12-07): the one stock
+    // whose conversation the square is narrowed to, set by
+    // pressing a post's ticker chip; null when no lens stands.
+    this.tickerFilter = null;
     if (this.stream) {
       // A reader may land with a lens already chosen: ?tag=<name>,
       // or the old board deep links (?category=finance and its
@@ -2766,6 +2797,7 @@
         'Show one view of the board');
       cutsGroup.appendChild(filterChip('all', 'All'));
       cutsGroup.appendChild(filterChip('general', 'General'));
+      cutsGroup.appendChild(filterChip('finance', 'Finance'));
       cutsGroup.appendChild(filterChip('vtw',
         'View the World'));
       this.views.appendChild(cutsGroup);
@@ -2808,6 +2840,9 @@
       this.root.appendChild(this.compose);
       this.root.appendChild(this.views);
       this.root.appendChild(this.lens);
+      this.tickLens = el('div', 'jc-lens');
+      this.renderTickerLens();
+      this.root.appendChild(this.tickLens);
       this.root.appendChild(this.presence);
       this.root.appendChild(this.newPill);
       this.root.appendChild(this.note);
@@ -2886,6 +2921,58 @@
   // public anything that was not: the yours cuts and their
   // counts are this reader's own flags; the other counts
   // count the square's threads.
+  // The ticker lens, named once (2026-12-07): while a stock's
+  // chip stands pressed, the square shows that stock's
+  // conversation alone, and this slim line — the tag lens line's
+  // own form — says so: "Showing NVDA · NVIDIA only" with its
+  // own door back, Show all. Pressing the standing ticker chip
+  // again clears it too. The lens governs reading alone; it
+  // never reaches the composer and never files a post anywhere.
+  Widget.prototype.renderTickerLens = function () {
+    if (!this.tickLens) return;
+    var self = this;
+    this.tickLens.textContent = '';
+    var t = this.tickerFilter;
+    if (!t) { this.tickLens.hidden = true; return; }
+    var text = el('span');
+    text.appendChild(document.createTextNode('Showing '));
+    var b = el('b', null, t);
+    b.setAttribute('data-ticklens', t);
+    if (tickerNames && tickerNames[t]) {
+      b.textContent = t + ' \u00b7 ' + tickerNames[t];
+    }
+    text.appendChild(b);
+    text.appendChild(document.createTextNode(' only'));
+    this.tickLens.appendChild(text);
+    var all = el('button', null, 'Show all');
+    all.type = 'button';
+    all.addEventListener('click', function () {
+      self.setTickerFilter(null);
+    });
+    this.tickLens.appendChild(all);
+    this.tickLens.hidden = false;
+  };
+
+  // The one tap the ticker chips know: a chip makes its stock
+  // the lens and releases any other; pressing the standing
+  // stock's chip (or Show all) clears the lens and restores the
+  // scroll the reader left the plain square at — the filter
+  // row's own discipline, through applyFilters.
+  Widget.prototype.setTickerFilter = function (t) {
+    if (!this.stream) return;
+    var next = (t && t !== this.tickerFilter) ? t : null;
+    if (next === this.tickerFilter) {
+      this.renderTickerLens();
+      return;
+    }
+    if (!this.filtersActive()) {
+      this._viewScrollY = window.scrollY;
+    }
+    this.tickerFilter = next;
+    this.renderTickerLens();
+    this.applyFilters();
+  };
+
   Widget.prototype.renderViewSwitch = function () {
     if (!this.views) return;
     var signed = !!Auth.user;
@@ -2940,7 +3027,8 @@
   };
 
   Widget.prototype.filtersActive = function () {
-    return this.fView !== 'all' || this.fSort !== 'new';
+    return this.fView !== 'all' || this.fSort !== 'new' ||
+      !!this.tickerFilter;
   };
 
   // The square's threads, mapped once per question: every
@@ -2971,13 +3059,14 @@
   Widget.prototype.filterCounts = function () {
     if (!this._allComments) return null;
     var maps = this.threadMaps();
-    var counts = { all: 0, general: 0, vtw: 0,
+    var counts = { all: 0, general: 0, finance: 0, vtw: 0,
       liked: 0, saved: 0, commented: 0 };
     var commentedRoots = {};
     this._allComments.forEach(function (c) {
       if (!c.board_parent) {
         counts.all++;
         if (c.tag === 'Message Board') counts.general++;
+        else if (c.tag === 'Finance') counts.finance++;
         else if (c.tag === 'View the World') counts.vtw++;
       }
       if (c.hearted) counts.liked++;
@@ -3002,6 +3091,14 @@
     if (view === 'general') {
       return c.tag === 'Message Board';
     }
+    if (this.tickerFilter) {
+      // The ticker lens narrows every standing view: a row
+      // stands only inside the lensed stock's own thread
+      // (replies carry their post's thread, so a conversation
+      // is never split by the lens).
+      return c.thread === 'finance/' + this.tickerFilter;
+    }
+    if (view === 'finance') return c.tag === 'Finance';
     if (view === 'vtw') return c.tag === 'View the World';
     if (view === 'liked') return !!c.hearted;
     if (view === 'saved') return !!c.saved;
@@ -3137,9 +3234,19 @@
       }
     }
     var rows = comments;
+    if (this.tickerFilter) {
+      var tickThread = 'finance/' + this.tickerFilter;
+      rows = rows.filter(function (c) {
+        return c.thread === tickThread;
+      });
+    }
     if (view === 'general') {
       rows = rows.filter(function (c) {
         return c.tag === 'Message Board';
+      });
+    } else if (view === 'finance') {
+      rows = rows.filter(function (c) {
+        return c.tag === 'Finance';
       });
     } else if (view === 'vtw') {
       rows = rows.filter(function (c) {
@@ -3234,21 +3341,34 @@
       emptyText = view === 'general'
         ? 'Nothing general yet — posts made right here on ' +
           'the board will stand here.'
-        : view === 'vtw'
-          ? 'Nothing from View the World yet — comments on ' +
-            'its pictures and quotes will stand here.'
-          : 'No posts yet — yours could be the first voice ' +
-            'here.';
+        : view === 'finance'
+          ? 'Nothing from Finance yet — comments on ' +
+            'stocks will stand here.'
+          : view === 'vtw'
+            ? 'Nothing from View the World yet — comments on ' +
+              'its pictures and quotes will stand here.'
+            : 'No posts yet — yours could be the first voice ' +
+              'here.';
     } else {
       list = rows;
       emptyText = view === 'general'
         ? 'Nothing general yet — posts made right here on ' +
           'the board will stand here.'
-        : view === 'vtw'
-          ? 'Nothing from View the World yet — comments on ' +
-            'its pictures and quotes will stand here.'
-          : 'No posts yet — yours could be the first voice ' +
-            'here.';
+        : view === 'finance'
+          ? 'Nothing from Finance yet — comments on ' +
+            'stocks will stand here.'
+          : view === 'vtw'
+            ? 'Nothing from View the World yet — comments on ' +
+              'its pictures and quotes will stand here.'
+            : 'No posts yet — yours could be the first voice ' +
+              'here.';
+    }
+    if (this.tickerFilter && !list.length) {
+      // The lens's own empty words win over the view's: the
+      // reader narrowed to one stock, and that stock is what
+      // is empty.
+      emptyText = 'Nothing said about ' + this.tickerFilter +
+        ' yet.';
     }
     if (list.length) {
       if (this.viewEmpty) this.viewEmpty.hidden = true;
@@ -3826,6 +3946,58 @@
     return '/s/random/' + p.pool + '/' + p.id + '.html';
   }
   var itemPhotoCache = {}; // thread -> {img, name} | null (settled)
+  // --- the names behind the tickers (2026-12-07) --------------
+  // Company names for the ticker chips and the lens line come
+  // from one place only: the chart file's own .latest map
+  // (finance-chart-first.json — the same published file the
+  // Finance page reads). Read lazily, once, and only when a
+  // finance thread stands on the board; a name the file does
+  // not carry is never invented — the span stays empty and the
+  // ticker stands alone.
+  var tickerNames = null; // ticker -> company name, once read
+  var tickerNamesState = 0; // 0 unread, 1 reading, 2 settled
+  function resolveTickerChips(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (!root.querySelector('[data-ticknm],[data-ticklens]')) {
+      return;
+    }
+    var fill = function () {
+      Array.prototype.forEach.call(
+        root.querySelectorAll('[data-ticknm]'), function (span) {
+          var t = span.getAttribute('data-ticknm');
+          span.textContent =
+            (tickerNames && tickerNames[t]) || '';
+        });
+      Array.prototype.forEach.call(
+        root.querySelectorAll('[data-ticklens]'), function (b) {
+          var t = b.getAttribute('data-ticklens');
+          b.textContent = (tickerNames && tickerNames[t])
+            ? t + ' \u00b7 ' + tickerNames[t] : t;
+        });
+    };
+    if (tickerNamesState === 2) { fill(); return; }
+    if (tickerNamesState === 1) return;
+    tickerNamesState = 1;
+    fetch('/finance-chart-first.json').then(function (res) {
+      if (!res.ok) throw new Error('names ' + res.status);
+      return res.json();
+    }).then(function (d) {
+      tickerNames = {};
+      var lat = (d && d.latest) || {};
+      Object.keys(lat).forEach(function (k) {
+        if (lat[k] && lat[k].name) tickerNames[k] = lat[k].name;
+      });
+      tickerNamesState = 2;
+      fill();
+    }).catch(function () {
+      // An unreadable file settles as no names: tickers stand
+      // alone rather than beside an invented company.
+      tickerNames = {};
+      tickerNamesState = 2;
+      fill();
+    });
+  }
+
   function resolveItemPhotos(root) {
     if (!root || !root.querySelectorAll) return;
     var slots = root.querySelectorAll(
@@ -3987,6 +4159,37 @@
     }
     main.appendChild(head);
     main.appendChild(el('div', 'jc-body', c.body));
+    // A post made on a stock names its stock here (2026-12-07):
+    // one pressable chip under the words — the ticker, and the
+    // company's name filled in by resolveTickerChips once the
+    // chart file's names answer. Pressing it narrows the square
+    // to that stock's conversation (setTickerFilter); the
+    // standing chip's aria-pressed mirrors the lens.
+    if (self.stream && !opts.isReply && c.thread &&
+        c.thread.indexOf('finance/') === 0) {
+      var ticker = c.thread.slice('finance/'.length);
+      if (ticker) {
+        var tickRow = el('div', 'jc-tickrow');
+        var tickChip = el('button', 'jc-tickchip');
+        tickChip.type = 'button';
+        tickChip.setAttribute('data-ticker', ticker);
+        tickChip.setAttribute('aria-pressed',
+          self.tickerFilter === ticker ? 'true' : 'false');
+        tickChip.setAttribute('aria-label',
+          'Show only the conversation about ' + ticker);
+        tickChip.appendChild(el('b', null, ticker));
+        var tickName = el('span', 'jc-ticknm');
+        tickName.setAttribute('data-ticknm', ticker);
+        tickChip.appendChild(tickName);
+        (function (tk) {
+          tickChip.addEventListener('click', function () {
+            self.setTickerFilter(tk);
+          });
+        })(ticker);
+        tickRow.appendChild(tickChip);
+        main.appendChild(tickRow);
+      }
+    }
     // A post made on a View the World entry names its entry here:
     // resolveItemPhotos fills this anchor with the entry's photo
     // and name once its share stub answers — and removes it,
@@ -4069,6 +4272,9 @@
       // Posts made on View the World entries grow their entry's
       // photo here (async; the slots settle or vanish in place).
       resolveItemPhotos(this.list);
+      // Ticker chips and the lens line take their company
+      // names from the chart file, the same lazy read.
+      resolveTickerChips(this.root || this.list);
     }
   };
 
