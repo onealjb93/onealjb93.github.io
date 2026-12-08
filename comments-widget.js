@@ -412,6 +412,52 @@
       'color:var(--subtext-color,#9a958a);font-size:.92rem;' +
       'padding:1.1rem 0 .6rem}' +
       '.jbo-comments .jc-viewempty[hidden]{display:none}' +
+      // === MENTIONS (2026-12-07) ===============================
+      // A mention in a post's words is a door in the link
+      // language, nothing louder; the picker is a quiet panel
+      // under the field, there only while it is being used; the
+      // Mentions chip's count is a notification — full strength
+      // in the link colour, and it stands only while something
+      // is unseen (paintFilterRow empties it at zero).
+      '.jbo-comments .jc-composerow{position:relative}' +
+      '.jbo-comments .jc-replybox{position:relative}' +
+      '.jbo-comments .jc-mention{background:none;border:0;' +
+      'padding:0;font:inherit;color:var(--link-color);' +
+      'font-weight:600;cursor:pointer}' +
+      '.jbo-comments .jc-mention:hover{' +
+      'text-decoration:underline}' +
+      '.jbo-comments .jc-mention:focus-visible{outline:2px ' +
+      'solid var(--link-color,#7db4e8);outline-offset:2px;' +
+      'border-radius:6px}' +
+      '.jbo-comments .jc-picker{position:absolute;left:0;' +
+      'right:0;top:100%;z-index:60;margin-top:.3rem;' +
+      'background:var(--card-bg);border:1px solid ' +
+      'var(--border-color,rgba(140,135,120,.4));' +
+      'border-radius:14px;box-shadow:0 18px 40px -12px ' +
+      'rgba(0,0,0,.45);padding:.3rem;max-height:246px;' +
+      'overflow-y:auto}' +
+      '.jbo-comments .jc-pickrow{display:flex;' +
+      'align-items:center;gap:.55rem;width:100%;' +
+      'background:none;border:0;padding:.38rem .5rem;' +
+      'border-radius:10px;color:var(--text-color);' +
+      'font:inherit;font-size:.92rem;text-align:left;' +
+      'cursor:pointer;touch-action:manipulation}' +
+      '.jbo-comments .jc-pickrow.on{' +
+      'background:var(--badge-bg)}' +
+      '.jbo-comments .jc-pickrow img{width:26px;height:26px;' +
+      'border-radius:50%;object-fit:cover;flex:none}' +
+      '.jbo-comments .jc-pickinit{width:26px;height:26px;' +
+      'border-radius:50%;flex:none;display:flex;' +
+      'align-items:center;justify-content:center;' +
+      'background:var(--badge-bg);' +
+      'color:var(--subtext-color);font-weight:700;' +
+      'font-size:.85rem}' +
+      '.jbo-comments .jc-pickname{flex:1;min-width:0;' +
+      'overflow:hidden;text-overflow:ellipsis;' +
+      'white-space:nowrap}' +
+      '.jbo-comments button[data-view="mentions"] ' +
+      '.jc-fcount{opacity:1;color:var(--link-color);' +
+      'font-weight:700}' +
       '.jbo-comments .jc-item.jc-out{transition:opacity .25s ease,' +
       'transform .25s ease;opacity:0;transform:translateY(-4px)}' +
       // === THE COMPOSER'S ONE SUGGESTION (2026-12-06) ============
@@ -493,7 +539,8 @@
       '.jbo-comments .jc-discard[hidden]{display:none}' +
       // The edit box stands where the words stand, in the
       // answer box's own language.
-      '.jbo-comments .jc-editbox{margin-top:.5rem}' +
+      '.jbo-comments .jc-editbox{margin-top:.5rem;' +
+      'position:relative}' +
       '.jbo-comments .jc-editbox textarea{resize:none;' +
       'overflow:hidden;line-height:1.35}' +
       '.jbo-comments .jc-editrow{display:flex;gap:.5rem;' +
@@ -1635,6 +1682,319 @@
     });
   }
 
+  // --- mentions (2026-12-07) ------------------------------------
+  // Tag by name and photo — no usernames (Johnny's ruling): a
+  // mention binds to the member's ACCOUNT. Typing @ in a
+  // composer opens the picker: the member directory the Worker
+  // keeps (GET /members — accounts that exist because their
+  // owner signed in at least once; the reader is never in it,
+  // so a writer is never offered themselves). A tap records the
+  // account id on the field beside the words it inserted; at
+  // posting, only the ids whose "@Name" still stands in the
+  // words are sent — a tag the writer deleted is not sent, and
+  // the Worker validates every id against the store regardless.
+  // In a post, a mention renders from the account's CURRENT
+  // name (the read carries it), located in the words by the
+  // name snapshot the store kept, and pressing it raises the
+  // member card by account. At rest nothing changes: no picker
+  // stands open, no chip asks for attention beyond the Mentions
+  // count, and that only while a tag is unseen.
+  var memberDirectory = null;
+  var memberDirectoryAt = 0;
+
+  function fetchMembers(owner) {
+    var now = Date.now();
+    if (memberDirectory && now - memberDirectoryAt < 60000) {
+      return Promise.resolve(memberDirectory);
+    }
+    return owner.call('/members').then(function (res) {
+      if (res.status === 200 && res.body &&
+          Array.isArray(res.body.members)) {
+        memberDirectory = res.body.members;
+        memberDirectoryAt = Date.now();
+      }
+      return memberDirectory || [];
+    }).catch(function () { return memberDirectory || []; });
+  }
+
+  // The @ token at the caret: an @ that starts a word (the
+  // start of the field or after whitespace) and everything
+  // after it up to the caret. Names carry spaces, so the token
+  // may too; a second @ or a newline ends it.
+  function mentionToken(ta) {
+    var pos = ta.selectionStart;
+    if (pos == null) return null;
+    var upto = ta.value.slice(0, pos);
+    var at = upto.lastIndexOf('@');
+    if (at === -1) return null;
+    if (at > 0 && !/\s/.test(upto.charAt(at - 1))) return null;
+    var query = upto.slice(at + 1);
+    if (query.length > 40 || query.indexOf('\n') !== -1 ||
+        query.indexOf('@') !== -1) return null;
+    return { at: at, query: query };
+  }
+
+  // The ids this field will send: the tags it recorded whose
+  // words still stand.
+  function mentionIdsFor(ta) {
+    var picked = ta._mentions || {};
+    var text = ta.value || '';
+    var ids = [];
+    Object.keys(picked).forEach(function (k) {
+      if (text.indexOf('@' + picked[k]) !== -1) {
+        ids.push(Number(k));
+      }
+    });
+    return ids;
+  }
+
+  function attachMentionPicker(owner, ta) {
+    if (!ta || ta._mentionPicker) return;
+    ta._mentionPicker = true;
+    if (!ta._mentions) ta._mentions = {};
+    var picker = null;
+    var currentList = [];
+    var activeIdx = 0;
+
+    function closePicker() {
+      if (picker && picker.parentNode) {
+        picker.parentNode.removeChild(picker);
+      }
+      picker = null;
+      currentList = [];
+    }
+    ta._closeMentionPicker = closePicker;
+
+    function paintRows() {
+      if (!picker) return;
+      picker.textContent = '';
+      currentList.forEach(function (m, i) {
+        var row = el('button', 'jc-pickrow' +
+          (i === activeIdx ? ' on' : ''));
+        row.type = 'button';
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-selected',
+          i === activeIdx ? 'true' : 'false');
+        if (m.avatar) {
+          var img = document.createElement('img');
+          img.src = m.avatar;
+          img.alt = '';
+          row.appendChild(img);
+        } else {
+          row.appendChild(el('span', 'jc-pickinit',
+            (m.name || '?').charAt(0)));
+        }
+        row.appendChild(el('span', 'jc-pickname', m.name));
+        row.addEventListener('pointerdown', function (ev) {
+          ev.preventDefault();
+          choose(m);
+        });
+        row.addEventListener('click', function (ev) {
+          ev.preventDefault();
+        });
+        picker.appendChild(row);
+      });
+    }
+
+    function openPicker(list) {
+      currentList = list;
+      activeIdx = 0;
+      if (!picker) {
+        picker = el('div', 'jc-picker');
+        picker.setAttribute('role', 'listbox');
+        picker.setAttribute('aria-label', 'Tag a member');
+      }
+      var host = ta.parentNode;
+      if (host && picker.parentNode !== host) {
+        host.appendChild(picker);
+      }
+      paintRows();
+    }
+
+    function choose(m) {
+      var tok = mentionToken(ta);
+      if (!tok) { closePicker(); return; }
+      var pos = ta.selectionStart;
+      var insert = '@' + m.name + ' ';
+      ta.value = ta.value.slice(0, tok.at) + insert +
+        ta.value.slice(pos);
+      var caret = tok.at + insert.length;
+      ta._mentions[m.id] = m.name;
+      closePicker();
+      ta.focus();
+      try { ta.setSelectionRange(caret, caret); } catch (e) {}
+      // The field's own input listeners (grow, draft, the
+      // suggestion) hear the insertion as typing. The picker
+      // itself sits this one out: the inserted "@Name " is a
+      // standing tag, not a token being written, and offering
+      // the same member again on the echo would be noise.
+      ta._pickerChose = true;
+      try {
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+      } catch (e) { /* the words stand either way */ }
+      ta._pickerChose = false;
+    }
+
+    ta.addEventListener('input', function () {
+      if (ta._pickerChose) return;
+      if (!Auth.user) { closePicker(); return; }
+      var tok = mentionToken(ta);
+      if (!tok) { closePicker(); return; }
+      fetchMembers(owner).then(function (members) {
+        // The words may have moved while the directory read.
+        var t2 = mentionToken(ta);
+        if (!t2 || t2.at !== tok.at || t2.query !== tok.query) {
+          return;
+        }
+        var q = tok.query.trim().toLowerCase();
+        var list = members.filter(function (m) {
+          return !q ||
+            m.name.toLowerCase().indexOf(q) !== -1;
+        }).slice(0, 6);
+        if (!list.length) { closePicker(); return; }
+        openPicker(list);
+      });
+    });
+
+    // The picker's keys are the picker's alone: Esc closes it
+    // and nothing else (the answer box's own Esc stands down
+    // for it), and Enter chooses instead of breaking the line.
+    ta.addEventListener('keydown', function (ev) {
+      if (!picker) return;
+      var key = ev.key || '';
+      if (key === 'Escape' || ev.keyCode === 27) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        closePicker();
+      } else if (key === 'ArrowDown' || ev.keyCode === 40) {
+        ev.preventDefault();
+        activeIdx = Math.min(activeIdx + 1,
+          currentList.length - 1);
+        paintRows();
+      } else if (key === 'ArrowUp' || ev.keyCode === 38) {
+        ev.preventDefault();
+        activeIdx = Math.max(activeIdx - 1, 0);
+        paintRows();
+      } else if ((key === 'Enter' || key === 'Tab') &&
+          currentList.length) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        choose(currentList[activeIdx]);
+      }
+    }, true);
+
+    ta.addEventListener('blur', function () {
+      window.setTimeout(closePicker, 150);
+    });
+  }
+
+  // A post's words with its mentions standing in them: each
+  // tag is located by the name snapshot the store kept and
+  // reads with the account's current name. Plain text nodes
+  // carry everything else — the words are never parsed as
+  // markup.
+  function bodyWithMentions(owner, c) {
+    var div = el('div', 'jc-body');
+    var text = String(c.body || '');
+    var ms = (c.mentions || []).filter(function (m) {
+      return m && m.name_snapshot &&
+        text.indexOf('@' + m.name_snapshot) !== -1;
+    });
+    if (!ms.length) { div.textContent = text; return div; }
+    // Longest names first, so a name containing another
+    // matches whole.
+    ms.sort(function (a, b) {
+      return b.name_snapshot.length - a.name_snapshot.length;
+    });
+    var rest = text;
+    while (rest) {
+      var best = null, bestAt = -1;
+      ms.forEach(function (m) {
+        var i = rest.indexOf('@' + m.name_snapshot);
+        if (i !== -1 && (bestAt === -1 || i < bestAt)) {
+          best = m; bestAt = i;
+        }
+      });
+      if (!best) {
+        div.appendChild(document.createTextNode(rest));
+        break;
+      }
+      if (bestAt > 0) {
+        div.appendChild(
+          document.createTextNode(rest.slice(0, bestAt)));
+      }
+      var btn = el('button', 'jc-mention',
+        '@' + (best.name || best.name_snapshot));
+      btn.type = 'button';
+      btn.setAttribute('aria-label',
+        'About ' + (best.name || best.name_snapshot));
+      (function (m, b) {
+        b.addEventListener('click', function () {
+          raiseMemberCardByUser(owner, m, b);
+        });
+      })(best, btn);
+      div.appendChild(btn);
+      rest = rest.slice(bestAt + best.name_snapshot.length + 1);
+    }
+    return div;
+  }
+
+  // The member card by account — a mention's door. The same
+  // settled card as an author's press raises, fed by
+  // /member?user=: the account's own public face (picture,
+  // name, bio), opening on the face the mention itself renders
+  // while the read confirms it.
+  function raiseMemberCardByUser(owner, m, trigger) {
+    closeMemberCard();
+    injectStyle();
+    memberReturn = {
+      el: trigger || null,
+      y: window.scrollY || window.pageYOffset || 0,
+    };
+    var scrim = el('div', 'jc-bubble-scrim');
+    var bubble = el('div', 'jc-bubble jc-member');
+    bubble.setAttribute('role', 'dialog');
+    bubble.setAttribute('aria-modal', 'true');
+    bubble.setAttribute('aria-label',
+      'About ' + (m.name || 'a member'));
+    var x = el('button', 'jc-member-x', '\u2715');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', closeMemberCard);
+    bubble.appendChild(x);
+    paintMemberCard(bubble, {
+      name: m.name, picture: m.avatar, bio: null,
+    });
+    var note = el('p', 'jc-member-note', 'One moment\u2026');
+    bubble.appendChild(note);
+    scrim.appendChild(bubble);
+    scrim.addEventListener('pointerdown', function (ev) {
+      if (ev.target === scrim) closeMemberCard();
+    });
+    document.body.appendChild(scrim);
+    memberScrim = scrim;
+    if (x.focus) {
+      try { x.focus({ preventScroll: true }); } catch (e) {}
+    }
+    owner.call('/member?user=' + encodeURIComponent(m.id))
+      .then(function (res) {
+        if (!memberScrim || memberScrim !== scrim) return;
+        if (res.status === 200 && res.body && res.body.name) {
+          paintMemberCard(bubble, {
+            name: res.body.name,
+            picture: res.body.picture,
+            bio: typeof res.body.bio === 'string' && res.body.bio
+              ? res.body.bio : null,
+          });
+        } else if (note.parentNode) {
+          note.parentNode.removeChild(note);
+        }
+      }).catch(function () {
+        if (note.parentNode) note.parentNode.removeChild(note);
+      });
+  }
+
   // --- a post's actions menu (2026-12-06; the full set,
   // 2026-12-07) ---------------------------------------------------
   // One menu at a time, a small glass popover under the post's
@@ -2059,6 +2419,7 @@
     if (replies) main.insertBefore(box, replies);
     else main.appendChild(box);
     replyBox = { box: box, btn: btn };
+    attachMentionPicker(owner, ta);
     ta.addEventListener('input', function () {
       ta.style.height = 'auto';
       ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
@@ -2120,6 +2481,18 @@
     ta.setAttribute('maxlength', '2000');
     ta.setAttribute('aria-label', 'Edit your post');
     ta.value = c.body || '';
+    // The edit box is a composer too (2026-12-07): the picker
+    // attaches to its field, and the field starts from the
+    // post's standing mentions — seeded by the name snapshot
+    // standing in the words, so a tag the writer leaves alone
+    // is kept, and one they strike from the text is dropped,
+    // by the same mentionIdsFor the composers send.
+    attachMentionPicker(owner, ta);
+    (c.mentions || []).forEach(function (m) {
+      if (m && m.id != null && m.name_snapshot) {
+        ta._mentions[m.id] = m.name_snapshot;
+      }
+    });
     box.appendChild(ta);
     var row = el('div', 'jc-editrow');
     var save = el('button', 'jc-postbtn', 'Save changes');
@@ -2163,7 +2536,10 @@
       save.disabled = true;
       owner.call('/comments/edit', {
         method: 'POST',
-        body: JSON.stringify({ id: c.id, body: text }),
+        body: JSON.stringify({
+          id: c.id, body: text,
+          mentions: mentionIdsFor(ta),
+        }),
       }).then(function (res) {
         save.disabled = false;
         if (res.status === 200 && res.body) {
@@ -2564,7 +2940,13 @@
       return c.id + ':' + (c.board_parent || 0) + ':' +
         (c.hearts || 0) + (c.hearted ? '!' : '') +
         (c.saved ? 'v' : '') + ':' + (c.edited_at || 0) +
-        ':' + bodyHash(c.body);
+        ':' + bodyHash(c.body) +
+        // A tag landing — a new post naming this reader, an
+        // edit adding one, the reader's own seen state moving
+        // — changes the paint (the Mentions count, the view),
+        // so it is part of what a read is diffed by.
+        (c.mentioned_at ? (c.mention_seen ? 'ms' : 'mu') : '') +
+        ':' + ((c.mentions && c.mentions.length) || 0);
     }).join(',');
   };
 
@@ -2594,6 +2976,9 @@
           // detected a second time.
           self._pollKey = key;
         }
+        // A tag that lands while the reader stands in Mentions
+        // is being looked at: it is read by the standing there.
+        if (self.fView === 'mentions') self.markMentionsSeen();
         // A copied link's landing (2026-12-07): once, on the
         // first read, stand the reader at the post the link
         // names. Later reads never pull them back to it.
@@ -2810,6 +3195,8 @@
         'Saved'));
       this.yoursGroup.appendChild(filterChip('commented',
         'Commented on'));
+      this.yoursGroup.appendChild(filterChip('mentions',
+        'Mentions'));
       this.views.appendChild(this.yoursGroup);
       var sortGroup = el('span', 'jc-fgroup jc-fsort');
       sortGroup.setAttribute('role', 'group');
@@ -2980,7 +3367,8 @@
     var signed = !!Auth.user;
     if (!signed && (this.fView === 'liked' ||
         this.fView === 'saved' ||
-        this.fView === 'commented')) {
+        this.fView === 'commented' ||
+        this.fView === 'mentions')) {
       // A sign-out ends a yours view where it stands; the
       // repaint keeps the board from holding a cut whose
       // owner is gone.
@@ -3062,7 +3450,7 @@
     if (!this._allComments) return null;
     var maps = this.threadMaps();
     var counts = { all: 0, general: 0, finance: 0, vtw: 0, cooking: 0,
-      liked: 0, saved: 0, commented: 0 };
+      liked: 0, saved: 0, commented: 0, mentions: 0 };
     var commentedRoots = {};
     this._allComments.forEach(function (c) {
       if (!c.board_parent) {
@@ -3074,6 +3462,11 @@
       }
       if (c.hearted) counts.liked++;
       if (c.saved) counts.saved++;
+      // The Mentions chip counts what the reader has not seen
+      // yet — a notification number, not a census of the view:
+      // it stands only while a tag is unread, and standing in
+      // the view clears it (markMentionsSeen).
+      if (c.mentioned_at && !c.mention_seen) counts.mentions++;
       // Commented on counts a thread only when the reader's
       // own answer stands in it — their opening post alone
       // does not count the thread.
@@ -3106,6 +3499,7 @@
     if (view === 'cooking') return c.tag === 'Cooking';
     if (view === 'liked') return !!c.hearted;
     if (view === 'saved') return !!c.saved;
+    if (view === 'mentions') return !!c.mentioned_at;
     if (view === 'commented') {
       var maps = this.threadMaps();
       var root = maps.rootOf[c.id];
@@ -3154,7 +3548,8 @@
   Widget.prototype.setFilterView = function (v) {
     if (!this.stream) return;
     if ((v === 'liked' || v === 'saved' ||
-        v === 'commented') && !Auth.user) return;
+        v === 'commented' || v === 'mentions') &&
+        !Auth.user) return;
     if (v === this.fView) { this.renderViewSwitch(); return; }
     if (!this.filtersActive()) {
       // The reader's place in the feed is theirs to come
@@ -3170,7 +3565,31 @@
     this.fView = v;
     this._syncViewMirror();
     this.applyFilters();
+    // Standing in Mentions is the reading of it.
+    if (v === 'mentions') this.markMentionsSeen();
     if (hadLens) this.loadComments();
+  };
+
+  // Standing in the Mentions view marks the reader's tags
+  // read: the local record settles at once (the count clears
+  // in this paint), the store is told, and the next read
+  // confirms it — if the telling failed, the store's unread
+  // truth is what the next read brings back, and the count
+  // returns with it. Nothing about another reader is touched:
+  // the route marks the session's own mentions, only.
+  Widget.prototype.markMentionsSeen = function () {
+    if (!Auth.user) return;
+    var any = (this._allComments || []).some(function (c) {
+      return c.mentioned_at && !c.mention_seen;
+    });
+    if (!any) return;
+    (this._allComments || []).forEach(function (c) {
+      if (c.mentioned_at) c.mention_seen = true;
+    });
+    this.paintFilterRow();
+    this.call('/mentions/seen', {
+      method: 'POST', body: JSON.stringify({}),
+    }).catch(function () { /* the next read restores the truth */ });
   };
 
   Widget.prototype.setSort = function (s) {
@@ -3264,10 +3683,13 @@
     var list;
     var detached = [];
     var emptyText = null;
-    if (view === 'liked' || view === 'saved') {
-      var flag = view === 'saved' ? 'saved' : 'hearted';
+    if (view === 'liked' || view === 'saved' ||
+        view === 'mentions') {
+      var flag = view === 'saved' ? 'saved'
+        : view === 'mentions' ? 'mentioned_at' : 'hearted';
       var stamp = view === 'saved'
-        ? 'saved_at' : 'hearted_at';
+        ? 'saved_at'
+        : view === 'mentions' ? 'mentioned_at' : 'hearted_at';
       list = rows.filter(function (c) { return !!c[flag]; });
       if (this.fSort === 'active') {
         list.sort(function (a, b) {
@@ -3291,7 +3713,10 @@
           c.board_parent = null;
         }
       });
-      emptyText = view === 'saved'
+      emptyText = view === 'mentions'
+        ? 'Nothing here yet — when a member tags you in a ' +
+          'post, it will stand here.'
+        : view === 'saved'
         ? 'Nothing saved yet — tap the bookmark on any post ' +
           'to keep it here.'
         : 'Nothing liked yet — tap the heart on any post ' +
@@ -3632,6 +4057,7 @@
       }
     });
     this.restoreDraft(ta);
+    attachMentionPicker(self, ta);
     row.appendChild(ta);
     var post = el('button', 'jc-postbtn', 'Post');
     post.type = 'button';
@@ -3843,10 +4269,15 @@
       : this.thread;
     this.call('/comments', {
       method: 'POST',
-      body: JSON.stringify({ thread: thread, body: text }),
+      body: JSON.stringify({
+        thread: thread, body: text,
+        mentions: mentionIdsFor(ta),
+      }),
     }).then(function (res) {
       if (res.status === 201) {
         ta.value = '';
+        ta._mentions = {};
+        if (ta._closeMentionPicker) ta._closeMentionPicker();
         self.clearDraft();
         self.clearPending();
         if (self.stream) {
@@ -3905,6 +4336,7 @@
         thread: parent.thread || this.postThread,
         body: text,
         board_parent: parent.id,
+        mentions: mentionIdsFor(ta),
       }),
     }).then(function (res) {
       if (res.status === 201) {
@@ -4279,7 +4711,7 @@
       head.appendChild(menuBtn);
     }
     main.appendChild(head);
-    main.appendChild(el('div', 'jc-body', c.body));
+    main.appendChild(bodyWithMentions(self, c));
     // A post made on a stock names its stock here (2026-12-07):
     // one pressable chip under the words — the ticker, and the
     // company's name filled in by resolveTickerChips once the
