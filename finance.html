@@ -2081,6 +2081,25 @@ body.light-mode .pk-opt .pk-check{color:#2e7d4f}
 
     .bk-viewrow { margin: 0.2rem 0 0.5rem; }
     .bk-ctl-row { display: flex; align-items: center; gap: 0.5rem 0.9rem; flex-wrap: wrap; margin: 0.15rem 0 0.45rem; }
+    /* Compare-against doors (2026-12-08): the own-symbol and
+       own-returns editors sit quietly under the compare row,
+       in the panel's own pill language. */
+    .bk-cust { margin: 0 0 0.45rem; }
+    .bk-cust[hidden] { display: none; }
+    .bk-cust-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .bk-cust input { height: 44px; padding: 0 0.7rem; border-radius: 999px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); font-size: 1rem; outline: none; }
+    .bk-cust input:focus { border-color: var(--accent-color); }
+    #bkSymInput { width: 12rem; max-width: 100%; text-transform: uppercase; }
+    .bk-cust-sugs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
+    .bk-cust-sugs[hidden] { display: none; }
+    .bk-cust-sug { min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border-color); background: var(--card-background-color); color: var(--text-color); font-size: 0.85rem; cursor: pointer; }
+    .bk-cust-msg { font-size: 0.85rem; color: var(--subtext-color); margin: 0.35rem 0 0; line-height: 1.45; }
+    .bk-cust-msg:empty { display: none; }
+    .bk-own-table { border-collapse: collapse; margin-bottom: 0.4rem; }
+    .bk-own-table td { padding: 2px 6px 2px 0; }
+    .bk-own-yr { width: 6rem; }
+    .bk-own-pct { width: 7rem; }
+    .bk-cust-x { min-height: 36px; min-width: 36px; border-radius: 999px; border: 1px solid var(--border-color); background: none; color: var(--subtext-color); cursor: pointer; font-size: 1rem; line-height: 1; }
     #bkApp .bk-ctl-row .sig-amt { margin-left: auto; }
     #bkApp .sig-tf-wrap { margin-top: 0.55rem; }
     .bk-sim-note { font-size: 0.83rem; line-height: 1.45; color: var(--subtext-color); margin: 0.5rem 0 0.2rem; }
@@ -5836,9 +5855,23 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                     </div>
                 </div>
                 <div class="bk-ctl-row">
-                    <span class="sig-bench"><label class="sig-bench-label" for="bkBenchSel">Compare against</label><select id="bkBenchSel" class="sig-select"><option value="SPX">S&amp;P 500</option><option value="IXIC" selected>Nasdaq</option><option value="GOLD">Gold</option><option value="BTC">Bitcoin</option><option value="CASH">Cash</option><option value="BLEND">S&amp;P + Nasdaq 50/50</option></select></span>
+                    <span class="sig-bench"><label class="sig-bench-label" for="bkBenchSel">Compare against</label><select id="bkBenchSel" class="sig-select"><option value="SPX">S&amp;P 500</option><option value="IXIC" selected>Nasdaq</option><option value="GOLD">Gold</option><option value="BTC">Bitcoin</option><option value="CASH">Cash</option><option value="BLEND">S&amp;P + Nasdaq 50/50</option><option value="SYMBOL">Your own symbol&hellip;</option><option value="OWN">Your own returns&hellip;</option></select></span>
                     <span class="sig-amt"><label for="bkBuyAmt">Buy&nbsp;$</label><input type="number" id="bkBuyAmt" value="1000" min="0" step="50" inputmode="decimal"></span>
                     <span class="bk-money-total" id="bkMoneyTotal"></span>
+                </div>
+                <div class="bk-cust" id="bkCustSym" hidden>
+                    <div class="bk-cust-row">
+                        <label class="sig-bench-label" for="bkSymInput">Symbol</label>
+                        <input type="text" id="bkSymInput" placeholder="Ticker &mdash; NVDA, AAPL&hellip;" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Your own symbol">
+                        <button type="button" class="filter-pill" id="bkSymGo">Show it</button>
+                    </div>
+                    <div class="bk-cust-sugs" id="bkSymSugs" hidden></div>
+                    <p class="bk-cust-msg" id="bkSymMsg" role="status"></p>
+                </div>
+                <div class="bk-cust" id="bkCustOwn" hidden>
+                    <table class="bk-own-table" aria-label="Your returns by year"><tbody id="bkOwnBody"></tbody></table>
+                    <div class="bk-cust-row"><button type="button" class="filter-pill" id="bkOwnAdd">Add a year</button></div>
+                    <p class="bk-cust-msg" id="bkOwnMsg" role="status"></p>
                 </div>
                 <div id="bkChartWrap">
                     <div class="sig-chart-stage">
@@ -5864,7 +5897,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
                 <p style="font-size: 0.85rem; color: var(--subtext-color);">Always In splits the money equally across every name that has a price on the run&rsquo;s first day &mdash; 12 of the 23 in May 2006 &mdash; and on the first trading day of each quarter resets the whole basket to equal weight across every name priced that day. A name joins at the first quarterly reset after it lists.</p>
                 <p style="font-size: 0.85rem; color: var(--subtext-color);">Thermostat runs the same basket as its stock sleeve and lets the VIX set the cash share: 30% cash at a VIX of 5, 5% at a VIX of 35, a straight line between, clamped outside that range. It checks on the first trading day of each week and rebalances whenever the stock share drifts more than 2 points from the dial, and at every quarterly reset.</p>
                 <p style="font-size: 0.85rem; color: var(--subtext-color);">Indicator-Gated starts in cash. The backtest buys a name when Johnny&rsquo;s indicator prints a buy dot for it and sells it, in full, on a sell dot. The backtest keeps the names it holds in equal shares, figured as if at least 12 of the 23 were always in &mdash; when fewer than 12 are in, the rest of the money waits in cash. Shares are reset to those targets on every entry and exit, and again on the first trading day of each quarter. Two names never enter &mdash; MSTR and ASST, the Bitcoin treasuries, whose class sits outside the dot system &mdash; and STRC and SATS only ever buy, since they carry no sell dots.</p>
-                <p style="font-size: 0.85rem; color: var(--subtext-color);">The comparison puts the same total dollars into the chosen holding on the run&rsquo;s start date and holds it &mdash; the same start and the same days, so the only difference is the method. A holding with no price yet (Bitcoin in 2006) waits as cash until its first price, then buys and holds. The Detailed view funds its comparison differently (its own Amount on its own schedule), which is why the backtest states this one on its own terms.</p>
+                <p style="font-size: 0.85rem; color: var(--subtext-color);">The comparison puts the same total dollars into the chosen holding on the run&rsquo;s start date and holds it &mdash; the same start and the same days, so the only difference is the method. Compare against can also hold any other symbol the site carries &mdash; bought and held the same way &mdash; or your own returns: the percent you enter for each year, compounded in order, each year&rsquo;s return landing on that year&rsquo;s last day in the run. A holding with no price yet (Bitcoin in 2006) waits as cash until its first price, then buys and holds. The Detailed view funds its comparison differently (its own Amount on its own schedule), which is why the backtest states this one on its own terms.</p>
                 <p class="sig-assumptions">Fractional shares &middot; trades at the close &middot; no commissions or slippage &middot; prices are split-adjusted and do not include dividends, so every line is price only &middot; cash earns no interest &middot; figures are before taxes.</p>
                   </div>
                 </details>
@@ -14766,6 +14799,57 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             CASH: { name: "Cash", color: "#0284c7" },
             BLEND: { name: "S&P + Nasdaq 50/50", color: "#a78bfa" }
         };
+        // The two added doors (2026-12-08): any other symbol
+        // the site carries, and the visitor's own returns by
+        // year. Both ride the same bench slot as the six
+        // built-ins and are computed lazily, per run, by the
+        // same bkBench path (symbols) or the year-end step
+        // rule stated in How it works (own returns).
+        var bkCust = { sym: null, own: {} };
+        function bkBenchMeta(key) {
+            if (BK_BENCHES[key]) return BK_BENCHES[key];
+            if (key === "OWN") return { name: "Your returns", color: "#db2777" };
+            if (key.indexOf("CUST:") === 0) return { name: key.slice(5), color: "#0d9488" };
+            return BK_BENCHES.IXIC;
+        }
+        function bkBenchNote(run) {
+            if (state.bench === "OWN") {
+                var ob = run.bench.OWN;
+                return ob && ob.ownYears && ob.ownYears.length ? "your percents, stepped in at each year-end" : "";
+            }
+            if (state.bench.indexOf("CUST:") === 0) {
+                var s = F.DATA.series[state.bench.slice(5)], cb = run.bench[state.bench];
+                var note = s && s.name ? s.name : "";
+                if (cb && cb.entryDate && cb.entryDate > run.startDate) note += (note ? " \u00b7 " : "") + "from " + fmtDateShort(cb.entryDate) + " \u2014 its first price";
+                return note;
+            }
+            return "";
+        }
+        function bkOwnBench(F, stake, i0) {
+            var dates = F.CAL.slice(i0);
+            var years = Object.keys(bkCust.own).map(function (y) { return +y; }).sort(function (a, b) { return a - b; });
+            var cum = 1, applied = {}, vals = [];
+            for (var i = 0; i < dates.length; i++) {
+                var y = +dates[i].slice(0, 4);
+                var lastOfYear = i === dates.length - 1 || +dates[i + 1].slice(0, 4) !== y;
+                if (lastOfYear && bkCust.own[y] !== undefined && !applied[y]) { cum *= 1 + bkCust.own[y] / 100; applied[y] = 1; }
+                vals.push(stake * cum);
+            }
+            var m = bkMetrics(dates, vals);
+            m.series = vals; m.dates = dates; m.ownYears = years;
+            return m;
+        }
+        function ensureBench() {
+            var run = currentRun();
+            if (!run || run.bench[state.bench]) return;
+            var i0 = F.CAL.indexOf(run.startDate);
+            if (i0 < 0) i0 = 0;
+            if (state.bench === "OWN") run.bench.OWN = bkOwnBench(F, state.stake, i0);
+            else if (state.bench.indexOf("CUST:") === 0) {
+                var sym = state.bench.slice(5);
+                if (F.DATA.series[sym]) run.bench[state.bench] = bkBench(F, state.stake, sym, i0);
+            }
+        }
         var BK_METHODS = {
             IN: { name: "Always In", rule: "Owns all 23 names, all the time.", mean: "stays invested the whole time", pill: "Always In \u2014 the whole stake is split evenly across every name that has a price on the start date, and reset to equal shares on the first trading day of each quarter. It never sits in cash." },
             THERM: { name: "Thermostat", rule: "Owns all 23; the VIX dial decides how much waits in cash.", mean: "the VIX cash rule", pill: "Thermostat \u2014 the same basket as Always In, but the VIX sets the cash share: 30% cash at a VIX of 5, down to 5% at a VIX of 35, a straight line between. It checks weekly and rebalances when the stock share drifts more than 2 points from the dial." },
@@ -14777,7 +14861,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function bkRunKey() { return state.range === "CUSTOM" ? "C:" + state.customStart : state.range; }
         function currentRun() { return runs[bkRunKey()]; }
         function currentRes() { return currentRun()[state.method]; }
-        function currentBench() { return currentRun().bench[state.bench]; }
+        function currentBench() { ensureBench(); return currentRun().bench[state.bench]; }
         function computeRunAt(i0) {
             var run = {
                 startDate: F.CAL[i0],
@@ -14854,7 +14938,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function renderTotals() {
             var t = el("bkTotals");
             t.classList.toggle("bk-long-bench", state.bench === "BLEND");
-            var run = currentRun(), bd = BK_BENCHES[state.bench];
+            var run = currentRun(), bd = bkBenchMeta(state.bench);
             function gainForm(m) {
                 var gain = m.end_value - state.stake;
                 return state.axisPct ? fmtPct(state.stake > 0 ? gain / state.stake * 100 : 0) : fmtSigned0(gain);
@@ -14908,7 +14992,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 fillRow(tr, BK_METHODS[k].name, run[k]);
                 tr.children[0].innerHTML = esc(BK_METHODS[k].name) + "<span class=\"bk-who-mean\">" + esc(BK_METHODS[k].mean) + "</span>";
             });
-            fillRow(rows[3], bd.name, run.bench[state.bench]);
+            fillRow(rows[3], bd.name, currentBench());
+            var bNote = bkBenchNote(run);
+            if (bNote) rows[3].children[0].innerHTML = esc(bd.name) + "<span class=\"bk-who-mean\">" + esc(bNote) + "</span>";
             if (view === "basket") bkPulse();
         }
 
@@ -14973,7 +15059,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 return fmtPct(state.stake > 0 ? (v - state.stake) / state.stake * 100 : 0);
             }
             el("bkReadout").textContent = fmtDate(pts.dates[i]) + " · " + BK_METHODS[state.method].name + " " + fmtVal(pts.port[i])
-                + " · " + BK_BENCHES[state.bench].name + " " + fmtVal(pts.bench[i]);
+                + " · " + bkBenchMeta(state.bench).name + " " + fmtVal(pts.bench[i]);
         }
 
         var bkPadL = 58;
@@ -14991,7 +15077,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!pts || !pts.dates.length) return;
             var grid = cssVar("--border-color", "#888"), sub = cssVar("--subtext-color", "#999"),
                 acc = cssVar("--accent-color", "#22c55e");
-            var benchCol = BK_BENCHES[state.bench].color;
+            var benchCol = bkBenchMeta(state.bench).color;
             ctx.font = "11px system-ui, sans-serif";
             var n = pts.dates.length;
             var dPort = pts.port, dBench = pts.bench;
@@ -15116,7 +15202,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             pts = runPts();
             var acc = cssVar("--accent-color", "#22c55e");
             el("bkLegend").innerHTML = "<span class=\"sig-leg\"><span class=\"sig-swatch\" style=\"background:" + acc + "\"></span>" + esc(BK_METHODS[state.method].name) + " — " + esc(BK_METHODS[state.method].rule) + "</span>"
-                + "<span class=\"sig-leg\"><span class=\"sig-swatch\" style=\"background:" + BK_BENCHES[state.bench].color + "\"></span>" + esc(BK_BENCHES[state.bench].name) + "</span>";
+                + "<span class=\"sig-leg\"><span class=\"sig-swatch\" style=\"background:" + bkBenchMeta(state.bench).color + "\"></span>" + esc(bkBenchMeta(state.bench).name) + "</span>";
             if (pts.dates.length) {
                 inspectIdx = pts.dates.length - 1;
                 setBkReadout(inspectIdx);
@@ -15410,8 +15496,20 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // The method is picked on the table's rows now
             // (renderTotals wires them) — there is no pill row.
             el("bkBenchSel").addEventListener("change", function () {
-                state.bench = this.value; renderAll();
+                var v = this.value;
+                if (v === "SYMBOL") {
+                    bkShowCust("sym");
+                    if (bkCust.sym) { state.bench = "CUST:" + bkCust.sym; renderAll(); }
+                    return;
+                }
+                if (v === "OWN") {
+                    state.bench = "OWN"; bkShowCust("own"); renderAll();
+                    el("bkOwnMsg").textContent = bkOwnNote();
+                    return;
+                }
+                state.bench = v; bkShowCust(null); renderAll();
             });
+            bkBindCust();
             var aU = el("bkAxisUsd"), aP = el("bkAxisPct");
             function syncSectionAxis() {
                 // One $/% state for the whole section: the Detailed
@@ -15506,6 +15604,126 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (window.MutationObserver) new MutationObserver(function () {
                 if (view === "basket") { drawBkChart(); drawBkStrip(); }
             }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+        }
+
+        // ---------- the two doors' editors ----------
+        function bkShowCust(which) {
+            var s = el("bkCustSym"), o = el("bkCustOwn");
+            if (s) s.hidden = which !== "sym";
+            if (o) o.hidden = which !== "own";
+            if (which === "sym") { var i = el("bkSymInput"); if (i) i.focus(); }
+        }
+        function bkSymList() {
+            return Object.keys(F.DATA.series).sort().map(function (k) {
+                var s = F.DATA.series[k];
+                return { k: k, name: (s && s.name) || "" };
+            });
+        }
+        function bkPickSym(k) {
+            bkCust.sym = k;
+            state.bench = "CUST:" + k;
+            var inp = el("bkSymInput"); if (inp) inp.value = k;
+            var m = el("bkSymMsg"); if (m) m.textContent = "";
+            var sg = el("bkSymSugs"); if (sg) { sg.hidden = true; sg.innerHTML = ""; }
+            renderAll();
+        }
+        function bkSymTry() {
+            var inp = el("bkSymInput"), msg = el("bkSymMsg");
+            var q = (inp.value || "").trim().toUpperCase().replace(/^\$/, "");
+            if (!q) { msg.textContent = "Type a ticker \u2014 any symbol the site carries."; return; }
+            if (F.DATA.series[q]) { bkPickSym(q); return; }
+            var hits = bkSymList().filter(function (e) { return e.k.indexOf(q) === 0 || e.name.toUpperCase().indexOf(q) >= 0; });
+            if (hits.length === 1) { bkPickSym(hits[0].k); return; }
+            msg.textContent = "The site doesn\u2019t carry " + q + " \u2014 no history for it in the published data, so no line is drawn.";
+        }
+        function bkSymSuggest() {
+            var inp = el("bkSymInput"), box = el("bkSymSugs");
+            var q = (inp.value || "").trim().toUpperCase();
+            if (!q) { box.hidden = true; box.innerHTML = ""; return; }
+            var hits = bkSymList().filter(function (e) { return e.k.indexOf(q) === 0 || e.name.toUpperCase().indexOf(q) >= 0; }).slice(0, 8);
+            box.innerHTML = "";
+            hits.forEach(function (e) {
+                var b = document.createElement("button");
+                b.type = "button"; b.className = "bk-cust-sug";
+                b.textContent = e.name ? e.k + " \u00b7 " + e.name : e.k;
+                b.addEventListener("click", function () { bkPickSym(e.k); });
+                box.appendChild(b);
+            });
+            box.hidden = !hits.length;
+        }
+        function bkParsePct(raw) {
+            var s = String(raw).trim().replace(/%/g, "").replace(/\+/g, "").replace(/\u2212/g, "-").replace(/[,\s]/g, "");
+            if (!s) return null;
+            var v = Number(s);
+            return isFinite(v) ? v : NaN;
+        }
+        function bkOwnNote() {
+            var years = Object.keys(bkCust.own).map(function (y) { return +y; }).sort(function (a, b) { return a - b; });
+            if (!years.length) return "Add a year and its return \u2014 each year\u2019s return lands on that year\u2019s last day in the run, and the line steps there. A year you leave out adds nothing.";
+            var run = currentRun();
+            if (!run || !F) return "";
+            var y0 = +run.startDate.slice(0, 4), y1 = +F.END.slice(0, 4);
+            var inside = years.filter(function (y) { return y >= y0 && y <= y1; });
+            var outside = years.filter(function (y) { return y < y0 || y > y1; });
+            var mult = 1;
+            inside.forEach(function (y) { mult *= 1 + bkCust.own[y] / 100; });
+            var s = inside.length ? "Counted here: " + inside.join(", ") + " \u2014 together \u00d7" + mult.toFixed(2) + " over those years." : "None of those years fall inside this run.";
+            if (outside.length) s += " Outside this run, not counted: " + outside.join(", ") + ".";
+            return s;
+        }
+        function bkReadOwn() {
+            var msg = el("bkOwnMsg"), body = el("bkOwnBody");
+            if (!body) return;
+            var own = {}, bad = "";
+            Array.prototype.forEach.call(body.querySelectorAll("tr"), function (tr) {
+                var yv = tr.querySelector(".bk-own-yr").value.trim();
+                var pv = tr.querySelector(".bk-own-pct").value;
+                if (!yv && !String(pv).trim()) return;
+                if (yv && !String(pv).trim()) return;
+                if (!/^\d{4}$/.test(yv)) { bad = "That year doesn\u2019t read as a year \u2014 the line hasn\u2019t changed."; return; }
+                var y = parseInt(yv, 10);
+                if (y < 1900 || y > 2100) { bad = "That year doesn\u2019t read as a year \u2014 the line hasn\u2019t changed."; return; }
+                var p = bkParsePct(pv);
+                if (p === null || isNaN(p)) { bad = "That return isn\u2019t a number \u2014 the line hasn\u2019t changed."; return; }
+                if (p <= -100) { bad = "A year can\u2019t lose more than 100% \u2014 check that figure. The line hasn\u2019t changed."; return; }
+                own[y] = p;
+            });
+            if (bad) { msg.textContent = bad; return; }
+            bkCust.own = own;
+            Object.keys(runs).forEach(function (k) { if (runs[k].bench) delete runs[k].bench.OWN; });
+            msg.textContent = bkOwnNote();
+            if (state.bench === "OWN") renderAll();
+        }
+        function bkOwnRow(year, pct) {
+            var tr = document.createElement("tr");
+            tr.innerHTML = "<td><input type=\"number\" class=\"bk-own-yr\" inputmode=\"numeric\" placeholder=\"Year\" aria-label=\"Year\"></td>"
+                + "<td><input type=\"text\" class=\"bk-own-pct\" inputmode=\"decimal\" placeholder=\"Return %\" aria-label=\"That year\u2019s return, in percent\"></td>"
+                + "<td><button type=\"button\" class=\"bk-cust-x\" aria-label=\"Remove this year\">&times;</button></td>";
+            tr.querySelector(".bk-own-yr").value = year;
+            tr.querySelector(".bk-own-pct").value = pct;
+            tr.querySelector(".bk-own-yr").addEventListener("change", bkReadOwn);
+            tr.querySelector(".bk-own-pct").addEventListener("change", bkReadOwn);
+            tr.querySelector(".bk-cust-x").addEventListener("click", function () { tr.remove(); bkReadOwn(); });
+            return tr;
+        }
+        function bkBindCust() {
+            var inp = el("bkSymInput");
+            if (inp) {
+                inp.addEventListener("input", bkSymSuggest);
+                inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); bkSymTry(); } });
+            }
+            var go = el("bkSymGo");
+            if (go) go.addEventListener("click", bkSymTry);
+            var body = el("bkOwnBody");
+            if (body && !body.children.length) body.appendChild(bkOwnRow(String(+F.END.slice(0, 4) - 1), ""));
+            var add = el("bkOwnAdd");
+            if (add) add.addEventListener("click", function () {
+                var rows = body.querySelectorAll("tr");
+                var last = rows.length ? parseInt(rows[rows.length - 1].querySelector(".bk-own-yr").value, 10) : NaN;
+                var tr = bkOwnRow(isNaN(last) ? "" : String(last + 1), "");
+                body.appendChild(tr);
+                tr.querySelector(".bk-own-yr").focus();
+            });
         }
 
         var started = false;
