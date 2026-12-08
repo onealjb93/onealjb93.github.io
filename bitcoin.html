@@ -13538,10 +13538,37 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
     function readAll() {
         try { return JSON.parse(window.localStorage.getItem(LS) || "{}") || {}; } catch (e) { return {}; }
     }
-    function entryFor(k) {
+    function rawEntryFor(k) {
         var m = readAll();
         return (m.cost && m.cost.items && m.cost.items[k]) || null;
     }
+    /* Privacy gate (Johnny's rule, 2026-12-08 -- "logged-out means
+       not there"): a cost basis is private profile data. It may
+       render only while a LIVE signed-in session for the account
+       the device copy belongs to is settled -- the widget's own
+       localVisible verdict, the Finance chart module's rule. In
+       every other state (signed out, session expired on its own,
+       sign-in service unreachable so identity never settles, or a
+       different account) the entry reads as absent: no figure, no
+       line, no tick -- whatever copy the device still holds. The
+       writes keep the raw reader: they run only behind
+       gateWrite's own live sign-in check. */
+    function cbVisible() {
+        try {
+            var S = window.__jboAccountSync;
+            return !!(S && S.localVisible && S.localVisible());
+        } catch (e) { return false; }
+    }
+    function entryFor(k) {
+        if (!cbVisible()) return null;
+        return rawEntryFor(k);
+    }
+    /* The last visibility verdict the tick has rendered for
+       (repair round, 2026-12-08): the chip face must repaint when
+       the verdict flips -- e.g. identity settling signed-in with
+       an already-synced record, where the raw record never
+       changes and no event fires. */
+    var lastVis = null;
 
     /* The block's one live price: the header poller's registry,
        then the header's own figure, then the published state
@@ -13940,10 +13967,28 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
     });
 
     /* The chip's press opens the bubble — every press, in both
-       basis states; the chip's face reads the line's state. */
-    chip.addEventListener("click", function (ev) { ev.stopPropagation(); openBubble(); });
+       basis states; the chip's face reads the line's state. The
+       press itself is a personal action (the settled sign-in gate
+       rule): with no live session for the record's account it
+       opens Google sign-in instead, and the bubble never rises,
+       so no cost figure can be shown to a visitor without one. */
+    chip.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (!cbVisible()) {
+            if (typeof window.__jboOpenGooglePopup === "function") window.__jboOpenGooglePopup();
+            return;
+        }
+        openBubble();
+    });
     chip.addEventListener("keydown", function (ev) {
-        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); openBubble(); }
+        if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault(); ev.stopPropagation();
+            if (!cbVisible()) {
+                if (typeof window.__jboOpenGooglePopup === "function") window.__jboOpenGooglePopup();
+                return;
+            }
+            openBubble();
+        }
     });
 
     /* ---- render: the chip's face, and a repaint nudge for the
@@ -13960,7 +14005,17 @@ document.getElementById('bsStartChips').addEventListener('click', function (e) {
     function tick() {
         var raw = null;
         try { raw = window.localStorage.getItem(LS); } catch (e) {}
-        if (raw !== lastSig) { lastSig = raw; render(); }
+        var vis = cbVisible();
+        /* A session lost mid-visit (expiry, outage settle, another
+           account) closes an open bubble on the next tick: its
+           figures leave the screen with the session. */
+        if (bubbleOpen && !vis) closeBubble(true);
+        /* Render on a raw-record change OR on a visibility-verdict
+           flip (repair round, 2026-12-08): identity settling must
+           repaint the chip face even when the record itself did
+           not change and no jbo-profile / jbo-cost-sync event
+           fired -- the already-synced signed-in case. */
+        if (raw !== lastSig || vis !== lastVis) { lastSig = raw; lastVis = vis; render(); }
     }
     document.addEventListener("jbo-profile", function () {
         lastSig = null; tick();

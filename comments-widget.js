@@ -5274,7 +5274,19 @@
     var CLEAR_KEYS = [FIN_LS, ROSTER_KEY, MIRROR_KEY, SAVED_LS, UI_LS,
         ID_LS, HEALTH_LS, 'jbo-my-recipes-v1', 'rg-loved-v1', 'jbo-nutrition-mode-v1',
         'jbo-nutrition-mode-u-v1', 'jbo-saved-titles-v1', 'jbo-claimed-v1',
-        'jbo-ts-pending', 'jbo-ts-watch'];
+        'jbo-ts-pending', 'jbo-ts-watch',
+        /* Privacy completion (2026-12-08 audit): private copies the
+           clear used to leave behind on a shared device -- the
+           grocery list, recipe draft text, the submitter's name,
+           the recipe edit-token store (a credential: it opens
+           /mine and /edit-mine at the inbox), and the Loved
+           satellites. The device key is NOT here on purpose: it is
+           the device's own identity, not an account copy. */
+        'jbo-grocery-v1', 'jbo-grocery-count-v1',
+        'jbo-recipe-text-v1', 'jbo-recipe-text-v2',
+        'jbo-recipe-owner', 'jbo-my-name-v1',
+        'rg-loved-code-v1', 'rg-loved-outbox-v1',
+        'rg-loved-part-v1', 'rg-loved-reconciled-v1'];
     var CLEAR_SESSION_KEYS = ['jbo-psr-resume-v1', 'jbo-cb-pending-v1',
         'jbo-ms-pending', 'jbo-jv-pending-v1', 'jbo-pending-action:__stream'];
 
