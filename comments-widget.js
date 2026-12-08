@@ -8653,6 +8653,135 @@
         if (!psrCardNote || psrCardNote.kind !== kind) return '';
         return '<div class="psr-status" role="alert">' + esc(psrCardNote.text) + '</div>';
     }
+    /* ---------- repaint protection: a repaint never eats typing ----------
+       (2026-12-07, the bio-editor freeze). renderPsr rebuilds the
+       sheet's groups from state strings, and before this fix EVERY
+       repaint replaced the focused field's node wholesale — a sync
+       apply landing while the member types in the bio editor
+       destroyed the textarea node; the draft survived in
+       psrBioDraft but focus died with the node and every later
+       keystroke was lost (the freeze the member-card-note gate
+       caught at varying lengths). Two mechanisms at the one
+       destructive point:
+       1. Panel reconciliation: a panel whose canonical form (live
+          field values written in; the price / verdict paint spans
+          blanked — the post-render paints refill them) equals the
+          freshly rendered panel keeps its live nodes. A repaint
+          that changes nothing on a panel cannot disturb the
+          typing inside it: a sync repaint never replaces the bio
+          editor's nodes while the editor stands as rendered.
+       2. Live-field carry: when a panel genuinely changes, the
+          focused field's value, focus and caret are carried to
+          its counterpart inside the same synchronous repaint, so
+          no keystroke can fall between the old node and the new.
+       The carry is keyed on the field itself, so it covers every
+       editor the sheet holds — the cost-basis editor and its lots
+       (whose fields are harvested only at a press), the targets
+       editors, the health fields (committed on change), the add
+       boxes and the searches — not only the bio editor that was
+       caught. */
+    var psrLiveField = null;
+    function psrFieldKey(el) {
+        var sel = el.tagName.toLowerCase(), n = 0;
+        for (var i = 0; i < el.attributes.length; i++) {
+            var a = el.attributes[i];
+            if (a.name.indexOf('data-psr') === 0) {
+                sel += '[' + a.name + '="' + a.value.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]';
+                n++;
+            }
+        }
+        if (n) return sel;
+        return el.id ? '#' + el.id : null;
+    }
+    function psrCaptureLiveField(groups) {
+        psrLiveField = null;
+        var ae = document.activeElement;
+        if (!ae || !groups.contains(ae)) return;
+        var tag = ae.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return;
+        if (tag === 'INPUT' && (ae.type === 'checkbox' || ae.type === 'radio')) return;
+        var sel = psrFieldKey(ae);
+        if (!sel) return;
+        var all = groups.querySelectorAll(sel), idx = -1;
+        for (var i = 0; i < all.length; i++) if (all[i] === ae) idx = i;
+        if (idx < 0) return;
+        var cap = { sel: sel, idx: idx, el: ae, value: ae.value };
+        try { cap.s = ae.selectionStart; cap.e = ae.selectionEnd; } catch (e) {}
+        psrLiveField = cap;
+    }
+    function psrRestoreLiveField() {
+        var cap = psrLiveField; psrLiveField = null;
+        if (!cap || !scrim) return;
+        if (document.activeElement === cap.el && scrim.contains(cap.el)) return;
+        var groups = scrim.querySelector('[data-psr-groups]');
+        if (!groups) return;
+        var all = groups.querySelectorAll(cap.sel);
+        var n = all[cap.idx] || all[0];
+        if (!n) return;
+        if (n.value !== cap.value) n.value = cap.value;
+        n.focus();
+        if (cap.s != null) { try { n.setSelectionRange(cap.s, cap.e); } catch (e) {} }
+    }
+    function psrCanonPanel(node) {
+        var c = node.cloneNode(true);
+        var lf = node.querySelectorAll('input, textarea, select');
+        var cf = c.querySelectorAll('input, textarea, select');
+        for (var i = 0; i < lf.length && i < cf.length; i++) {
+            var L = lf[i], C = cf[i];
+            if (L.tagName === 'TEXTAREA') C.textContent = L.value;
+            else if (L.tagName === 'SELECT') {
+                for (var j = 0; j < C.options.length; j++) {
+                    if (j === L.selectedIndex) C.options[j].setAttribute('selected', '');
+                    else C.options[j].removeAttribute('selected');
+                }
+            } else if (L.type === 'checkbox' || L.type === 'radio') {
+                if (L.checked) C.setAttribute('checked', ''); else C.removeAttribute('checked');
+            } else if (L.value) C.setAttribute('value', L.value);
+            else C.removeAttribute('value');
+        }
+        var paints = c.querySelectorAll('[data-psr-cost-live], [data-psr-cost-pnl], [data-psr-watch-chg], [data-psr-fact-finance]');
+        for (var k = 0; k < paints.length; k++) {
+            paints[k].textContent = '';
+            if (paints[k].hasAttribute('data-psr-cost-pnl') || paints[k].hasAttribute('data-psr-watch-chg')) paints[k].className = 'psr-cost-pnl';
+        }
+        var rows = c.querySelectorAll('[data-psr-person-row], [data-psr-scope-row]');
+        for (var r = 0; r < rows.length; r++) rows[r].removeAttribute('style');
+        c.removeAttribute('hidden');
+        return c.outerHTML;
+    }
+    function psrPanelKey(node) {
+        var p = node.getAttribute && node.getAttribute('data-psr-catpanel');
+        if (p) return 'cat:' + p;
+        if (node.className && (' ' + node.className + ' ').indexOf(' psr-privnote ') >= 0) return 'privnote';
+        return null;
+    }
+    function psrRepaintGroups(groups, h) {
+        var holder = document.createElement('div');
+        holder.innerHTML = h;
+        var fresh = [], liveByKey = {}, ok = true, i;
+        while (holder.firstChild) fresh.push(holder.removeChild(holder.firstChild));
+        var liveKids = groups.children;
+        for (i = 0; i < liveKids.length; i++) {
+            var lk = psrPanelKey(liveKids[i]);
+            if (!lk || liveByKey[lk]) { ok = false; break; }
+            liveByKey[lk] = liveKids[i];
+        }
+        if (ok) {
+            var seen = {};
+            for (i = 0; i < fresh.length; i++) {
+                var fk = psrPanelKey(fresh[i]);
+                if (!fk || seen[fk] || !liveByKey[fk]) { ok = false; break; }
+                seen[fk] = true;
+            }
+            if (ok && fresh.length !== liveKids.length) ok = false;
+        }
+        if (!ok) { groups.innerHTML = h; return; }
+        for (i = 0; i < fresh.length; i++) {
+            var live = liveByKey[psrPanelKey(fresh[i])];
+            if (psrCanonPanel(live) === psrCanonPanel(fresh[i])) continue;
+            groups.replaceChild(fresh[i], live);
+        }
+    }
     function renderPsr() {
         if (!scrim) return;
         resetIdentityState();
@@ -8735,7 +8864,8 @@
         h += '<div data-psr-catpanel="subs">' + psrSubsHTML() + '</div>';
         var groups = scrim.querySelector('[data-psr-groups]');
         if (groups) {
-            /* The rewrite below replaces the groups' innerHTML —
+            psrCaptureLiveField(groups);
+            /* The repaint below rebuilds the groups' panels —
                which would DESTROY the moved-in page editor node
                sitting in the editor slot. Park it back at its
                page home first; psrOpenEditor below moves it in
@@ -8751,7 +8881,7 @@
                 else psrEdHome.p.appendChild(edPre);
                 if (edPre.hidden) psrEditorOpen = false;
             }
-            groups.innerHTML = h;
+            psrRepaintGroups(groups, h);
         }
         psrSetCat(psrCat);
         psrPaintPrices();
@@ -8760,6 +8890,7 @@
         psrRefreshQuotes();
         if (subsState.phase === 'idle') subsLoad();
         if (psrEditorOpen) psrAttachEditor();
+        psrRestoreLiveField();
     }
 
     /* ---------- Health: the exercise & lifestyle tracker ----------
