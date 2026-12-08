@@ -237,6 +237,39 @@
     .gsr-check2 .gsr-scale-ends { margin-top: 13px; line-height: 1.2; }
     .gsr-why { margin-top: 4px; font-size: 0.79rem; line-height: 1.4; color: var(--subtext-color); }
 
+    /* Fix round: compact faces (mini degree scale, detail one tap away)
+       and tick-anchored mark labels. */
+    .gsr-scale-top .vl { white-space: nowrap; }
+    .gsr-mark.al-r i { transform: translateX(-95%); }
+    .gsr-mark.al-l i { transform: translateX(-5%); }
+    .gsr-light.mid { background: var(--star-color); }
+    .gsr-sigrow .k small { display: block; font-weight: 400; color: var(--subtext-color); font-size: 0.78rem; }
+    .gsr-mini { position: relative; flex: none; align-self: center; width: 54px; height: 7px;
+        border-radius: 4px; border: 1px solid var(--border-color); background: var(--hover-bg); }
+    .gsr-mini .z { position: absolute; top: 0; height: 100%; }
+    .gsr-mini .z.good { background: color-mix(in srgb, var(--pass-text) 38%, transparent); }
+    .gsr-mini .z.bad { background: color-mix(in srgb, var(--fail-text) 38%, transparent); }
+    .gsr-mini .z.mid { background: color-mix(in srgb, var(--subtext-color) 32%, transparent); }
+    .gsr-mini .mt { position: absolute; top: -2px; width: 2px; height: 11px;
+        background: var(--subtext-color); transform: translateX(-50%); }
+    .gsr-mini .d { position: absolute; top: 50%; width: 9px; height: 9px; border-radius: 50%;
+        background: var(--text-color); transform: translate(-50%, -50%);
+        box-shadow: 0 0 0 2px var(--glass-bg-solid); }
+    .gsr-sumrow { padding: 8px 0; }
+    .gsr-sumrow .vd { margin-top: 0; }
+    .gsr-body .gsr-row { padding-top: 7px; padding-bottom: 7px; }
+    .gsr-checkrow { padding: 6px 0; align-items: center; }
+    .gsr-checkrow .k { flex: 1; width: auto; font-size: 0.9rem; }
+    .gsr-checkrow .v small { display: inline; margin-left: 6px; }
+    .gsr-drow .k { flex: 1; width: auto; }
+    .gsr-ev.wide .k { width: 32%; }
+    .gsr-gchip { font-size: 0.78rem; padding: 4px 8px; }
+    .gsr-mark i.row2 { top: 47px; }
+    .gsr-scale.has-marks2 .gsr-scale-ends { margin-top: 41px; }
+    .gsr-stance { flex-wrap: wrap; padding: 3px 0; }
+    .gsr-stance .sw { flex: 1 1 100%; }
+    .gsr-noblend { line-height: 1.45; }
+
     .gsr-pop { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column;
         background: var(--glass-bg-solid); backdrop-filter: blur(var(--glass-blur)); -webkit-backdrop-filter: blur(var(--glass-blur));
         border-radius: var(--glass-radius); }
@@ -7422,7 +7455,8 @@
     function valZones(s) {
         var v = s.valuation, out = [];
         function add(key, name, zone, word) { out.push({ key: key, name: name, zone: zone, word: word }); }
-        if (v.pe == null) add("pe", "P/E", "cd", "can\u2019t be determined");
+        if (v.pe == null && v.eps_ttm < 0) add("pe", "P/E", "bad", "fail");
+        else if (v.pe == null) add("pe", "P/E", "cd", "can\u2019t be determined");
         else add("pe", "P/E", v.pe <= 15 ? "good" : v.pe <= 20 ? "mid" : "bad", v.pe <= 15 ? "cheap" : v.pe <= 20 ? "fair" : "dear");
         if (v.peg == null) add("peg", "PEG", "cd", "can\u2019t be determined");
         else add("peg", "PEG", v.peg < 1 ? "good" : v.peg <= 2 ? "mid" : "bad", v.peg < 1 ? "cheap" : v.peg <= 2 ? "fair" : "dear");
@@ -7480,7 +7514,7 @@
             why: (p.n_buys || p.n_sells) ? "Reported buys total about " + fmtMoney(pbv) + ", sells about " + fmtMoney(psv) + " (range midpoints)." : "No reported trades \u2014 nothing to judge." });
         out.push({ key: "insiders", lean: n.n_buys ? "pos" : n.n_sells ? "neg" : "cd",
             why: n.n_buys ? n.n_buys + " open-market buys in the year \u2014 insider buying is the rare, loud signal." :
-                 n.n_sells ? n.n_sells + " sells and no buys in the year. Selling is routine, so this counts for less." : "No open-market trades in the year." });
+                 n.n_sells ? n.n_sells + " sells and no buys in the year. Selling is routine, but the grade counts this step in full." : "No open-market trades in the year." });
         out.push({ key: "sector", lean: sc.above200 ? "pos" : "neg",
             why: sc.label.split(" \u00B7 ")[0] + " sits " + Math.abs(sc.vs200_pct).toFixed(1) + "% " + (sc.above200 ? "above" : "below") + " its 200-day average, with the " + (sc.rsi_rank === sc.n_sectors ? "lowest" : "") + " RSI of the " + sc.n_sectors + " sectors." });
         return out;
@@ -7499,7 +7533,25 @@
         var span = o.hi - o.lo;
         function pc(v) { var p = (v - o.lo) / span * 100; return Math.max(0, Math.min(100, p)); }
         function lblCls(v) { var p = pc(v); return p < 14 ? " lbl-r" : p > 86 ? " lbl-l" : ""; }
-        var h = '<div class="gsr-scale' + ((o.marks && o.marks.length) ? " has-marks" : "") + ((o.marks && o.marks.some(function (m) { return m.row; })) ? " has-marks2" : "") + '">' +
+        /* Mark labels sit at their ticks. When two labels would run into
+           each other, they stagger onto two rows and each anchors its
+           nearest edge to its own tick, so no two labels touch and each
+           label still reads off its own tick. */
+        var marks = (o.marks || []).map(function (m) {
+            return { v: m.v, label: m.label, row: m.row || 0, align: "" };
+        });
+        function halfW(m) { return m.label.length * 0.85; }
+        var sorted = marks.slice().sort(function (a, b) { return a.v - b.v; });
+        for (var i = 0; i < sorted.length - 1; i++) {
+            var ma = sorted[i], mb = sorted[i + 1];
+            if (pc(mb.v) - pc(ma.v) < halfW(ma) + halfW(mb)) {
+                if (ma.row === mb.row) { mb.row = ma.row + 1; if (mb.row > 1) { mb.row = 1; ma.row = 0; } }
+                ma.align = (pc(ma.v) - halfW(ma) * 2 < 2) ? "al-l" : "al-r";
+                mb.align = (pc(mb.v) + halfW(mb) * 2 > 98) ? "al-r" : "al-l";
+            }
+        }
+        var anyRow = marks.some(function (m) { return m.row; });
+        var h = '<div class="gsr-scale' + (marks.length ? " has-marks" : "") + (anyRow ? " has-marks2" : "") + '">' +
             '<div class="gsr-scale-top"><span class="nm">' + o.name + '</span>' +
             (o.val ? '<span class="vl">' + o.val + "</span>" : "") + "</div>" +
             '<div class="gsr-track">';
@@ -7510,8 +7562,8 @@
             prev = z.to;
         });
         if (o.band) h += '<span class="gsr-band" style="left:' + pc(o.band[0]) + "%;width:" + ((o.band[1] - o.band[0]) / span * 100) + '%"></span>';
-        (o.marks || []).forEach(function (m) {
-            h += '<span class="gsr-mark' + lblCls(m.v) + '" style="left:' + pc(m.v) + '%"><i' + (m.row ? ' class="row2"' : "") + ">" + esc(m.label) + "</i></span>";
+        marks.forEach(function (m) {
+            h += '<span class="gsr-mark' + lblCls(m.v) + (m.align ? " " + m.align : "") + '" style="left:' + pc(m.v) + '%"><i' + (m.row ? ' class="row2"' : "") + ">" + esc(m.label) + "</i></span>";
         });
         if (o.needle)
             h += '<span class="gsr-needle' + (o.needle.today ? " today" : "") + lblCls(o.needle.v) + '" style="left:' + pc(o.needle.v) + '%">' +
@@ -7520,6 +7572,34 @@
         if (o.mean) h += '<p class="gsr-scale-mean">' + o.mean + "</p>";
         return h + "</div>";
     }
+    /* The compact degree indication on a step's face: the same zones and
+       the same true position as the full scale, in miniature. The full
+       scale sits one tap away, on the row itself. */
+    function miniScale(o) {
+        var span = o.hi - o.lo;
+        function pc(v) { var p = (v - o.lo) / span * 100; return Math.max(0, Math.min(100, p)); }
+        var h = '<span class="gsr-mini">', prev = o.lo;
+        (o.zones || []).forEach(function (z) {
+            h += '<span class="z ' + z.cls + '" style="left:' + pc(prev) + "%;width:" + ((z.to - prev) / span * 100) + '%"></span>';
+            prev = z.to;
+        });
+        if (o.mark != null) h += '<span class="mt" style="left:' + pc(o.mark) + '%"></span>';
+        h += '<span class="d" style="left:' + pc(o.value) + '%"></span></span>';
+        return h;
+    }
+    /* The geometry of one checklist check's degree scale, shared by the
+       face's mini scale and the pop-up's full scale so they can never
+       disagree. Null when there is no value to place. */
+    function checkGeom(r) {
+        var cs = CHECK_SCALE[r.key];
+        if (!cs || typeof r.value !== "number") return null;
+        var lo = Math.min(cs.lo, r.value < cs.lo ? r.value * 1.1 : cs.lo),
+            hi = Math.max(cs.hi, r.value > cs.hi ? r.value * 1.1 : cs.hi);
+        var zones = cs.atleast
+            ? [{ to: cs.bar, cls: "bad" }, { to: hi, cls: "good" }]
+            : [{ to: cs.bar, cls: "good" }, { to: hi, cls: "bad" }];
+        return { lo: lo, hi: hi, bar: cs.bar, zones: zones, cs: cs };
+    }
     function money2(v) { return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     /* A people's-prices scale (committee, politicians, insiders): the
        range people actually paid, average and median ticked, today
@@ -7527,12 +7607,11 @@
     function peopleScale(name, agg, today, avgWord) {
         var lo = Math.min(agg.lo, today), hi = Math.max(agg.hi, today);
         if (hi === lo) hi = lo + 1;
-        var stag = Math.abs(agg.avg - agg.median) / (hi - lo) < 0.40;
         return scaleHTML({ name: name, val: agg.n + (agg.n === 1 ? " trade" : " trades"),
             lo: lo, hi: hi, loLabel: "Low " + money2(agg.lo), hiLabel: "High " + money2(agg.hi),
             band: [agg.lo, agg.hi],
             marks: [{ v: agg.avg, label: (avgWord || "Average") + " " + money2(agg.avg) },
-                    { v: agg.median, label: "Median " + money2(agg.median), row: stag ? 1 : 0 }],
+                    { v: agg.median, label: "Median " + money2(agg.median) }],
             needle: { v: today, label: "Today " + money2(today), today: true } });
     }
 
@@ -7604,19 +7683,25 @@
     };
     function checkRow(r) {
         var word = r.state === "pass" ? "Pass" : r.state === "fail" ? "Fail" : "Can\u2019t determine";
-        var h = '<div class="gsr-check2"><div class="gsr-row gsr-check" style="border-bottom:none;padding:0 0 2px;">' +
+        var g = checkGeom(r);
+        var mini = g ? miniScale({ lo: g.lo, hi: g.hi, zones: g.zones, value: r.value }) : "";
+        return '<button type="button" class="gsr-sigrow gsr-checkrow" data-detail="check" data-key="' + r.key + '">' +
             '<span class="gsr-light ' + r.state + '"></span>' +
-            '<span class="k">' + esc(r.label) + "<small>The checklist asks for " + esc(r.rule.toLowerCase()) + "</small></span>" +
-            '<span class="v">' + esc(r.display) + "<small>" + word + "</small></span></div>";
-        var cs = CHECK_SCALE[r.key];
-        if (cs && typeof r.value === "number") {
-            var lo = Math.min(cs.lo, r.value < cs.lo ? r.value * 1.1 : cs.lo),
-                hi = Math.max(cs.hi, r.value > cs.hi ? r.value * 1.1 : cs.hi);
-            var zones = cs.atleast
-                ? [{ to: cs.bar, cls: "bad" }, { to: hi, cls: "good" }]
-                : [{ to: cs.bar, cls: "good" }, { to: hi, cls: "bad" }];
-            h += scaleHTML({ name: "", lo: lo, hi: hi, loLabel: cs.fmt(lo), hiLabel: cs.fmt(hi),
-                zones: zones, marks: [{ v: cs.bar, label: "Bar " + cs.fmt(cs.bar) }],
+            '<span class="k">' + esc(r.label) + "</span>" + mini +
+            '<span class="v">' + esc(r.display) + "<small>" + word + "</small></span></button>";
+    }
+    /* One tap away: the check's full degree scale and its plain why,
+       in the same pop-up the signal list uses. */
+    function checkDetail(r) {
+        var word = r.state === "pass" ? "Pass" : r.state === "fail" ? "Fail" : "Can\u2019t determine";
+        var h = '<div class="gsr-ev" style="border-top:none;margin-top:0">' +
+            row("Value", esc(r.display)) +
+            row("The checklist asks for", esc(r.rule)) +
+            row("Verdict", word) + "</div>";
+        var g = checkGeom(r);
+        if (g) {
+            h += scaleHTML({ name: "", lo: g.lo, hi: g.hi, loLabel: g.cs.fmt(g.lo), hiLabel: g.cs.fmt(g.hi),
+                zones: g.zones, marks: [{ v: g.bar, label: "Bar " + g.cs.fmt(g.bar) }],
                 needle: { v: r.value } });
         } else if (r.state === "cd") {
             h += '<p class="gsr-why">No scale \u2014 there is no value to place. This check counts neither as a pass nor as a fail.</p>';
@@ -7624,7 +7709,9 @@
             h += '<p class="gsr-why">No scale \u2014 there are no earnings to divide the price by, so no P/E exists to place.</p>';
         }
         if (CHECK_WHY[r.key]) h += '<p class="gsr-why">' + CHECK_WHY[r.key] + "</p>";
-        return h + "</div>";
+        if (r.key === "peg" && S().checklist.peg_reason)
+            h += '<p class="gsr-why">' + esc(S().checklist.peg_reason) + "</p>";
+        return h;
     }
     function checklistStory(s) {
         var ck = allChecks(s), t = tallyOf(s);
@@ -7708,6 +7795,127 @@
         paint();
     }
 
+    /* ---------- detail pop-ups: full scales one tap away ----------
+       The steps carry the glanceable face; each row opens the same
+       pop-up the signal list uses, with the full scale and its why. */
+    function valDetail(key) {
+        var v = S().valuation, h = "";
+        if (key === "pe") {
+            if (v.pe != null) {
+                h += scaleHTML({ name: "P/E \u2014 price for each $1 of yearly earnings", val: v.pe.toFixed(2),
+                    lo: 0, hi: 40, loLabel: "0", hiLabel: "40",
+                    zones: [{ to: 15, cls: "good", label: "Cheap" }, { to: 20, cls: "mid", label: "Fair" }, { to: 40, cls: "bad", label: "Dear" }],
+                    marks: [{ v: 20, label: "Johnny\u2019s bar: 20" }],
+                    needle: { v: v.pe },
+                    mean: "You pay <b>$" + v.pe.toFixed(2) + "</b> for each $1 of yearly earnings. Johnny\u2019s checklist bar is 20 or less; Graham\u2019s strict line is 15." });
+            } else {
+                h += '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">P/E \u2014 price for each $1 of yearly earnings</span><span class="vl">Fail</span></div>' +
+                     '<p class="gsr-scale-mean">No P/E \u2014 lost $' + Math.abs(v.eps_ttm).toFixed(2) + ' a share. The company lost $' + Math.abs(v.eps_ttm).toFixed(2) + " per share over the last year, so there are no earnings to divide into the price \u2014 no P/E exists. The live checklist counts that as a fail, and Step 3 shows the same verdict.</p></div>";
+            }
+        }
+        if (key === "peg") {
+            if (v.peg != null) {
+                h += scaleHTML({ name: "PEG \u2014 the P/E against the growth rate", val: v.peg.toFixed(2),
+                    lo: 0, hi: 3, loLabel: "0", hiLabel: "3",
+                    zones: [{ to: 1, cls: "good", label: "Cheap" }, { to: 2, cls: "mid", label: "Fair" }, { to: 3, cls: "bad", label: "Dear" }],
+                    marks: [{ v: 1, label: "Lynch\u2019s line: 1" }],
+                    needle: { v: v.peg },
+                    mean: "Growth is priced at <b>" + v.peg.toFixed(2) + "</b>. Lynch\u2019s rule: under 1 is cheap" + (v.peg < 0.5 ? " \u2014 and under 0.5, where this sits, is his standout zone" : "") + "; over 2 is dear." });
+            } else {
+                h += '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">PEG \u2014 the P/E against the growth rate</span><span class="vl">Can\u2019t determine</span></div>' +
+                     '<p class="gsr-scale-mean">PEG divides the P/E by the earnings growth rate. With a year of losses there is no P/E and no growth rate, so PEG can\u2019t be determined.</p></div>';
+            }
+        }
+        if (key === "roe" && v.roe != null) {
+            var rlo = Math.min(-25, v.roe * 1.15), rhi = Math.max(60, v.roe * 1.15);
+            h += scaleHTML({ name: "Return on equity \u2014 profit on the owners\u2019 money", val: v.roe.toFixed(1) + "%",
+                lo: rlo, hi: rhi, loLabel: rlo.toFixed(0) + "%", hiLabel: rhi.toFixed(0) + "%",
+                zones: [{ to: 0, cls: "bad", label: "Losing" }, { to: 15, cls: "mid", label: "Below bar" }, { to: rhi, cls: "good", label: "Strong" }],
+                marks: [{ v: 15, label: "Checklist bar: 15%" }],
+                needle: { v: v.roe },
+                mean: v.roe >= 0 ? "The business earns <b>$" + v.roe.toFixed(2) + " of profit for each $100</b> of the owners\u2019 money \u2014 " + (v.roe >= 15 ? "well over" : "under") + " the checklist\u2019s 15% bar."
+                                  : "The business <b>lost $" + Math.abs(v.roe).toFixed(2) + " for each $100</b> of the owners\u2019 money \u2014 it is shrinking what the owners have in it." });
+        }
+        if (key === "debt" && v.debt != null) {
+            var dhi = Math.max(3, v.debt * 1.15);
+            h += scaleHTML({ name: "Debt / equity \u2014 debt against the owners\u2019 money", val: v.debt.toFixed(2),
+                lo: 0, hi: dhi, loLabel: "0", hiLabel: dhi.toFixed(1),
+                zones: [{ to: 0.5, cls: "good", label: "Light" }, { to: 2, cls: "mid", label: "Middle" }, { to: dhi, cls: "bad", label: "Heavy" }],
+                marks: [{ v: 0.5, label: "Checklist bar: 0.5" }],
+                needle: { v: v.debt },
+                mean: "Debt is <b>$" + v.debt.toFixed(2) + " for each $1</b> of the owners\u2019 money \u2014 " + (v.debt <= 0.5 ? "light; the checklist\u2019s bar is 0.5 or less." : v.debt <= 2 ? "past the checklist\u2019s 0.5 bar, short of heavy." : "heavy; the checklist\u2019s bar is 0.5 or less.") });
+        }
+        return h;
+    }
+    function peopleDetail(key) {
+        var s = S(), h = "";
+        if (key === "pb" || key === "ps") {
+            var p = s.politicians, agg = key === "pb" ? p.buys : p.sells;
+            if (!agg) return "";
+            h += peopleScale(key === "pb" ? "Buy prices \u2014 the stock\u2019s close on each trade date" : "Sell prices \u2014 the stock\u2019s close on each trade date", agg, p.today);
+            h += key === "pb"
+                ? '<p class="gsr-scale-mean">Volume: about <b>' + fmtMoney(agg.vol) + "</b> disclosed \u2014 the midpoints of the reported ranges, so an estimate; at those prices that is roughly " + fmtShares(agg.shares_est) + " shares (also an estimate).</p>"
+                : '<p class="gsr-scale-mean">Volume: about <b>' + fmtMoney(agg.vol) + "</b> disclosed (range midpoints, an estimate); roughly " + fmtShares(agg.shares_est) + " shares (an estimate).</p>";
+        } else {
+            var n = s.insiders, ag2 = key === "ib" ? n.buys : n.sells;
+            if (!ag2) return "";
+            h += peopleScale(key === "ib" ? "Buy prices \u2014 exact Form 4 prices" : "Sell prices \u2014 exact Form 4 prices", ag2, n.today, "Average (by shares)");
+            h += key === "ib"
+                ? '<p class="gsr-scale-mean">Volume: <b>' + fmtShares(ag2.shares) + " shares</b>, exact as filed.</p>"
+                : '<p class="gsr-scale-mean">Volume: <b>' + fmtShares(n.sell_shares) + " shares</b>, exact as filed. The average sale price, " + money2(ag2.avg) + ", is " + (ag2.avg > n.today ? "above" : "below") + " today\u2019s " + money2(n.today) + ".</p>";
+        }
+        return h;
+    }
+    function sectorDetail(key) {
+        var sc = S().sector, h = "";
+        if (key === "trend") {
+            var tlo = sc.sma200 * 0.85, thi = sc.sma200 * 1.15;
+            h += scaleHTML({ name: "Trend \u2014 the sector fund (" + sc.fund + ") against its 200-day average", val: money2(sc.last_close),
+                lo: tlo, hi: thi, loLabel: money2(tlo), hiLabel: money2(thi),
+                zones: [{ to: sc.sma200, cls: "bad", label: "Below" }, { to: thi, cls: "good", label: "Above" }],
+                marks: [{ v: sc.sma200, label: "200-day average " + money2(sc.sma200) + " \u2014 the normal" }],
+                needle: { v: sc.last_close, label: "Dec 4 close" },
+                mean: "The fund closed <b>" + Math.abs(sc.vs200_pct).toFixed(1) + "% " + (sc.above200 ? "above" : "below") + "</b> its 200-day average \u2014 " + (sc.above200 ? "the trend against its own normal is up." : "against its own normal, the trend is down.") });
+        }
+        if (key === "rsi") {
+            h += scaleHTML({ name: "RSI \u2014 momentum, 0 to 100", val: sc.rsi.toFixed(1),
+                lo: 0, hi: 100, loLabel: "0", hiLabel: "100",
+                zones: [{ to: 30, cls: "bad", label: "Sold off" }, { to: 70, cls: "mid", label: "Normal" }, { to: 100, cls: "bad", label: "Overheated" }],
+                needle: { v: sc.rsi },
+                mean: "RSI " + sc.rsi.toFixed(1) + " sits in the <b>normal band</b> (30\u201370) \u2014 under 30 would mean sold off hard; over 70, overheated. Ranked by RSI, highest first, this sector is <b>" + sc.rsi_rank + " of " + sc.n_sectors + "</b>" + (sc.rsi_rank === sc.n_sectors ? " \u2014 the lowest RSI of the eleven sectors, so it has been sold harder than any other." : ".") });
+        }
+        if (key === "pe") {
+            h += scaleHTML({ name: "Sector P/E \u2014 price for each $1 of the sector\u2019s earnings", val: sc.pe.toFixed(1),
+                lo: 0, hi: Math.max(sc.pe, sc.pe_median) * 1.3, loLabel: "0", hiLabel: (Math.max(sc.pe, sc.pe_median) * 1.3).toFixed(0),
+                marks: [{ v: sc.pe_median, label: "Middle sector: " + sc.pe_median.toFixed(1) }],
+                needle: { v: sc.pe },
+                mean: "At <b>" + sc.pe.toFixed(1) + "</b>, this sector\u2019s P/E is " + (Math.abs(sc.pe - sc.pe_median) < 0.05 ? "exactly the middle of the eleven sectors" : sc.pe > sc.pe_median ? "above the middle sector (" + sc.pe_median.toFixed(1) + ")" : "below the middle sector (" + sc.pe_median.toFixed(1) + ")") + " \u2014 neither the cheap end nor the dear end of the market. (State Street\u2019s published fund figure, dated " + fmtD(sc.pe_asof) + " in the file.)" });
+        }
+        return h;
+    }
+    function openDetail(kind, key) {
+        var s = S(), title = "", h = "";
+        if (kind === "check") {
+            var r = allChecks(s).filter(function (x) { return x.key === key; })[0];
+            if (!r) return;
+            title = r.label + " \u00B7 " + store.stock;
+            h = checkDetail(r);
+        } else if (kind === "val") {
+            title = "Valuation \u00B7 " + store.stock;
+            h = valDetail(key);
+        } else if (kind === "people") {
+            title = (key.charAt(0) === "p" ? "Politicians" : "Insiders") + " \u00B7 " + store.stock;
+            h = peopleDetail(key);
+            if (!h) return;
+        } else if (kind === "sector") {
+            title = "Sector \u00B7 " + store.stock;
+            h = sectorDetail(key);
+        } else { return; }
+        popTitle.textContent = title;
+        popBody.innerHTML = h;
+        pop.hidden = false; popBody.scrollTop = 0;
+    }
+
     function stepEvidence(key) {
         var s = S(), h = "";
         if (key === "indicator") {
@@ -7731,49 +7939,35 @@
             }, 0);
         }
         if (key === "valuation") {
-            var v = s.valuation;
-            if (v.pe != null) {
-                h += scaleHTML({ name: "P/E \u2014 price for each $1 of yearly earnings", val: v.pe.toFixed(2),
-                    lo: 0, hi: 40, loLabel: "0", hiLabel: "40",
-                    zones: [{ to: 15, cls: "good", label: "Cheap" }, { to: 20, cls: "mid", label: "Fair" }, { to: 40, cls: "bad", label: "Dear" }],
-                    marks: [{ v: 20, label: "Johnny\u2019s bar: 20" }],
-                    needle: { v: v.pe },
-                    mean: "You pay <b>$" + v.pe.toFixed(2) + "</b> for each $1 of yearly earnings. Johnny\u2019s checklist bar is 20 or less; Graham\u2019s strict line is 15." });
-            } else {
-                h += '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">P/E \u2014 price for each $1 of yearly earnings</span><span class="vl">Can\u2019t determine</span></div>' +
-                     '<p class="gsr-scale-mean">The company lost $' + Math.abs(v.eps_ttm).toFixed(2) + " per share over the last year, so there are no earnings to divide into the price \u2014 no P/E exists.</p></div>";
+            var v = s.valuation, vz = valZones(s);
+            function vrow(zkey, name, def, valText, mini) {
+                var z = vz.filter(function (x) { return x.key === zkey; })[0];
+                var cls = z.zone === "good" ? "pass" : z.zone === "bad" ? "fail" : z.zone === "mid" ? "mid" : "cd";
+                var word = z.zone === "cd" ? "Can\u2019t determine" : z.word.charAt(0).toUpperCase() + z.word.slice(1);
+                return '<button type="button" class="gsr-sigrow gsr-drow" data-detail="val" data-key="' + zkey + '">' +
+                    '<span class="gsr-light ' + cls + '"></span>' +
+                    '<span class="k">' + name + "<small>" + def + "</small></span>" + (mini || "") +
+                    '<span class="v">' + valText + "<small>" + word + "</small></span></button>";
             }
-            if (v.peg != null) {
-                h += scaleHTML({ name: "PEG \u2014 the P/E against the growth rate", val: v.peg.toFixed(2),
-                    lo: 0, hi: 3, loLabel: "0", hiLabel: "3",
-                    zones: [{ to: 1, cls: "good", label: "Cheap" }, { to: 2, cls: "mid", label: "Fair" }, { to: 3, cls: "bad", label: "Dear" }],
-                    marks: [{ v: 1, label: "Lynch\u2019s line: 1" }],
-                    needle: { v: v.peg },
-                    mean: "Growth is priced at <b>" + v.peg.toFixed(2) + "</b>. Lynch\u2019s rule: under 1 is cheap" + (v.peg < 0.5 ? " \u2014 and under 0.5, where this sits, is his standout zone" : "") + "; over 2 is dear." });
-            } else {
-                h += '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">PEG \u2014 the P/E against the growth rate</span><span class="vl">Can\u2019t determine</span></div>' +
-                     '<p class="gsr-scale-mean">PEG divides the P/E by the earnings growth rate. With a year of losses there is no P/E and no growth rate, so PEG can\u2019t be determined.</p></div>';
-            }
+            h += '<div class="gsr-ev">';
+            h += vrow("pe", "P/E", "Price for each $1 of yearly earnings",
+                v.pe != null ? v.pe.toFixed(2) : "No P/E",
+                v.pe != null ? miniScale({ lo: 0, hi: 40, zones: [{ to: 15, cls: "good" }, { to: 20, cls: "mid" }, { to: 40, cls: "bad" }], value: v.pe }) : "");
+            h += vrow("peg", "PEG", "The P/E against the growth rate",
+                v.peg != null ? v.peg.toFixed(2) : "\u2014",
+                v.peg != null ? miniScale({ lo: 0, hi: 3, zones: [{ to: 1, cls: "good" }, { to: 2, cls: "mid" }, { to: 3, cls: "bad" }], value: v.peg }) : "");
             if (v.roe != null) {
-                var rlo = Math.min(-25, v.roe * 1.15), rhi = Math.max(60, v.roe * 1.15);
-                h += scaleHTML({ name: "Return on equity \u2014 profit on the owners\u2019 money", val: v.roe.toFixed(1) + "%",
-                    lo: rlo, hi: rhi, loLabel: rlo.toFixed(0) + "%", hiLabel: rhi.toFixed(0) + "%",
-                    zones: [{ to: 0, cls: "bad", label: "Losing" }, { to: 15, cls: "mid", label: "Below bar" }, { to: rhi, cls: "good", label: "Strong" }],
-                    marks: [{ v: 15, label: "Checklist bar: 15%" }],
-                    needle: { v: v.roe },
-                    mean: v.roe >= 0 ? "The business earns <b>$" + v.roe.toFixed(2) + " of profit for each $100</b> of the owners\u2019 money \u2014 " + (v.roe >= 15 ? "well over" : "under") + " the checklist\u2019s 15% bar."
-                                      : "The business <b>lost $" + Math.abs(v.roe).toFixed(2) + " for each $100</b> of the owners\u2019 money \u2014 it is shrinking what the owners have in it." });
+                var rlo2 = Math.min(-25, v.roe * 1.15), rhi2 = Math.max(60, v.roe * 1.15);
+                h += vrow("roe", "Return on equity", "Profit on the owners\u2019 money", v.roe.toFixed(1) + "%",
+                    miniScale({ lo: rlo2, hi: rhi2, zones: [{ to: 0, cls: "bad" }, { to: 15, cls: "mid" }, { to: rhi2, cls: "good" }], value: v.roe }));
             }
             if (v.debt != null) {
-                var dhi = Math.max(3, v.debt * 1.15);
-                h += scaleHTML({ name: "Debt / equity \u2014 debt against the owners\u2019 money", val: v.debt.toFixed(2),
-                    lo: 0, hi: dhi, loLabel: "0", hiLabel: dhi.toFixed(1),
-                    zones: [{ to: 0.5, cls: "good", label: "Light" }, { to: 2, cls: "mid", label: "Middle" }, { to: dhi, cls: "bad", label: "Heavy" }],
-                    marks: [{ v: 0.5, label: "Checklist bar: 0.5" }],
-                    needle: { v: v.debt },
-                    mean: "Debt is <b>$" + v.debt.toFixed(2) + " for each $1</b> of the owners\u2019 money \u2014 " + (v.debt <= 0.5 ? "light; the checklist\u2019s bar is 0.5 or less." : v.debt <= 2 ? "past the checklist\u2019s 0.5 bar, short of heavy." : "heavy; the checklist\u2019s bar is 0.5 or less.") });
+                var dhi2 = Math.max(3, v.debt * 1.15);
+                h += vrow("debt", "Debt / equity", "Debt against the owners\u2019 money", v.debt.toFixed(2),
+                    miniScale({ lo: 0, hi: dhi2, zones: [{ to: 0.5, cls: "good" }, { to: 2, cls: "mid" }, { to: dhi2, cls: "bad" }], value: v.debt }));
             }
-            h += '<p class="gsr-note">Fundamentals as of ' + fmtD(v.fundamentals_as_of) + ", from the company\u2019s SEC filings. The zones are the checklist\u2019s own lines, from the Finance page.</p>";
+            h += "</div>";
+            h += '<p class="gsr-note">Each measure\u2019s full scale \u2014 and what its lines mean \u2014 is one tap away, on the measure itself. Fundamentals as of ' + fmtD(v.fundamentals_as_of) + ", from the company\u2019s SEC filings. The zones are the checklist\u2019s own lines, from the Finance page.</p>";
         }
         if (key === "checklist") {
             var c = s.checklist, t = tallyOf(s);
@@ -7783,7 +7977,6 @@
                 h += '<p class="gsr-note"><b>Kept by choice:</b> Cipher trades below the checklist\u2019s $10 floor \u2014 it stays in Johnny\u2019s stocks by choice, as the live page\u2019s own note says.</p>';
             h += '<div class="gsr-group">Step 1 \u2014 Cheap and strong</div><div class="gsr-ev" style="border-top:none">' +
                  c.step1.map(checkRow).join("") + "</div>";
-            if (c.peg_reason) h += '<p class="gsr-note"><b>Why PEG can\u2019t be determined:</b> ' + esc(c.peg_reason) + "</p>";
             h += '<p class="gsr-note">Tally: <b>' + t.pass + " pass \u00B7 " + t.fail + " fail" +
                  (t.cd ? " \u00B7 " + t.cd + " can\u2019t determine" : "") + "</b> of " + t.n +
                  " checks \u2014 counted from the rows above. The bars are the live checklist\u2019s own, as published on the Finance page.</p>";
@@ -7801,8 +7994,9 @@
                 h += '<div class="gsr-group">Held by the committee</div><div class="gsr-ev">' +
                     cm.holders.map(function (x) {
                         return row(esc(x.name), (x.gain_pct > 0 ? "+" : "") + x.gain_pct.toFixed(1) + "%",
-                            "Paid " + money2(x.basis) + " (entry price from the member\u2019s filings, an estimate) \u00B7 now $" + s.price.toFixed(2) + " \u00B7 held since " + esc(x.entry_q || ""));
+                            "Paid " + money2(x.basis) + " \u00B7 now $" + s.price.toFixed(2) + " \u00B7 held since " + esc(x.entry_q || ""));
                     }).join("") + "</div>";
+                h += '<p class="gsr-note">The entry prices above are from each member\u2019s filings and are estimates.</p>';
                 var bs = cm.buy_scale;
                 h += scaleHTML({ name: "What the holders paid \u2014 their entry prices", val: "",
                     lo: Math.min(bs.lo, bs.today), hi: Math.max(bs.hi, bs.today),
@@ -7826,18 +8020,21 @@
         if (key === "politicians") {
             var p = s.politicians;
             if (p.n_buys || p.n_sells) {
-                h += '<div class="gsr-ev">' +
-                    row("Buys reported", String(p.n_buys), p.n_members + " members of Congress in all") +
-                    row("Sells reported", String(p.n_sells), "Trades dated " + fmtD(p.window_from) + " \u2013 " + fmtD(p.as_of)) + "</div>";
+                h += '<div class="gsr-ev">';
                 if (p.buys) {
-                    h += peopleScale("Buy prices \u2014 the stock\u2019s close on each trade date", p.buys, p.today);
-                    h += '<p class="gsr-scale-mean">Volume: about <b>' + fmtMoney(p.buys.vol) + "</b> disclosed \u2014 the midpoints of the reported ranges, so an estimate; at those prices that is roughly " + fmtShares(p.buys.shares_est) + " shares (also an estimate).</p>";
+                    h += '<button type="button" class="gsr-sigrow gsr-drow" data-detail="people" data-key="pb"><span class="k">Buys reported<small>' + p.n_members + ' members of Congress in all</small></span>' +
+                         '<span class="v">' + p.n_buys + "<small>See the prices</small></span></button>";
+                } else {
+                    h += row("Buys reported", "0", p.n_members + " members of Congress in all");
                 }
                 if (p.sells) {
-                    h += peopleScale("Sell prices \u2014 the stock\u2019s close on each trade date", p.sells, p.today);
-                    h += '<p class="gsr-scale-mean">Volume: about <b>' + fmtMoney(p.sells.vol) + "</b> disclosed (range midpoints, an estimate); roughly " + fmtShares(p.sells.shares_est) + " shares (an estimate).</p>";
+                    h += '<button type="button" class="gsr-sigrow gsr-drow" data-detail="people" data-key="ps"><span class="k">Sells reported<small>Trades dated ' + fmtD(p.window_from) + " \u2013 " + fmtD(p.as_of) + '</small></span>' +
+                         '<span class="v">' + p.n_sells + "<small>See the prices</small></span></button>";
+                } else {
+                    h += row("Sells reported", "0", "Trades dated " + fmtD(p.window_from) + " \u2013 " + fmtD(p.as_of));
                 }
-                h += '<div class="gsr-group">Most recent trades</div><div class="gsr-ev">' +
+                h += "</div>";
+                h += '<div class="gsr-group">Most recent trades</div><div class="gsr-ev wide">' +
                     p.latest.map(function (r) {
                         return row(esc(r.member), r.side, fmtRange(r.low, r.high) + " \u00B7 traded " + fmtD(r.traded) + " at $" + r.px.toFixed(2));
                     }).join("") + "</div>";
@@ -7852,25 +8049,27 @@
         }
         if (key === "insiders") {
             var n = s.insiders;
-            h += '<div class="gsr-ev">' +
-                row("Open-market buys", String(n.n_buys), n.n_buys ? fmtShares(n.buy_shares) + " shares" : "None in the window") +
-                row("Open-market sells", String(n.n_sells), fmtShares(n.sell_shares) + " shares") +
-                row("Window", fmtD(n.window_from) + " \u2013 " + fmtD(n.as_of), "SEC Form 4 filings") + "</div>";
-            if (!n.n_buys)
-                h += '<p class="gsr-note"><b>No insider buys</b> in the year to Dec 4, 2026 \u2014 not one open-market purchase by an officer, director or 10% owner. So there is no buy scale to draw.</p>';
+            h += '<div class="gsr-ev">';
             if (n.buys) {
-                h += peopleScale("Buy prices \u2014 exact Form 4 prices", n.buys, n.today, "Average (by shares)");
-                h += '<p class="gsr-scale-mean">Volume: <b>' + fmtShares(n.buys.shares) + " shares</b>, exact as filed.</p>";
+                h += '<button type="button" class="gsr-sigrow gsr-drow" data-detail="people" data-key="ib"><span class="k">Open-market buys<small>' + fmtShares(n.buy_shares) + ' shares</small></span>' +
+                     '<span class="v">' + n.n_buys + "<small>See the prices</small></span></button>";
+            } else {
+                h += row("Open-market buys", String(n.n_buys), "None in the window");
             }
             if (n.sells) {
-                h += peopleScale("Sell prices \u2014 exact Form 4 prices", n.sells, n.today, "Average (by shares)");
-                h += '<p class="gsr-scale-mean">Volume: <b>' + fmtShares(n.sell_shares) + " shares</b>, exact as filed. The average sale price, " + money2(n.sells.avg) + ", is " + (n.sells.avg > n.today ? "above" : "below") + " today\u2019s " + money2(n.today) + ".</p>";
+                h += '<button type="button" class="gsr-sigrow gsr-drow" data-detail="people" data-key="is"><span class="k">Open-market sells<small>' + fmtShares(n.sell_shares) + ' shares</small></span>' +
+                     '<span class="v">' + n.n_sells + "<small>See the prices</small></span></button>";
+            } else {
+                h += row("Open-market sells", String(n.n_sells), fmtShares(n.sell_shares) + " shares");
             }
+            h += row("Window", fmtD(n.window_from) + " \u2013 " + fmtD(n.as_of), "SEC Form 4 filings") + "</div>";
+            if (!n.n_buys)
+                h += '<p class="gsr-note"><b>No insider buys</b> in the year to Dec 4, 2026 \u2014 not one open-market purchase by an officer, director or 10% owner. So there is no buy scale to draw.</p>';
             if (n.recent_days.length) {
-                h += '<div class="gsr-group">Most recent days</div><div class="gsr-ev">' +
+                h += '<div class="gsr-group">Most recent days</div><div class="gsr-ev wide">' +
                     n.recent_days.map(function (d) {
                         var side = d.sell_shares && d.buy_shares ? "Buys and sells" : d.sell_shares ? "Sold " + fmtShares(d.sell_shares) + " shares" : "Bought " + fmtShares(d.buy_shares) + " shares";
-                        return row(fmtD(d.date), side, d.trades + " trades \u00B7 " + esc(d.people.join(", ")));
+                        return row(fmtD(d.date), side, d.trades + (d.trades === 1 ? " trade" : " trades") + " \u00B7 " + esc(d.people.join(", ")));
                     }).join("") + "</div>";
             }
             h += '<p class="gsr-note">Open-market purchases and sales by the company\u2019s own officers, directors and 10% owners, at the exact prices in their Form 4 filings. Insider buying is the rarer, louder signal; selling is routine.</p>';
@@ -7878,24 +8077,19 @@
         if (key === "sector") {
             var sc = s.sector;
             var tlo = sc.sma200 * 0.85, thi = sc.sma200 * 1.15;
-            h += '<div class="gsr-ev">' + row("Sector", esc(sc.label), "From the stock\u2019s own profile on this page") + "</div>";
-            h += scaleHTML({ name: "Trend \u2014 the sector fund (" + sc.fund + ") against its 200-day average", val: money2(sc.last_close),
-                lo: tlo, hi: thi, loLabel: money2(tlo), hiLabel: money2(thi),
-                zones: [{ to: sc.sma200, cls: "bad", label: "Below" }, { to: thi, cls: "good", label: "Above" }],
-                marks: [{ v: sc.sma200, label: "200-day average " + money2(sc.sma200) + " \u2014 the normal" }],
-                needle: { v: sc.last_close, label: "Dec 4 close" },
-                mean: "The fund closed <b>" + Math.abs(sc.vs200_pct).toFixed(1) + "% " + (sc.above200 ? "above" : "below") + "</b> its 200-day average \u2014 " + (sc.above200 ? "the trend against its own normal is up." : "against its own normal, the trend is down.") });
-            h += scaleHTML({ name: "RSI \u2014 momentum, 0 to 100", val: sc.rsi.toFixed(1),
-                lo: 0, hi: 100, loLabel: "0", hiLabel: "100",
-                zones: [{ to: 30, cls: "bad", label: "Sold off" }, { to: 70, cls: "mid", label: "Normal" }, { to: 100, cls: "bad", label: "Overheated" }],
-                needle: { v: sc.rsi },
-                mean: "RSI " + sc.rsi.toFixed(1) + " sits in the <b>normal band</b> (30\u201370) \u2014 under 30 would mean sold off hard; over 70, overheated. Ranked by RSI, highest first, this sector is <b>" + sc.rsi_rank + " of " + sc.n_sectors + "</b>" + (sc.rsi_rank === sc.n_sectors ? " \u2014 the lowest RSI of the eleven sectors, so it has been sold harder than any other." : ".") });
-            h += scaleHTML({ name: "Sector P/E \u2014 price for each $1 of the sector\u2019s earnings", val: sc.pe.toFixed(1),
-                lo: 0, hi: Math.max(sc.pe, sc.pe_median) * 1.3, loLabel: "0", hiLabel: (Math.max(sc.pe, sc.pe_median) * 1.3).toFixed(0),
-                marks: [{ v: sc.pe_median, label: "Middle sector: " + sc.pe_median.toFixed(1) }],
-                needle: { v: sc.pe },
-                mean: "At <b>" + sc.pe.toFixed(1) + "</b>, this sector\u2019s P/E is " + (Math.abs(sc.pe - sc.pe_median) < 0.05 ? "exactly the middle of the eleven sectors" : sc.pe > sc.pe_median ? "above the middle sector (" + sc.pe_median.toFixed(1) + ")" : "below the middle sector (" + sc.pe_median.toFixed(1) + ")") + " \u2014 neither the cheap end nor the dear end of the market. (State Street\u2019s published fund figure, dated " + fmtD(sc.pe_asof) + " in the file.)" });
-            h += '<p class="gsr-note">Sector data as of ' + fmtD(DATA.sectors_asof) + ". A stock swims in its sector\u2019s water \u2014 this is the water.</p>";
+            h += '<div class="gsr-ev wide">' + row("Sector", esc(sc.label), "From the stock\u2019s own profile on this page") + "</div>";
+            h += '<div class="gsr-ev">' +
+                '<button type="button" class="gsr-sigrow gsr-drow" data-detail="sector" data-key="trend"><span class="k">Trend<small>Sector fund (' + sc.fund + ') vs its 200-day average</small></span>' +
+                miniScale({ lo: tlo, hi: thi, zones: [{ to: sc.sma200, cls: "bad" }, { to: thi, cls: "good" }], value: sc.last_close }) +
+                '<span class="v">' + money2(sc.last_close) + "<small>" + Math.abs(sc.vs200_pct).toFixed(1) + "% " + (sc.above200 ? "above" : "below") + " the average</small></span></button>" +
+                '<button type="button" class="gsr-sigrow gsr-drow" data-detail="sector" data-key="rsi"><span class="k">RSI<small>Momentum, 0 to 100</small></span>' +
+                miniScale({ lo: 0, hi: 100, zones: [{ to: 30, cls: "bad" }, { to: 70, cls: "mid" }, { to: 100, cls: "bad" }], value: sc.rsi }) +
+                '<span class="v">' + sc.rsi.toFixed(1) + "<small>" + (sc.rsi < 30 ? "Sold off" : sc.rsi > 70 ? "Overheated" : "Normal band") + "</small></span></button>" +
+                '<button type="button" class="gsr-sigrow gsr-drow" data-detail="sector" data-key="pe"><span class="k">Sector P/E<small>Price for $1 of the sector\u2019s earnings</small></span>' +
+                miniScale({ lo: 0, hi: Math.max(sc.pe, sc.pe_median) * 1.3, zones: [{ to: Math.max(sc.pe, sc.pe_median) * 1.3, cls: "mid" }], mark: sc.pe_median, value: sc.pe }) +
+                '<span class="v">' + sc.pe.toFixed(1) + "<small>Middle sector: " + sc.pe_median.toFixed(1) + "</small></span></button>" +
+                "</div>";
+            h += '<p class="gsr-note">Each scale in full is one tap away, on its row. Sector data as of ' + fmtD(DATA.sectors_asof) + ". A stock swims in its sector\u2019s water \u2014 this is the water.</p>";
         }
         return h;
     }
@@ -7952,6 +8146,9 @@
                  '<textarea class="gsr-notebox" id="gsrNote" placeholder="What do you make of this step?">' +
                  esc(sh.notes[st.key] || "") + "</textarea>";
             body.innerHTML = h;
+            Array.prototype.forEach.call(body.querySelectorAll("[data-detail]"), function (el) {
+                el.addEventListener("click", function () { openDetail(el.dataset.detail, el.dataset.key); });
+            });
             var ta = $("gsrNote");
             ta.addEventListener("input", function () { sh.notes[st.key] = ta.value; persist(); });
             foot.innerHTML =
@@ -7977,9 +8174,9 @@
                 var note = (sh.notes[st.key] || "").trim();
                 var nt = note ? "\u201C" + esc(note) + "\u201D"
                        : (sh.skipped[st.key] ? "Skipped \u2014 no note" : "No note");
-                h2 += '<div class="gsr-sumrow"><div class="t">' + st.name + '</div>' +
-                      '<div class="vd">' + esc(sverdicts[st.key]) + "</div>" +
-                      '<div class="nt">' + nt + "</div></div>";
+                h2 += '<div class="gsr-sumrow"><span class="t">' + st.name + '</span> ' +
+                      '<span class="vd">' + esc(sverdicts[st.key]) + "</span>" +
+                      ((note || sh.skipped[st.key]) ? '<div class="nt">' + nt + "</div>" : "") + "</div>";
             });
             var stances = stepStances(s), concl = conclusionOf(stances);
             var leanWord = { pos: "Leans positive", neg: "Leans negative", mix: "Mixed", cd: "Can\u2019t determine" };
