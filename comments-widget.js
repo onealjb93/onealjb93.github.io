@@ -5553,6 +5553,8 @@
             standingMonday: typeof d.standingMonday === 'string' ? d.standingMonday : '',
             log: (d.log && typeof d.log === 'object' && !Array.isArray(d.log)) ? d.log : {},
             habits: Array.isArray(d.habits) ? d.habits : [],
+            supplements: Array.isArray(d.supplements) ? d.supplements : [],
+            facts: (d.facts && typeof d.facts === 'object' && !Array.isArray(d.facts)) ? d.facts : null,
         };
     }
     function healthLocal() { return healthShape(lsGet(HEALTH_LS)); }
@@ -5566,7 +5568,7 @@
         document.dispatchEvent(new CustomEvent('jbo-profile', { detail: { source: 'account-sync', ns: 'health' } }));
     }
     function healthHasContent(p) {
-        return !!((p.weeks && p.weeks.length) || (p.habits && p.habits.length) || (p.log && Object.keys(p.log).length));
+        return !!((p.weeks && p.weeks.length) || (p.habits && p.habits.length) || (p.log && Object.keys(p.log).length) || (p.supplements && p.supplements.length) || p.facts);
     }
 
     /* ---------- the pull–merge–apply–write-back cycle ---------- */
@@ -5858,7 +5860,7 @@
 (function () {
     var el = document.createElement('style');
     el.setAttribute('data-jbo-psr', '1');
-    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}\n/* Scroll-smear class fix (2026-12-05): NO backdrop-filter on .psr-sheet. The sheet rides the scrim's own scroll, so on iOS every scroll frame re-blurred and re-composited the whole sheet and its sections double-painted (the ghosting in Johnny's recording) - the same engine the Finance holdings card's note documents. Since 2026-12-06 the sheet's background composites to fully opaque (the card colour layered over the page background colour), so the removal is invisible; the scrim keeps its own static blur. Glass blur stays for small transient popups only. */\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#07090e);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.48)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#F7F1E3);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:18px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:11px 16px 9px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:9px 16px 10px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:6px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:.45rem .9rem;border-radius:999px;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main,.psr-btn-primary{background:linear-gradient(165deg,rgba(255,255,255,.24),rgba(255,255,255,.07) 45%,rgba(255,255,255,.14)),var(--text-color);color:var(--bg-color);border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.40),0 10px 22px -10px rgba(0,0,0,.55)}\n/* Profile sheet buttons in the sheet's own glass material (2026-12-07): the 165deg sheen, bright border and inset top light of .psr-sheet/.pci-bubble, no backdrop-filter (the sheet's documented iOS scroll rule). .psr-mini had no rule at all and rendered as raw browser buttons. */\n.psr-mini{display:inline-flex;align-items:center;gap:6px;padding:.42rem .85rem;border-radius:999px;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-mini:active{transform:scale(.96)}\nhtml.light-mode .psr-btn,html.light-mode .psr-mini,html.light-mode .psr-x,html.light-mode .pci-x{border-color:rgba(20,30,40,.14);background:linear-gradient(165deg,rgba(255,255,255,.95),rgba(255,255,255,.80) 45%,rgba(255,255,255,.88)),color-mix(in srgb,var(--card-bg) 85%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 8px 20px -12px rgba(30,40,60,.35)}\nhtml.light-mode .psr-btn-main,html.light-mode .psr-btn-primary{background:linear-gradient(165deg,rgba(255,255,255,.24),rgba(255,255,255,.07) 45%,rgba(255,255,255,.14)),var(--text-color);border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.40),0 10px 22px -12px rgba(30,40,60,.45)}\nhtml.light-mode .psr-seg button[aria-pressed=\"true\"],html.light-mode .pci-choice button[aria-pressed=\"true\"]{box-shadow:inset 0 0 0 1px rgba(20,30,40,.14),inset 0 1px 0 rgba(255,255,255,.85),0 4px 10px -6px rgba(30,40,60,.30)}\n.psr-empty{display:flex;align-items:center;gap:10px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:14px;padding:8px 12px;margin-top:8px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.15rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:6px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:6px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.45rem .75rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px}\n    .psr-bindnote{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 6px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:12px;padding:7px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:6px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);color:var(--text-color);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 10px -6px rgba(0,0,0,.45)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:16px 14px 12px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch row's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-cost-main.psr-watch-main{cursor:default}\n.psr-addnote{margin:6px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n.psr-empty .psr-sub{display:none!important}\n\n.psr-peoplebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 8px}\n.psr-peoplebar .psr-btn{margin-top:0}\n.psr-people-list{max-height:320px;overflow-y:auto;margin-top:6px;-webkit-overflow-scrolling:touch}\n.psr-people-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n.psr-people-tools .psr-btn{margin-top:0}\n.psr-people-q{margin-top:10px;display:flex}\n.psr-people-panel{margin:0 0 10px;padding:10px 12px 12px;border:1px solid var(--border-color);border-radius:14px;background:color-mix(in srgb,var(--text-color) 4%,var(--card-bg))}\n.psr-people-panel .psr-people-q{margin-top:8px}\n.psr-people-panel .psr-people-tools{margin-top:8px}\n\n\n.psr-cost-tick{font-weight:700;font-size:.95rem;color:var(--text-color);min-width:52px;flex:none}\n\n.psr-cost-pnl{font-weight:700;font-size:.88rem;white-space:nowrap}\n.psr-cost-gain{color:#22c55e}html.light-mode .psr-cost-gain{color:#16a34a}\n.psr-cost-loss{color:#ef4444}html.light-mode .psr-cost-loss{color:#dc2626}\n\n.psr-cost-honest{margin-top:10px;font-size:.82rem;color:var(--subtext-color)}\n.psr-cost-item{border-top:1px solid var(--border-color)}\n.psr-cost-item-first{border-top:0}\n.psr-cost-rowline{display:flex;align-items:center;gap:10px}\n.psr-cost-main{display:grid;grid-template-columns:1fr auto;grid-template-areas:\"tick live\" \"cost pnl\";column-gap:10px;row-gap:1px;align-items:center;flex:1 1 auto;min-width:0;background:none;border:0;color:inherit;font:inherit;line-height:1.25;text-align:left;cursor:pointer;padding:6px 0;touch-action:manipulation}\n.psr-cost-tick{grid-area:tick}\n.psr-cost-live{grid-area:live;font-weight:600;font-size:.92rem;color:var(--text-color);white-space:nowrap;text-align:right}\n.psr-cost-cost{grid-area:cost;font-size:.84rem;color:var(--subtext-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}\n.psr-cost-pnl{grid-area:pnl;text-align:right}\n.psr-cost-editor{margin:0 0 10px;border-top:1px dashed var(--border-color);padding-top:8px}\n.psr-cost-ed-head{display:flex;align-items:baseline;gap:8px}\n.psr-cost-ed-name{font-weight:700;font-size:.95rem}\n.psr-cost-ed-new{font-size:.8rem;color:var(--subtext-color)}\n.psr-cost-ed-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}\n@media (max-width:400px){.psr-cost-ed-grid{grid-template-columns:1fr 1fr}.psr-cost-ed-grid .psr-ed-field-date{grid-column:1/-1}.psr-cost-ed-grid .psr-ed-field-date input{width:50%}}\n@media (max-width:340px){.psr-cost-rowline{gap:6px}.psr-cost-main{column-gap:8px}.psr-cost-tick{font-size:.88rem;min-width:0}.psr-cost-live{font-size:.85rem}.psr-cost-cost{font-size:.8rem}.psr-cost-pnl{font-size:.74rem}}\n.psr-cost-ed-head{line-height:1.2}\n.psr-cost-editor .psr-ed-field>span{line-height:1.2;margin-bottom:3px}\n.psr-cost-editor .psr-ed-field input{padding:.45rem .6rem;line-height:1.3}\n.psr-cost-editor .psr-ed-actions .psr-btn{padding:.38rem .8rem;line-height:1.3}\n.psr-cost-editor .psr-ed-actions{margin-top:10px}\n.psr-cost-addrow{display:flex;gap:8px;margin-top:10px}\n.psr-cost-addrow .psr-input{flex:1 1 auto;min-width:0}\n.psr-cost-addrow .psr-btn{margin-top:0;flex:none}\n.psr-seg7{display:flex;flex-wrap:wrap;max-width:100%}\n.psr-privnote{font-size:.86rem;color:var(--subtext-color);line-height:1.5;margin:14px 4px 0}\n.psr-bio-text{white-space:pre-wrap;word-break:break-word}\n.psr-textarea{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px;resize:vertical;min-height:66px;margin-top:8px}\n.psr-bio-count{font-size:.8rem;color:var(--subtext-color);margin-top:4px;text-align:right}\n.psr-bio-count:empty{display:none}\n/* Bio header edit chip (2026-12-07): the sheet glass at chip scale: the .psr-mini material recipe (165deg sheen, bright border, inset top light; no backdrop-filter, per the sheet iOS scroll rule), sized to sit on the title row beside the group name. */\n.psr-bio-titlerow{display:flex;align-items:center;gap:10px}\n.psr-editchip{margin-left:auto;flex:none;display:inline-flex;align-items:center;padding:.22rem .65rem;border-radius:999px;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--text-color);font:inherit;font-size:.78rem;font-weight:650;cursor:pointer;touch-action:manipulation}\n.psr-editchip:active{transform:scale(.96)}\nhtml.light-mode .psr-editchip{border-color:rgba(20,30,40,.14);background:linear-gradient(165deg,rgba(255,255,255,.95),rgba(255,255,255,.80) 45%,rgba(255,255,255,.88)),color-mix(in srgb,var(--card-bg) 85%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 8px 20px -12px rgba(30,40,60,.35)}\n/* Cost-basis import (2026-12-06): the liquid-glass import bubble,\n   its review list, and the portfolio colour keys — one palette,\n   four keys, shared with the Finance chart lanes. */\n.pci-scrim{position:fixed;inset:0;z-index:4700;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}\n.pci-scrim[hidden]{display:none}\nhtml.light-mode .pci-scrim{background:rgba(74,66,48,.40)}\n.pci-bubble{position:relative;width:min(600px,100%);border-radius:28px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#07090e);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .pci-bubble{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#F7F1E3);border-color:rgba(20,30,40,.12)}\n.pci-title{font-size:1.15rem;font-weight:700;margin:0 40px 4px 0}\n.pci-privacy{font-size:.86rem;color:var(--subtext-color);line-height:1.5;margin:0 0 12px}\n.pci-drop{display:flex;flex-direction:column;align-items:center;gap:6px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:16px;padding:26px 16px;width:100%;font:inherit;color:inherit;background:none;cursor:pointer;text-align:center;touch-action:manipulation}\n.pci-drop-title{font-weight:650;font-size:.98rem}\n.pci-drop-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45}\n.pci-status{margin-top:12px;font-size:.9rem;line-height:1.5}\n.pci-status:empty{display:none}\n.pci-err{color:#ef4444}\n.pci-row{border-top:1px solid var(--border-color);padding:10px 0 4px}\n.pci-rowline{display:flex;gap:8px;align-items:center}\n.pci-rowline2{display:flex;gap:8px;align-items:center;margin-top:8px}\n.pci-in{flex:1 1 0;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.5rem .65rem;font:inherit;font-size:16px}\n.pci-in-tick{flex:0 1 96px;font-weight:700;text-transform:uppercase}\n.pci-in-pf{flex:1 1 auto}\n.pci-sel{flex:0 1 128px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.5rem .5rem;font:inherit;font-size:16px}\n.pci-x{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--subtext-color);font-size:.9rem;cursor:pointer;touch-action:manipulation}\n.pci-x:active{transform:scale(.96)}\n.pci-tag{flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.pci-flag{margin:6px 0 4px;font-size:.84rem;line-height:1.45;color:var(--subtext-color)}\n.pci-flag-warn{color:#d97706}\nhtml:not(.light-mode) .pci-flag-warn{color:#fbbf24}\n.pci-flag:empty{display:none}\n.pci-group{border:1px solid var(--border-color);border-radius:16px;padding:10px 12px 6px;margin-top:12px}\n.pci-ghead{display:flex;align-items:baseline;gap:10px}\n.pci-gtick{font-weight:700;font-size:1rem}\n.pci-gsub{font-size:.84rem;color:var(--subtext-color)}\n.pci-choice{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-top:10px}\n.pci-choice button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.84rem;font-weight:600;padding:.36rem .85rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.pci-choice button[aria-pressed=\"true\"]{background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);color:var(--text-color);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 10px -6px rgba(0,0,0,.45)}\n.pci-choice button:disabled{opacity:.45;cursor:default}\n.pci-reason{margin:8px 0 0;font-size:.84rem;color:#d97706}\nhtml:not(.light-mode) .pci-reason{color:#fbbf24}\n.pci-combined{margin:8px 0 4px;font-size:.9rem;font-weight:600}\n.pci-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}\n.pci-actions .psr-btn{margin-top:0}\n.pci-note{margin-top:10px;font-size:.88rem;line-height:1.5}\n.pci-note:empty{display:none}\n.psr-cost-importrow{display:flex;align-items:center;gap:12px;margin-top:12px}\n.psr-cost-importrow .psr-btn{margin-top:0;flex:none}\n.psr-cost-hint{margin:0;font-size:.84rem;color:var(--subtext-color);line-height:1.45}\n.psr-cost-lotline{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:.9rem}\n.psr-cost-lotval{margin-left:auto;color:var(--subtext-color);white-space:nowrap}\n.psr-cost-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}\n.psw-magenta{background:#e84393}.psw-cyan{background:#0891b2}.psw-yellow{background:#e3a008}.psw-coral{background:#ff6b57}\n.psr-cost-loteditbtn{flex:none}\n.psr-cost-lotpnlwrap{white-space:nowrap}\n.psr-cost-swatches{display:flex;gap:8px;align-items:center;margin-top:8px}\n.psr-cost-swatch{width:26px;height:26px;border-radius:50%;border:2px solid transparent;box-shadow:0 0 0 1px var(--border-color);cursor:pointer;padding:0;flex:none;touch-action:manipulation}\n.psr-cost-swatch[aria-pressed=\"true\"]{border-color:var(--text-color)}\n.psr-cost-swlabel{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-right:2px}\n.pci-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}\n.pci-c-magenta{background:#e84393}\n.pci-c-cyan{background:#22b8cf}\n.pci-c-yellow{background:#fab005}\n.pci-c-coral{background:#ff6b5e}\n/* Profile sheet category chips (2026-12-07): the Finance futures\n   band\u2019s language \u2014 a swipeable row of cells, no visible\n   scrollbar, the selected cell lit in the site\u2019s accent with\n   white text. */\n.psr-catbar{display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;overscroll-behavior-x:contain;scrollbar-width:none;touch-action:pan-x pan-y;margin-top:16px;padding:2px}\n.psr-catbar::-webkit-scrollbar{display:none}\n.psr-cat{flex:0 0 auto;scroll-snap-align:start;font:inherit;font-size:.93rem;font-weight:650;color:var(--subtext-color);background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));border:1px solid var(--border-color);border-radius:12px;padding:7px 16px 6px;cursor:pointer;touch-action:manipulation;white-space:nowrap}\n.psr-cat:active{transform:scale(.96)}\n.psr-cat[aria-selected=\"true\"]{background:var(--accent-color);border-color:transparent;color:#fff}\n/* The verdict line and the group facts (2026-12-07): the day's\n   sentence under the head, one live fact in a group header —\n   the sheet's own line type. An element with nothing true\n   to say is not rendered at all. */\n.psr-verdict{margin:14px 6px 0;text-align:center;font-size:1rem;line-height:1.55;color:var(--text-color)}\n.psr-verdict:empty{display:none}\n.psr-factline{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-factline:empty{display:none}\n/* Health tracker (2026-12-07): the sheet's own materials only \u2014 hairlines, the seg pill, small round ticks and dots; no new chrome, no backdrop-filter (the sheet's iOS scroll rule). */\n.psr-hx-varrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}\n.psr-hx-varrow .psr-seg{margin-bottom:0}\n.psr-hx-unit{margin-left:auto}\n.psr-hx-day{border-top:1px solid var(--border-color);padding:8px 0 9px}\n.psr-hx-day:first-of-type{border-top:0}\n.psr-hx-dayhead{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-hx-dayname{font-weight:650;font-size:.95rem;flex:none;width:38px}\n.psr-hx-sess{flex:1 1 auto;min-width:0;color:var(--subtext-color);font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.psr-hx-sess-today{color:var(--text-color);font-weight:600}\n.psr-hx-dots{display:inline-flex;gap:5px;flex:none;align-items:center}\n.psr-hx-dot{width:8px;height:8px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--text-color) 40%,transparent);box-sizing:border-box;flex:none}\n.psr-hx-dot-on{background:var(--accent-color);border-color:var(--accent-color)}\n.psr-hx-body{margin-top:8px}\n.psr-hx-lift{border-top:1px dashed var(--border-color);padding:8px 0 9px}\n.psr-hx-lift:first-child{border-top:0;padding-top:2px}\n.psr-hx-liftname{font-weight:600;font-size:.95rem}\n.psr-hx-recent{font-size:.82rem;color:var(--subtext-color);margin-top:1px}\n.psr-hx-nums{display:flex;align-items:center;gap:7px;margin-top:7px;flex-wrap:wrap}\n.psr-hx-num{width:64px;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:10px;padding:.42rem .55rem;font:inherit;font-size:16px}\n.psr-hx-num-w{width:84px}\n.psr-hx-xsign{color:var(--subtext-color);flex:none}\n.psr-hx-unitlab{color:var(--subtext-color);font-size:.88rem;flex:none}\n.psr-hx-namein{flex:1 1 auto;min-width:120px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:10px;padding:.42rem .6rem;font:inherit;font-size:16px}\n.psr-hx-donerow{display:flex;align-items:center;gap:10px;margin-top:10px;border-top:1px solid var(--border-color);padding-top:10px}\n.psr-hx-tick{flex:none;width:30px;height:30px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--text-color) 45%,transparent);background:transparent;color:#fff;font-size:1rem;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;padding:0}\n.psr-hx-tick:active{transform:scale(.96)}\n.psr-hx-tick[aria-pressed=\"true\"]{background:var(--accent-color);border-color:var(--accent-color)}\n.psr-hx-donetext{font-size:.93rem;font-weight:600}\n.psr-hx-donesub{font-size:.82rem;color:var(--subtext-color)}\n.psr-hx-editrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n.psr-hx-editrow .psr-btn{margin-top:0}\n.psr-hx-plain{font-size:.92rem;color:var(--subtext-color);line-height:1.5}\n.psr-hx-habit{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--border-color)}\n.psr-hx-habit:first-of-type{border-top:0}\n.psr-hx-habitname{flex:1 1 auto;min-width:0;font-size:.93rem}\n.psr-hx-rm{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation;flex:none}\n.psr-hx-rm:active{transform:scale(.96)}\n";
+    el.textContent = "/* ===== Profile sheet v2 (approved mock, 2026-12-04) ===== */\n.psr-scrim{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}\n/* Scroll-smear class fix (2026-12-05): NO backdrop-filter on .psr-sheet. The sheet rides the scrim's own scroll, so on iOS every scroll frame re-blurred and re-composited the whole sheet and its sections double-painted (the ghosting in Johnny's recording) - the same engine the Finance holdings card's note documents. Since 2026-12-06 the sheet's background composites to fully opaque (the card colour layered over the page background colour), so the removal is invisible; the scrim keeps its own static blur. Glass blur stays for small transient popups only. */\n.psr-sheet{position:relative;width:min(600px,100%);border-radius:28px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#07090e);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .psr-scrim{background:rgba(74,66,48,.48)}\nhtml.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#F7F1E3);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}.psr-head>span{display:inline-flex;flex:none}.psr-head>div{display:flex;flex-direction:column;align-items:center}\n.psr-ava{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.4);box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}\n.psr-ava-fallback{width:68px;height:68px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--badge-bg);color:var(--subtext-color);border:1px solid var(--border-color)}\n.psr-title{font-size:.7rem;font-weight:600;letter-spacing:.24em;text-transform:uppercase;color:var(--subtext-color);margin:4px 0 16px}\n.psr-name{font-family:Georgia,'Times New Roman',serif;font-size:2.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.12;margin-top:13px}\n.psr-acct{font-size:.84rem;color:var(--subtext-color);margin-top:1px}\n.psr-x{position:absolute;top:16px;right:16px;margin:0;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--text-color);font-size:1rem;cursor:pointer;touch-action:manipulation}\n.psr-x:active{transform:scale(.96)}\n.psr-groupcard{margin-top:18px;border:1px solid color-mix(in srgb,var(--text-color) 22%,transparent);border-radius:20px;background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-color) 10%,transparent);overflow:hidden}\n.psr-group-head{margin:0;padding:11px 16px 9px;border-bottom:1px solid var(--border-color)}\n.psr-group-name{font-size:1.06rem;font-weight:700;letter-spacing:-.01em;margin:0}\n.psr-group-line{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-sec{padding:9px 16px 10px}\n.psr-sec + .psr-sec{border-top:1px solid var(--border-color)}\n.psr-card-head{display:flex;align-items:baseline;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-card-title{font-size:.98rem;font-weight:650}\n.psr-card-state{margin-left:auto;font-size:.86rem;color:var(--subtext-color);text-align:right}\n.psr-chev{color:var(--subtext-color);font-size:.85rem;flex:none}\n.psr-body{margin-top:6px}\n.psr-line{font-size:.92rem;line-height:1.5}\n.psr-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45;margin-top:2px}\n.psr-btn{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:.45rem .9rem;border-radius:999px;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-btn:active{transform:scale(.96)}\n.psr-btn-main,.psr-btn-primary{background:linear-gradient(165deg,rgba(255,255,255,.24),rgba(255,255,255,.07) 45%,rgba(255,255,255,.14)),var(--text-color);color:var(--bg-color);border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.40),0 10px 22px -10px rgba(0,0,0,.55)}\n/* Profile sheet buttons in the sheet's own glass material (2026-12-07): the 165deg sheen, bright border and inset top light of .psr-sheet/.pci-bubble, no backdrop-filter (the sheet's documented iOS scroll rule). .psr-mini had no rule at all and rendered as raw browser buttons. */\n.psr-mini{display:inline-flex;align-items:center;gap:6px;padding:.42rem .85rem;border-radius:999px;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--text-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-mini:active{transform:scale(.96)}\nhtml.light-mode .psr-btn,html.light-mode .psr-mini,html.light-mode .psr-x,html.light-mode .pci-x{border-color:rgba(20,30,40,.14);background:linear-gradient(165deg,rgba(255,255,255,.95),rgba(255,255,255,.80) 45%,rgba(255,255,255,.88)),color-mix(in srgb,var(--card-bg) 85%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 8px 20px -12px rgba(30,40,60,.35)}\nhtml.light-mode .psr-btn-main,html.light-mode .psr-btn-primary{background:linear-gradient(165deg,rgba(255,255,255,.24),rgba(255,255,255,.07) 45%,rgba(255,255,255,.14)),var(--text-color);border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.40),0 10px 22px -12px rgba(30,40,60,.45)}\nhtml.light-mode .psr-seg button[aria-pressed=\"true\"],html.light-mode .pci-choice button[aria-pressed=\"true\"]{box-shadow:inset 0 0 0 1px rgba(20,30,40,.14),inset 0 1px 0 rgba(255,255,255,.85),0 4px 10px -6px rgba(30,40,60,.30)}\n.psr-empty{display:flex;align-items:center;gap:10px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:14px;padding:8px 12px;margin-top:8px;cursor:pointer;background:none;width:100%;font:inherit;color:inherit;text-align:left;touch-action:manipulation}\n.psr-plus{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:1.15rem;font-weight:400;border:1px solid var(--border-color);background:var(--badge-bg);color:var(--text-color)}\n.psr-list{list-style:none;margin:6px 0 0;padding:0}\n.psr-list li{display:flex;align-items:center;gap:10px;padding:6px 2px;border-top:1px solid var(--border-color);font-size:.93rem}\n.psr-list li:first-child{border-top:0}\n.psr-chip{margin-left:auto;flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.psr-input{flex:1;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.45rem .75rem;font:inherit;font-size:16px}\n.psr-editor{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px}\n    .psr-bindnote{margin-top:8px;border-top:1px solid var(--border-color);padding-top:8px;font-size:.88rem;line-height:1.55;color:var(--text-color)}\n    .psr-bindnote p{margin:0 0 6px}\n    .psr-bindnote p:last-child{margin-bottom:0}\n    .psr-subrow{display:flex;align-items:center;gap:12px;padding:7px 0}\n    .psr-subrow + .psr-subrow{border-top:1px solid var(--border-color)}\n    .psr-rowtext{flex:1 1 auto;min-width:0}\n    .psr-rowname{font-weight:600}\n    .psr-status{margin-top:6px;font-size:.86rem;line-height:1.55;color:var(--subtext-color)}\n    .psr-status:empty{display:none}\n    .psr-sheet .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 auto}\n    .psr-sheet .switch input{opacity:0;width:0;height:0;position:absolute;margin:0}\n    .psr-sheet .slider{position:absolute;inset:0;border-radius:999px;background:#d0d7de;transition:background .15s ease;cursor:pointer}\n    html:not(.light-mode) .psr-sheet .slider{background:#30363d}\n    .psr-sheet .slider:before{content:\"\";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}\n    html:not(.light-mode) .psr-sheet .slider:before{background:#0d1117}\n    .psr-sheet .switch input:checked + .slider{background:var(--link-color)}\n    .psr-sheet .switch input:checked + .slider:before{transform:translateX(20px)}\n    .psr-sheet .switch input:focus-visible + .slider{outline:2px solid var(--link-color);outline-offset:2px}\n.psr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}\n.psr-field label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-field input,.psr-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-bottom:12px}\n.psr-seg button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .8rem;border-radius:999px;cursor:pointer}\n.psr-seg button[aria-pressed=\"true\"]{background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);color:var(--text-color);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 10px -6px rgba(0,0,0,.45)}\n.psr-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}\n@media (max-width:480px){.psr-sheet{padding:16px 14px 12px;border-radius:24px}.psr-grid{grid-template-columns:1fr 1fr}}\n\n/* Profile sheet v2 \u2014 live additions (2026-12-04): pressable list\n   rows, the watch row's remove press, the moved-in editor slot. */\n.psr-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-untick{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.psr-untick:active{transform:scale(.96)}\n.psr-editor .nutrition-profile{margin:0}\n.psr-scrim[hidden]{display:none}\n.psr-cost-main.psr-watch-main{cursor:default}\n.psr-addnote{margin:6px 0 0;font-size:.86rem;line-height:1.45;color:var(--subtext-color)}\n.psr-addnote:empty{display:none}\n/* Profile sheet \u2014 the sign-in popup and the sheet's own targets\n   editor (2026-12-05): classes the ported sheet owns outright. */\n.psr-gpop-scrim{position:fixed;inset:0;z-index:4600;display:flex;align-items:center;justify-content:center;padding:18px 14px;background:rgba(4,6,10,.44);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}\n.psr-gpop-scrim[hidden]{display:none}\nhtml.light-mode .psr-gpop-scrim{background:rgba(74,66,48,.30)}\n.psr-gpop{width:min(400px,100%);border-radius:24px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),color-mix(in srgb,var(--card-bg) 88%,transparent);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}\nhtml.light-mode .psr-gpop{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),color-mix(in srgb,var(--card-bg) 92%,transparent);border-color:rgba(20,30,40,.12);box-shadow:0 30px 70px -22px rgba(30,40,60,.35),inset 0 1px 0 rgba(255,255,255,.8)}\n.psr-gpop-line{font-size:.95rem;line-height:1.5;margin:0 0 14px}\n.psr-gpop-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:.65rem 1rem;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f1f1f;font:inherit;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}\n.psr-gpop-btn:active{transform:scale(.98)}\n.psr-gpop-btn .g-badge{display:inline-flex;width:20px;height:20px;flex:none}\n.psr-gpop-btn .g-badge svg{width:100%;height:100%;display:block}\n.psr-gpop-foot{margin-top:12px;text-align:center}\n.psr-gpop-ghost{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;padding:.3rem .6rem;touch-action:manipulation}\n.psr-ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}\n.psr-ed-field>span{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-bottom:4px}\n.psr-ed-field input,.psr-ed-field select{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px}\n.psr-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}\n.psr-owned-editor h5{margin:0 0 6px;font-size:1rem}\n.psr-empty .psr-sub{display:none!important}\n\n.psr-peoplebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 8px}\n.psr-peoplebar .psr-btn{margin-top:0}\n.psr-people-list{max-height:320px;overflow-y:auto;margin-top:6px;-webkit-overflow-scrolling:touch}\n.psr-people-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n.psr-people-tools .psr-btn{margin-top:0}\n.psr-people-q{margin-top:10px;display:flex}\n.psr-people-panel{margin:0 0 10px;padding:10px 12px 12px;border:1px solid var(--border-color);border-radius:14px;background:color-mix(in srgb,var(--text-color) 4%,var(--card-bg))}\n.psr-people-panel .psr-people-q{margin-top:8px}\n.psr-people-panel .psr-people-tools{margin-top:8px}\n\n\n.psr-cost-tick{font-weight:700;font-size:.95rem;color:var(--text-color);min-width:52px;flex:none}\n\n.psr-cost-pnl{font-weight:700;font-size:.88rem;white-space:nowrap}\n.psr-cost-gain{color:#22c55e}html.light-mode .psr-cost-gain{color:#16a34a}\n.psr-cost-loss{color:#ef4444}html.light-mode .psr-cost-loss{color:#dc2626}\n\n.psr-cost-honest{margin-top:10px;font-size:.82rem;color:var(--subtext-color)}\n.psr-cost-item{border-top:1px solid var(--border-color)}\n.psr-cost-item-first{border-top:0}\n.psr-cost-rowline{display:flex;align-items:center;gap:10px}\n.psr-cost-main{display:grid;grid-template-columns:1fr auto;grid-template-areas:\"tick live\" \"cost pnl\";column-gap:10px;row-gap:1px;align-items:center;flex:1 1 auto;min-width:0;background:none;border:0;color:inherit;font:inherit;line-height:1.25;text-align:left;cursor:pointer;padding:6px 0;touch-action:manipulation}\n.psr-cost-tick{grid-area:tick}\n.psr-cost-live{grid-area:live;font-weight:600;font-size:.92rem;color:var(--text-color);white-space:nowrap;text-align:right}\n.psr-cost-cost{grid-area:cost;font-size:.84rem;color:var(--subtext-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}\n.psr-cost-pnl{grid-area:pnl;text-align:right}\n.psr-cost-editor{margin:0 0 10px;border-top:1px dashed var(--border-color);padding-top:8px}\n.psr-cost-ed-head{display:flex;align-items:baseline;gap:8px}\n.psr-cost-ed-name{font-weight:700;font-size:.95rem}\n.psr-cost-ed-new{font-size:.8rem;color:var(--subtext-color)}\n.psr-cost-ed-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}\n@media (max-width:400px){.psr-cost-ed-grid{grid-template-columns:1fr 1fr}.psr-cost-ed-grid .psr-ed-field-date{grid-column:1/-1}.psr-cost-ed-grid .psr-ed-field-date input{width:50%}}\n@media (max-width:340px){.psr-cost-rowline{gap:6px}.psr-cost-main{column-gap:8px}.psr-cost-tick{font-size:.88rem;min-width:0}.psr-cost-live{font-size:.85rem}.psr-cost-cost{font-size:.8rem}.psr-cost-pnl{font-size:.74rem}}\n.psr-cost-ed-head{line-height:1.2}\n.psr-cost-editor .psr-ed-field>span{line-height:1.2;margin-bottom:3px}\n.psr-cost-editor .psr-ed-field input{padding:.45rem .6rem;line-height:1.3}\n.psr-cost-editor .psr-ed-actions .psr-btn{padding:.38rem .8rem;line-height:1.3}\n.psr-cost-editor .psr-ed-actions{margin-top:10px}\n.psr-cost-addrow{display:flex;gap:8px;margin-top:10px}\n.psr-cost-addrow .psr-input{flex:1 1 auto;min-width:0}\n.psr-cost-addrow .psr-btn{margin-top:0;flex:none}\n.psr-seg7{display:flex;flex-wrap:wrap;max-width:100%}\n.psr-privnote{font-size:.86rem;color:var(--subtext-color);line-height:1.5;margin:14px 4px 0}\n.psr-bio-text{white-space:pre-wrap;word-break:break-word}\n.psr-textarea{width:100%;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.55rem .7rem;font:inherit;font-size:16px;resize:vertical;min-height:66px;margin-top:8px}\n.psr-bio-count{font-size:.8rem;color:var(--subtext-color);margin-top:4px;text-align:right}\n.psr-bio-count:empty{display:none}\n/* Bio header edit chip (2026-12-07): the sheet glass at chip scale: the .psr-mini material recipe (165deg sheen, bright border, inset top light; no backdrop-filter, per the sheet iOS scroll rule), sized to sit on the title row beside the group name. */\n.psr-bio-titlerow{display:flex;align-items:center;gap:10px}\n.psr-editchip{margin-left:auto;flex:none;display:inline-flex;align-items:center;padding:.22rem .65rem;border-radius:999px;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--text-color);font:inherit;font-size:.78rem;font-weight:650;cursor:pointer;touch-action:manipulation}\n.psr-editchip:active{transform:scale(.96)}\nhtml.light-mode .psr-editchip{border-color:rgba(20,30,40,.14);background:linear-gradient(165deg,rgba(255,255,255,.95),rgba(255,255,255,.80) 45%,rgba(255,255,255,.88)),color-mix(in srgb,var(--card-bg) 85%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 8px 20px -12px rgba(30,40,60,.35)}\n/* Cost-basis import (2026-12-06): the liquid-glass import bubble,\n   its review list, and the portfolio colour keys — one palette,\n   four keys, shared with the Finance chart lanes. */\n.pci-scrim{position:fixed;inset:0;z-index:4700;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:5vh 14px 6vh;background:rgba(4,6,10,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}\n.pci-scrim[hidden]{display:none}\nhtml.light-mode .pci-scrim{background:rgba(74,66,48,.40)}\n.pci-bubble{position:relative;width:min(600px,100%);border-radius:28px;padding:22px 22px 16px;color:var(--text-color);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#07090e);border:1px solid rgba(255,255,255,.28);box-shadow:0 30px 70px -18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}\nhtml.light-mode .pci-bubble{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.78) 45%,rgba(255,255,255,.85)),linear-gradient(var(--card-bg),var(--card-bg)),var(--bg-color,#F7F1E3);border-color:rgba(20,30,40,.12)}\n.pci-title{font-size:1.15rem;font-weight:700;margin:0 40px 4px 0}\n.pci-privacy{font-size:.86rem;color:var(--subtext-color);line-height:1.5;margin:0 0 12px}\n.pci-drop{display:flex;flex-direction:column;align-items:center;gap:6px;border:1.5px dashed color-mix(in srgb,var(--text-color) 38%,transparent);border-radius:16px;padding:26px 16px;width:100%;font:inherit;color:inherit;background:none;cursor:pointer;text-align:center;touch-action:manipulation}\n.pci-drop-title{font-weight:650;font-size:.98rem}\n.pci-drop-sub{font-size:.84rem;color:var(--subtext-color);line-height:1.45}\n.pci-status{margin-top:12px;font-size:.9rem;line-height:1.5}\n.pci-status:empty{display:none}\n.pci-err{color:#ef4444}\n.pci-row{border-top:1px solid var(--border-color);padding:10px 0 4px}\n.pci-rowline{display:flex;gap:8px;align-items:center}\n.pci-rowline2{display:flex;gap:8px;align-items:center;margin-top:8px}\n.pci-in{flex:1 1 0;min-width:0;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.5rem .65rem;font:inherit;font-size:16px}\n.pci-in-tick{flex:0 1 96px;font-weight:700;text-transform:uppercase}\n.pci-in-pf{flex:1 1 auto}\n.pci-sel{flex:0 1 128px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:12px;padding:.5rem .5rem;font:inherit;font-size:16px}\n.pci-x{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.30);background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px -10px rgba(0,0,0,.50);color:var(--subtext-color);font-size:.9rem;cursor:pointer;touch-action:manipulation}\n.pci-x:active{transform:scale(.96)}\n.pci-tag{flex:none;font-size:.74rem;font-weight:650;padding:.18rem .55rem;border-radius:999px;background:var(--badge-bg);color:var(--subtext-color)}\n.pci-flag{margin:6px 0 4px;font-size:.84rem;line-height:1.45;color:var(--subtext-color)}\n.pci-flag-warn{color:#d97706}\nhtml:not(.light-mode) .pci-flag-warn{color:#fbbf24}\n.pci-flag:empty{display:none}\n.pci-group{border:1px solid var(--border-color);border-radius:16px;padding:10px 12px 6px;margin-top:12px}\n.pci-ghead{display:flex;align-items:baseline;gap:10px}\n.pci-gtick{font-weight:700;font-size:1rem}\n.pci-gsub{font-size:.84rem;color:var(--subtext-color)}\n.pci-choice{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg);margin-top:10px}\n.pci-choice button{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:.84rem;font-weight:600;padding:.36rem .85rem;border-radius:999px;cursor:pointer;touch-action:manipulation}\n.pci-choice button[aria-pressed=\"true\"]{background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,.06) 42%,rgba(255,255,255,.10)),color-mix(in srgb,var(--card-bg) 78%,transparent);color:var(--text-color);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 10px -6px rgba(0,0,0,.45)}\n.pci-choice button:disabled{opacity:.45;cursor:default}\n.pci-reason{margin:8px 0 0;font-size:.84rem;color:#d97706}\nhtml:not(.light-mode) .pci-reason{color:#fbbf24}\n.pci-combined{margin:8px 0 4px;font-size:.9rem;font-weight:600}\n.pci-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}\n.pci-actions .psr-btn{margin-top:0}\n.pci-note{margin-top:10px;font-size:.88rem;line-height:1.5}\n.pci-note:empty{display:none}\n.psr-cost-importrow{display:flex;align-items:center;gap:12px;margin-top:12px}\n.psr-cost-importrow .psr-btn{margin-top:0;flex:none}\n.psr-cost-hint{margin:0;font-size:.84rem;color:var(--subtext-color);line-height:1.45}\n.psr-cost-lotline{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:.9rem}\n.psr-cost-lotval{margin-left:auto;color:var(--subtext-color);white-space:nowrap}\n.psr-cost-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}\n.psw-magenta{background:#e84393}.psw-cyan{background:#0891b2}.psw-yellow{background:#e3a008}.psw-coral{background:#ff6b57}\n.psr-cost-loteditbtn{flex:none}\n.psr-cost-lotpnlwrap{white-space:nowrap}\n.psr-cost-swatches{display:flex;gap:8px;align-items:center;margin-top:8px}\n.psr-cost-swatch{width:26px;height:26px;border-radius:50%;border:2px solid transparent;box-shadow:0 0 0 1px var(--border-color);cursor:pointer;padding:0;flex:none;touch-action:manipulation}\n.psr-cost-swatch[aria-pressed=\"true\"]{border-color:var(--text-color)}\n.psr-cost-swlabel{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--subtext-color);margin-right:2px}\n.pci-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}\n.pci-c-magenta{background:#e84393}\n.pci-c-cyan{background:#22b8cf}\n.pci-c-yellow{background:#fab005}\n.pci-c-coral{background:#ff6b5e}\n/* Profile sheet category chips (2026-12-07): the Finance futures\n   band\u2019s language \u2014 a swipeable row of cells, no visible\n   scrollbar, the selected cell lit in the site\u2019s accent with\n   white text. */\n.psr-catbar{display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;overscroll-behavior-x:contain;scrollbar-width:none;touch-action:pan-x pan-y;margin-top:16px;padding:2px}\n.psr-catbar::-webkit-scrollbar{display:none}\n.psr-cat{flex:0 0 auto;scroll-snap-align:start;font:inherit;font-size:.93rem;font-weight:650;color:var(--subtext-color);background:color-mix(in srgb,var(--text-color) 6%,var(--card-bg));border:1px solid var(--border-color);border-radius:12px;padding:7px 16px 6px;cursor:pointer;touch-action:manipulation;white-space:nowrap}\n.psr-cat:active{transform:scale(.96)}\n.psr-cat[aria-selected=\"true\"]{background:var(--accent-color);border-color:transparent;color:#fff}\n/* The verdict line and the group facts (2026-12-07): the day's\n   sentence under the head, one live fact in a group header —\n   the sheet's own line type. An element with nothing true\n   to say is not rendered at all. */\n.psr-verdict{margin:14px 6px 0;text-align:center;font-size:1rem;line-height:1.55;color:var(--text-color)}\n.psr-verdict:empty{display:none}\n.psr-factline{font-size:.86rem;color:var(--subtext-color);margin:2px 0 0}\n.psr-factline:empty{display:none}\n/* Health tracker (2026-12-07): the sheet's own materials only \u2014 hairlines, the seg pill, small round ticks and dots; no new chrome, no backdrop-filter (the sheet's iOS scroll rule). */\n.psr-hx-varrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}\n.psr-hx-varrow .psr-seg{margin-bottom:0}\n.psr-hx-unit{margin-left:auto}\n.psr-hx-day{border-top:1px solid var(--border-color);padding:8px 0 9px}\n.psr-hx-day:first-of-type{border-top:0}\n.psr-hx-dayhead{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;touch-action:manipulation}\n.psr-hx-dayname{font-weight:650;font-size:.95rem;flex:none;width:38px}\n.psr-hx-sess{flex:1 1 auto;min-width:0;color:var(--subtext-color);font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.psr-hx-sess-today{color:var(--text-color);font-weight:600}\n.psr-hx-dots{display:inline-flex;gap:5px;flex:none;align-items:center}\n.psr-hx-dot{width:8px;height:8px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--text-color) 40%,transparent);box-sizing:border-box;flex:none}\n.psr-hx-dot-on{background:var(--accent-color);border-color:var(--accent-color)}\n.psr-hx-body{margin-top:8px}\n.psr-hx-lift{border-top:1px dashed var(--border-color);padding:8px 0 9px}\n.psr-hx-lift:first-child{border-top:0;padding-top:2px}\n.psr-hx-liftname{font-weight:600;font-size:.95rem}\n.psr-hx-recent{font-size:.82rem;color:var(--subtext-color);margin-top:1px}\n.psr-hx-nums{display:flex;align-items:center;gap:7px;margin-top:7px;flex-wrap:wrap}\n.psr-hx-num{width:64px;box-sizing:border-box;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:10px;padding:.42rem .55rem;font:inherit;font-size:16px}\n.psr-hx-num-w{width:84px}\n.psr-hx-xsign{color:var(--subtext-color);flex:none}\n.psr-hx-unitlab{color:var(--subtext-color);font-size:.88rem;flex:none}\n.psr-hx-namein{flex:1 1 auto;min-width:120px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);border-radius:10px;padding:.42rem .6rem;font:inherit;font-size:16px}\n.psr-hx-donerow{display:flex;align-items:center;gap:10px;margin-top:10px;border-top:1px solid var(--border-color);padding-top:10px}\n.psr-hx-tick{flex:none;width:30px;height:30px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--text-color) 45%,transparent);background:transparent;color:#fff;font-size:1rem;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;padding:0}\n.psr-hx-tick:active{transform:scale(.96)}\n.psr-hx-tick[aria-pressed=\"true\"]{background:var(--accent-color);border-color:var(--accent-color)}\n.psr-hx-donetext{font-size:.93rem;font-weight:600}\n.psr-hx-donesub{font-size:.82rem;color:var(--subtext-color)}\n.psr-hx-editrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n.psr-hx-editrow .psr-btn{margin-top:0}\n.psr-hx-plain{font-size:.92rem;color:var(--subtext-color);line-height:1.5}\n.psr-hx-habit{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--border-color)}\n.psr-hx-habit:first-of-type{border-top:0}\n.psr-hx-habitname{flex:1 1 auto;min-width:0;font-size:.93rem}\n.psr-hx-rm{border:0;background:transparent;color:var(--subtext-color);font:inherit;font-size:1rem;line-height:1;padding:.1rem .3rem;margin-right:-.3rem;border-radius:999px;cursor:pointer;touch-action:manipulation;flex:none}\n.psr-hx-rm:active{transform:scale(.96)}\n/* Committee review (2026-12-07): the review's section heads, its attributed points, the supplement rows and the guided connect card — the sheet's own materials, no new chrome. */\n.psr-rv-h{font-size:.8rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--subtext-color);margin:12px 0 2px}\n.psr-rv-pt{padding:6px 0 7px;border-top:1px solid var(--border-color)}\n.psr-rv-h + .psr-rv-pt{border-top:0}\n.psr-rv-by{font-size:.8rem;color:var(--subtext-color);margin-top:1px}\n.psr-rv-supprow{border-top:1px solid var(--border-color);padding:2px 0 8px}\n.psr-rv-supprow:first-of-type{border-top:0}\n.psr-rv-supprow .psr-hx-habit{border-top:0;padding-bottom:0}\n.psr-rv-suppnums{margin-top:5px}\n.psr-rv-card{margin-top:8px;border:1px solid var(--border-color);border-radius:14px;padding:10px 12px 12px;background:color-mix(in srgb,var(--text-color) 4%,var(--card-bg))}\n.psr-rv-steps{margin:6px 0 0;padding-left:20px}\n.psr-rv-steps li{font-size:.92rem;line-height:1.5;margin-top:3px}\n.psr-rv-looks{margin-top:4px}\n.psr-rv-err{color:#ef4444}\nhtml.light-mode .psr-rv-err{color:#dc2626}\n.psr-rv-fresh{animation:psrRvSettle 1.8s ease}\n@keyframes psrRvSettle{0%{background:color-mix(in srgb,var(--accent-color) 14%,transparent)}100%{background:transparent}}\n@media (prefers-reduced-motion:reduce){.psr-rv-fresh{animation:none}}\n";
     document.head.appendChild(el);
 })();
 
@@ -8798,6 +8800,8 @@
             standingMonday: typeof d.standingMonday === 'string' ? d.standingMonday : '',
             log: (d.log && typeof d.log === 'object' && !Array.isArray(d.log)) ? d.log : {},
             habits: Array.isArray(d.habits) ? d.habits : [],
+            supplements: Array.isArray(d.supplements) ? d.supplements : [],
+            facts: (d.facts && typeof d.facts === 'object' && !Array.isArray(d.facts)) ? d.facts : null,
         };
     }
     function psrHxState() {
@@ -9067,8 +9071,698 @@
             + '</header>'
             + psrHxExerciseHTML(p)
             + psrHxLifestyleHTML(p)
+            + psrHxSuppHTML(p)
+            + psrHfHTML(p)
+            + psrRvHTML(p)
             + '</section>';
     }
+
+    /* ================================================================
+       Committee review (2026-12-07): the Health section's second
+       half — the member's vitamins & supplements, the health
+       facts imported from their own health app, and My Health
+       Committee's review of the whole picture. The import is
+       read in the member's browser; only the summary facts
+       below ever reach the store. Every evaluative rule in the
+       review cites its recorded source in the build record's
+       grounding table — no invented positions, no diagnosis, no
+       treatment claims, and an input the member has not given
+       is named as missing, never filled in.
+       ================================================================ */
+
+    /* ---------- vitamins & supplements ---------- */
+    function psrHxSuppHTML(p) {
+        var rows = (p.supplements || []).map(function (s) {
+            return '<div class="psr-rv-supprow">'
+                + '<div class="psr-hx-habit"><span class="psr-hx-habitname">' + esc(s.name) + '</span>'
+                + '<button type="button" class="psr-hx-rm" data-psr-hx-supp-rm="' + escA(s.id) + '" aria-label="Remove ' + escA(s.name) + '">×</button></div>'
+                + '<div class="psr-hx-nums psr-rv-suppnums">'
+                + '<input class="psr-hx-namein" type="text" value="' + escA(s.dose) + '" placeholder="Dose — e.g. 5 g" data-psr-hx-supp-field="dose" data-psr-hx-supp="' + escA(s.id) + '" aria-label="Dose for ' + escA(s.name) + '" autocomplete="off">'
+                + '<input class="psr-hx-namein" type="text" value="' + escA(s.when) + '" placeholder="When — e.g. Morning" data-psr-hx-supp-field="when" data-psr-hx-supp="' + escA(s.id) + '" aria-label="When for ' + escA(s.name) + '" autocomplete="off">'
+                + '</div></div>';
+        }).join('');
+        var h = '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Vitamins &amp; supplements</span>'
+            + (p.supplements.length ? '<span class="psr-card-state">' + p.supplements.length + ' listed</span>' : '')
+            + '</div>'
+            + (rows || '<p class="psr-hx-plain">Nothing listed yet. Add what you take — the committee reads the list as part of the picture.</p>');
+        /* The account validator's caps are the client's own
+           (40 items, names 80, dose and when 40): the add
+           slices to them and stands down at the item cap, so a
+           payload the store would refuse can never be built. */
+        if (p.supplements.length < 40) h += '<div class="psr-cost-addrow"><input class="psr-input" data-psr-hx-supp-name placeholder="Add a supplement — e.g. Creatine" aria-label="Add a supplement" autocomplete="off"><button type="button" class="psr-btn" data-psr-hx-supp-add>Add</button></div>';
+        return h + '</div>';
+    }
+
+    /* ---------- imported health facts ---------- */
+    var psrHfCard = false;   // the guided connect card stands open
+    var psrHfNote = null;    // {kind:'busy'|'err'|'ok', text}
+    var psrRvFresh = false;  // the review settles visibly after a sync
+    function psrHfPlatform() {
+        var ua = navigator.userAgent || '';
+        if (/iPhone|iPad|iPod/.test(ua)) return 'apple';
+        if (/Android/.test(ua)) return 'android';
+        return 'both';
+    }
+    function psrHfCardHTML() {
+        var plat = psrHfPlatform();
+        var appleSteps = '<ol class="psr-rv-steps"><li>Open the Health app and tap your picture at the top.</li><li>Scroll down and tap “Export All Health Data”, then save the file.</li><li>Come back here and choose that file below.</li></ol>';
+        var androidSteps = '<ol class="psr-rv-steps"><li>Health Connect holds your data but has no export of its own — a free exporter app (for example “Health Data Export” in the Play Store) reads it and writes it as a file.</li><li>In the app, export your records as a JSON file.</li><li>Come back here and choose that file below.</li></ol>';
+        var steps = plat === 'apple' ? appleSteps
+            : plat === 'android' ? androidSteps
+            : '<p class="psr-line" style="margin-top:8px">On iPhone:</p>' + appleSteps + '<p class="psr-line" style="margin-top:8px">On Android:</p>' + androidSteps;
+        return '<div class="psr-rv-card">'
+            + '<p class="psr-line">Three steps, in your health app:</p>'
+            + steps
+            + '<p class="psr-sub" style="margin-top:8px">Your export is read here, on this device. Only the summary — workouts, sleep, steps, weight, resting heart rate — is kept on your profile. The raw export never leaves your phone or computer.</p>'
+            + '<div class="psr-hx-editrow"><button type="button" class="psr-btn psr-btn-main" data-psr-hf-pick>Choose the export file</button><button type="button" class="psr-btn" data-psr-hf-close>Not now</button></div>'
+            + '</div>';
+    }
+    function psrHfRow(label, value) {
+        return '<div class="psr-subrow"><div class="psr-rowtext"><div class="psr-rowname">' + label + '</div><div class="psr-hx-donesub">' + esc(value) + '</div></div></div>';
+    }
+    function psrHfDur(min) {
+        var h = Math.floor(min / 60), m = min % 60;
+        return m ? h + ' h ' + m + ' min' : h + ' h';
+    }
+    function psrHfHTML(p) {
+        var f = p.facts;
+        var note = '';
+        if (psrHfNote) note = '<p class="psr-hx-plain' + (psrHfNote.kind === 'err' ? ' psr-rv-err' : '') + '" style="margin-top:8px">' + esc(psrHfNote.text) + '</p>';
+        var h = '<div class="psr-sec"><div class="psr-card-head"><span class="psr-card-title">Health app</span>'
+            + (f ? '<span class="psr-card-state">Synced ' + psrHfFmtDay(f.syncedAt) + '</span>' : '')
+            + '</div>';
+        if (!f) {
+            h += '<p class="psr-hx-plain">Your health app holds the other half of the picture — sleep, daily movement, and workouts as they happened. Bring it in and the committee reads it too.</p>'
+                + (psrHfCard ? psrHfCardHTML()
+                    : '<button type="button" class="psr-btn" data-psr-hf-connect>Connect your health app</button>')
+                + note;
+            return h + '</div>';
+        }
+        var rows = '';
+        if (f.workouts) rows += psrHfRow('Workouts', f.workouts.perWeek.toFixed(1) + ' a week over the last ' + f.workouts.weeks + (f.workouts.weeks === 1 ? ' week' : ' weeks') + ' · as of ' + psrHfFmtDay(f.workouts.asOf));
+        if (f.sleep) rows += psrHfRow('Sleep', psrHfDur(f.sleep.avgMin) + ' a night over ' + f.sleep.nights + (f.sleep.nights === 1 ? ' night' : ' nights') + ' · as of ' + psrHfFmtDay(f.sleep.asOf));
+        if (f.steps) rows += psrHfRow('Steps', f.steps.avg.toLocaleString('en-US') + ' a day · as of ' + psrHfFmtDay(f.steps.asOf));
+        if (f.restingHr) rows += psrHfRow('Resting heart rate', f.restingHr.bpm + ' bpm · as of ' + psrHfFmtDay(f.restingHr.asOf));
+        if (f.weight) {
+            var wv = p.unit === 'kg' ? f.weight.latestKg.toFixed(1) + ' kg'
+                : (f.weight.latestKg * 2.20462).toFixed(1) + ' lb';
+            if (f.weight.deltaKg !== null && f.weight.deltaKg !== undefined && f.weight.deltaKg !== 0) {
+                var dv = p.unit === 'kg' ? Math.abs(f.weight.deltaKg).toFixed(1) + ' kg'
+                    : Math.abs(f.weight.deltaKg * 2.20462).toFixed(1) + ' lb';
+                wv += ' · ' + (f.weight.deltaKg > 0 ? '+' : '−') + dv + ' over the last 3 months';
+            }
+            rows += psrHfRow('Weight', wv + ' · as of ' + psrHfFmtDay(f.weight.asOf));
+        }
+        h += (rows || '<p class="psr-hx-plain">The last export carried no facts the committee reads.</p>')
+            + '<p class="psr-sub" style="margin-top:6px">' + (f.source === 'apple' ? 'From Apple Health' : 'From Health Connect') + ' · last synced ' + psrHfFmtDay(f.syncedAt) + '</p>'
+            + note
+            + '<div class="psr-hx-editrow"><button type="button" class="psr-btn" data-psr-hf-sync>Sync</button><button type="button" class="psr-btn" data-psr-hf-remove>Remove imported facts</button></div>';
+        return h + '</div>';
+    }
+
+    /* The file door: on desktop Chromium a remembered file
+       handle (kept in this browser only, with the member's
+       permission) makes Sync one press; everywhere else the
+       press opens the picker. The copy never claims the press
+       is the whole trip where it is not. */
+    var psrHfInput = null;
+    function psrHfInputEl() {
+        if (!psrHfInput) {
+            psrHfInput = document.createElement('input');
+            psrHfInput.type = 'file';
+            psrHfInput.setAttribute('data-psr-hf-file', '');
+            psrHfInput.accept = '.zip,.xml,.json,application/zip,application/json,text/xml';
+            psrHfInput.style.display = 'none';
+            psrHfInput.addEventListener('change', function () {
+                var file = psrHfInput.files && psrHfInput.files[0];
+                psrHfInput.value = '';
+                if (file) psrHfHandleFile(file);
+            });
+            document.body.appendChild(psrHfInput);
+        }
+        return psrHfInput;
+    }
+    function psrHfIdb() {
+        return new Promise(function (res, rej) {
+            var rq = indexedDB.open('jbo-hf-handles', 1);
+            rq.onupgradeneeded = function () { rq.result.createObjectStore('h'); };
+            rq.onsuccess = function () { res(rq.result); };
+            rq.onerror = function () { rej(rq.error); };
+        });
+    }
+    function psrHfHandleGet() {
+        return psrHfIdb().then(function (db) {
+            return new Promise(function (res) {
+                var rq = db.transaction('h').objectStore('h').get('export');
+                rq.onsuccess = function () { res(rq.result || null); };
+                rq.onerror = function () { res(null); };
+            });
+        }).catch(function () { return null; });
+    }
+    function psrHfHandlePut(handle) {
+        psrHfIdb().then(function (db) {
+            db.transaction('h', 'readwrite').objectStore('h').put(handle, 'export');
+        }).catch(function () { });
+    }
+    function psrHfPickFresh() {
+        if (window.showOpenFilePicker) {
+            window.showOpenFilePicker({
+                types: [{ description: 'Health export', accept: { 'application/zip': ['.zip'], 'application/json': ['.json'], 'text/xml': ['.xml'], 'application/xml': ['.xml'] } }],
+                multiple: false,
+            }).then(function (hs) {
+                if (hs && hs[0]) {
+                    psrHfHandlePut(hs[0]);
+                    return hs[0].getFile().then(psrHfHandleFile);
+                }
+            }).catch(function () { /* the member closed the picker */ });
+            return;
+        }
+        psrHfInputEl().click();
+    }
+    function psrHfPick() {
+        if (window.showOpenFilePicker) {
+            psrHfHandleGet().then(function (h) {
+                if (!h) { psrHfPickFresh(); return; }
+                h.queryPermission({ mode: 'read' }).then(function (perm) {
+                    if (perm === 'granted') return h.getFile().then(psrHfHandleFile);
+                    return h.requestPermission({ mode: 'read' }).then(function (p2) {
+                        if (p2 === 'granted') return h.getFile().then(psrHfHandleFile);
+                        psrHfPickFresh();
+                    });
+                }).catch(function () { psrHfPickFresh(); });
+            });
+            return;
+        }
+        psrHfInputEl().click();
+    }
+    function psrHfHandleFile(file) {
+        if (!file) return;
+        psrHfNote = { kind: 'busy', text: 'Reading your export on this device…' };
+        renderPsr();
+        psrHfParseFile(file).then(function (facts) {
+            if (!facts) {
+                psrHfNote = { kind: 'err', text: "That file isn't a health export." };
+                renderPsr();
+                return;
+            }
+            var prev = psrHxState().facts;
+            var same = !!prev && ['workouts', 'sleep', 'weight', 'restingHr', 'steps'].every(function (k) {
+                return JSON.stringify(prev[k] || null) === JSON.stringify(facts[k] || null);
+            }) && prev.source === facts.source;
+            psrHxMutate(function (p) { p.facts = facts; });
+            psrHfCard = false;
+            psrHfNote = same
+                ? { kind: 'ok', text: 'Already up to date — nothing new in that export.' }
+                : { kind: 'ok', text: 'Synced — your facts and the committee review below are current.' };
+            if (!same) psrRvFresh = true;
+            renderPsr();
+        }).catch(function () {
+            psrHfNote = { kind: 'err', text: "That file isn't a health export." };
+            renderPsr();
+        });
+    }
+
+    /* ---------- the parsers: summaries only, in the browser --- */
+    function psrHfDateOk(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s); }
+    /* A night is keyed by the evening it began: a segment or
+       session starting before noon belongs to the night that
+       began the evening before; one starting later belongs to
+       that day's evening. The fact's as-of date is the morning
+       the latest night ended — the evening key plus one day. */
+    function psrHfNightKey(dt) {
+        var s = String(dt || '');
+        var d = s.slice(0, 10), hr = parseInt(s.slice(11, 13), 10);
+        if (!psrHfDateOk(d) || isNaN(hr)) return null;
+        if (hr < 12) return psrHxKey(psrHfAddDays(psrHxParse(d), -1));
+        return d;
+    }
+    function psrHfDayDiff(a, b) { return Math.round((psrHxParse(a) - psrHxParse(b)) / 86400000); }
+    function psrHfAddDays(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
+    function psrHfFmtDay(k) {
+        var d = psrHxParse(k);
+        if (!d) return '';
+        return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + d.getDate();
+    }
+    function psrHfNewCollect() {
+        return { recognized: 0, workouts: {}, sleepMin: {}, stepsDay: {}, rhrDay: {}, weights: [] };
+    }
+    function psrHfAttrs(tag) {
+        var out = {}, m, re = /([A-Za-z0-9_]+)="([^"]*)"/g;
+        while ((m = re.exec(tag))) out[m[1]] = m[2];
+        return out;
+    }
+    function psrHfLocalMs(s) {
+        // "2026-12-05 22:41:00 -0500" — read as written (the
+        // device's own local time); durations stay true.
+        var p = String(s || '').split(' ');
+        var d = (p[0] || '').split('-'), t = (p[1] || '00:00:00').split(':');
+        return new Date(+d[0] || 1970, (+d[1] || 1) - 1, +d[2] || 1, +t[0] || 0, +t[1] || 0, +t[2] || 0).getTime();
+    }
+    function psrHfToKg(v, unit) {
+        if (!isFinite(v)) return null;
+        if (unit === 'lb') return v * 0.45359237;
+        if (unit === 'g') return v / 1000;
+        return v; // kg, or the unit the record itself carries
+    }
+    /* Apple Health: a streaming scan of export.xml — records
+       are reduced as they pass, so a multi-gigabyte export
+       never sits in memory whole. */
+    function psrHfAppleScanner(col) {
+        var buf = '';
+        function handle(tag) {
+            var a, d, day, v;
+            if (tag.indexOf('<Record') === 0) {
+                a = psrHfAttrs(tag);
+                d = (a.startDate || '').slice(0, 10);
+                if (!psrHfDateOk(d)) return;
+                if (a.type === 'HKQuantityTypeIdentifierStepCount') {
+                    v = parseFloat(a.value) || 0;
+                    day = col.stepsDay[d] || (col.stepsDay[d] = { w: 0, o: 0, hasW: false });
+                    if ((a.sourceName || '').indexOf('Watch') !== -1) { day.w += v; day.hasW = true; }
+                    else day.o += v;
+                    col.recognized++;
+                } else if (a.type === 'HKQuantityTypeIdentifierBodyMass') {
+                    v = psrHfToKg(parseFloat(a.value), a.unit);
+                    if (v !== null) { col.weights.push({ d: d, kg: v }); col.recognized++; }
+                } else if (a.type === 'HKQuantityTypeIdentifierRestingHeartRate') {
+                    day = col.rhrDay[d] || (col.rhrDay[d] = { sum: 0, n: 0 });
+                    day.sum += parseFloat(a.value) || 0; day.n++;
+                    col.recognized++;
+                } else if (a.type === 'HKCategoryTypeIdentifierSleepAnalysis') {
+                    // Asleep, AsleepCore, AsleepDeep, AsleepREM
+                    // carry "Asleep"; InBed and Awake do not.
+                    // Every segment counts toward its night —
+                    // real exports split a night into stage
+                    // segments, many of them short.
+                    if ((a.value || '').indexOf('Asleep') !== -1) {
+                        var mins = (psrHfLocalMs(a.endDate) - psrHfLocalMs(a.startDate)) / 60000;
+                        var night = psrHfNightKey(a.startDate);
+                        if (mins > 0 && night) {
+                            col.sleepMin[night] = (col.sleepMin[night] || 0) + mins;
+                            col.recognized++;
+                        }
+                    }
+                }
+            } else if (tag.indexOf('<Workout') === 0) {
+                a = psrHfAttrs(tag);
+                d = (a.startDate || '').slice(0, 10);
+                if (psrHfDateOk(d)) { col.workouts[d] = (col.workouts[d] || 0) + 1; col.recognized++; }
+            }
+        }
+        return {
+            feed: function (text) {
+                buf += text;
+                var i, j;
+                while ((i = buf.indexOf('<')) !== -1) {
+                    j = buf.indexOf('>', i);
+                    if (j === -1) break;
+                    handle(buf.slice(i, j + 1));
+                    buf = buf.slice(j + 1);
+                }
+                if (buf.length > 1048576 && buf.indexOf('<') === -1) buf = '';
+            },
+        };
+    }
+    /* Health Connect, as the exporter apps write it: a JSON
+       array of records (or {records: [...]}) keyed by
+       recordType, in the API's own field names. */
+    function psrHfHealthConnect(col, text) {
+        var data;
+        try { data = JSON.parse(text); } catch (e) { return; }
+        var recs = Array.isArray(data) ? data : (data && Array.isArray(data.records) ? data.records : null);
+        if (!recs) return;
+        function num(x) { return typeof x === 'number' ? x : (x && typeof x === 'object' ? (typeof x.count === 'number' ? x.count : (typeof x.beatsPerMinute === 'number' ? x.beatsPerMinute : NaN)) : NaN); }
+        recs.forEach(function (rec) {
+            if (!rec || typeof rec !== 'object') return;
+            var d, v;
+            if (rec.recordType === 'ExerciseSessionRecord') {
+                d = String(rec.startTime || '').slice(0, 10);
+                if (psrHfDateOk(d)) { col.workouts[d] = (col.workouts[d] || 0) + 1; col.recognized++; }
+            } else if (rec.recordType === 'SleepSessionRecord') {
+                var start = Date.parse(rec.startTime), end = Date.parse(rec.endTime);
+                if (!isFinite(start) || !isFinite(end) || end <= start) return;
+                var awake = 0;
+                if (Array.isArray(rec.stages)) rec.stages.forEach(function (st) {
+                    var t = st && (st.stageType !== undefined ? st.stageType : st.type);
+                    var isAwake = t === 1 || t === 3 || (typeof t === 'string' && /awake|out.of.bed/i.test(t));
+                    var ss = Date.parse(st && st.startTime), se = Date.parse(st && st.endTime);
+                    if (isAwake && isFinite(ss) && isFinite(se) && se > ss) awake += se - ss;
+                });
+                var mins = Math.max(0, (end - start - awake) / 60000);
+                var night = psrHfNightKey(rec.startTime);
+                if (mins > 0 && night) {
+                    col.sleepMin[night] = (col.sleepMin[night] || 0) + mins;
+                    col.recognized++;
+                }
+            } else if (rec.recordType === 'WeightRecord') {
+                d = String(rec.time || rec.startTime || '').slice(0, 10);
+                var w = rec.weight, kg = NaN;
+                if (typeof w === 'number') kg = w;
+                else if (w && typeof w === 'object') {
+                    if (typeof w.inKilograms === 'number') kg = w.inKilograms;
+                    else if (typeof w.inGrams === 'number') kg = w.inGrams / 1000;
+                    else if (typeof w.inPounds === 'number') kg = w.inPounds * 0.45359237;
+                }
+                if (psrHfDateOk(d) && isFinite(kg)) { col.weights.push({ d: d, kg: kg }); col.recognized++; }
+            } else if (rec.recordType === 'RestingHeartRateRecord') {
+                d = String(rec.time || rec.startTime || '').slice(0, 10);
+                v = num(rec.beatsPerMinute);
+                if (psrHfDateOk(d) && isFinite(v)) {
+                    var day = col.rhrDay[d] || (col.rhrDay[d] = { sum: 0, n: 0 });
+                    day.sum += v; day.n++;
+                    col.recognized++;
+                }
+            } else if (rec.recordType === 'StepsRecord') {
+                d = String(rec.startTime || '').slice(0, 10);
+                v = num(rec.count);
+                if (psrHfDateOk(d) && isFinite(v)) {
+                    var sday = col.stepsDay[d] || (col.stepsDay[d] = { w: 0, o: 0, hasW: false });
+                    sday.o += v;
+                    col.recognized++;
+                }
+            }
+        });
+    }
+    /* The windows are the export's own: recent means its
+       latest days, and every fact carries the last date it
+       describes. A fact the export does not contain stays
+       null — absent, never zero. Numbers are clamped to the
+       store's own bounds before they can be stored. */
+    function psrHfSummarize(col, source) {
+        if (!col.recognized) return null;
+        var facts = { source: source, syncedAt: psrHxKey(new Date()), workouts: null, sleep: null, weight: null, restingHr: null, steps: null };
+        var wdates = Object.keys(col.workouts).sort();
+        if (wdates.length) {
+            var anchor = wdates[wdates.length - 1];
+            var spanDays = Math.min(28, psrHfDayDiff(anchor, wdates[0]) + 1);
+            var from = psrHxKey(psrHfAddDays(psrHxParse(anchor), -(spanDays - 1)));
+            var count = 0;
+            wdates.forEach(function (d) { if (d >= from) count += col.workouts[d]; });
+            facts.workouts = {
+                perWeek: Math.min(50, Math.round(count / (spanDays / 7) * 10) / 10),
+                weeks: Math.max(1, Math.round(spanDays / 7)),
+                asOf: anchor,
+            };
+        }
+        // A night counts when its segments add to a night
+        // (two hours or more — a stray segment is not a night);
+        // a night is capped at sixteen hours, so two sources
+        // logging the same night cannot double it whole.
+        var nights = Object.keys(col.sleepMin).filter(function (d) { return col.sleepMin[d] >= 120; }).sort();
+        if (nights.length) {
+            var take = nights.slice(-14), sum = 0;
+            take.forEach(function (d) { sum += Math.min(col.sleepMin[d], 960); });
+            facts.sleep = {
+                avgMin: Math.min(1440, Math.round(sum / take.length)),
+                nights: take.length,
+                asOf: psrHxKey(psrHfAddDays(psrHxParse(take[take.length - 1]), 1)),
+            };
+        }
+        var sdates = Object.keys(col.stepsDay).sort();
+        if (sdates.length) {
+            var stake = sdates.slice(-14), ssum = 0;
+            stake.forEach(function (d) { var day = col.stepsDay[d]; ssum += day.hasW ? day.w : day.o; });
+            facts.steps = { avg: Math.min(100000, Math.round(ssum / stake.length)), asOf: stake[stake.length - 1] };
+        }
+        var rdates = Object.keys(col.rhrDay).sort();
+        if (rdates.length) {
+            var rtake = rdates.slice(-14), rsum = 0, rn = 0;
+            rtake.forEach(function (d) { rsum += col.rhrDay[d].sum; rn += col.rhrDay[d].n; });
+            var bpm = Math.round(rsum / rn);
+            if (bpm >= 25 && bpm <= 220) facts.restingHr = { bpm: bpm, asOf: rtake[rtake.length - 1] };
+        }
+        if (col.weights.length) {
+            var ws = col.weights.slice().sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+            var latest = ws[ws.length - 1];
+            if (latest.kg >= 20 && latest.kg <= 500) {
+                var target = psrHxKey(psrHfAddDays(psrHxParse(latest.d), -90));
+                var base = null, best = 1e9;
+                ws.forEach(function (w) {
+                    if (w.d === latest.d) return;
+                    var dd = Math.abs(psrHfDayDiff(w.d, target));
+                    if (dd < best) { best = dd; base = w; }
+                });
+                var delta = (base && best <= 45) ? Math.round((latest.kg - base.kg) * 10) / 10 : null;
+                if (delta !== null && (delta < -100 || delta > 100)) delta = null;
+                facts.weight = { latestKg: Math.round(latest.kg * 10) / 10, deltaKg: delta, asOf: latest.d };
+            }
+        }
+        return (facts.workouts || facts.sleep || facts.weight || facts.restingHr || facts.steps) ? facts : null;
+    }
+    /* A minimal zip reader: the central directory, then the
+       one entry the parse needs, inflated as a stream. */
+    function psrHfZipEntries(buf) {
+        var dv = new DataView(buf), len = buf.byteLength, eocd = -1, i;
+        for (i = len - 22; i >= Math.max(0, len - 22 - 65536); i--) {
+            if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+        }
+        if (eocd < 0) return null;
+        var count = dv.getUint16(eocd + 10, true), off = dv.getUint32(eocd + 16, true), out = [];
+        for (var n = 0; n < count; n++) {
+            if (off + 46 > len || dv.getUint32(off, true) !== 0x02014b50) break;
+            var nlen = dv.getUint16(off + 28, true), elen = dv.getUint16(off + 30, true), clen = dv.getUint16(off + 32, true);
+            out.push({
+                name: new TextDecoder().decode(new Uint8Array(buf, off + 46, nlen)),
+                method: dv.getUint16(off + 10, true),
+                csize: dv.getUint32(off + 20, true),
+                lho: dv.getUint32(off + 42, true),
+            });
+            off += 46 + nlen + elen + clen;
+        }
+        return out;
+    }
+    function psrHfEntryStream(buf, e) {
+        var dv = new DataView(buf);
+        var nlen = dv.getUint16(e.lho + 26, true), elen = dv.getUint16(e.lho + 28, true);
+        var bytes = new Uint8Array(buf, e.lho + 30 + nlen + elen, e.csize);
+        var rs = new ReadableStream({ start: function (c) { c.enqueue(bytes); c.close(); } });
+        if (e.method === 8) return rs.pipeThrough(new DecompressionStream('deflate-raw'));
+        if (e.method === 0) return rs;
+        return null;
+    }
+    function psrHfReadStream(stream, onText) {
+        var reader = stream.getReader(), dec = new TextDecoder();
+        function pump() {
+            return reader.read().then(function (r) {
+                if (r.done) { onText(dec.decode()); return; }
+                onText(dec.decode(r.value, { stream: true }));
+                return pump();
+            });
+        }
+        return pump();
+    }
+    function psrHfParseFile(file) {
+        return file.arrayBuffer().then(function (buf) {
+            var head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+            var isZip = head.length >= 2 && head[0] === 0x50 && head[1] === 0x4B;
+            var col = psrHfNewCollect();
+            if (isZip) {
+                var entries = psrHfZipEntries(buf);
+                if (!entries) return null;
+                var xml = null, json = null;
+                entries.forEach(function (e) {
+                    if (!xml && /(^|\/)export\.xml$/i.test(e.name)) xml = e;
+                    if (!json && /\.json$/i.test(e.name)) json = e;
+                });
+                if (xml) {
+                    var xs = psrHfEntryStream(buf, xml);
+                    if (!xs) return null;
+                    var scanner = psrHfAppleScanner(col);
+                    return psrHfReadStream(xs, function (t) { scanner.feed(t); })
+                        .then(function () { return psrHfSummarize(col, 'apple'); });
+                }
+                if (json) {
+                    var js = psrHfEntryStream(buf, json);
+                    if (!js) return null;
+                    var text = '';
+                    return psrHfReadStream(js, function (t) { text += t; })
+                        .then(function () { psrHfHealthConnect(col, text); return psrHfSummarize(col, 'healthconnect'); });
+                }
+                return null;
+            }
+            var name = (file.name || '').toLowerCase();
+            if (name.slice(-5) === '.json') {
+                return file.text().then(function (text) {
+                    psrHfHealthConnect(col, text);
+                    return psrHfSummarize(col, 'healthconnect');
+                });
+            }
+            // A loose export.xml (or any XML the member picked):
+            // the Apple scanner decides whether it is one.
+            var scanner2 = psrHfAppleScanner(col);
+            return psrHfReadStream(file.stream(), function (t) { scanner2.feed(t); })
+                .then(function () { return psrHfSummarize(col, 'apple'); });
+        });
+    }
+
+    /* ---------- the committee review ---------- */
+    function psrRvDoseG(s) {
+        var m = /([0-9]+(?:\.[0-9]+)?)\s*(mg|g)\b/i.exec(s.dose || '');
+        if (!m) return null;
+        var v = parseFloat(m[1]);
+        return m[2].toLowerCase() === 'mg' ? v / 1000 : v;
+    }
+    function psrRvCompute(p) {
+        var today = new Date(), todayKey = psrHxKey(today);
+        var well = [], needs = [], steps = [];
+        function W(ord, t, by) { well.push({ ord: ord, t: t, by: by }); }
+        function C(ord, t, by) { needs.push({ ord: ord, t: t, by: by }); }
+        function S(ord, t, by) { steps.push({ ord: ord, t: t, by: by }); }
+        var PG = 'Physical Health guidance', TOP = 'The top advice all four committees back';
+        var wk = p.weeks[psrHxStandingIdx(p, today)] || { days: [] };
+        var sessDays = 0, liftDays = 0, rests = 0, cardio = false;
+        (wk.days || []).forEach(function (d) {
+            if (!d) return;
+            if (d.rest === true) { rests++; return; }
+            sessDays++;
+            if ((d.lifts || []).length) liftDays++;
+            if (/zone\s*2|cardio|run|ride|cycl|bike|swim|row|walk/i.test(d.name || '')) cardio = true;
+        });
+        var habits = p.habits || [], supps = p.supplements || [], f = p.facts || null;
+        var prof = psrProfile(), targetsSet = psrTargetsSet(prof);
+        function age(dk) { return psrHfDayDiff(todayKey, dk); }
+        function fresh(block) { return !!block && age(block.asOf) <= 30; }
+        var staleDate = null;
+        if (f) {
+            if (age(f.syncedAt) > 30) staleDate = f.syncedAt;
+            ['sleep', 'steps', 'restingHr'].forEach(function (k) {
+                if (f[k] && age(f[k].asOf) > 30 && (!staleDate || f[k].asOf < staleDate)) staleDate = f[k].asOf;
+            });
+        }
+        var empty = sessDays === 0 && liftDays === 0 && !habits.length && !supps.length && !targetsSet && !f;
+        if (empty) return { empty: true, well: [], needs: [], steps: [] };
+        /* Movement first — the Physical line's own order. */
+        if (liftDays >= 2) W(10, 'Lifting stands in the week — ' + liftDays + ' session days with lifts in the standing week.', PG);
+        if (cardio) W(11, 'Cardio stands in the week, beside the lifting.', PG);
+        if (liftDays === 0) {
+            C(10, 'No lifting in the standing week.', PG);
+            S(10, 'Put the first lifting session in the week — the committee’s first line is daily movement and lifting, 2–3 times a week.', PG);
+        }
+        /* The process: a written plan, kept. Adherence is
+           judged only over the days the tracker has actually
+           seen the plan stand — from the earliest dated trace
+           on the record (a log entry or a habit tick), at most
+           four weeks back — and only once that window holds a
+           full week: a plan made today has failed nothing yet. */
+        var seen = null;
+        Object.keys(p.log || {}).forEach(function (k) { if (!seen || k < seen) seen = k; });
+        habits.forEach(function (hb) { (hb.ticks || []).forEach(function (t) { if (!seen || t < seen) seen = t; }); });
+        var planned = 0, logged = 0, fromKey = null;
+        if (seen) {
+            var floorKey = psrHxKey(psrHfAddDays(today, -27));
+            fromKey = seen > floorKey ? seen : floorKey;
+            if (psrHfDayDiff(todayKey, fromKey) >= 6) {
+                for (var di = psrHfDayDiff(todayKey, fromKey); di >= 0; di--) {
+                    var d = psrHfAddDays(today, -di), key = psrHxKey(d);
+                    var wkk = p.weeks[psrHxStandingIdx(p, d)];
+                    if (!wkk) continue;
+                    var day = (wkk.days || [])[(d.getDay() + 6) % 7];
+                    if (day && day.rest !== true) { planned++; if (p.log[key]) logged++; }
+                }
+            }
+        }
+        if (planned >= 4 && logged / planned >= 0.75) W(40, 'The written process is being kept — ' + logged + ' of ' + planned + ' planned sessions logged since ' + psrHfFmtDay(fromKey) + '.', TOP);
+        if (planned >= 4 && logged / planned < 0.5) {
+            C(40, 'The plan is written but not kept — ' + logged + ' of ' + planned + ' planned sessions logged since ' + psrHfFmtDay(fromKey) + '.', 'BJ Fogg');
+            S(40, 'Make the next step tiny, and anchor it to something already done — his recorded form: “After I pour my coffee, I will…”', 'BJ Fogg');
+        }
+        /* Rotation and recovery. */
+        if (p.weeks.length >= 2) W(45, 'The plan rotates — ' + p.weeks.length + ' week variants in the rotation.', PG);
+        else if (sessDays > 0) S(45, 'Add a Week B to the rotation — a second week is how the periodize line takes shape: base, build, peak, recover; rotate focus.', PG);
+        if (rests >= 1) W(50, 'Rest is in the plan — ' + rests + (rests === 1 ? ' rest day' : ' rest days') + ' in the standing week.', PG);
+        if (sessDays >= 5 && rests === 0) {
+            C(50, 'No rest in a full week — ' + sessDays + ' session days and no rest day.', PG);
+            S(50, 'Give the week a rest day — recovery is part of the plan, not a break from it.', PG);
+        }
+        /* Food: protein in the committee's numbers, and the
+           supplement list read against what is recorded. */
+        if (targetsSet) {
+            var kg = (prof.weightLb || 0) * 0.45359237;
+            if (kg > 0) S(20, 'Protein, in the committee’s numbers: at ' + prof.weightLb + ' lb, about ' + Math.round(1.2 * kg) + '–' + Math.round(1.6 * kg) + ' g a day — enough protein, spread across the day.', 'Dr. Stuart Phillips · Physical Health guidance');
+        }
+        supps.forEach(function (s) {
+            var nm = (s.name || '').toLowerCase();
+            if (nm.indexOf('creatine') !== -1) {
+                var g = psrRvDoseG(s);
+                if (g !== null && g >= 3 && g <= 5) W(20, 'Creatine at the committee’s amount — about 3–5 g a day is the recorded range, for muscle and strength.', 'My Health Committee — where they agree');
+                else S(20, g === null
+                    ? 'Creatine’s recorded amount is about 3–5 g a day — this listing gives no dose.'
+                    : 'Creatine’s recorded amount is about 3–5 g a day — this listing reads ' + g + ' g.', 'My Health Committee — where they agree');
+            }
+            if (nm.indexOf('vitamin d') !== -1 || nm === 'd3' || nm.indexOf('cholecalciferol') !== -1) {
+                S(21, 'Vitamin D: the guidance is to supplement only when the level is low — know the number from bloodwork, not guesswork.', PG);
+            }
+            if ((nm.indexOf('multivitamin') !== -1 || nm.indexOf('multi-vitamin') !== -1 || nm.indexOf('multi vitamin') !== -1)
+                && !/week|month|needed|occasion/i.test(s.when || '')) {
+                S(22, 'On “' + s.name + '”, the committee does not agree — a daily multivitamin stays a split question, so this reads as information, not approval.', 'My Health Committee — where they disagree');
+            }
+            if (nm.indexOf('magnesium') !== -1 && nm.indexOf('glycinate') !== -1) {
+                S(23, 'On “' + s.name + '”, the committee does not agree — magnesium glycinate for sleep stays a split question, so this reads as information, not approval.', 'My Health Committee — where they disagree');
+            }
+        });
+        /* Sleep and daily movement — from the import, and only
+           while the import is fresh enough to speak of now. */
+        if (f && f.sleep && fresh(f.sleep)) {
+            if (f.sleep.avgMin >= 420 && f.sleep.avgMin <= 480) W(60, 'Sleep is in the committee’s range — ' + psrHfDur(f.sleep.avgMin) + ' a night over the last ' + f.sleep.nights + ' nights.', PG);
+            else if (f.sleep.avgMin < 420) {
+                C(60, 'Sleep runs short — ' + psrHfDur(f.sleep.avgMin) + ' a night over the last ' + f.sleep.nights + ' nights, under the committee’s 7–8 hours.', PG);
+                S(60, 'Guard the night first — 7–8 hours on a consistent schedule is the committee’s foundation.' + (sessDays >= 4 ? ' In heavy training blocks, Dr. Cheri Mah’s recorded standard is 8–10 hours in bed.' : ''), sessDays >= 4 ? PG + ' · Dr. Cheri Mah' : PG);
+            }
+        }
+        if (f && f.steps && fresh(f.steps)) {
+            if (f.steps.avg >= 7000) W(70, 'Daily movement is up where it counts — ' + f.steps.avg.toLocaleString('en-US') + ' steps a day, in the 7,000–8,000 range where the benefit flattens.', 'Dr. I-Min Lee');
+            else S(70, 'Add 1,000–2,000 steps to the current baseline first — from ' + f.steps.avg.toLocaleString('en-US') + ' a day, any increase helps.', 'Dr. I-Min Lee');
+        }
+        /* Connection and stillness — the member's own habit
+           words are what is read. */
+        var connDone = false, stillDone = false;
+        habits.forEach(function (hb) {
+            var nm = (hb.name || '');
+            if (!connDone && /\b(friends?|family|call|calling|visit|visiting|club|community|church|volunteer|volunteering|social)\b/i.test(nm)) { W(30, 'Connection stands in the plan — a habit keeps people in the week.', PG); connDone = true; }
+            if (!stillDone && /meditat|prayer|pray|stillness|breath|journal|gratitude|mindful/i.test(nm)) { W(80, 'A daily stillness practice stands in the plan.', 'Spiritual Health guidance'); stillDone = true; }
+        });
+        /* The numbers worth knowing. */
+        if (f && f.restingHr && fresh(f.restingHr)) {
+            W(90, 'The numbers are being tracked — resting heart rate comes in with the import.', PG);
+        }
+        /* What is missing is named, never filled. */
+        if (!targetsSet) S(100, 'Set your nutrition targets in Cooking — the committee reads the plan against them.', 'My Health Committee');
+        if (!f) S(101, 'Connect your health app — sleep and daily movement are lines the committee cannot read from the plan alone.', 'My Health Committee');
+        if (f && staleDate) S(102, 'Sync again — the imported facts date from ' + psrHfFmtDay(staleDate) + ', and the committee reads them as of that date.', 'My Health Committee');
+        function byOrd(a, b) { return a.ord - b.ord; }
+        well.sort(byOrd); needs.sort(byOrd); steps.sort(byOrd);
+        return { empty: false, well: well, needs: needs, steps: steps };
+    }
+    function psrRvSection(title, pts) {
+        var h = '<div class="psr-rv-h">' + title + '</div>';
+        if (!pts.length) return h + '<p class="psr-hx-plain">Nothing here yet.</p>';
+        return h + pts.map(function (pt) {
+            return '<div class="psr-rv-pt"><div class="psr-line">' + esc(pt.t) + '</div><div class="psr-rv-by">' + esc(pt.by) + '</div></div>';
+        }).join('');
+    }
+    function psrRvHTML(p) {
+        var r = psrRvCompute(p);
+        var cls = 'psr-sec' + (psrRvFresh ? ' psr-rv-fresh' : '');
+        psrRvFresh = false;
+        var h = '<div class="' + cls + '"><div class="psr-card-head"><span class="psr-card-title">Committee review</span><span class="psr-card-state">My Health Committee</span></div>';
+        if (r.empty) {
+            return h + '<p class="psr-hx-plain">The committee reads the whole picture, in its own order:</p>'
+                + '<div class="psr-rv-looks">'
+                + '<div class="psr-line">· The week’s movement and lifting</div>'
+                + '<div class="psr-line">· Food — mostly whole, minimally processed; enough protein, spread across the day</div>'
+                + '<div class="psr-line">· Sleep and recovery</div>'
+                + '<div class="psr-line">· Daily movement</div>'
+                + '<div class="psr-line">· Connection and stillness</div>'
+                + '<div class="psr-line">· The numbers worth knowing — blood pressure, blood sugar, cholesterol, vitamin D</div>'
+                + '</div>'
+                + '<p class="psr-line" style="margin-top:8px">First step: put this week’s sessions in the plan above — the committee’s first line is daily movement and lifting.</p></div>';
+        }
+        return h + psrRvSection('What’s going well', r.well)
+            + psrRvSection('What needs work', r.needs)
+            + psrRvSection('Next steps', r.steps)
+            + '</div>';
+    }
+
     /* ---------- tracker actions ---------- */
     function psrHxTickSession() {
         var tk = psrHxKey(new Date());
@@ -9376,6 +10070,30 @@
                 renderPsr();
                 return;
             }
+            if (e.target.closest('[data-psr-hx-supp-add]')) {
+                var snm = scrim.querySelector('[data-psr-hx-supp-name]');
+                var sm = snm ? (snm.value || '').trim().slice(0, 80) : '';
+                if (!sm) return;
+                psrHxMutate(function (p) { if (p.supplements.length < 40) p.supplements.push({ id: psrHxNewId('s'), name: sm, dose: '', when: '' }); });
+                renderPsr();
+                return;
+            }
+            var sx = e.target.closest('[data-psr-hx-supp-rm]');
+            if (sx) {
+                var sxid = sx.getAttribute('data-psr-hx-supp-rm');
+                psrHxMutate(function (p) { p.supplements = p.supplements.filter(function (s) { return s.id !== sxid; }); });
+                renderPsr();
+                return;
+            }
+            if (e.target.closest('[data-psr-hf-connect]')) { psrHfCard = true; psrHfNote = null; renderPsr(); return; }
+            if (e.target.closest('[data-psr-hf-close]')) { psrHfCard = false; renderPsr(); return; }
+            if (e.target.closest('[data-psr-hf-pick]') || e.target.closest('[data-psr-hf-sync]')) { psrHfPick(); return; }
+            if (e.target.closest('[data-psr-hf-remove]')) {
+                psrHxMutate(function (p) { p.facts = null; });
+                psrHfNote = null;
+                renderPsr();
+                return;
+            }
         });
         scrim.addEventListener('change', function (e) {
             var el = e.target;
@@ -9385,6 +10103,15 @@
                 var tv = psrHxNumFrom(el, tf);
                 if (tv === null) { renderPsr(); return; }
                 psrHxDraftSet(el.getAttribute('data-psr-hx-tlift'), tf, tv);
+                return;
+            }
+            var sf = el.getAttribute('data-psr-hx-supp-field');
+            if (sf) {
+                var sfid = el.getAttribute('data-psr-hx-supp');
+                var sfv = (el.value || '').trim().slice(0, 40);
+                psrHxMutate(function (p) {
+                    p.supplements.forEach(function (s) { if (s.id === sfid) s[sf] = sfv; });
+                });
                 return;
             }
             var ef = el.getAttribute('data-psr-hx-efield');
