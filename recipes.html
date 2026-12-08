@@ -32183,7 +32183,7 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
 </style>
 <!-- The profile sheet lives in the shared core now (comments-widget.js, 2026-12-05): Manage profile opens it in place on every page, this one included. -->
 
-<script src="comments-widget.js?v=brf-9c142eb48968" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script src="comments-widget.js?v=cov-55d9a27713a7" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
 <script>
 /* =====================================================================
    GOOGLE LINKING (build, 2026-12-03): the account is the link.
@@ -35611,6 +35611,718 @@ body.light-mode .sq-tone-bad{color:#dc2626}
     });
 })();
 </script>
+
+
+    <div class="cc-scrim glass-scrim" id="ccScrim" hidden>
+        <div class="cc-bubble glass-bubble" role="dialog" aria-modal="true" aria-labelledby="ccTitle">
+            <div class="notes-head">
+                <div>
+                    <h2 class="notes-title" id="ccTitle">Your photo of this dish</h2>
+                    <p class="notes-item" id="ccDish"></p>
+                </div>
+                <button type="button" class="notes-close" id="ccClose" aria-label="Close">&times;</button>
+            </div>
+            <div class="cc-drop" id="ccDrop" tabindex="0" role="button" aria-label="Choose your photo of this dish">
+                <img class="cc-preview" id="ccPreview" alt="Your photo, ready to submit" hidden>
+                <p class="cc-drop-big" id="ccDropBig">Drop your photo here, or tap to choose it</p>
+                <p class="cc-drop-small">One photo of the dish you cooked. Johnny reviews every photo before it appears here.</p>
+            </div>
+            <input type="file" id="ccFile" accept="image/*" hidden>
+            <p class="cc-status" id="ccStatus" aria-live="polite"></p>
+            <div class="cc-actions">
+                <button type="button" class="cc-send" id="ccSend" disabled>Submit photo</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    /* Takes on this dish — the recipe cover competition
+       (2026-12-07, Johnny's design, ruled 2026-12-04: "Hybrid:
+       hearts rank them, Johnny crowns the winner"). Every dish's
+       expanded card gains one quiet section after its Notes &
+       questions: a signed-in member submits a photo of the dish
+       they cooked; the photo stands HELD with Johnny (his Admin
+       bubble's fourth queue) and never appears on its own;
+       approved takes stand as a gallery, ranked by members'
+       hearts; Johnny crowns the winner, and the crowned photo
+       becomes the dish's cover everywhere — the card displays it,
+       the photographer is credited, and the share doorway on the
+       comments Worker serves it, so a share presents the crowned
+       photo too. The previous cover is never destroyed: it
+       stands in the gallery as the original, and Johnny's
+       Restore steps the crown back. Nothing at rest changes for
+       a dish with no takes: the section is built only when a
+       card first opens, and an empty gallery is one door and
+       one line. All state lives on the comments Worker
+       (/covers/*); this block is a reader and a door. */
+    (function () {
+        "use strict";
+        var API = "https://comments.johnbryantoneal.workers.dev";
+        try {
+            var wtag = document.querySelector('script[src*="comments-widget.js"]');
+            if (wtag && wtag.getAttribute("data-api")) API = wtag.getAttribute("data-api");
+        } catch (e) { /* the literal above is the widget's own */ }
+
+        var style = document.createElement("style");
+        style.setAttribute("data-jbo-cc", "");
+        style.textContent = [
+            ".cc-takes{margin-top:.9rem}",
+            ".cc-credit{margin:.15rem 0 .5rem;font-size:.9rem;color:var(--subtext-color,#9a958a)}",
+            ".cc-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.7rem;margin:.4rem 0 .2rem}",
+            ".cc-tile{margin:0}",
+            ".cc-tile-imgwrap{position:relative;border-radius:16px;overflow:hidden}",
+            ".cc-tile img{display:block;width:100%;aspect-ratio:6/5;object-fit:cover;outline:1px solid rgba(0,0,0,.1);outline-offset:-1px}",
+            "html[data-theme=\"dark\"] .cc-tile img{outline-color:rgba(255,255,255,.1)}",
+            ".cc-cover-pin{position:absolute;top:.45rem;left:.45rem;padding:.14rem .55rem;border-radius:999px;background:var(--link-color,#7db4e8);color:#fff;font-size:.68rem;font-weight:700;letter-spacing:.04em}",
+            ".cc-tile-cap{display:flex;align-items:center;gap:.45rem;margin-top:.35rem;font-size:.85rem}",
+            ".cc-tile-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--subtext-color,#9a958a)}",
+            ".cc-heart{font:inherit;display:inline-flex;align-items:center;gap:.3rem;border:1px solid var(--border-color,rgba(140,135,120,.4));background:var(--glass-bg,rgba(60,58,50,.35));color:var(--text-color,#e8e4da);border-radius:999px;padding:.22rem .6rem;cursor:pointer;touch-action:manipulation}",
+            ".cc-heart[aria-pressed=\"true\"]{border-color:#e5534b;color:#e5534b}",
+            ".cc-crown-btn{font:inherit;font-weight:600;font-size:.8rem;border:1px solid var(--border-color,rgba(140,135,120,.4));background:var(--glass-bg,rgba(60,58,50,.35));color:var(--text-color,#e8e4da);border-radius:999px;padding:.28rem .7rem;cursor:pointer;touch-action:manipulation}",
+            ".cc-crown-btn:hover{border-color:var(--link-color,#7db4e8)}",
+            ".cc-tile-crownrow{margin-top:.35rem}",
+            ".cc-door-row{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin-top:.55rem}",
+            ".cc-door{font:inherit;font-weight:600;border:1px solid var(--border-color,rgba(140,135,120,.4));background:var(--glass-bg,rgba(60,58,50,.35));color:var(--text-color,#e8e4da);border-radius:999px;padding:.45rem 1rem;cursor:pointer;touch-action:manipulation}",
+            ".cc-door:hover{border-color:var(--link-color,#7db4e8)}",
+            ".cc-held-note{font-size:.85rem;color:var(--subtext-color,#9a958a)}",
+            ".cc-restore-row{margin-top:.5rem}",
+            ".cc-empty{font-size:.9rem;color:var(--subtext-color,#9a958a);margin:.3rem 0 0}",
+            ".cc-scrim{position:fixed;inset:0;z-index:3200;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}",
+            ".cc-scrim[hidden]{display:none!important}",
+            ".cc-bubble{width:min(520px,100%);max-height:100%;overflow-y:auto;box-sizing:border-box;padding:1rem 1.1rem 1.1rem}",
+            ".cc-drop{border:1.5px dashed var(--border-color,rgba(140,135,120,.5));border-radius:16px;padding:1rem;text-align:center;cursor:pointer;margin-top:.6rem}",
+            ".cc-drop:focus-visible{outline:2px solid var(--link-color,#7db4e8);outline-offset:2px}",
+            ".cc-drop.over{border-color:var(--link-color,#7db4e8)}",
+            ".cc-preview{display:block;width:100%;aspect-ratio:6/5;object-fit:cover;border-radius:12px;margin-bottom:.6rem}",
+            ".cc-preview[hidden]{display:none}",
+            ".cc-drop-big{font-weight:600;margin:.1rem 0}",
+            ".cc-drop-small{font-size:.85rem;color:var(--subtext-color,#9a958a);margin:.2rem 0 .1rem}",
+            ".cc-status{min-height:1.2em;font-size:.9rem;margin:.6rem 0 0}",
+            ".cc-actions{display:flex;justify-content:flex-end;margin-top:.5rem}",
+            ".cc-send{font:inherit;font-weight:600;border-radius:999px;padding:.5rem 1.15rem;border:1px solid var(--link-color,#7db4e8);background:var(--glass-bg,rgba(60,58,50,.35));color:var(--link-color,#7db4e8);cursor:pointer;touch-action:manipulation}",
+            ".cc-send[disabled]{opacity:.45;cursor:default}"
+        ].join("\n");
+        document.head.appendChild(style);
+
+        function storedSession() {
+            try { return window.localStorage.getItem("jbo-session") || ""; }
+            catch (e) { return ""; }
+        }
+        function call(path, opts) {
+            opts = opts || {};
+            opts.credentials = "include";
+            opts.headers = opts.headers || {};
+            var tok = storedSession();
+            if (tok && !opts.headers["Authorization"]) {
+                opts.headers["Authorization"] = "Bearer " + tok;
+            }
+            if (opts.body) {
+                opts.headers["Content-Type"] = "application/json";
+                opts.headers["X-Comments-Request"] = "1";
+            }
+            return fetch(API + path, opts).then(function (r) {
+                return r.json().catch(function () { return {}; })
+                    .then(function (body) { return { status: r.status, body: body }; });
+            });
+        }
+        function Auth() { return window.__jboAuth || null; }
+        function signedIn() {
+            var A = Auth();
+            return !!(A && A.user);
+        }
+
+        var dishes = {};   // term -> record
+        var openTerms = {}; // term -> true while its card stands open
+        var ownerPromise = null;
+
+        function titleOf(wrapper) {
+            var t = wrapper.querySelector(".recipe-card-title");
+            if (!t) return "";
+            var clone = t.cloneNode(true);
+            var badge = clone.querySelector(".standout-badge");
+            if (badge) badge.remove();
+            return (clone.textContent || "").replace(/\s+/g, " ").trim();
+        }
+
+        function recordFor(wrapper) {
+            var share = wrapper.querySelector("button.recipe-share[data-share-recipe]");
+            if (!share) return null;
+            var term = share.getAttribute("data-share-recipe");
+            // The competition belongs to the published deck: a
+            // visitor's own just-submitted recipe carries a
+            // different id shape and is not a dish here.
+            if (!/^[A-Za-z][A-Za-z0-9]*Recipe$/.test(term)) return null;
+            if (!dishes[term]) {
+                var img = wrapper.querySelector("img.recipe-card-photo");
+                dishes[term] = {
+                    term: term, wrapper: wrapper,
+                    content: wrapper.querySelector(".recipe-content"),
+                    img: img, origSrc: img ? img.getAttribute("src") : "",
+                    name: titleOf(wrapper),
+                    section: null, data: null, loading: false,
+                };
+            }
+            return dishes[term];
+        }
+
+        /* ---------- the crowned-cover swap ---------- */
+        function applyCrowns() {
+            return call("/covers/crowned").then(function (res) {
+                if (res.status !== 200 || !res.body) return;
+                Object.keys(dishes).forEach(function (term) {
+                    var d = dishes[term];
+                    if (!d.img) return;
+                    var c = res.body[term];
+                    var want = c ? (API + "/cover-photo/" + c.id) : d.origSrc;
+                    if (want && d.img.getAttribute("src") !== want) {
+                        d.img.setAttribute("src", want);
+                    }
+                });
+            }).catch(function () { /* a failed read changes nothing */ });
+        }
+
+        /* ---------- the owner probe ---------- */
+        function probeOwner() {
+            if (!ownerPromise) {
+                ownerPromise = call("/owner/counts", {
+                    headers: { "X-Comments-Request": "1" },
+                }).then(function (res) { return res.status === 200; })
+                  .catch(function () { return false; });
+            }
+            return ownerPromise;
+        }
+
+        /* ---------- the Takes section ---------- */
+        function buildSection(d) {
+            if (d.section || !d.content) return;
+            var sec = document.createElement("div");
+            sec.className = "cc-takes";
+            var title = document.createElement("div");
+            title.className = "recipe-section-title";
+            title.textContent = "Takes on this dish";
+            sec.appendChild(title);
+            var credit = document.createElement("p");
+            credit.className = "cc-credit";
+            credit.hidden = true;
+            sec.appendChild(credit);
+            var gallery = document.createElement("div");
+            gallery.className = "cc-gallery";
+            sec.appendChild(gallery);
+            var empty = document.createElement("p");
+            empty.className = "cc-empty";
+            empty.textContent = "No takes yet — yours could be the first.";
+            sec.appendChild(empty);
+            var restoreRow = document.createElement("div");
+            restoreRow.className = "cc-restore-row";
+            restoreRow.hidden = true;
+            sec.appendChild(restoreRow);
+            var doorRow = document.createElement("div");
+            doorRow.className = "cc-door-row";
+            var door = document.createElement("button");
+            door.type = "button";
+            door.className = "cc-door";
+            door.textContent = "Submit your photo";
+            door.addEventListener("click", function () { openDoor(d); });
+            doorRow.appendChild(door);
+            var held = document.createElement("span");
+            held.className = "cc-held-note";
+            held.hidden = true;
+            doorRow.appendChild(held);
+            sec.appendChild(doorRow);
+            var anchor = d.content.querySelector(".recipe-notes-qa");
+            if (anchor && anchor.parentNode === d.content) {
+                anchor.parentNode.insertBefore(sec, anchor.nextSibling);
+            } else {
+                d.content.appendChild(sec);
+            }
+            d.section = sec;
+            d.creditEl = credit; d.galleryEl = gallery;
+            d.emptyEl = empty; d.restoreEl = restoreRow;
+            d.heldEl = held;
+        }
+
+        function tileFor(d, c) {
+            var fig = document.createElement("figure");
+            fig.className = "cc-tile";
+            var wrap = document.createElement("div");
+            wrap.className = "cc-tile-imgwrap";
+            var img = document.createElement("img");
+            img.src = API + "/cover-photo/" + c.id;
+            img.alt = "Photo of " + d.name + " by " + (c.name || "a member");
+            img.loading = "lazy";
+            wrap.appendChild(img);
+            if (c.crowned) {
+                var pin = document.createElement("span");
+                pin.className = "cc-cover-pin";
+                pin.textContent = "COVER";
+                wrap.appendChild(pin);
+            }
+            fig.appendChild(wrap);
+            var cap = document.createElement("figcaption");
+            cap.className = "cc-tile-cap";
+            var name = document.createElement("span");
+            name.className = "cc-tile-name";
+            name.textContent = c.name || "A member";
+            cap.appendChild(name);
+            var heart = document.createElement("button");
+            heart.type = "button";
+            heart.className = "cc-heart";
+            heart.setAttribute("aria-pressed", c.hearted ? "true" : "false");
+            heart.setAttribute("aria-label",
+                (c.hearted ? "Take your heart back from " : "Heart ") +
+                (c.name || "this") + "’s photo");
+            var glyph = document.createElement("span");
+            glyph.setAttribute("aria-hidden", "true");
+            glyph.textContent = c.hearted ? "♥" : "♡";
+            var count = document.createElement("span");
+            count.textContent = String(c.hearts || 0);
+            heart.appendChild(glyph);
+            heart.appendChild(count);
+            heart.addEventListener("click", function () {
+                pressHeart(d, c, heart, glyph, count);
+            });
+            cap.appendChild(heart);
+            fig.appendChild(cap);
+            return { fig: fig, heart: heart };
+        }
+
+        function renderSection(d) {
+            if (!d.section || !d.data) return;
+            var data = d.data;
+            var crowned = data.crowned || null;
+            d.creditEl.hidden = !crowned;
+            if (crowned) {
+                d.creditEl.textContent = "Cover photo by " + (crowned.name || "a member");
+            }
+            d.galleryEl.textContent = "";
+            // The standing cover's own tile: the published cover
+            // while no crown stands; the original, stood down,
+            // while one does. It is never hearted or crowned —
+            // it is the cover itself, not a contender.
+            var orig = document.createElement("figure");
+            orig.className = "cc-tile";
+            var owrap = document.createElement("div");
+            owrap.className = "cc-tile-imgwrap";
+            var oimg = document.createElement("img");
+            oimg.src = d.origSrc;
+            oimg.alt = "The published cover of " + d.name;
+            oimg.loading = "lazy";
+            owrap.appendChild(oimg);
+            if (!crowned) {
+                var opin = document.createElement("span");
+                opin.className = "cc-cover-pin";
+                opin.textContent = "COVER";
+                owrap.appendChild(opin);
+            }
+            orig.appendChild(owrap);
+            var ocap = document.createElement("figcaption");
+            ocap.className = "cc-tile-cap";
+            var oname = document.createElement("span");
+            oname.className = "cc-tile-name";
+            oname.textContent = crowned ? "The original cover" : "The cover now";
+            ocap.appendChild(oname);
+            orig.appendChild(ocap);
+            d.galleryEl.appendChild(orig);
+            (data.contenders || []).forEach(function (c) {
+                var t = tileFor(d, c);
+                d.galleryEl.appendChild(t.fig);
+                if (d.isOwner && !c.crowned) {
+                    var crow = document.createElement("div");
+                    crow.className = "cc-tile-crownrow";
+                    var cb = document.createElement("button");
+                    cb.type = "button";
+                    cb.className = "cc-crown-btn";
+                    cb.textContent = "Crown this cover";
+                    cb.addEventListener("click", function () {
+                        crownPhoto(d, c.id);
+                    });
+                    crow.appendChild(cb);
+                    t.fig.appendChild(crow);
+                }
+            });
+            d.emptyEl.hidden = (data.contenders || []).length > 0;
+            d.heldEl.hidden = !(data.my_held && data.my_held.length);
+            if (d.heldEl.hidden === false) {
+                d.heldEl.textContent = "Your photo is with Johnny for review.";
+            }
+            d.restoreEl.hidden = !(d.isOwner && crowned);
+            if (!d.restoreEl.hidden && !d.restoreEl.firstChild) {
+                var rb = document.createElement("button");
+                rb.type = "button";
+                rb.className = "cc-crown-btn";
+                rb.textContent = "Restore the previous cover";
+                rb.addEventListener("click", function () { restoreCover(d); });
+                d.restoreEl.appendChild(rb);
+            }
+        }
+
+        function loadDish(d, quiet) {
+            if (d.loading) {
+                // A crown, a heart or a decision landing mid-load
+                // must still repaint: queue one follow-up read.
+                d.reloadQueued = true;
+                return Promise.resolve();
+            }
+            d.loading = true;
+            return call("/covers?dish=" + encodeURIComponent(d.term))
+                .then(function (res) {
+                    if (res.status === 200 && res.body) {
+                        d.data = res.body;
+                        renderSection(d);
+                    }
+                })
+                .catch(function () { /* the section keeps its last truth */ })
+                .then(function () {
+                    d.loading = false;
+                    if (!quiet) {
+                        return probeOwner().then(function (isOwner) {
+                            if (d.isOwner !== isOwner) {
+                                d.isOwner = isOwner;
+                                renderSection(d);
+                            }
+                        });
+                    }
+                })
+                .then(function () {
+                    if (d.reloadQueued) {
+                        d.reloadQueued = false;
+                        return loadDish(d, true);
+                    }
+                });
+        }
+
+        /* ---------- hearts ---------- */
+        var pendingHeart = null; // {term, photoId} across a sign-in
+        function pressHeart(d, c, btn, glyph, count) {
+            if (!signedIn()) {
+                pendingHeart = { term: d.term, photoId: c.id };
+                var A = Auth();
+                if (A && A.signIn) A.signIn("google");
+                return;
+            }
+            var wasHearted = !!c.hearted;
+            var wasCount = c.hearts || 0;
+            c.hearted = !wasHearted;
+            c.hearts = wasCount + (wasHearted ? -1 : 1);
+            glyph.textContent = c.hearted ? "♥" : "♡";
+            btn.setAttribute("aria-pressed", c.hearted ? "true" : "false");
+            count.textContent = String(c.hearts);
+            call("/covers/heart", {
+                method: "POST",
+                body: JSON.stringify({ photo_id: c.id }),
+            }).then(function (res) {
+                if (res.status === 200 && res.body) {
+                    c.hearts = res.body.hearts;
+                    c.hearted = res.body.hearted;
+                    count.textContent = String(c.hearts);
+                    glyph.textContent = c.hearted ? "♥" : "♡";
+                    btn.setAttribute("aria-pressed", c.hearted ? "true" : "false");
+                    // Order follows hearts: re-sort and re-render.
+                    if (d.data && d.data.contenders) {
+                        d.data.contenders.sort(function (a, b) {
+                            return (b.hearts - a.hearts) || (a.id - b.id);
+                        });
+                        renderSection(d);
+                    }
+                    return;
+                }
+                // Exact rollback of the optimistic paint.
+                c.hearted = wasHearted;
+                c.hearts = wasCount;
+                glyph.textContent = wasHearted ? "♥" : "♡";
+                btn.setAttribute("aria-pressed", wasHearted ? "true" : "false");
+                count.textContent = String(wasCount);
+            }).catch(function () {
+                c.hearted = wasHearted;
+                c.hearts = wasCount;
+                glyph.textContent = wasHearted ? "♥" : "♡";
+                btn.setAttribute("aria-pressed", wasHearted ? "true" : "false");
+                count.textContent = String(wasCount);
+            });
+        }
+
+        /* ---------- the crown ---------- */
+        function crownPhoto(d, photoId) {
+            call("/owner/cover-crown", {
+                method: "POST",
+                body: JSON.stringify({ dish: d.term, photo_id: photoId }),
+            }).then(function (res) {
+                if (res.status === 200) {
+                    return Promise.all([applyCrowns(), loadDish(d, true)]);
+                }
+            }).catch(function () { /* the gallery keeps its last truth */ });
+        }
+        function restoreCover(d) {
+            call("/owner/cover-restore", {
+                method: "POST",
+                body: JSON.stringify({ dish: d.term }),
+            }).then(function (res) {
+                if (res.status === 200) {
+                    return Promise.all([applyCrowns(), loadDish(d, true)]);
+                }
+            }).catch(function () { /* the gallery keeps its last truth */ });
+        }
+
+        /* ---------- the submit bubble ---------- */
+        var scrim = document.getElementById("ccScrim");
+        var dishEl = document.getElementById("ccDish");
+        var dropEl = document.getElementById("ccDrop");
+        var dropBig = document.getElementById("ccDropBig");
+        var fileEl = document.getElementById("ccFile");
+        var previewEl = document.getElementById("ccPreview");
+        var statusEl = document.getElementById("ccStatus");
+        var sendEl = document.getElementById("ccSend");
+        var bubbleDish = null;   // the dish record the bubble serves
+        var bubbleData = null;   // the processed photo's base64
+        var bubbleScrollY = 0, bubbleOverflow = "", bubbleInvoker = null;
+
+        function openDoor(d) {
+            if (!signedIn()) {
+                try {
+                    window.sessionStorage.setItem("jbo-cc-pending", d.term);
+                } catch (e) { /* the press still raises sign-in */ }
+                var A = Auth();
+                if (A && A.signIn) A.signIn("google");
+                return;
+            }
+            openBubble(d);
+        }
+        function openBubble(d) {
+            bubbleDish = d;
+            bubbleData = null;
+            bubbleScrollY = window.scrollY || 0;
+            bubbleOverflow = document.documentElement.style.overflow || "";
+            document.documentElement.style.overflow = "hidden";
+            dishEl.textContent = d.name;
+            statusEl.textContent = "";
+            dropBig.textContent = "Drop your photo here, or tap to choose it";
+            previewEl.hidden = true;
+            previewEl.removeAttribute("src");
+            sendEl.disabled = true;
+            sendEl.textContent = "Submit photo";
+            fileEl.value = "";
+            scrim.hidden = false;
+            bubbleInvoker = document.activeElement;
+            var c = document.getElementById("ccClose");
+            if (c) c.focus();
+        }
+        function closeBubble() {
+            if (scrim.hidden) return;
+            scrim.hidden = true;
+            document.documentElement.style.overflow = bubbleOverflow;
+            if (window.scrollY !== bubbleScrollY) {
+                window.scrollTo(0, bubbleScrollY);
+            }
+            if (bubbleInvoker && bubbleInvoker.focus) {
+                try { bubbleInvoker.focus(); } catch (e) {}
+            }
+            bubbleDish = null;
+            bubbleData = null;
+        }
+        document.getElementById("ccClose").addEventListener("click", closeBubble);
+        scrim.addEventListener("pointerdown", function (ev) {
+            if (ev.target === scrim) closeBubble();
+        });
+        document.addEventListener("keydown", function (ev) {
+            if ((ev.key === "Escape" || ev.keyCode === 27) && !scrim.hidden) {
+                closeBubble();
+            }
+        });
+        dropEl.addEventListener("click", function () { fileEl.click(); });
+        dropEl.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                fileEl.click();
+            }
+        });
+        ["dragenter", "dragover"].forEach(function (name) {
+            dropEl.addEventListener(name, function (ev) {
+                ev.preventDefault();
+                dropEl.classList.add("over");
+            });
+        });
+        ["dragleave", "drop"].forEach(function (name) {
+            dropEl.addEventListener(name, function (ev) {
+                ev.preventDefault();
+                dropEl.classList.remove("over");
+            });
+        });
+        dropEl.addEventListener("drop", function (ev) {
+            var f = ev.dataTransfer && ev.dataTransfer.files &&
+                ev.dataTransfer.files[0];
+            if (f) processFile(f);
+        });
+        fileEl.addEventListener("change", function () {
+            if (fileEl.files && fileEl.files[0]) processFile(fileEl.files[0]);
+        });
+
+        function processFile(file) {
+            if (!file || !/^image\//.test(file.type || "")) {
+                statusEl.textContent = "That is not a photo — choose an image file.";
+                return;
+            }
+            statusEl.textContent = "Preparing your photo…";
+            var url = URL.createObjectURL(file);
+            var img = new Image();
+            img.onload = function () {
+                try {
+                    var W = 1200, H = 1000;
+                    var scale = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+                    var sw = Math.round(W / scale), sh = Math.round(H / scale);
+                    var sx = Math.round((img.naturalWidth - sw) / 2);
+                    var sy = Math.round((img.naturalHeight - sh) / 2);
+                    var canvas = document.createElement("canvas");
+                    canvas.width = W; canvas.height = H;
+                    var ctx = canvas.getContext("2d");
+                    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+                    URL.revokeObjectURL(url);
+                    var dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+                    if (dataUrl.length > 1400000) {
+                        dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+                    }
+                    bubbleData = dataUrl.split(",")[1];
+                    previewEl.src = dataUrl;
+                    previewEl.hidden = false;
+                    dropBig.textContent = "That’s the photo. Submit it when you’re ready.";
+                    statusEl.textContent = "";
+                    sendEl.disabled = false;
+                } catch (e) {
+                    URL.revokeObjectURL(url);
+                    statusEl.textContent = "That photo could not be read — try another.";
+                }
+            };
+            img.onerror = function () {
+                URL.revokeObjectURL(url);
+                statusEl.textContent = "That photo could not be read — try a JPEG or PNG.";
+            };
+            img.src = url;
+        }
+
+        sendEl.addEventListener("click", function () {
+            if (!bubbleDish || !bubbleData || sendEl.disabled) return;
+            sendEl.disabled = true;
+            statusEl.textContent = "Sending…";
+            var d = bubbleDish;
+            call("/covers/submit", {
+                method: "POST",
+                body: JSON.stringify({
+                    dish: d.term, dish_name: d.name, image: bubbleData,
+                }),
+            }).then(function (res) {
+                if (res.status === 200) {
+                    statusEl.textContent =
+                        "Sent. Johnny reviews every photo before it appears — yours is with him now.";
+                    loadDish(d, true);
+                    window.setTimeout(closeBubble, 1600);
+                    return;
+                }
+                sendEl.disabled = false;
+                statusEl.textContent = res.status === 401
+                    ? "Sign in first, then submit."
+                    : (res.body && res.body.error)
+                        ? "That didn’t go through: " + res.body.error
+                        : "That didn’t go through — try again.";
+            }).catch(function () {
+                sendEl.disabled = false;
+                statusEl.textContent = "That didn’t go through — try again.";
+            });
+        });
+
+        /* ---------- wiring: opens, liveness, sign-in ---------- */
+        var wrappers = document.querySelectorAll(".recipe-wrapper");
+        wrappers.forEach(function (w) { recordFor(w); });
+        applyCrowns();
+
+        var observer = new MutationObserver(function (muts) {
+            muts.forEach(function (m) {
+                var content = m.target;
+                var term = content.id;
+                var d = dishes[term];
+                if (!d) return;
+                if (content.classList.contains("active")) {
+                    openTerms[term] = true;
+                    buildSection(d);
+                    loadDish(d);
+                } else {
+                    delete openTerms[term];
+                }
+            });
+        });
+        Object.keys(dishes).forEach(function (term) {
+            var d = dishes[term];
+            if (d.content) {
+                observer.observe(d.content, { attributes: true, attributeFilter: ["class"] });
+                if (d.content.classList.contains("active")) {
+                    openTerms[term] = true;
+                    buildSection(d);
+                    loadDish(d);
+                }
+            }
+        });
+
+        window.setInterval(function () {
+            if (document.hidden || !scrim.hidden) return;
+            Object.keys(openTerms).forEach(function (term) {
+                var d = dishes[term];
+                if (d && d.section) loadDish(d, true);
+            });
+        }, 5000);
+
+        function whenAuth(fn) {
+            var A = Auth();
+            if (A && A.on) { A.on(fn); return; }
+            var tries = 0;
+            var t = window.setInterval(function () {
+                A = Auth();
+                if (A && A.on) {
+                    window.clearInterval(t);
+                    A.on(fn);
+                    fn(A.user);
+                } else if (++tries > 25) {
+                    window.clearInterval(t);
+                }
+            }, 200);
+        }
+        whenAuth(function (u) {
+            ownerPromise = null;
+            if (!u) return;
+            // A door pressed signed-out completes after sign-in.
+            var pending = null;
+            try {
+                pending = window.sessionStorage.getItem("jbo-cc-pending");
+                if (pending) window.sessionStorage.removeItem("jbo-cc-pending");
+            } catch (e) { /* no store, no resume */ }
+            if (pending && dishes[pending]) {
+                var d = dishes[pending];
+                if (d.content && !d.content.classList.contains("active")) {
+                    var tog = d.wrapper.querySelector(".recipe-toggle");
+                    if (tog) tog.click();
+                }
+                buildSection(d);
+                openBubble(d);
+            }
+            if (pendingHeart && dishes[pendingHeart.term]) {
+                var hd = dishes[pendingHeart.term];
+                var hc = (hd.data && hd.data.contenders || [])
+                    .find(function (x) { return x.id === pendingHeart.photoId; });
+                pendingHeart = null;
+                if (hc && !hc.hearted) {
+                    // The gallery re-renders on the next load; the
+                    // heart itself goes through the one write path.
+                    call("/covers/heart", {
+                        method: "POST",
+                        body: JSON.stringify({ photo_id: hc.id }),
+                    }).then(function () { loadDish(hd, true); })
+                      .catch(function () {});
+                }
+            }
+            Object.keys(openTerms).forEach(function (term) {
+                var d2 = dishes[term];
+                if (d2 && d2.section) loadDish(d2);
+            });
+        });
+    })();
+    </script>
 
 </body>
 </html>

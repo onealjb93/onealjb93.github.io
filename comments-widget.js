@@ -10785,6 +10785,13 @@
   //   · comments held — /owner/held + /owner/approve /
   //     /owner/reject on the owner's session, calling the same
   //     handlers the admin-token routes call.
+  //   · cover photos held — /owner/cover-held +
+  //     /owner/cover-approve / /owner/cover-reject on the
+  //     owner's session (2026-12-07, the recipe cover
+  //     competition): a member's photo for a dish's cover,
+  //     held until the owner decides; approved takes stand
+  //     in the dish's gallery on the Cooking page, ranked by
+  //     hearts, and the owner crowns the winner there.
   // A decision re-reads the counts, so the badges move with the
   // queues and disappear at zero without a reload. Closing the
   // bubble returns the page to exactly where it was (the
@@ -10796,7 +10803,7 @@
     window.__jboAdmin = true;
 
     var INBOX = 'https://recipe-inbox.johnbryantoneal.workers.dev';
-    var counts = null;      // {tickers, recipes, comments, total}
+    var counts = null;      // {tickers, recipes, comments, covers, total}
     var ownerKnown = false; // a 200 from /owner/counts this view
     var rowEl = null, rowBadge = null, toggleBadge = null;
     var scrim = null, subEl = null, bubbleScrollY = 0, savedOverflow = '';
@@ -10883,7 +10890,11 @@
         'border-color:var(--link-color,#7db4e8);' +
         'color:var(--link-color,#7db4e8)}' +
         '.jc-admin-err{color:#ff8a75;font-size:.85rem;' +
-        'margin-top:.45rem}';
+        'margin-top:.45rem}' +
+        '.jc-admin-thumb{display:block;width:100%;' +
+        'aspect-ratio:6/5;object-fit:cover;border-radius:10px;' +
+        'margin-bottom:.5rem;outline:1px solid ' +
+        'rgba(0,0,0,.1);outline-offset:-1px}';
       var st = el('style');
       st.id = 'jbo-admin-style';
       st.textContent = css;
@@ -11236,6 +11247,81 @@
       }).catch(function () { fillFailed(sec); });
     }
 
+    // The cover queue: the photo itself leads the item — the
+    // owner judges a photo by looking at it. The bytes ride the
+    // session's own credential (the inboxCall presentation: the
+    // stored token as a Bearer plus the cross-site header), so
+    // the thumbnail answers whether or not the browser carries
+    // the session cookie cross-site.
+    function coverApiBase() {
+      var tag = document.querySelector('script[data-api]');
+      return (tag && tag.getAttribute('data-api')) ||
+        'https://comments.johnbryantoneal.workers.dev';
+    }
+
+    function paintCoverThumb(img, id) {
+      var headers = { 'X-Comments-Request': '1' };
+      var tok = sessionToken();
+      if (tok) headers['Authorization'] = 'Bearer ' + tok;
+      fetch(coverApiBase() + '/cover-photo/' + id, {
+        headers: headers, credentials: 'include',
+      }).then(function (r) {
+        if (!r.ok) throw new Error('thumb');
+        return r.blob();
+      }).then(function (b) {
+        img.src = URL.createObjectURL(b);
+      }).catch(function () {
+        img.alt = 'Photo unavailable';
+      });
+    }
+
+    function fillCovers(sec, items) {
+      sec.count = items.length;
+      sec.list.textContent = '';
+      if (!items.length) {
+        sec.list.appendChild(
+          el('p', 'jc-admin-empty', 'Nothing waiting.'));
+      }
+      items.forEach(function (p) {
+        var meta = [p.user_name ? 'from ' + p.user_name : '',
+          when(p.created_at)].filter(Boolean).join(' · ');
+        var box = itemShell(p.dish_name || 'A dish', meta);
+        var img = el('img', 'jc-admin-thumb');
+        img.alt = 'Submitted cover photo for ' +
+          (p.dish_name || 'a dish');
+        box.appendChild(img);
+        paintCoverThumb(img, p.id);
+        box.appendChild(btnRow([
+          mkBtn('Approve', 'jc-admin-approve', function () {
+            decide(box, sec, function () {
+              return authCall('/owner/cover-approve', {
+                method: 'POST', body: JSON.stringify({ id: p.id }),
+              }).then(function (r) { return r.status === 200; })
+                .catch(function () { return false; });
+            });
+          }),
+          mkBtn('Reject', '', function () {
+            decide(box, sec, function () {
+              return authCall('/owner/cover-reject', {
+                method: 'POST', body: JSON.stringify({ id: p.id }),
+              }).then(function (r) { return r.status === 200; })
+                .catch(function () { return false; });
+            });
+          }),
+        ]));
+        sec.list.appendChild(box);
+      });
+      paintSecHead(sec);
+    }
+
+    function loadCovers(sec) {
+      authCall('/owner/cover-held').then(function (r) {
+        if (r.status === 200 && r.body && r.body.held) {
+          fillCovers(sec, r.body.held);
+        } else fillFailed(sec);
+      }).catch(function () { fillFailed(sec); });
+    }
+
     function openAdmin() {
       if (scrim) return;
       injectAdminStyle();
@@ -11270,6 +11356,7 @@
       var secT = section(body, 'Stock tickers');
       var secR = section(body, 'Recipes held');
       var secC = section(body, 'Comments held');
+      var secV = section(body, 'Cover photos held');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
       // fetchCounts writes the subline the moment it lands.
@@ -11290,6 +11377,7 @@
           fillComments(secC, r.body.held);
         } else fillFailed(secC);
       }).catch(function () { fillFailed(secC); });
+      loadCovers(secV);
     }
 
     document.addEventListener('keydown', function (ev) {
