@@ -5355,7 +5355,27 @@ def main():
             % (exc, daily_path))
         return 1
 
-    d_last_dates = [s["bars"][-1][0] for s in d_series.values() if s.get("bars")]
+    # The daily file's `through` stamp (Johnny's ruling,
+    # 2026-12-08): the last completed NYSE session PRESENT IN THE
+    # FILE, taken from the equity series — the SPX series' own
+    # last bar. SPX trades every NYSE session and is the file's
+    # session reference (the sector regimes above and the date
+    # guard's consensus both key on SPX dates). The previous
+    # stamp — the max over ALL series — let BTC's weekend bars
+    # carry it past the last session (BTC trades every calendar
+    # day), and the outcome audit failed a complete file every
+    # Monday. BTC's bars stay in the file untouched; its
+    # freshness is judged against the calendar by the date guard
+    # and against Coinbase by the outcome audit's btc-state
+    # surface, never by this stamp. If SPX is somehow absent,
+    # fall back to the max over the non-BTC series.
+    _spx_bars = (d_series.get("SPX") or {}).get("bars") or []
+    if _spx_bars:
+        d_through = _spx_bars[-1][0]
+    else:
+        _eq_last = [s["bars"][-1][0] for k, s in d_series.items()
+                    if k != "BTC" and s.get("bars")]
+        d_through = max(_eq_last) if _eq_last else None
     d_output = {
         "last_updated": today.isoformat(),
         "source": "Yahoo Finance v8 chart API (query1.finance.yahoo.com), "
@@ -5383,7 +5403,7 @@ def main():
                   "split-adjusted to the prices' basis. Buy/sell "
                   "arrays: Johnny's indicator signal dates, computed "
                   "from these bars, P/E arrays and the VIX series",
-        "through": max(d_last_dates) if d_last_dates else None,
+        "through": d_through,
         "series": d_series,
         "nasdaq100": [ticker for ticker, _name in NASDAQ100],
         "congress": [key for key, _symbol, _name

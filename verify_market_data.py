@@ -22,6 +22,14 @@ Checks (each failure prints one plain line and fails the run):
              `through` itself. A lead spanning a session day
              still fails — that is a missing session, not a
              holiday.
+             STAMP (Johnny's ruling, 2026-12-08): the builder
+             now stamps the session itself (the SPX series' last
+             bar), so the lead acceptance above is retired —
+             `through` must equal the last completed session
+             exactly, and BTC is judged against the calendar:
+             it must reach the session, may lead it only over
+             non-session days, and may not pass the last
+             completed calendar day.
   BARS       per series: dates strictly increasing, OHLC
              ordered, closes positive, no unexplained jump in
              the last bar, last close in line with its own
@@ -314,29 +322,23 @@ def check_daily(suite, doc, expected_through, fcd):
         suite.fail("%s: no through date" % f)
         return None
     through = d(through_raw)
-    # BTC trades every calendar day, so on a run whose last
-    # completed session is followed only by non-session days
-    # (a holiday, a weekend) the builder's `through` — the max
-    # over all series — legitimately sits past the session on
-    # BTC's bar alone (first seen 2026-11-27: through 2026-11-26
-    # on Thanksgiving night, last session 2026-11-25, and the
-    # strict equality below failed a correct build 95 ways).
-    # Accept that lead only when NO session day falls inside
-    # it: a lead spanning a session means a session's data is
-    # missing, which still fails. Session-bound series are
-    # then judged against the session date, BTC against
-    # `through` itself.
-    lead_ok = (through > expected_through
-               and sessions_between(expected_through, through) == 0)
-    if through != expected_through and not lead_ok:
+    # The stamp's meaning (Johnny's ruling, 2026-12-08): the last
+    # completed NYSE session present in the file, taken from the
+    # equity series (the builder stamps the SPX series' last
+    # bar). Before the ruling the builder stamped the max over
+    # ALL series, so BTC's weekend bars (BTC trades every
+    # calendar day) carried the stamp past the session, and the
+    # lead over non-session days was accepted here (the
+    # 2026-11-27/28 DAILY LEAD shape). That acceptance is
+    # retired: a stamp past the session is the old defect, a
+    # stamp behind it is a stale file — both fail. BTC itself
+    # is judged in the series loop below against the calendar,
+    # never against the stamp.
+    if through != expected_through:
         suite.fail("%s: through is %s, but the last completed US "
                    "session is %s (calendar check)"
                    % (f, through, expected_through))
-    if lead_ok:
-        suite.note("%s: through %s is past the last session %s "
-                   "only over non-session days (BTC) — accepted"
-                   % (f, through, expected_through))
-    session_through = expected_through if lead_ok else through
+    session_through = expected_through
     series = doc.get("series") or {}
     held = doc.get("held") or {}
     if not isinstance(held, dict):
@@ -355,7 +357,7 @@ def check_daily(suite, doc, expected_through, fcd):
             suite.fail("%s: series %s bar dates are not strictly "
                        "increasing" % (f, key))
         last_day = d(dates[-1])
-        if last_day > through:
+        if key != "BTC" and last_day > through:
             suite.fail("%s: series %s ends %s, AFTER the through "
                        "date %s — a future bar" % (f, key, last_day,
                                                    through))
@@ -364,14 +366,41 @@ def check_daily(suite, doc, expected_through, fcd):
                        "completed session %s — a future bar for a "
                        "session-bound series"
                        % (f, key, last_day, session_through))
-        # BTC is judged against the file's own through; every
-        # other headline series against the session date (the
-        # two are identical unless the BTC lead above applied).
-        headline_target = through if key == "BTC" else session_through
-        if key in HEADLINE_KEYS and last_day != headline_target:
+        if key == "BTC":
+            # BTC trades every calendar day, so it is judged
+            # against the calendar (the 2026-12-08 stamp
+            # ruling), not the session stamp: it must reach the
+            # session, may lead it only over non-session days
+            # (its weekend/holiday bars), and may not pass the
+            # last completed calendar day — the same day the
+            # builder clips its bars to.
+            btc_cap = None
+            if fcd is not None and hasattr(fcd,
+                                           "last_completed_day"):
+                _now_utc = datetime.now(timezone.utc)
+                btc_cap = fcd.last_completed_day(_now_utc.date(),
+                                                 _now_utc)
+            if last_day < session_through:
+                suite.fail("%s: headline series BTC ends %s, "
+                           "before the last completed session "
+                           "%s — BTC trades every day, so a lag "
+                           "is staleness" % (f, last_day,
+                                             session_through))
+            elif last_day > session_through and \
+                    sessions_between(session_through,
+                                     last_day) != 0:
+                suite.fail("%s: series BTC ends %s, past the "
+                           "last completed session %s across a "
+                           "session day — a future bar"
+                           % (f, last_day, session_through))
+            elif btc_cap is not None and last_day > btc_cap:
+                suite.fail("%s: series BTC ends %s, past the "
+                           "last completed calendar day %s — a "
+                           "future bar" % (f, last_day, btc_cap))
+        elif key in HEADLINE_KEYS and last_day != session_through:
             suite.fail("%s: headline series %s ends %s, not the "
                        "through date %s" % (f, key, last_day,
-                                            headline_target))
+                                            session_through))
         elif key not in HEADLINE_KEYS and last_day < session_through:
             # A lagging series is publishable ONLY as a declared
             # hold (2026-11-29): named in the file's "held" map
