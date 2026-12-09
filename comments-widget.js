@@ -10804,6 +10804,21 @@
   //     held until the owner decides; approved takes stand
   //     in the dish's gallery on the Cooking page, ranked by
   //     hearts, and the owner crowns the winner there.
+  //   · subscribers — (2026-12-08, Johnny's ask): the live
+  //     subscriber counts for the four alert picks, read from
+  //     the subscriber-count Worker's /count and shown as a
+  //     counts row with the total set apart — no queue, no
+  //     decisions. The comments Worker remembers the baseline
+  //     the owner last acknowledged (/owner/subscribers) and
+  //     the changes seen against it (/owner/subscribers/
+  //     observe on every read, /owner/subscribers/ack on the
+  //     banner's Acknowledge button): an unacknowledged change
+  //     raises a banner naming the pick, the move, and when the
+  //     change was first seen, and the section keeps a short
+  //     history under it. While the bubble stays open the
+  //     counts re-read once a minute; closing the bubble stops
+  //     the poll. The session is the only credential here too,
+  //     and no Buttondown key exists anywhere in this section.
   // A decision re-reads the counts, so the badges move with the
   // queues and disappear at zero without a reload. Closing the
   // bubble returns the page to exactly where it was (the
@@ -10815,6 +10830,18 @@
     window.__jboAdmin = true;
 
     var INBOX = 'https://recipe-inbox.johnbryantoneal.workers.dev';
+    var SUBS_COUNT_URL =
+      'https://subscriber-count.johnbryantoneal.workers.dev/count';
+    var SUBS_PICKS = [
+      { key: 'bitcoin', name: 'Bitcoin alerts' },
+      { key: 'finance', name: 'Johnny’s indicator alerts' },
+      { key: 'politicians', name: 'Politicians’ trades alerts' },
+      { key: 'insiders', name: 'Insiders’ trades alerts' },
+    ];
+    var subsTimer = null;   // the 60s re-read while the bubble is open
+    var subsInFlight = false;
+    var subsShown = null;   // the counts on screen right now
+    var subsGood = null;    // last good {counts, body} for the failure path
     var counts = null;      // {tickers, recipes, comments, covers, total}
     var ownerKnown = false; // a 200 from /owner/counts this view
     var rowEl = null, rowBadge = null, toggleBadge = null;
@@ -10906,7 +10933,25 @@
         '.jc-admin-thumb{display:block;width:100%;' +
         'aspect-ratio:6/5;object-fit:cover;border-radius:10px;' +
         'margin-bottom:.5rem;outline:1px solid ' +
-        'rgba(0,0,0,.1);outline-offset:-1px}';
+        'rgba(0,0,0,.1);outline-offset:-1px}' +
+        // The Subscribers section: a plain counts row (name
+        // left, count right, numbers tabular so they line up),
+        // the total set apart by a rule, a change banner on the
+        // queue item's frame with the accent border, and small
+        // history lines in the subtext voice.
+        '.jc-sub-row{display:flex;align-items:baseline;' +
+        'justify-content:space-between;gap:.6rem;padding:.35rem 0}' +
+        '.jc-sub-name{font-size:.92rem}' +
+        '.jc-sub-count{font-variant-numeric:tabular-nums;' +
+        'font-weight:700}' +
+        '.jc-sub-total{border-top:1px solid var(--border-color,' +
+        'rgba(140,135,120,.35));margin-top:.35rem;' +
+        'padding-top:.55rem;font-weight:700}' +
+        '.jc-sub-banner{border-color:var(--link-color,#7db4e8)}' +
+        '.jc-sub-label{font-weight:700;font-size:.85rem;' +
+        'margin:.65rem 0 .25rem}' +
+        '.jc-sub-line{color:var(--subtext-color,#9a958a);' +
+        'font-size:.85rem;padding:.15rem 0}';
       var st = el('style');
       st.id = 'jbo-admin-style';
       st.textContent = css;
@@ -11011,6 +11056,10 @@
 
     // --- the bubble --------------------------------------------------
     function closeAdmin() {
+      if (subsTimer) {
+        clearInterval(subsTimer);
+        subsTimer = null;
+      }
       if (!scrim) return;
       scrim.remove();
       scrim = null;
@@ -11334,6 +11383,146 @@
       }).catch(function () { fillFailed(sec); });
     }
 
+    // --- subscribers ----------------------------------------------
+    // The counts come from the subscriber-count Worker's /count
+    // alone; the comments Worker only remembers the baseline and
+    // the changes (see the header). A failed read never throws
+    // and never blanks a good read: the last good counts stay on
+    // screen with a line saying so.
+    function subPickName(key) {
+      for (var i = 0; i < SUBS_PICKS.length; i++) {
+        if (SUBS_PICKS[i].key === key) return SUBS_PICKS[i].name;
+      }
+      return key;
+    }
+
+    function subDelta(e) {
+      var d = e.to - e.from;
+      return (d > 0 ? '+' : '') + d;
+    }
+
+    function renderSubscribers(sec, counts, body) {
+      subsShown = counts;
+      sec.count = counts.total;
+      sec.head.textContent =
+        'Subscribers · ' + counts.total + ' total';
+      sec.list.textContent = '';
+      SUBS_PICKS.forEach(function (p) {
+        var row = el('div', 'jc-sub-row');
+        row.appendChild(el('span', 'jc-sub-name', p.name));
+        row.appendChild(el('span', 'jc-sub-count',
+          String(counts[p.key])));
+        sec.list.appendChild(row);
+      });
+      var totalRow = el('div', 'jc-sub-row jc-sub-total');
+      totalRow.appendChild(el('span', 'jc-sub-name', 'Total'));
+      totalRow.appendChild(el('span', 'jc-sub-count',
+        String(counts.total)));
+      sec.list.appendChild(totalRow);
+
+      var events = (body && body.events) || [];
+      var unacked = events.filter(function (e) {
+        return !e.acknowledged;
+      });
+      if (unacked.length) {
+        var banner = el('div', 'jc-admin-item jc-sub-banner');
+        unacked.forEach(function (e) {
+          banner.appendChild(el('div', 'jc-admin-item-body',
+            subPickName(e.pick) + ': ' + e.from + ' → ' + e.to +
+            ' · ' + subDelta(e) + ' · first seen ' +
+            when(e.first_seen_at)));
+        });
+        banner.appendChild(btnRow([
+          mkBtn('Acknowledge', 'jc-admin-approve', function (btn) {
+            btn.disabled = true;
+            var old = banner.querySelector('.jc-admin-err');
+            if (old) old.remove();
+            authCall('/owner/subscribers/ack', {
+              method: 'POST',
+              body: JSON.stringify({ counts: subsShown }),
+            }).then(function (r) {
+              if (r.status === 200 && r.body) {
+                subsGood = { counts: subsShown, body: r.body };
+                renderSubscribers(sec, subsShown, r.body);
+              } else {
+                btn.disabled = false;
+                banner.appendChild(el('div', 'jc-admin-err',
+                  'That didn’t go through — try again.'));
+              }
+            }).catch(function () {
+              btn.disabled = false;
+              banner.appendChild(el('div', 'jc-admin-err',
+                'That didn’t go through — try again.'));
+            });
+          }),
+        ]));
+        sec.list.appendChild(banner);
+      }
+
+      sec.list.appendChild(el('div', 'jc-sub-label', 'Changes'));
+      if (!events.length) {
+        sec.list.appendChild(el('p', 'jc-admin-empty',
+          'No changes recorded yet.'));
+      }
+      events.forEach(function (e) {
+        sec.list.appendChild(el('div', 'jc-sub-line',
+          subPickName(e.pick) + ' · ' + e.from + ' → ' + e.to +
+          ' · ' + subDelta(e) + ' · first seen ' +
+          when(e.first_seen_at)));
+      });
+    }
+
+    function subsRefreshFailed(sec) {
+      if (subsGood) {
+        renderSubscribers(sec, subsGood.counts, subsGood.body);
+        sec.list.appendChild(el('p', 'jc-admin-empty',
+          'Couldn’t refresh — showing the last counts I could read.'));
+        return;
+      }
+      sec.count = 0;
+      sec.head.textContent = sec.name;
+      sec.list.textContent = '';
+      sec.list.appendChild(el('p', 'jc-admin-empty',
+        'Couldn’t load subscriber counts — close and try again.'));
+    }
+
+    function refreshSubscribers(sec) {
+      if (subsInFlight) return;
+      subsInFlight = true;
+      var fetched = null;
+      fetch(SUBS_COUNT_URL).then(function (r) {
+        if (!r.ok) throw new Error('count read failed');
+        return r.json();
+      }).then(function (data) {
+        if (!data || typeof data.count !== 'number' ||
+            !data.tags || typeof data.tags !== 'object') {
+          throw new Error('count shape');
+        }
+        var counts = {};
+        SUBS_PICKS.forEach(function (p) {
+          if (typeof data.tags[p.key] !== 'number') {
+            throw new Error('count shape');
+          }
+          counts[p.key] = data.tags[p.key];
+        });
+        counts.total = data.count;
+        fetched = counts;
+        return authCall('/owner/subscribers/observe', {
+          method: 'POST', body: JSON.stringify({ counts: counts }),
+        });
+      }).then(function (res) {
+        subsInFlight = false;
+        if (res && res.status === 200 && res.body &&
+            res.body.baseline !== undefined) {
+          subsGood = { counts: fetched, body: res.body };
+          renderSubscribers(sec, fetched, res.body);
+        } else subsRefreshFailed(sec);
+      }).catch(function () {
+        subsInFlight = false;
+        subsRefreshFailed(sec);
+      });
+    }
+
     function openAdmin() {
       if (scrim) return;
       injectAdminStyle();
@@ -11369,6 +11558,7 @@
       var secR = section(body, 'Recipes held');
       var secC = section(body, 'Comments held');
       var secV = section(body, 'Cover photos held');
+      var secS = section(body, 'Subscribers');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
       // fetchCounts writes the subline the moment it lands.
@@ -11390,6 +11580,11 @@
         } else fillFailed(secC);
       }).catch(function () { fillFailed(secC); });
       loadCovers(secV);
+      refreshSubscribers(secS);
+      if (subsTimer) clearInterval(subsTimer);
+      subsTimer = setInterval(function () {
+        refreshSubscribers(secS);
+      }, 60000);
     }
 
     document.addEventListener('keydown', function (ev) {
