@@ -11206,16 +11206,16 @@
         'line-height:1;padding:0}' +
         '.jc-admin-body{overflow-y:auto;padding:0 1.15rem 1.1rem;' +
         '-webkit-overflow-scrolling:touch}' +
-        '.jc-admin-sec{margin-top:.7rem;border:1px solid ' +
+        '.jc-admin-sec{margin-top:.6rem;border:1px solid ' +
         'var(--border-color,rgba(140,135,120,.35));' +
-        'border-radius:14px;padding:.7rem .75rem .75rem;' +
+        'border-radius:14px;padding:.65rem .7rem .7rem;' +
         'background:var(--card-bg,rgba(38,36,31,.6))}' +
         '.jc-admin-sec:first-child{margin-top:.1rem}' +
         '.jc-admin-sec h3{margin:0 0 .3rem;font-size:.8rem;' +
         'font-weight:700;letter-spacing:.06em;text-transform:' +
         'uppercase;color:var(--text-color,#e8e4da)}' +
         '.jc-admin-sec-line{color:var(--subtext-color,#9a958a);' +
-        'font-size:.85rem;line-height:1.4;margin:0 0 .55rem}' +
+        'font-size:.85rem;line-height:1.4;margin:0 0 .5rem}' +
         '.jc-admin-empty{color:var(--subtext-color,#9a958a);' +
         'font-size:.9rem;margin:.1rem 0 .2rem}' +
         '.jc-admin-item{border:1px solid var(--border-color,' +
@@ -12222,25 +12222,19 @@
       scrim = scr;
 
       var secT = section(body, 'Stock tickers',
-        'New stock symbols people asked to add to Finance, ' +
-        'waiting for your decision.');
+        'Stock symbols people asked Finance to add.');
       var secR = section(body, 'Recipes held',
-        'Recipes people submitted that are held back until ' +
-        'you approve them.');
+        'Submitted recipes waiting for your approval.');
       var secC = section(body, 'Comments held',
-        'Comments people wrote that are held back until you ' +
-        'approve them.');
+        'Comments waiting for your approval.');
       var secV = section(body, 'Cover photos held',
-        'Photos people sent in for a recipe’s cover, waiting ' +
-        'for your choice.');
+        'Photos sent in for a recipe’s cover.');
       var secS = section(body, 'Subscribers',
-        'How many people get each of The Wire’s alert emails.');
+        'How many people get each Wire alert email.');
       var secG = section(body, 'Usage',
-        'How many real visitors used the site, and which ' +
-        'pages they opened.');
+        'Real visitors and the pages they opened.');
       var secU = section(body, 'Usage counting',
-        'Whether this device counts toward the Usage numbers ' +
-        'above.');
+        'Whether this device counts in Usage.');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
       // fetchCounts writes the subline the moment it lands.
