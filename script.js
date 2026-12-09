@@ -274,6 +274,14 @@ function initLogoIntro() {
     var intro = document.getElementById('logo-intro');
     if (!intro) return;
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Session rule (Johnny's ruling, 2026-12-09): the intro already
+    // played earlier this session and the boot script left it off —
+    // never switch it on here (this function adds 'logo-intro-on'
+    // itself further down when it wires the intro).
+    if (document.documentElement.classList.contains('intro-seen')) {
+        window.__logoIntroReady = true;
+        return;
+    }
     // Late-load guard: if script.js arrived after the boot failsafe had
     // already hidden the intro, never pop it in over the page — the
     // visitor already has the normal header.

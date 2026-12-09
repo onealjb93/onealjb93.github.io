@@ -2311,9 +2311,18 @@
         // paint), unless the visitor prefers reduced motion. script.js wires
         // the scroll animation; if it never runs, fall back to the normal
         // header so the intro can never trap the page.
+        // Session rule (Johnny's ruling, 2026-12-09): the intro plays only
+        // on the first home-page arrival of a visit. On a later arrival in
+        // the same session the overlay is never switched on and the
+        // document is marked 'intro-seen' instead, so the settled page is
+        // what paints — no intro frame and no armed blur, ever.
         (function () {
             try {
                 if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+                var seen = false;
+                try { seen = !!window.sessionStorage.getItem('jbo-intro-seen'); } catch (e) {}
+                if (seen) { document.documentElement.classList.add('intro-seen'); return; }
+                try { window.sessionStorage.setItem('jbo-intro-seen', '1'); } catch (e) {}
                 document.documentElement.classList.add('logo-intro-on');
                 setTimeout(function () { if (!window.__logoIntroReady) { window.__logoIntroLate = true; document.documentElement.classList.remove('logo-intro-on'); } }, 2000);
             } catch (e) { /* no intro: normal header */ }
@@ -2490,6 +2499,10 @@
         var img = document.querySelector('.syn-heroimg img');
         if (!img) return;
         if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        // Session rule (2026-12-09): on a return visit in the same
+        // session the intro never runs and the photo rests sharp —
+        // never arm the blur.
+        if (document.documentElement.classList.contains('intro-seen')) return;
         var D = Math.max(1, Math.round(window.innerHeight * 0.18));
         var p = 0, ticking = false, done = false, settling = false;
         img.classList.add('jbo-focus-armed');
