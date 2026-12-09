@@ -8679,6 +8679,27 @@
         var d = pos - neg;
         return { pos: pos, neg: neg, diff: d, word: d >= 2 ? "Buy" : d <= -2 ? "Sell" : "Hold" };
     }
+    /* The anchor rule: the verdict starts from Johnny's indicator — its
+       latest signal stands until a contrary signal replaces it. The other
+       six steps are weighed openly, and a net against the gauge pulls the
+       answer one step toward Hold, never across it. With no signal on
+       record the gauge is silent and the count decides, as before. */
+    function anchorVerdict(s, stances) {
+        var base = conclusionOf(stances), ls = latestSignal(s), oPos = 0, oNeg = 0;
+        stances.forEach(function (x) {
+            if (x.key === "indicator") return;
+            if (x.lean === "pos") oPos++; else if (x.lean === "neg") oNeg++;
+        });
+        var out = { pos: base.pos, neg: base.neg, diff: base.diff, countWord: base.word,
+                    othersNet: oPos - oNeg, oPos: oPos, oNeg: oNeg,
+                    anchored: !!ls, tempered: false, anchorWord: null, signal: ls };
+        if (!ls) { out.word = base.word; return out; }
+        out.anchorWord = ls.side === "buy" ? "Buy" : "Sell";
+        out.tempered = (out.anchorWord === "Buy" && out.othersNet < 0) ||
+                        (out.anchorWord === "Sell" && out.othersNet > 0);
+        out.word = out.tempered ? "Hold" : out.anchorWord;
+        return out;
+    }
 
     /* ---------- the one scale language ----------
        name line (name + value) · track of zones · needle for the value ·
@@ -9580,11 +9601,44 @@
             else if (x.lean === "neg") neg.push(SHORT[x.key][1]);
             else if (x.lean === "cd") cd.push(STEPS[i].name);
         });
-        var h = "";
+        var av = anchorVerdict(s, stances), ls = av.signal, ind = s.indicator, h = "";
+        if (ls) {
+            var cheapSide = ls.side === "buy";
+            h += "The answer starts with Johnny\u2019s indicator. Its latest reading put the stock in its " +
+                (cheapSide ? "buy" : "sell") + " zone on " + fmtD(ls.d) + ", at $" + ls.px.toFixed(2) +
+                ", and that call stands until the gauge reads it " + (cheapSide ? "expensive" : "cheap") + ". ";
+            if (cheapSide) {
+                h += ind.n_sells
+                    ? "The gauge has read this stock cheap " + ind.n_buys + " times against " + ind.n_sells +
+                      " expensive readings, and it has not said sell since " + ind.last_sell.slice(0, 4) + ". "
+                    : "The gauge has read this stock cheap " + (ind.n_buys === 2 ? "twice" : ind.n_buys + " times") +
+                      " and never once expensive \u2014 no sell reading, ever. ";
+            } else {
+                h += ind.n_buys
+                    ? "The gauge has read this stock expensive " + ind.n_sells + " times against " + ind.n_buys +
+                      " cheap readings, and it has not said buy since " + ind.last_buy.slice(0, 4) + ". "
+                    : "The gauge has read this stock expensive " + (ind.n_sells === 2 ? "twice" : ind.n_sells + " times") +
+                      " and never once cheap \u2014 no buy reading, ever. ";
+            }
+        } else {
+            h += "Johnny\u2019s indicator has no reading on this stock \u2014 the gauge is silent, so the other steps decide this one on their count. ";
+        }
         if (pos.length) h += "For it: " + joinWords(pos) + ". ";
         if (neg.length) h += "Against it: " + joinWords(neg) + ". ";
 
-        if (pos.length && neg.length) h += "The steps disagree \u2014 the strip below shows where each one stands, and nothing is averaged away.";
+        if (av.anchored && av.tempered) {
+            h += "Set the indicator aside and the other six steps run " + av.oPos + " positive against " + av.oNeg +
+                " negative, so the answer is pulled one step back \u2014 " + av.anchorWord + " to Hold \u2014 and no further: " +
+                "the other steps can temper the gauge\u2019s call, never reverse it.";
+        } else if (av.anchored && av.othersNet === 0 && (av.oPos || av.oNeg)) {
+            h += "Set the indicator aside and the other six steps split evenly, " + av.oPos + " positive and " + av.oNeg +
+                " negative, so nothing pulls the answer back \u2014 it stands with the gauge.";
+        } else if (av.anchored && ((av.anchorWord === "Buy" && av.othersNet > 0) || (av.anchorWord === "Sell" && av.othersNet < 0))) {
+            h += "The other six steps lean the gauge\u2019s way as well, so the answer stands with the gauge.";
+        } else if (av.anchored) {
+            h += "The answer stands with the gauge.";
+        }
+        else if (pos.length && neg.length) h += "The steps disagree \u2014 the strip below shows where each one stands, and nothing is averaged away.";
         else if (pos.length) h += "The steps agree.";
         else if (neg.length) h += "The steps agree.";
         return h.trim();
@@ -9633,7 +9687,7 @@
             });
         } else {
             var sverdicts = stepVerdicts(s);
-            var stances = stepStances(s), concl = conclusionOf(stances);
+            var stances = stepStances(s), concl = anchorVerdict(s, stances);
             var leanWord = { pos: "Leans positive", neg: "Leans negative", mix: "Mixed", cd: "Can\u2019t determine" };
             var shortName = { indicator: "Indicator", valuation: "Valuation", checklist: "Checklist", committee: "Committee", politicians: "Politicians", insiders: "Insiders", sector: "Sector" };
             var nMix = stances.filter(function (x) { return x.lean === "mix"; }).length,
@@ -9661,7 +9715,14 @@
             });
             h2 += '<p class="gsr-counts"><b>The count:</b> ' + concl.pos + (concl.pos === 1 ? " step leans positive, " : " steps lean positive, ") + concl.neg + (concl.neg === 1 ? " leans negative" : " lean negative") +
                 (nMix ? ", " + nMix + " mixed" : "") + (nCd ? ", " + nCd + " can\u2019t be determined" : "") +
-                ' \u2014 a difference of ' + (concl.diff > 0 ? "+" : "") + concl.diff + '. Two or more apart is a Buy; \u22122 or lower is a Sell; anything between is a Hold.</p>' +
+                ' \u2014 a difference of ' + (concl.diff > 0 ? "+" : "") + concl.diff + '. ' +
+                (!concl.anchored
+                    ? 'Two or more apart is a Buy; \u22122 or lower is a Sell; anything between is a Hold.</p>'
+                    : concl.tempered
+                        ? 'On the count alone that would read ' + concl.countWord + ', but the answer follows the gauge, pulled one step back to Hold by the other steps.</p>'
+                        : concl.countWord !== concl.word
+                            ? 'On the count alone that would read ' + concl.countWord + ', but the count does not outvote the gauge \u2014 the answer follows Johnny\u2019s indicator.</p>'
+                            : 'The count and the gauge point the same way, and the answer follows Johnny\u2019s indicator.</p>') +
                 '<p class="gsr-closing">This review is a tool for you to use. Our process and our work are shown above, step by step, and this is our answer. What you do with it is yours.</p>';
             if (sh.saved) h2 += '<div class="gsr-saved">' + (lastSaveOk === false ? "This browser blocked the save \u2014 the review could not be kept on this device." : "Saved on this device \u00B7 " + esc(sh.saved)) + "</div>";
             body.innerHTML = h2;
