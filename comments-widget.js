@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-f26b93d73040';
+    var BUILD_ID = 'wl2-eb9a8521e39e';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -11461,6 +11461,7 @@
     var counts = null;      // {tickers, recipes, comments, covers, total}
     var ownerKnown = false; // a 200 from /owner/counts this view
     var rowEl = null, rowBadge = null, toggleBadge = null;
+    var wireRowEl = null;   // the Wire Editor row (Slice F, below)
     var scrim = null, subEl = null, bubbleScrollY = 0, savedOverflow = '';
 
     function el(tag, cls, text) {
@@ -11672,6 +11673,51 @@
       }).catch(function () { return null; });
     }
 
+    // --- The Wire Editor door (2026-12-09, analytics Slice F) -----
+    // One more row beside Admin in the Explore pages menu, under
+    // the SAME gate: this module renders nothing until the
+    // comments Worker's GET /owner/counts answers 200 on the
+    // signed-in session (ownerKnown), and teardownChrome() takes
+    // both rows back down together — so the Wire Editor row
+    // exists for the owner alone, exactly as Admin does. No new
+    // gate, no new credential: the session is the only credential
+    // here too, and no Wire key exists anywhere in this module.
+    //
+    // The target mirrors the proof page's "Open The Wire Editor"
+    // door on the Wire Worker (wire-worker-build/worker/index.js,
+    // proofPage): that door is an anchor to /editor/<date> on the
+    // Wire Worker's own base, where <date> is the date of the
+    // draft the page is for. The living draft is the NEXT send
+    // day's draft, and the machinery that builds it
+    // (wire-draft.service) assembles TOMORROW's draft — the
+    // America/New_York calendar date plus one day, every day,
+    // with no weekday or holiday skip: on a Friday the living
+    // draft is Saturday's, on the day before a market holiday it
+    // is the holiday's. This row resolves its date the same way
+    // at press time, so the entry always lands on the draft the
+    // system is actually building. The Editor page itself stays
+    // behind the Wire Worker's own key gate, unchanged.
+    var WIRE_BASE = 'https://wire.johnbryantoneal.workers.dev';
+    function wireEditorUrl(now) {
+      var parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+      }).formatToParts(now || new Date());
+      var y = 0, m = 0, d = 0;
+      parts.forEach(function (p) {
+        if (p.type === 'year') y = Number(p.value);
+        else if (p.type === 'month') m = Number(p.value);
+        else if (p.type === 'day') d = Number(p.value);
+      });
+      var t = new Date(Date.UTC(y, m - 1, d + 1));
+      function pad(n) { return (n < 10 ? '0' : '') + n; }
+      return WIRE_BASE + '/editor/' + t.getUTCFullYear() + '-' +
+        pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate());
+    }
+    // The gate harness reads the resolution through this hook;
+    // the row's own press resolves through the same function.
+    window.__jboWireDoor = wireEditorUrl;
+
     function makeBadge(cls) {
       var b = el('span', 'jbo-admin-badge ' + (cls || ''));
       b.hidden = true;
@@ -11707,6 +11753,22 @@
         });
         menu.appendChild(rowEl);
       }
+      if (!wireRowEl) {
+        wireRowEl = el('button', 'jbo-admin-row');
+        wireRowEl.type = 'button';
+        wireRowEl.setAttribute('role', 'menuitem');
+        wireRowEl.appendChild(el('span', null, 'The Wire Editor'));
+        wireRowEl.addEventListener('click', function () {
+          closePagesMenu();
+          window.location.assign(wireEditorUrl());
+        });
+        // Beside Admin: directly after the Admin row in the menu.
+        if (rowEl && rowEl.nextSibling) {
+          menu.insertBefore(wireRowEl, rowEl.nextSibling);
+        } else {
+          menu.appendChild(wireRowEl);
+        }
+      }
       if (!toggleBadge) {
         toggleBadge = makeBadge('jbo-admin-toggle-badge');
         toggle.appendChild(toggleBadge);
@@ -11715,6 +11777,7 @@
     }
 
     function teardownChrome() {
+      if (wireRowEl) { wireRowEl.remove(); wireRowEl = null; }
       if (rowEl) { rowEl.remove(); rowEl = null; rowBadge = null; }
       if (toggleBadge) {
         toggleBadge.remove();
