@@ -10,7 +10,7 @@
  * VERSION: bump this constant on every push that changes any served file,
  * so the activate step evicts every older cache.
  */
-const VERSION = 'jbo-pwa-v46';
+const VERSION = 'jbo-pwa-v47';
 const STATIC_CACHE = VERSION + '-static';
 const PAGE_CACHE = VERSION + '-pages';
 const OFFLINE_URL = '/offline.html';
@@ -46,6 +46,25 @@ self.addEventListener('fetch', (event) => {
   let url;
   try { url = new URL(req.url); } catch (e) { return; }
   if (url.origin !== self.location.origin) return; // cross-origin: untouched
+
+  if (/\.glb$/i.test(url.pathname)) {
+    // 3D room models: pure cache-first, no background refresh. The file is
+    // megabytes and changes only with a versioned push (the VERSION bump
+    // evicts it), so a repeat visit inside a version costs no network.
+    event.respondWith(
+      caches.match(req).then((hit) => {
+        if (hit) return hit;
+        return fetch(req).then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(STATIC_CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        });
+      })
+    );
+    return;
+  }
 
   if (isStaticAsset(url)) {
     // Static images/fonts: cache-first (they are not data; content never is).
