@@ -18173,6 +18173,8 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             } catch (e) { done(file); }
         }
         function showFallback() { fallback.hidden = false; }
+        var pantryLastSentOkAt = 0;
+        var pantryRepickShown = false;
         function finishSend(ok) {
             if (!awaitingSend) return;
             awaitingSend = false;
@@ -18181,6 +18183,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             sending = false;
             sendBtn.disabled = false;
             if (ok) {
+                pantryLastSentOkAt = Date.now();
                 status.textContent = 'Sent ✓ — Muse will work out the details from the photo.';
                 fallback.hidden = true;
             } else {
@@ -18190,8 +18193,28 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         }
         
         submitFrame.addEventListener('load', function () { finishSend(true); });
+        var pantryGateOk = false;
         sendBtn.addEventListener('click', function () {
             if (!currentFile || sending) return;
+            /* A pantry submission is a personal action too
+               (Johnny, 2026-12-09): signed out it sends
+               nothing — Google sign-in opens right there, and
+               the linking block's pending resume re-presses
+               this send once sign-in lands. Signed in, the
+               press is the settled send, unchanged. */
+            if (!pantryGateOk) {
+                var A = window.__jboAuth;
+                if (!(A && A.user)) {
+                    if (A && typeof A.verify === 'function') {
+                        A.verify().then(function (u) {
+                            if (u) { pantryGateOk = true; sendBtn.click(); }
+                            else if (window.__jboGoogleDoor) window.__jboGoogleDoor('pantry-submit');
+                        });
+                    } else if (window.__jboGoogleDoor) window.__jboGoogleDoor('pantry-submit');
+                    return;
+                }
+            }
+            pantryGateOk = false;
             if (!PANTRY_ENDPOINT) {
                 status.textContent = "Photo sending switches on once you set up Muse's mailbox. For now, save the photo — or drop it in chat with Muse and Muse will add it from there.";
                 showFallback();
@@ -18262,6 +18285,29 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         });
         window.__jboPantryIntake = intake;
         window.__jboPantrySetEndpoint = function (v) { PANTRY_ENDPOINT = v || ''; };
+        /* The linking block's resume for a pantry send pressed
+           signed out. In place (the popup flow) the picked
+           photo still stands, so the resume is the press
+           itself. If the page changed under the sign-in (the
+           redirect return), the photo — an in-memory File —
+           could not ride along: the card says so plainly and
+           asks for the pick once more, rather than the send
+           vanishing in silence. */
+        window.__jboPantryResume = function () {
+            pantryRepickShown = false;
+            if (currentFile) { sendBtn.click(); return; }
+            pantryRepickShown = true;
+            status.textContent = 'You are signed in ✓ — the photo could not ride through the sign-in page change. Pick it once more, then Send.';
+            if (card && card.scrollIntoView) { try { card.scrollIntoView({ block: 'center' }); } catch (e) {} }
+        };
+        /* True once a send has confirmed since the press, or
+           the re-pick word stands on the card — the linking
+           block's confirm for a resumed pantry send asks
+           this. */
+        window.__jboPantrySettled = function (p) {
+            if (!p) return false;
+            return pantryRepickShown || (!!pantryLastSentOkAt && pantryLastSentOkAt >= (p.ts || 0));
+        };
     })();
     </script>
 
@@ -20155,7 +20201,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         };
         function finishLightning(saved, editingId) {
             sending = false;
-            if (saved && !saved.unsent) { window.__jboSendState = 'sent'; sendRetry.confirmed = true; if (sendRetry.timer) { sendRetry.done = true; clearInterval(sendRetry.timer); sendRetry.timer = 0; } }
+            if (saved && !saved.unsent) { window.__jboSendState = 'sent'; markSubmitSent(editingId); sendRetry.confirmed = true; if (sendRetry.timer) { sendRetry.done = true; clearInterval(sendRetry.timer); sendRetry.timer = 0; } }
             if (saved) {
                 if (window.__jboLightningSaved) window.__jboLightningSaved(saved, !!editingId);
                 if (!editingId) travelToCard(saved.id);
@@ -20598,8 +20644,201 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 });
             });
         }
+        /* ---------- the sign-in gate for the Send press ----------
+           A recipe submission is a personal action (Johnny,
+           2026-12-09). The gate guard sits at the head of the
+           Send press below; the machinery it needs stands here:
+           the form's words are kept on the device at door time
+           (text, links, name, note, description — the parts of
+           a submission that are words), the resume lands the
+           exact send once sign-in lands, and the settled test
+           is what the linking block's confirm asks. Picked
+           files are in-memory objects and cannot ride a page
+           change; the resume names that case plainly instead
+           of dropping the work (below). */
+        var SUBMIT_FORM_LS = 'jbo-submit-form-v1';
+        var SUBMIT_SENT_SS = 'jbo-submit-sent-v1';
+        var SUBMIT_REPICK_SS = 'jbo-submit-repick-v1';
+        function submitPending() {
+            try {
+                var p = JSON.parse(sessionStorage.getItem('jbo-pending-action-v1') || 'null');
+                return (p && p.kind === 'recipe-submit') ? p : null;
+            } catch (e) { return null; }
+        }
+        function submitHasMedia() { return files.length > 0 || !!coverPhoto || !!videoFile; }
+        function persistSubmitForm() {
+            try {
+                localStorage.setItem(SUBMIT_FORM_LS, JSON.stringify({
+                    ts: Date.now(),
+                    text: textEl.value || '',
+                    name: nameEl.value || '',
+                    note: noteEl.value || '',
+                    desc: dishDescEl ? (dishDescEl.value || '') : '',
+                    combine: !!(combineEl && combineEl.checked),
+                    pairs: linkPairs()
+                }));
+            } catch (e) {}
+        }
+        function clearSubmitForm() { try { localStorage.removeItem(SUBMIT_FORM_LS); } catch (e) {} }
+        function openSubmitDoor() {
+            persistSubmitForm();
+            if (window.__jboGoogleDoor) window.__jboGoogleDoor('recipe-submit', { media: submitHasMedia() ? 1 : 0 });
+        }
+        function markSubmitSent(editingId) {
+            if (editingId) return;
+            var p = submitPending();
+            if (p) { try { sessionStorage.setItem(SUBMIT_SENT_SS, String(p.ts || '')); } catch (e) {} }
+            clearSubmitForm();
+        }
+        function restoreSubmitForm() {
+            var f = null;
+            try { f = JSON.parse(localStorage.getItem(SUBMIT_FORM_LS) || 'null'); } catch (e) {}
+            if (!f) return false;
+            if (f.text && !(textEl.value || '').trim()) textEl.value = f.text;
+            if (f.name) nameEl.value = f.name;
+            if (f.note) noteEl.value = f.note;
+            if (f.desc && dishDescEl) dishDescEl.value = f.desc;
+            if (combineEl && typeof f.combine === 'boolean') combineEl.checked = f.combine;
+            if (f.pairs && f.pairs.length) {
+                var lf = document.getElementById('srLinksField');
+                if (lf) lf.hidden = false;
+                f.pairs.forEach(function (pr, i) {
+                    var guard = 0;
+                    while (linkGroups().length <= i && guard++ < 8) addLinkGroup();
+                    var g = linkGroups()[i];
+                    if (!g) return;
+                    var u = g.querySelector('input[type="url"]'); if (u && pr.link) u.value = pr.link;
+                    var n = g.querySelector('.submit-link-note'); if (n && pr.note) n.value = pr.note;
+                });
+                syncLinks();
+            }
+            refresh();
+            return true;
+        }
+        function submitFormHasContent() {
+            return linkPairs().some(function (p) { return p.link !== ''; })
+                || (textEl.value || '').trim() !== '' || submitHasMedia();
+        }
+        window.__jboRecipeSubmitResume = function () {
+            var p = submitPending();
+            if (!p) return;
+            var sent = null, repick = null;
+            try { sent = sessionStorage.getItem(SUBMIT_SENT_SS); repick = sessionStorage.getItem(SUBMIT_REPICK_SS); } catch (e) {}
+            if (sent === String(p.ts) || repick === String(p.ts)) return;
+            if (panel && panel.hidden) openPanel();
+            if (submitFormHasContent()) {
+                /* In place (the popup flow): the press itself,
+                   re-run now that the visitor stands signed in.
+                   An upload still in flight keeps the button
+                   disabled a moment — retry the press briefly
+                   rather than losing the resume. */
+                if (!sendBtn.disabled) { sendBtn.click(); return; }
+                var rtries = 0;
+                var riv = setInterval(function () {
+                    var s2 = null;
+                    try { s2 = sessionStorage.getItem(SUBMIT_SENT_SS); } catch (e) {}
+                    if (s2 === String(p.ts) || sending) { clearInterval(riv); return; }
+                    if (!sendBtn.disabled && submitFormHasContent()) { clearInterval(riv); sendBtn.click(); return; }
+                    if (++rtries > 10) clearInterval(riv);
+                }, 600);
+                return;
+            }
+            /* The page changed under the sign-in (the redirect
+               return, or the profile layer's guarded reload):
+               the kept words go back into the form first. */
+            restoreSubmitForm();
+            if (p.media) {
+                /* The picked photos and cover are in-memory
+                   files — they did not survive the page change,
+                   and nothing is sent without them in silence:
+                   the visitor is told plainly, with their words
+                   already restored, to pick them once more. */
+                try { sessionStorage.setItem(SUBMIT_REPICK_SS, String(p.ts)); } catch (e) {}
+                status.textContent = 'You are signed in ✓ — your words are back, but the photos you picked could not ride through the sign-in page change. Pick them once more, then Send recipe.';
+                clearSubmitForm();
+                return;
+            }
+            /* A draft this very press already carried — the
+               send began, then the page reloaded around it —
+               stands in My Recipes as an unsent draft, and the
+               page's own re-send owns it now. Watch for it to
+               land rather than sending a second copy. */
+            var carried = false;
+            try {
+                (JSON.parse(localStorage.getItem('jbo-my-recipes-v1') || '[]') || []).forEach(function (r) {
+                    if (r && r.ts && r.ts >= (p.ts || 0) - 5000 && r.status === 'draft') carried = true;
+                });
+            } catch (e) {}
+            if (carried) {
+                var tries = 0;
+                var iv = setInterval(function () {
+                    var landed = false;
+                    try {
+                        (JSON.parse(localStorage.getItem('jbo-my-recipes-v1') || '[]') || []).forEach(function (r) {
+                            if (r && r.ts && r.ts >= (p.ts || 0) - 5000 && r.status === 'draft' && !r.unsent) landed = true;
+                        });
+                    } catch (e) {}
+                    if (landed) {
+                        clearInterval(iv);
+                        try { sessionStorage.setItem(SUBMIT_SENT_SS, String(p.ts)); } catch (e) {}
+                        clearSubmitForm();
+                    } else if (++tries > 20) clearInterval(iv);
+                }, 500);
+                return;
+            }
+            if (submitFormHasContent()) sendBtn.click();
+        };
+        /* True once the resumed send stands confirmed (the
+           bubble's own finish marks it), or the visitor has
+           been told plainly what to pick once more — the
+           linking block's confirm for a resumed recipe send
+           asks this, so the pending survives until one of
+           the two truly stands. */
+        window.__jboRecipeSubmitSettled = function (p) {
+            if (!p) return false;
+            try {
+                return sessionStorage.getItem(SUBMIT_SENT_SS) === String(p.ts)
+                    || sessionStorage.getItem(SUBMIT_REPICK_SS) === String(p.ts);
+            } catch (e) { return false; }
+        };
+        /* A kept form whose sign-in never completed — the
+           redirect return given up on, its pending lapsed —
+           goes back into the form on a later load while it is
+           still fresh (the pending's own thirty minutes), so
+           the visitor's words are never left stranded in
+           storage where they cannot see them. An older kept
+           form is cleared instead. Deferred a tick so the
+           whole page stands first (audit repair, 2026-12-09). */
+        setTimeout(function () {
+            var f = null;
+            try { f = JSON.parse(localStorage.getItem(SUBMIT_FORM_LS) || 'null'); } catch (e) {}
+            if (!f) return;
+            if (!f.ts || (Date.now() - f.ts) > 30 * 60 * 1000) { clearSubmitForm(); return; }
+            if (!submitFormHasContent()) restoreSubmitForm();
+        }, 0);
+        var submitGateOk = false;
         sendBtn.addEventListener('click', function () {
             if (sending || sendBtn.disabled) return;
+            /* Signed out, a new submission sends nothing and
+               creates nothing — Google sign-in opens right
+               there, and the pending resume lands this exact
+               send once sign-in lands. Edits keep their own
+               credential path (edit token / owner key) and are
+               not gated. Signed in, the press is the settled
+               send, unchanged. */
+            if (!window.__jboEditingId && !submitGateOk) {
+                var A = window.__jboAuth;
+                if (!(A && A.user)) {
+                    if (A && typeof A.verify === 'function') {
+                        A.verify().then(function (u) {
+                            if (u) { submitGateOk = true; sendBtn.click(); }
+                            else openSubmitDoor();
+                        });
+                    } else openSubmitDoor();
+                    return;
+                }
+            }
+            submitGateOk = false;
             sending = true;
             sendBtn.disabled = true;
             status.textContent = 'Saving…';
@@ -21926,7 +22165,33 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         return bar;
     }
     
+    var finalizeGateOk = false;
     function finalizeMine(id, done) {
+        /* A Final submit is a personal action (Johnny,
+           2026-12-09): signed out it sends nothing — it opens
+           Google sign-in right there, and the linking block's
+           pending resume lands this exact final submit once
+           sign-in lands (the page's own save-type pattern, the
+           deck save's door). The 'gated' done signal lets a
+           caller tell the door apart from a failed send.
+           Signed in, the press runs exactly as before. */
+        if (!finalizeGateOk) {
+            var A = window.__jboAuth;
+            if (!(A && A.user)) {
+                var openFinalizeDoor = function () {
+                    if (window.__jboGoogleDoor) window.__jboGoogleDoor('recipe-finalize', { id: id });
+                    if (done) done('gated');
+                };
+                if (A && typeof A.verify === 'function') {
+                    A.verify().then(function (u) {
+                        if (u) { finalizeGateOk = true; finalizeMine(id, done); }
+                        else openFinalizeDoor();
+                    });
+                } else openFinalizeDoor();
+                return;
+            }
+        }
+        finalizeGateOk = false;
         
         var rec0 = records[id] || {};
         var confirmDup = false;
@@ -21948,6 +22213,14 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         });
     }
     window.__jboFinalizeDraft = finalizeMine;
+    /* True only once the record itself stands submitted
+       (status 'pending') — the linking block's confirm for a
+       resumed final submit asks this, so the pending (and its
+       reload retry) survives until the send truly lands. */
+    window.__jboFinalizeSettled = function (id) {
+        var rec = records[id];
+        return !!rec && rec.status === 'pending';
+    };
     
     window.__jboReviewDraft = function (id) {
         var w = rendered[id];
@@ -23944,7 +24217,24 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
     try {
         var finBase = finalizeMine;
         if (typeof finBase === 'function') {
-            finalizeMine = function (id) { qRetire(id); return finBase(id); };
+            /* The question box retires when the send reports —
+               and not when the press was gated to the sign-in
+               door ('gated'): a signed-out press changes
+               nothing, so the visitor's questions (and any
+               answer typed in them) stand until the send
+               itself lands or fails. The export is re-pointed
+               at this wrapper so a resumed finalize — which
+               enters through __jboFinalizeDraft — retires the
+               box on its report too; callers' own done
+               callbacks are forwarded untouched (audit
+               repair, 2026-12-09). */
+            finalizeMine = function (id, done) {
+                return finBase(id, function (ok) {
+                    if (ok !== 'gated') qRetire(id);
+                    if (done) done(ok);
+                });
+            };
+            window.__jboFinalizeDraft = finalizeMine;
         }
     } catch (e) {}
     try {
@@ -32795,6 +33085,43 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
                 var d = document.getElementById('rcgDoor');
                 return !!((window.__jboLinkState && window.__jboLinkState().state === 'bound')
                     || (d && d.getAttribute('data-state') === 'in'));
+            });
+        } else if (p.kind === 'recipe-submit') {
+            /* A recipe send pressed signed out (Johnny,
+               2026-12-09): the bubble block lands the exact
+               send — in place if the form still stands, from
+               its kept words if the page changed under the
+               sign-in — and the pending clears only once the
+               send stands, or the visitor has been told
+               plainly what to pick once more. */
+            if (typeof window.__jboRecipeSubmitResume === 'function') window.__jboRecipeSubmitResume();
+            confirmPending(p, function () {
+                return typeof window.__jboRecipeSubmitSettled === 'function'
+                    && window.__jboRecipeSubmitSettled(p);
+            });
+        } else if (p.kind === 'recipe-finalize') {
+            /* A Final submit pressed signed out: the live
+               block lands the exact final submit, and the
+               pending clears only once the record itself
+               stands submitted (status 'pending'). */
+            if (typeof p.id === 'string' && typeof window.__jboFinalizeDraft === 'function') {
+                window.__jboFinalizeDraft(p.id, function () {});
+            }
+            confirmPending(p, function () {
+                return typeof window.__jboFinalizeSettled === 'function'
+                    && window.__jboFinalizeSettled(p.id);
+            });
+        } else if (p.kind === 'pantry-submit') {
+            /* A pantry send pressed signed out: the pantry
+               block re-presses it if the picked photo still
+               stands; if the page changed under the sign-in,
+               it says so plainly on the card and asks for
+               the pick once more. The pending clears once
+               either stands. */
+            if (typeof window.__jboPantryResume === 'function') window.__jboPantryResume();
+            confirmPending(p, function () {
+                return typeof window.__jboPantrySettled === 'function'
+                    && window.__jboPantrySettled(p);
             });
         }
     }
