@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-6add65bfb272';
+    var BUILD_ID = 'wl2-47118ccf68ef';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -12707,9 +12707,12 @@
     // is the holiday's. This row resolves its date the same way
     // at press time, so the entry always lands on the draft the
     // system is actually building. The Editor page itself stays
-    // behind the Wire Worker's own key gate, unchanged.
+    // behind the Wire Worker's own key gate — the press reaches
+    // it through the session bridge (openWireEditor, below): a
+    // five-minute pass minted on this same owner session, never
+    // a key of its own.
     var WIRE_BASE = 'https://wire.johnbryantoneal.workers.dev';
-    function wireEditorUrl(now) {
+    function wireEditorDate(now) {
       var parts = new Intl.DateTimeFormat('en-US', {
         timeZone: 'America/New_York',
         year: 'numeric', month: '2-digit', day: '2-digit',
@@ -12722,8 +12725,40 @@
       });
       var t = new Date(Date.UTC(y, m - 1, d + 1));
       function pad(n) { return (n < 10 ? '0' : '') + n; }
-      return WIRE_BASE + '/editor/' + t.getUTCFullYear() + '-' +
+      return t.getUTCFullYear() + '-' +
         pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate());
+    }
+    function wireEditorUrl(now) {
+      return WIRE_BASE + '/editor/' + wireEditorDate(now);
+    }
+    // The press (2026-12-09, the session bridge): mint a
+    // five-minute Editor pass at the comments Worker's
+    // POST /owner/editor-pass on this same owner session and land
+    // on the Editor with the pass in hand; the Wire Worker trades
+    // it for the keyed Editor page of the date it names. If the
+    // mint cannot be answered, the press falls back to the bare
+    // door — the same landing this row had before the bridge.
+    function openWireEditor() {
+      var A = window.__jboAuth;
+      var date = wireEditorDate();
+      if (!A || !A.call) {
+        window.location.assign(wireEditorUrl());
+        return;
+      }
+      A.call('/owner/editor-pass', {
+        method: 'POST',
+        headers: { 'X-Comments-Request': '1' },
+        body: JSON.stringify({ date: date }),
+      }).then(function (res) {
+        if (res.status === 200 && res.body && res.body.pass) {
+          window.location.assign(WIRE_BASE + '/editor/' + date +
+            '?p=' + encodeURIComponent(res.body.pass));
+        } else {
+          window.location.assign(wireEditorUrl());
+        }
+      }).catch(function () {
+        window.location.assign(wireEditorUrl());
+      });
     }
     // The gate harness reads the resolution through this hook;
     // the row's own press resolves through the same function.
@@ -12771,7 +12806,7 @@
         wireRowEl.appendChild(el('span', null, 'The Wire Editor'));
         wireRowEl.addEventListener('click', function () {
           closePagesMenu();
-          window.location.assign(wireEditorUrl());
+          openWireEditor();
         });
         // Beside Admin: directly after the Admin row in the menu.
         if (rowEl && rowEl.nextSibling) {
