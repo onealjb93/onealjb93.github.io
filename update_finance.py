@@ -1350,6 +1350,246 @@ def compute_piotroski(facts, money_units):
     return sum(points)
 
 
+
+# ---------------------------------------------------------------
+# Diluted shares, TTM (added for the FCF-per-share display measure)
+# Method: the FCF indicator study's validated per-share construction
+# (fcf-indicator-study REPORT section 3 / work/build_fcf.py).
+# Weighted-average diluted share rows per fiscal period, the latest
+# filing reporting that period wins; each period's count is
+# multiplied by the cumulative factor of splits after that filing
+# (the mirror of annual_eps_series), which puts the count on the
+# same split-adjusted basis as the price. The TTM window is built
+# from the operating-cash-flow discrete periods exactly as the
+# study builds it (discrete periods derived from cumulative YTD
+# chains; the contiguous run spanning 330-400 days ending at the
+# latest period end), and the share counts of the discrete periods
+# composing that window are averaged. Share counts are averages
+# over their own periods - they are never differenced.
+DILUTED_SHARE_TAGS = [
+    ("us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding"),
+    ("ifrs-full", "AdjustedWeightedAverageShares"),
+    ("us-gaap", "WeightedAverageNumberOfSharesOutstandingBasicAndDiluted"),
+    ("us-gaap", "WeightedAverageNumberOfSharesOutstandingBasic"),
+]
+_SHARE_FORMS_OK = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A",
+                   "10-Q", "10-Q/A", "6-K", "6-K/A"}
+_OCF_TAGS_FOR_WINDOW = OCF_TAGS + [
+    ("us-gaap",
+     "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"),
+]
+
+
+def _diluted_share_map(facts, splits):
+    """(start, end) -> split-adjusted weighted share count.
+
+    The two diluted candidates merge first-wins per period (IREN's
+    history needs both taxonomies); the basic fallbacks apply only
+    when neither diluted candidate has any rows (Berkshire reports
+    no diluted count). Returns {} when no candidate has rows."""
+    def rows_for(taxonomy, tag):
+        try:
+            units = facts["facts"][taxonomy][tag]["units"]
+        except (KeyError, TypeError):
+            return {}
+        best = {}
+        for e in units.get("shares", []):
+            if (e.get("form") in _SHARE_FORMS_OK and "start" in e
+                    and "end" in e and "val" in e and "filed" in e):
+                k = (e["start"], e["end"])
+                if k not in best or e["filed"] >= best[k][0]:
+                    best[k] = (e["filed"], float(e["val"]))
+        return best
+
+    merged = {}
+    for taxonomy, tag in DILUTED_SHARE_TAGS[:2]:
+        for k, v in rows_for(taxonomy, tag).items():
+            if k not in merged:
+                merged[k] = v
+    if not merged:
+        for taxonomy, tag in DILUTED_SHARE_TAGS[2:]:
+            m = rows_for(taxonomy, tag)
+            if m:
+                merged = m
+                break
+    split_list = splits or []
+    return {k: val * split_factor_after(filed, split_list)
+            for k, (filed, val) in merged.items()}
+
+
+def _flow_visible(facts, tag_list, unit):
+    """Latest filing wins per (start, end), across candidates in
+    list order (earlier candidates win a period; later ones only
+    fill periods the earlier ones do not report)."""
+    vis = {}
+    for taxonomy, tag in tag_list:
+        try:
+            units = facts["facts"][taxonomy][tag]["units"]
+        except (KeyError, TypeError):
+            continue
+        best = {}
+        for e in units.get(unit, []):
+            if (e.get("form") in _SHARE_FORMS_OK and "start" in e
+                    and "end" in e and "val" in e and "filed" in e):
+                k = (e["start"], e["end"])
+                if k not in best or e["filed"] >= best[k][0]:
+                    best[k] = (e["filed"], float(e["val"]))
+        for k, (_filed, v) in best.items():
+            if k not in vis:
+                vis[k] = v
+    return vis
+
+
+def _discrete_periods(vis):
+    """end -> (span_start, discrete value), derived from cumulative
+    (YTD) chains grouped by fiscal-year start (the study's method)."""
+    from datetime import date as _d, timedelta as _td
+    by_start = {}
+    for (st, en), v in vis.items():
+        by_start.setdefault(st, []).append((en, v))
+    out = {}
+    for st, lst in by_start.items():
+        lst.sort()
+        prev_end, prev_val = None, 0.0
+        for en, v in lst:
+            span_days = (_d.fromisoformat(en)
+                         - _d.fromisoformat(st)).days + 1
+            if prev_end is None:
+                emit = span_days <= 200 or 330 <= span_days <= 400
+                disc_val, span_start = v, st
+            else:
+                step = (_d.fromisoformat(en)
+                        - _d.fromisoformat(prev_end)).days
+                emit = 55 <= step <= 200
+                disc_val = v - prev_val
+                span_start = (_d.fromisoformat(prev_end)
+                              + _td(days=1)).isoformat()
+            if emit:
+                cur = out.get(en)
+                if cur is None or (_d.fromisoformat(en)
+                                   - _d.fromisoformat(span_start)).days < \
+                        (_d.fromisoformat(en)
+                         - _d.fromisoformat(cur[0])).days:
+                    out[en] = (span_start, disc_val)
+            prev_end, prev_val = en, v
+    return out
+
+
+def _ttm_window_ends(disc, target_end):
+    """Discrete period ends composing the TTM window that ends at
+    target_end (the end of the window that produced the block's
+    fcf_ttm - the pipeline's own ttm_value may fall back to the
+    latest annual period, so the window is anchored on ITS end, not
+    on the latest period in the facts): the contiguous discrete run
+    ending within a few days of target_end whose total span is
+    330-400 days."""
+    from datetime import date as _d
+    if not disc or not target_end:
+        return None
+    ends_desc = sorted(disc, reverse=True)
+    latest = None
+    for e in ends_desc:
+        if abs((_d.fromisoformat(e)
+                - _d.fromisoformat(target_end)).days) <= 16:
+            latest = e
+            break
+    if latest is None:
+        return None
+    used, cur = [], latest
+    while True:
+        span_start, _val = disc[cur]
+        used.append(cur)
+        span = (_d.fromisoformat(latest)
+                - _d.fromisoformat(span_start)).days + 1
+        if span >= 330:
+            break
+        pred = None
+        for e2 in ends_desc:
+            gap = (_d.fromisoformat(span_start)
+                   - _d.fromisoformat(e2)).days
+            if 1 <= gap <= 16:
+                pred = e2
+                break
+        if pred is None or len(used) >= 6:
+            return None
+        cur = pred
+    span = (_d.fromisoformat(latest)
+            - _d.fromisoformat(disc[used[-1]][0])).days + 1
+    if not (330 <= span <= 400):
+        return None
+    return sorted(used)
+
+
+def _share_for_period(smap, span_start, end):
+    """The study's lookup: the discrete period's own row; then the
+    longest duration ending at the period end; then the smallest
+    reported period that contains this one."""
+    from datetime import date as _d
+    if (span_start, end) in smap:
+        return smap[(span_start, end)]
+    cands = [(st, v) for (st, en), v in smap.items() if en == end]
+    if cands:
+        return max(cands,
+                   key=lambda sv: (_d.fromisoformat(end)
+                                   - _d.fromisoformat(sv[0])).days)[1]
+    containing = [(st, en, v) for (st, en), v in smap.items()
+                  if st <= span_start and en >= end
+                  and (_d.fromisoformat(en) - _d.fromisoformat(st)).days
+                  > (_d.fromisoformat(end)
+                     - _d.fromisoformat(span_start)).days]
+    if containing:
+        return min(containing,
+                   key=lambda sev: (_d.fromisoformat(sev[1])
+                                    - _d.fromisoformat(sev[0])).days)[2]
+    return None
+
+
+def _ttm_diluted_shares(facts, splits, ocf_period, capex_period):
+    """Average diluted share count over the TTM window that produced
+    fcf_ttm, or None when it cannot be built from the facts: no
+    usable share rows, no TTM window in the cash-flow facts, a
+    window that does not end where the block's own cash-flow window
+    ends (within a few days - fiscal calendars shift by a day or
+    two between tags), legs describing different windows, or a
+    period in the window with no share count."""
+    from datetime import date as _d
+    if not ocf_period:
+        return None
+    smap = _diluted_share_map(facts, splits)
+    if not smap:
+        return None
+    # The window's flow unit: the unit whose series reaches the
+    # latest period end (the repo's freshness doctrine).
+    unit, best_end = None, ""
+    for taxonomy, tag in _OCF_TAGS_FOR_WINDOW:
+        try:
+            units = facts["facts"][taxonomy][tag]["units"]
+        except (KeyError, TypeError):
+            continue
+        for u, entries in units.items():
+            ends = [e["end"] for e in entries
+                    if e.get("form") in _SHARE_FORMS_OK and "end" in e]
+            if ends and max(ends) > best_end:
+                best_end, unit = max(ends), u
+    if unit is None:
+        return None
+    vis = _flow_visible(facts, _OCF_TAGS_FOR_WINDOW, unit)
+    disc = _discrete_periods(vis)
+    ends = _ttm_window_ends(disc, ocf_period)
+    if not ends:
+        return None
+    if capex_period and abs((_d.fromisoformat(ends[-1])
+                             - _d.fromisoformat(capex_period)).days) > 100:
+        return None
+    shares = []
+    for en in ends:
+        sv = _share_for_period(smap, disc[en][0], en)
+        if sv is None or sv <= 0:
+            return None
+        shares.append(sv)
+    return sum(shares) / len(shares)
+
+
 def build_scoreboard_block(facts, price, fallback_shares, mcap_billions,
                            splits, fact_entries, ttm_value, latest_value,
                            today):
@@ -1480,6 +1720,21 @@ def build_scoreboard_block(facts, price, fallback_shares, mcap_billions,
     if ocf is not None and capex is not None:
         fcf = ocf - capex
 
+    # Diluted shares over the same TTM window that produced fcf_ttm
+    # (display-only: the FCF-per-share measure in the Guided Stock
+    # Review). Null when there is no FCF, when the filer does not
+    # report in USD (the pipeline never mixes currencies - TSM stays
+    # null), or when no share TTM can be built from the facts.
+    diluted_shares_ttm = None
+    if fcf is not None and (not currency or currency == "USD"):
+        try:
+            diluted_shares_ttm = _ttm_diluted_shares(
+                facts, splits, ocf_period, capex_period)
+        except Exception:
+            diluted_shares_ttm = None
+    if diluted_shares_ttm is not None and diluted_shares_ttm <= 0:
+        diluted_shares_ttm = None
+
     # ---- EPS: annual history + TTM, split-adjusted ----
     adjusted = splits is not None
     split_list = splits or []
@@ -1606,6 +1861,7 @@ def build_scoreboard_block(facts, price, fallback_shares, mcap_billions,
         "debt_to_equity": debt_to_equity,
         "net_cash_per_share": net_cash_ps,
         "fcf_ttm": fcf,
+        "diluted_shares_ttm": diluted_shares_ttm,
         "revenue_annual_latest": rev_a_latest,
         "revenue_annual_prior": rev_a_prior,
         "revenue_growth_annual_pct": growth_pct(rev_a_latest, rev_a_prior),

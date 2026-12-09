@@ -42026,6 +42026,27 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     /* ---------- detail pop-ups: full scales one tap away ----------
        The steps carry the glanceable face; each row opens the same
        pop-up the signal list uses, with the full scale and its why. */
+    /* Free cash flow per share: a display-only measure. Its light and
+       word are its own - it never enters valZones, any tally, stance
+       or verdict. Zones are on the price-to-FCF axis: 25 is the
+       checklist's 4% yield bar. */
+    function fcfDisplay(v) {
+        if (v.fcf_ps == null) return { cls: "cd", value: "\u2014", word: "Can\u2019t determine", mini: "" };
+        if (v.fcf_ps < 0) return { cls: "fail", value: "\u2212$" + Math.abs(v.fcf_ps).toFixed(2), word: "Negative", mini: "" };
+        if (v.fcf_ps === 0) return { cls: "fail", value: "$0.00", word: "No cash flow", mini: "" };
+        var r = v.fcf_price_ratio;
+        return { cls: r == null ? "cd" : r <= 25 ? "pass" : r <= 50 ? "mid" : "fail",
+                 value: "$" + v.fcf_ps.toFixed(2),
+                 word: v.fcf_yield_pct != null ? "Yield " + v.fcf_yield_pct.toFixed(1) + "%" : "Can\u2019t determine",
+                 mini: r != null ? miniScale({ lo: 0, hi: 50, zones: [{ to: 25, cls: "good" }, { to: 50, cls: "bad" }], value: r }) : "" };
+    }
+    function fcfRowHTML(v) {
+        var f = fcfDisplay(v);
+        return '<button type="button" class="gsr-sigrow gsr-drow" data-detail="val" data-key="fcf">' +
+            '<span class="gsr-light ' + f.cls + '"></span>' +
+            '<span class="k">Free cash flow per share<small>Cash the business produced for each share, last twelve months</small></span>' + f.mini +
+            '<span class="v">' + f.value + "<small>" + f.word + "</small></span></button>";
+    }
     function valDetail(key) {
         var v = S().valuation, h = "";
         if (key === "pe") {
@@ -42072,6 +42093,25 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                 marks: [{ v: 0.5, label: "Checklist bar: 0.5" }],
                 needle: { v: v.debt },
                 mean: "Debt is <b>$" + v.debt.toFixed(2) + " for each $1</b> of the owners\u2019 money \u2014 " + (v.debt <= 0.5 ? "light; the checklist\u2019s bar is 0.5 or less." : v.debt <= 2 ? "past the checklist\u2019s 0.5 bar, short of heavy." : "heavy; the checklist\u2019s bar is 0.5 or less.") });
+        }
+        if (key === "fcf") {
+            if (v.fcf_ps != null && v.fcf_ps > 0 && v.fcf_price_ratio != null) {
+                h += scaleHTML({ name: "Free cash flow per share \u2014 cash for each share against its price", val: v.fcf_price_ratio.toFixed(2),
+                    lo: 0, hi: 50, loLabel: "0", hiLabel: "50",
+                    zones: [{ to: 25, cls: "good", label: "Yield 4% or more" }, { to: 50, cls: "bad", label: "Yield under 4%" }],
+                    marks: [{ v: 25, label: "Checklist bar: yield 4% (P/FCF 25)" }],
+                    needle: { v: v.fcf_price_ratio },
+                    mean: "The business produced <b>$" + v.fcf_ps.toFixed(2) + "</b> of cash for each share over the last twelve months \u2014 a yield of <b>" + v.fcf_yield_pct.toFixed(1) + "%</b> at the current price, " + (v.fcf_yield_pct >= 4 ? "at or above" : "below") + " the checklist\u2019s 4% bar." });
+            } else if (v.fcf_ps != null && v.fcf_ps < 0) {
+                h += '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">Free cash flow per share \u2014 cash for each share against its price</span><span class="vl">\u2212$' + Math.abs(v.fcf_ps).toFixed(2) + '</span></div>' +
+                     '<p class="gsr-scale-mean">The business burned $' + Math.abs(v.fcf_ps).toFixed(2) + ' of cash for each share over the last twelve months, so no price-to-cash-flow multiple exists.</p></div>';
+            } else if (v.fcf_ps === 0) {
+                h += '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">Free cash flow per share \u2014 cash for each share against its price</span><span class="vl">$0.00</span></div>' +
+                     '<p class="gsr-scale-mean">The business produced no cash for each share over the last twelve months, so no price-to-cash-flow multiple exists.</p></div>';
+            } else {
+                h += '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">Free cash flow per share \u2014 cash for each share against its price</span><span class="vl">Can\u2019t determine</span></div>' +
+                     '<p class="gsr-scale-mean">The published files don\u2019t carry both legs of this measure for this stock \u2014 free cash flow and the diluted share count \u2014 so it can\u2019t be determined.</p></div>';
+            }
         }
         if (FUND_BAR[key]) h += fundChartHTML(key);
         return h;
@@ -42423,6 +42463,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
                 h += vrow("debt", "Debt / equity", "Debt against the owners\u2019 money", v.debt.toFixed(2),
                     miniScale({ lo: 0, hi: dhi2, zones: [{ to: 0.5, cls: "good" }, { to: 2, cls: "mid" }, { to: dhi2, cls: "bad" }], value: v.debt }));
             }
+            h += fcfRowHTML(v);
             h += "</div>";
             h += '<p class="gsr-note">Each measure\u2019s full scale \u2014 and what its lines mean \u2014 is one tap away, on the measure itself. ' + (v.fundamentals_as_of ? "Fundamentals as of " + fmtD(v.fundamentals_as_of) + ", from the company\u2019s SEC filings. " : "No fundamentals are on record for this stock in the published files. ") + 'The zones are the checklist\u2019s own lines, from the Finance page.</p>';
         }

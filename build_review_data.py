@@ -146,7 +146,8 @@ NULL_SCOREBOARD = {"eps_ttm": None, "enterprise_value": None,
                    "ebitda_ttm": None, "fcf_ttm": None,
                    "net_income_ttm": None, "gross_profit_ttm": None,
                    "revenue_ttm": None, "piotroski_score": None,
-                   "net_income_history": [], "shares_outstanding": None}
+                   "net_income_history": [], "shares_outstanding": None,
+                   "diluted_shares_ttm": None}
 
 
 def main():
@@ -294,15 +295,34 @@ def main():
         eps = sb["eps_ttm"]
         pe = price / eps if (eps and eps > 0 and price is not None) \
             else None
+        # FCF per share (display-only: it enters no verdict, tally
+        # or stance). Null unless both legs are present and the
+        # share count is positive; the multiple and the yield are
+        # null unless the cash flow itself is positive - a negative
+        # cash flow has no meaningful multiple.
+        fcf_ttm_v = sb.get("fcf_ttm")
+        dil_sh = sb.get("diluted_shares_ttm")
+        fcf_ps = None
+        if fcf_ttm_v is not None and dil_sh and dil_sh > 0:
+            fcf_ps = round(fcf_ttm_v / dil_sh, 4)
+        fcf_ratio = None
+        fcf_yield = None
+        if fcf_ps is not None and fcf_ps > 0 and price is not None:
+            fcf_ratio = round(price / fcf_ps, 2)
+            fcf_yield = round(fcf_ps / price * 100.0, 2)
         if x:
             valuation = {"pe": round(pe, 2) if pe else None,
                          "peg": x["peg"], "growth": x["growth"],
                          "roe": x["roe"], "debt": x["debt"],
                          "eps_ttm": eps,
+                         "fcf_ps": fcf_ps, "fcf_price_ratio": fcf_ratio,
+                         "fcf_yield_pct": fcf_yield,
                          "fundamentals_as_of": x["fundamentals_as_of"]}
         else:
             valuation = {"pe": None, "peg": None, "growth": None,
                          "roe": None, "debt": None, "eps_ttm": None,
+                         "fcf_ps": None, "fcf_price_ratio": None,
+                         "fcf_yield_pct": None,
                          "fundamentals_as_of": None}
 
         # ---------- checklist (the live runner's own formulas) ----------
