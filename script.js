@@ -288,6 +288,9 @@ function initLogoIntro() {
     if (window.__logoIntroLate) {
         document.documentElement.classList.remove('logo-intro-on');
         window.__logoIntroReady = true;
+        // The logo stood for the full failsafe window — the opening was
+        // presented, so the session rule counts this visit as seen.
+        try { window.sessionStorage.setItem('jbo-intro-seen', '1'); } catch (e) {}
         return;
     }
     // One-shot: if the page loads already scrolled, skip the intro — the
@@ -303,6 +306,12 @@ function initLogoIntro() {
     var brand = document.querySelector('.site-brand-logo');
     if (!logo || !bg || !brand) return;
     document.documentElement.classList.add('logo-intro-on');
+    // Session rule (2026-12-09): the intro is now actually presenting —
+    // this is the moment the visit counts as having had its opening.
+    // Setting the flag here (not in the boot script) means a self-reload
+    // that fires before this point replays the opening in full instead
+    // of suppressing it.
+    try { window.sessionStorage.setItem('jbo-intro-seen', '1'); } catch (e) {}
     var GLIDE_MS = 720;   // the tap glide, trigger to landing
     var GLIDE_RATE = 1000 / GLIDE_MS; // the glide's progress rate (p per second)
     // One full drag of the morph: a fifth of the viewport height,
