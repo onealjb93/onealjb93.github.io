@@ -1,0 +1,44 @@
+/* usage.js — first-party usage counter (analytics Slice 1:
+   page views + visits). Aggregates only; gates run first, in
+   the design's order (site-analytics/DESIGN.md §3). */
+(function () {
+  'use strict';
+  if (location.hostname !== 'johnny-oneal.com') return;
+  var LS = window.localStorage, SS = window.sessionStorage;
+  function get(k) { try { return LS.getItem(k); } catch (e) { return null; } }
+  if (get('jbo-nocount-v1') === '1') return;
+  if (navigator.webdriver || /HeadlessChrome|Lighthouse/.test(navigator.userAgent || '')) return;
+  var tok = get('jbo-session') || '';
+  function fnv(s) { var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 0x01000193) >>> 0; } return h.toString(36); }
+  if (tok && get('jbo-usage-own-v1') === fnv(tok)) return;
+  var PAGES = {'/':'home','/index.html':'home','/finance.html':'finance','/bitcoin.html':'bitcoin','/recipes.html':'cooking','/messageboard.html':'board','/health.html':'health','/random.html':'world','/games.html':'games','/books.html':'books','/podcasts.html':'podcasts','/sustainability.html':'sustainability','/about.html':'about'};
+  var page = PAGES[location.pathname] || 'other';
+  var today = new Date().toLocaleDateString('en-CA'), cls = 'unknown';
+  try { var fs = get('jbo-first-seen-v1'); if (!fs) { LS.setItem('jbo-first-seen-v1', today); cls = 'new'; } else cls = fs === today ? 'new' : 'returning'; } catch (e) {}
+  var queue = [], timer = null, dead = false;
+  function flush() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (dead || !queue.length) return;
+    var body = JSON.stringify({ v: 1, cls: cls, events: queue.splice(0) });
+    var API = 'https://comments.johnbryantoneal.workers.dev/a/collect';
+    if (!tok && navigator.sendBeacon) { try { if (navigator.sendBeacon(API, body)) return; } catch (e) {} }
+    var hd = { 'Content-Type': 'application/json' };
+    if (tok) hd['Authorization'] = 'Bearer ' + tok;
+    fetch(API, { method: 'POST', headers: hd, body: body, keepalive: true, credentials: 'include' })
+      .then(function (r) { return r.json().catch(function () { return null; }); })
+      .then(function (res) { if (res && res.own) { dead = true; queue.length = 0; if (tok) { try { LS.setItem('jbo-usage-own-v1', fnv(tok)); } catch (e) {} } } })
+      .catch(function () {});
+  }
+  function push(e, d) {
+    if (dead) return;
+    var ev = { e: e, p: page }; if (d) ev.d = d;
+    queue.push(ev);
+    if (queue.length >= 8) flush(); else if (!timer) timer = setTimeout(flush, 10000);
+  }
+  try { if (!SS.getItem('jbo-visit-v1')) { SS.setItem('jbo-visit-v1', '1'); push('visit_start'); } } catch (e) {}
+  push('page_view');
+  flush();
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); });
+  window.addEventListener('pagehide', flush);
+  window.jboUsage = function (key, dim) { if (key === 'page_view' || key === 'visit_start') push(key, dim); };
+})();

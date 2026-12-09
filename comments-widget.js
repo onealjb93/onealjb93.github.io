@@ -11006,6 +11006,14 @@
   //     held until the owner decides; approved takes stand
   //     in the dish's gallery on the Cooking page, ranked by
   //     hearts, and the owner crowns the winner there.
+  //   · usage counting — (2026-12-08, analytics Slice 1): a
+  //     small section holding one control, the device flag
+  //     behind the usage counter's gate 2 (jbo-nocount-v1 in
+  //     this browser's storage): while it stands, usage.js
+  //     never counts this device. It is the cover for Johnny
+  //     signed OUT on his own machines — signed in, the
+  //     session gate already excludes him server-side. The
+  //     button flips the flag on THIS device only.
   //   · subscribers — (2026-12-08, Johnny's ask): the live
   //     subscriber counts for the four alert picks, read from
   //     the subscriber-count Worker's /count and shown as a
@@ -11350,6 +11358,28 @@
       sec.list.textContent = '';
       sec.list.appendChild(el('p', 'jc-admin-empty',
         'Couldn’t load this queue — close and try again.'));
+    }
+
+    function fillUsageToggle(sec) {
+      sec.count = 0;
+      sec.head.textContent = sec.name;
+      sec.list.textContent = '';
+      var on = false;
+      try { on = window.localStorage.getItem('jbo-nocount-v1') === '1'; } catch (e) {}
+      sec.list.appendChild(el('p', 'jc-admin-empty', on
+        ? 'This device is not counted in Usage.'
+        : 'This device is counted in Usage, like any visitor.'));
+      var btns = el('div', 'jc-admin-btns');
+      btns.appendChild(mkBtn(
+        on ? 'Count this device again' : 'Don’t count this device',
+        'jc-admin-approve', function () {
+          try {
+            if (on) window.localStorage.removeItem('jbo-nocount-v1');
+            else window.localStorage.setItem('jbo-nocount-v1', '1');
+          } catch (e) {}
+          fillUsageToggle(sec);
+        }));
+      sec.list.appendChild(btns);
     }
 
     function fillTickers(sec, items) {
@@ -11761,6 +11791,7 @@
       var secC = section(body, 'Comments held');
       var secV = section(body, 'Cover photos held');
       var secS = section(body, 'Subscribers');
+      var secU = section(body, 'Usage counting');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
       // fetchCounts writes the subline the moment it lands.
@@ -11783,6 +11814,7 @@
       }).catch(function () { fillFailed(secC); });
       loadCovers(secV);
       refreshSubscribers(secS);
+      fillUsageToggle(secU);
       if (subsTimer) clearInterval(subsTimer);
       subsTimer = setInterval(function () {
         refreshSubscribers(secS);
