@@ -11206,11 +11206,16 @@
         'line-height:1;padding:0}' +
         '.jc-admin-body{overflow-y:auto;padding:0 1.15rem 1.1rem;' +
         '-webkit-overflow-scrolling:touch}' +
-        '.jc-admin-sec{margin-top:.9rem}' +
+        '.jc-admin-sec{margin-top:.7rem;border:1px solid ' +
+        'var(--border-color,rgba(140,135,120,.35));' +
+        'border-radius:14px;padding:.7rem .75rem .75rem;' +
+        'background:var(--card-bg,rgba(38,36,31,.6))}' +
         '.jc-admin-sec:first-child{margin-top:.1rem}' +
-        '.jc-admin-sec h3{margin:0 0 .45rem;font-size:.8rem;' +
+        '.jc-admin-sec h3{margin:0 0 .3rem;font-size:.8rem;' +
         'font-weight:700;letter-spacing:.06em;text-transform:' +
-        'uppercase;color:var(--subtext-color,#9a958a)}' +
+        'uppercase;color:var(--text-color,#e8e4da)}' +
+        '.jc-admin-sec-line{color:var(--subtext-color,#9a958a);' +
+        'font-size:.85rem;line-height:1.4;margin:0 0 .55rem}' +
         '.jc-admin-empty{color:var(--subtext-color,#9a958a);' +
         'font-size:.9rem;margin:.1rem 0 .2rem}' +
         '.jc-admin-item{border:1px solid var(--border-color,' +
@@ -11219,7 +11224,8 @@
         'background:var(--card-bg,rgba(38,36,31,.6))}' +
         '.jc-admin-item-head{display:flex;align-items:baseline;' +
         'gap:.5rem;flex-wrap:wrap}' +
-        '.jc-admin-item-title{font-weight:700;font-size:.95rem}' +
+        '.jc-admin-item-title{font-weight:700;font-size:.95rem;' +
+        'color:var(--text-color,#e8e4da)}' +
         '.jc-admin-item-meta{color:var(--subtext-color,#9a958a);' +
         'font-size:.8rem}' +
         '.jc-admin-item-body{font-size:.9rem;line-height:1.4;' +
@@ -11253,14 +11259,16 @@
         // history lines in the subtext voice.
         '.jc-sub-row{display:flex;align-items:baseline;' +
         'justify-content:space-between;gap:.6rem;padding:.35rem 0}' +
-        '.jc-sub-name{font-size:.92rem}' +
+        '.jc-sub-name{font-size:.92rem;' +
+        'color:var(--subtext-color,#9a958a)}' +
         '.jc-sub-count{font-variant-numeric:tabular-nums;' +
-        'font-weight:700}' +
+        'font-weight:700;color:var(--text-color,#e8e4da)}' +
         '.jc-sub-total{border-top:1px solid var(--border-color,' +
         'rgba(140,135,120,.35));margin-top:.35rem;' +
         'padding-top:.55rem;font-weight:700}' +
         '.jc-sub-banner{border-color:var(--link-color,#7db4e8)}' +
         '.jc-sub-label{font-weight:700;font-size:.85rem;' +
+        'color:var(--text-color,#e8e4da);' +
         'margin:.65rem 0 .25rem}' +
         '.jc-sub-line{color:var(--subtext-color,#9a958a);' +
         'font-size:.85rem;padding:.15rem 0}' +
@@ -11274,6 +11282,7 @@
         '.jc-use-stand{color:var(--subtext-color,#9a958a);' +
         'font-size:.82rem;line-height:1.45;margin:.1rem 0 .55rem}' +
         '.jc-use-verdict{font-size:1rem;font-weight:600;' +
+        'color:var(--text-color,#e8e4da);' +
         'line-height:1.45;margin:.1rem 0 .6rem}' +
         '.jc-use-prefix{color:var(--subtext-color,#9a958a);' +
         'font-size:.85rem;line-height:1.45;margin:.1rem 0 .35rem}' +
@@ -11299,6 +11308,7 @@
         'letter-spacing:.06em;text-transform:uppercase;' +
         'color:var(--subtext-color,#9a958a)}' +
         '.jc-use-big{font-size:1.55rem;font-weight:700;' +
+        'color:var(--text-color,#e8e4da);' +
         'font-variant-numeric:tabular-nums;line-height:1.15;' +
         'margin:.15rem 0 .1rem}' +
         '.jc-use-big-split{font-size:1.05rem;padding-top:.3rem}' +
@@ -11488,12 +11498,15 @@
       }
     }
 
-    function section(body, name) {
+    function section(body, name, line) {
       var sec = { name: name, count: 0 };
       var wrap = el('div', 'jc-admin-sec');
       sec.head = el('h3', null, name + ' · 0');
       sec.list = el('div');
       wrap.appendChild(sec.head);
+      if (line) {
+        wrap.appendChild(el('p', 'jc-admin-sec-line', line));
+      }
       wrap.appendChild(sec.list);
       body.appendChild(wrap);
       return sec;
@@ -11816,7 +11829,8 @@
         sec.list.appendChild(row);
       });
       var totalRow = el('div', 'jc-sub-row jc-sub-total');
-      totalRow.appendChild(el('span', 'jc-sub-name', 'Total'));
+      totalRow.appendChild(el('span', 'jc-sub-name',
+        'Subscribers in total'));
       totalRow.appendChild(el('span', 'jc-sub-count',
         String(counts.total)));
       sec.list.appendChild(totalRow);
@@ -12207,13 +12221,26 @@
       document.body.appendChild(scr);
       scrim = scr;
 
-      var secT = section(body, 'Stock tickers');
-      var secR = section(body, 'Recipes held');
-      var secC = section(body, 'Comments held');
-      var secV = section(body, 'Cover photos held');
-      var secS = section(body, 'Subscribers');
-      var secG = section(body, 'Usage');
-      var secU = section(body, 'Usage counting');
+      var secT = section(body, 'Stock tickers',
+        'New stock symbols people asked to add to Finance, ' +
+        'waiting for your decision.');
+      var secR = section(body, 'Recipes held',
+        'Recipes people submitted that are held back until ' +
+        'you approve them.');
+      var secC = section(body, 'Comments held',
+        'Comments people wrote that are held back until you ' +
+        'approve them.');
+      var secV = section(body, 'Cover photos held',
+        'Photos people sent in for a recipe’s cover, waiting ' +
+        'for your choice.');
+      var secS = section(body, 'Subscribers',
+        'How many people get each of The Wire’s alert emails.');
+      var secG = section(body, 'Usage',
+        'How many real visitors used the site, and which ' +
+        'pages they opened.');
+      var secU = section(body, 'Usage counting',
+        'Whether this device counts toward the Usage numbers ' +
+        'above.');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
       // fetchCounts writes the subline the moment it lands.
