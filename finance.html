@@ -16698,6 +16698,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var hoverWinSig = null; // the window signature the live hover was taken in (see render)
         var lastPtr = { type: "mouse", y: 0 }; // last pointer spot inside the frame (touch tooltip placement)
         var view = null, layout = null;
+        var drawMinQueued = false; // a redraw is queued to paint at the price-pane minimum's frame size (see draw)
         var dotPin = null; // the tap-selected marker's pin (2026-11-30): {key, date, kind}
         // The frame's header strip (2026-11-29 chart chrome
         // pass): the readout lives in a 34px strip at the
@@ -18510,6 +18511,46 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (foldPe && peH > FOLD_STRIP_H) peH = FOLD_STRIP_H;
             var nSub = (volH > 0 ? 1 : 0) + (polVolH > 0 ? 1 : 0) + (rsiH > 0 ? 1 : 0) + (peH > 0 ? 1 : 0);
             var priceH = plotH - volH - polVolH - rsiH - peH - 6 * nSub;
+            // Price-pane minimum (2026-12-09, Johnny's ruling): in
+            // page view the price pane never falls below 180px.
+            // The 2026-12-07 one-screen fit retired the frame's
+            // floor, so the frame took only the budget's leftovers
+            // and tall rows above it (the signed-in cost-basis
+            // readout and CB row, a longer wrapped data note)
+            // squeezed the price pane to ~90px on his phone. The
+            // frame's required height is derived here, from this
+            // draw's own pane measures — head, axis, every sub-pane
+            // standing (folded panes at their strip height, the
+            // P/E note floor included) and the 6px gaps — so it is
+            // exact for every pane on/off combination: required =
+            // everything that is not the price pane, plus 180.
+            // #chart-body's budget is a min-height, so a frame
+            // whose requirement beats the leftover grows the
+            // section and the page scrolls (size wins over the
+            // one-screen fit only then, his ruling); where the
+            // leftover already funds 180 the minimum sits under
+            // the flex size and nothing changes. The same floor
+            // also ends the frame's dependence on transient row
+            // heights: rows above it can grow or settle without
+            // the frame ever dropping below its requirement.
+            // Full screen is untouched: its flex fill rules and
+            // the inline minimum is cleared while it stands.
+            if (!fsOn) {
+                // H is the frame's client height; its min-height is
+                // measured on the border box, so the frame's own
+                // border (offsetHeight − clientHeight) rides on top
+                // of the client height the price pane needs.
+                var reqFrameH = H - priceH + 180 + (frame.offsetHeight - H);
+                if (frame.style.minHeight !== reqFrameH + "px") {
+                    frame.style.minHeight = reqFrameH + "px";
+                    if (!drawMinQueued) {
+                        drawMinQueued = true;
+                        requestAnimationFrame(function () { drawMinQueued = false; render(); });
+                    }
+                }
+            } else if (frame.style.minHeight) {
+                frame.style.minHeight = "";
+            }
             var priceY = 6 + CHART_HEAD_H, yCur = priceY + priceH, volY = 0, polVolY = 0, rsiY = 0, peY = 0;
             if (volH > 0) { volY = yCur + 6; yCur = volY + volH; }
             if (polVolH > 0) { polVolY = yCur + 6; yCur = polVolY + polVolH; }
