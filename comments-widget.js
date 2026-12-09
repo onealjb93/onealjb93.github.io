@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-91ebc8216330';
+    var BUILD_ID = 'wl2-ceee86b3ff42';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -7136,9 +7136,13 @@
        payload cap makes a full combinatorial epoch — 1,104 x
        1,454 = 1,605,216 days at build-time pool sizes —
        unstorable; the cap roll is the honest, reachable one),
-       when every undealt photo is pair-excluded for today's
-       quote, or if the serialized state would outgrow the
-       payload budget. */
+       when pair-exclusion would otherwise leave no candidate
+       at all for today's quote (whether the undealt photos are
+       all pair-excluded, or the photo pool is dealt through and
+       every photo in it is pair-excluded after the cycle roll),
+       or if the serialized state would outgrow the payload
+       budget. The photo cycle's own rollover never bypasses
+       pair-exclusion: there is no unfiltered fallback pick. */
     function psrQotdDealPhoto(st, photos) {
         if (!photos || !photos.length) { st.pcur = null; return; }
         if (st.pairs.length >= QOTD_PAIRS_CAP) {
@@ -7173,11 +7177,23 @@
         }
         if (!best) {
             // The photo pool is dealt through: a fresh shuffle.
+            // Pair-exclusion still applies after the roll — the
+            // cycle rollover never falls back to an unfiltered
+            // pick.
             st.pseed = Math.floor(Math.random() * 4294967296);
             st.pcycle += 1;
             st.pdealt = [];
             dealtSet = {};
-            best = pick(true) || pick(false);
+            best = pick(true);
+            if (!best) {
+                // Every photo in the pool is already paired
+                // with today's quote in this epoch, so
+                // pair-exclusion leaves no candidate at all:
+                // roll the pair epoch (the defined epoch
+                // boundary) and deal from the cleared epoch.
+                st.pairs = []; st.pepoch += 1; pairSet = {};
+                best = pick(true);
+            }
         }
         if (!best) return;
         st.pcur = best.id;
