@@ -4,6 +4,10 @@
 (function () {
   'use strict';
   if (location.hostname !== 'johnny-oneal.com') return;
+  /* Mock pages are copies of real pages and carry this tag, but
+     they are not visits: never fire on a mock- path (2026-12-09,
+     analytics Slice 2 — the mocks' views landed as 'other'). */
+  if (/^mock-/.test((location.pathname.split('/').pop() || ''))) return;
   var LS = window.localStorage, SS = window.sessionStorage;
   function get(k) { try { return LS.getItem(k); } catch (e) { return null; } }
   if (get('jbo-nocount-v1') === '1') return;

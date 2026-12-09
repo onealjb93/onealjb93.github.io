@@ -5693,6 +5693,7 @@
         settled = {};
         var ps = ['finance', 'jv', 'identity', 'health'].map(pullNamespace);
         ps.push(pullNamespace('cooking'));
+        ps.push(usageRestore());
         return Promise.all(ps);
     }
     var changeTimers = {};
@@ -5844,6 +5845,96 @@
         if (lastFinRaw === null) { lastFinRaw = raw; return; }
         if (raw !== lastFinRaw) { lastFinRaw = raw; changed('finance'); }
     }, 1500);
+
+    /* ---------- the usage counting choice (2026-12-09) ----------
+       The "don't count this device" choice lives on the ACCOUNT
+       (the profile store's usage namespace: exactly {v:1,
+       nocount, t}); the device flag (localStorage jbo-nocount-v1,
+       the beacon's gate 2) is only its on-device cache — the
+       cache alone did not stick (browser storage partitions and
+       eviction lose it), so the account record is the durable
+       copy. On every signed-in settle, kickPulls reads the record
+       once: nocount true with the device flag unset restores the
+       flag. Restore NEVER clears the flag — only an explicit
+       toggle press in the Admin module clears it, and that press
+       writes the account too. Sign-out leaves both alone: the
+       flag is not in CLEAR_KEYS and the record is the account's. */
+    var USAGE_FLAG = 'jbo-nocount-v1';
+    var usageAcct = null; // null until read: { nocount, version }
+    function usageDeviceFlag() {
+        try { return localStorage.getItem(USAGE_FLAG) === '1'; } catch (e) { return false; }
+    }
+    function usageRestore() {
+        if (!signedIn()) return Promise.resolve(false);
+        return syncGet('usage').then(function (r) {
+            if (r.state === 'ok' && r.data) {
+                usageAcct = { nocount: r.data.nocount === true, version: r.version || 0 };
+                if (usageAcct.nocount && !usageDeviceFlag()) {
+                    try { localStorage.setItem(USAGE_FLAG, '1'); } catch (e) {}
+                }
+            } else if (r.state === 'empty') {
+                usageAcct = { nocount: false, version: 0 };
+            }
+            return true;
+        }).catch(function () { return false; });
+    }
+    function usageWrite(nocount) {
+        var data = { v: 1, nocount: !!nocount, t: Date.now() };
+        if (!signedIn()) return Promise.resolve(false);
+        function put(bv) { return syncPut('usage', data, bv); }
+        function adopt(res, bv) {
+            if (res.status === 200) {
+                usageAcct = { nocount: data.nocount,
+                    version: (res.body && res.body.version) || (bv + 1) };
+                return true;
+            }
+            if (res.status === 409 && res.body &&
+                typeof res.body.version === 'number') {
+                /* A press is the member's explicit word: adopt the
+                   current version and write over it, once. */
+                return put(res.body.version).then(function (res2) {
+                    if (res2.status === 200) {
+                        usageAcct = { nocount: data.nocount,
+                            version: (res2.body && res2.body.version) ||
+                                (res.body.version + 1) };
+                        return true;
+                    }
+                    return false;
+                });
+            }
+            return false;
+        }
+        if (usageAcct) return put(usageAcct.version).then(function (res) {
+            return adopt(res, usageAcct.version);
+        }).catch(function () { return false; });
+        return syncGet('usage').then(function (r) {
+            var bv = 0;
+            if (r.state === 'ok') {
+                usageAcct = { nocount: !!(r.data && r.data.nocount === true), version: r.version || 0 };
+                bv = usageAcct.version;
+            } else if (r.state === 'empty') {
+                usageAcct = { nocount: false, version: 0 };
+            } else return false;
+            return put(bv).then(function (res) { return adopt(res, bv); });
+        }).catch(function () { return false; });
+    }
+    window.__jboUsageChoice = {
+        deviceFlag: usageDeviceFlag,
+        /* The account's nocount value, or null while unknown. */
+        account: function () { return usageAcct ? usageAcct.nocount : null; },
+        /* One explicit toggle press: the device flag flips at
+           once; the account write follows when a session exists
+           (without one, the flag alone moves). Resolves true when
+           everything the press asked for landed. */
+        set: function (nocount) {
+            try {
+                if (nocount) localStorage.setItem(USAGE_FLAG, '1');
+                else localStorage.removeItem(USAGE_FLAG);
+            } catch (e) {}
+            if (!signedIn()) return Promise.resolve(true);
+            return usageWrite(nocount);
+        },
+    };
 
     window.__jboAccountSync = {
         get: syncGet,
@@ -11364,8 +11455,15 @@
       sec.count = 0;
       sec.head.textContent = sec.name;
       sec.list.textContent = '';
-      var on = false;
-      try { on = window.localStorage.getItem('jbo-nocount-v1') === '1'; } catch (e) {}
+      /* The displayed state is the EFFECTIVE state (2026-12-09):
+         the device flag set, or the account record's nocount true
+         (the choice lives on the account — the usage namespace —
+         and the device flag is its cache, restored on sign-in). */
+      var UC = window.__jboUsageChoice;
+      var device = false;
+      try { device = window.localStorage.getItem('jbo-nocount-v1') === '1'; } catch (e) {}
+      var acct = UC ? UC.account() : null;
+      var on = device || acct === true;
       sec.list.appendChild(el('p', 'jc-admin-empty', on
         ? 'This device is not counted in Usage.'
         : 'This device is counted in Usage, like any visitor.'));
@@ -11373,11 +11471,20 @@
       btns.appendChild(mkBtn(
         on ? 'Count this device again' : 'Don’t count this device',
         'jc-admin-approve', function () {
-          try {
-            if (on) window.localStorage.removeItem('jbo-nocount-v1');
-            else window.localStorage.setItem('jbo-nocount-v1', '1');
-          } catch (e) {}
-          fillUsageToggle(sec);
+          var target = !on;
+          if (UC) {
+            /* Sets the device flag at once and writes the account
+               record through the profile store; repaint when the
+               press has landed so the panel shows the true state. */
+            UC.set(target).then(function () { fillUsageToggle(sec); },
+              function () { fillUsageToggle(sec); });
+          } else {
+            try {
+              if (target) window.localStorage.setItem('jbo-nocount-v1', '1');
+              else window.localStorage.removeItem('jbo-nocount-v1');
+            } catch (e) {}
+            fillUsageToggle(sec);
+          }
         }));
       sec.list.appendChild(btns);
     }
