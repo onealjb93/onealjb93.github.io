@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-440df5f9d51a';
+    var BUILD_ID = 'wl2-91922c59054f';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -699,7 +699,7 @@
       // Liquid glass, centred, fully in view at any width; exits
       // are structural — Esc or a press on the scrim — never a
       // close button (the deletion principle).
-      '.jc-bubble-scrim{position:fixed;inset:0;z-index:1400;' +
+      '.jc-bubble-scrim{position:fixed;inset:0;z-index:4900;' +
       'background:rgba(10,10,8,.45);display:flex;align-items:center;' +
       'justify-content:center;padding:18px}' +
       '.jc-bubble{max-width:340px;width:100%;border-radius:26px;' +

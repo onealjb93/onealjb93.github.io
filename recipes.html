@@ -30293,6 +30293,21 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (typeof window.__jboOpenGooglePopup === 'function') window.__jboOpenGooglePopup();
     }
     var saved = {};
+    /* A signed-out save press that sign-in is completing carries
+       an intent (key -> the pressed state) for a minute after the
+       completion starts. Sign-in fires a burst of pulls, and a
+       pull unions the account's set into this one: a pull that
+       read the record before the completion's push landed would
+       carry a removed save back into the local set, and the
+       watcher would push the resurrection up. While an intent
+       stands, every pull re-applies it after the union, so the
+       pressed state — not the stale read — is what stands. A
+       direct signed-in press supersedes the intent (applySave
+       clears it). deckSaveSettled records, per key, the pressed
+       state the ACCOUNT's own record has been read back holding;
+       the linking block clears the pending only once it stands. */
+    var saveIntent = {};
+    var deckSaveSettled = {};
     (lsGet(SAVED_LS) || []).forEach(function (k) { saved[k] = true; });
     function savedList() { return Object.keys(saved); }
     function persistSaved() { lsSet(SAVED_LS, savedList()); }
@@ -30304,6 +30319,69 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         var c = w.querySelector('.recipe-content');
         return c && c.id ? c.id : null;
     }
+    /* The save itself, one body for the signed-in press and for
+       the completion a sign-in lands (below). */
+    function applySave(k, want) {
+        delete saveIntent[k];
+        if (want) saved[k] = true; else delete saved[k];
+        persistSaved();
+        document.querySelectorAll('.recipe-wrapper').forEach(function (w) {
+            if (cardKey(w) === k) paintCard(w);
+        });
+        reapply();
+        schedulePush();
+    }
+    /* A save pressed signed out completes here, once the sign-in
+       has landed. Sign-in fires a burst of pulls, and a pull
+       unions the account's set into this one — a pull that reads
+       the record before the completion's own push lands would
+       carry a removed save back, and a push can also lose a
+       version race to the migration push the same settle fires:
+       pushNow coalesces onto a push already in flight, whose
+       payload was captured before the press was applied, so a
+       single push attempt can be swallowed whole. So the
+       completion converges on the ACCOUNT's own state, never
+       the local mirror: it stands an intent the pulls re-apply
+       (above), then attempts — pull, apply the pressed save,
+       push, push again so a coalesced first push cannot drop
+       it, read the record back — spaced out and repeated until
+       the record itself agrees with the press, and only then
+       marks the key settled for the pending's confirm. The
+       linking block's pending resume calls this. */
+    window.__jboDeckSaveComplete = function (k, want) {
+        saveIntent[k] = { want: want, until: Date.now() + 60000 };
+        delete deckSaveSettled[k];
+        function remoteHas() {
+            return storeGet().then(function (res) {
+                if (!res.data || !res.data.ok || !res.data.data) return null;
+                return (res.data.data.saved || []).indexOf(k) !== -1;
+            }).catch(function () { return null; });
+        }
+        function attempt(n) {
+            return pull().then(function () {
+                if (!!saved[k] !== want) applySave(k, want);
+                saveIntent[k] = { want: want, until: Date.now() + 60000 };
+                return pushNow();
+            }).then(function () {
+                return pushNow();
+            }).then(remoteHas).then(function (has) {
+                if (has === want) { deckSaveSettled[k] = want; return null; }
+                if (n >= 59) return null;
+                return new Promise(function (res) {
+                    setTimeout(res, 900);
+                }).then(function () { return attempt(n + 1); });
+            });
+        }
+        return attempt(0);
+    };
+    /* True only once the account's record has been read back
+       holding the pressed state for this key — the linking
+       block's confirm for a resumed deck save asks this as well
+       as the local state, so the pending (and its reload retry)
+       survives until the save truly stands on the account. */
+    window.__jboDeckSaveSettled = function (k, want) {
+        return deckSaveSettled[k] === want;
+    };
     var BM = '<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10V20l-5-3.6L7 20z"/></svg>';
     function paintCard(w) {
         var k = cardKey(w); if (!k) return;
@@ -30328,11 +30406,30 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                     e.stopPropagation();
                     if (!plVisible()) { plGatePress(); return; }
                     var k = cardKey(wrap); if (!k) return;
-                    if (saved[k]) delete saved[k]; else saved[k] = true;
-                    persistSaved();
-                    paintCard(wrap);
-                    reapply();
-                    schedulePush();
+                    var want = !saved[k];
+                    /* A save is a personal action (Johnny,
+                       2026-12-08): signed out it records nothing
+                       and paints nothing — it opens Google
+                       sign-in right there, and the linking
+                       block's pending resume lands this exact
+                       save once sign-in lands (the page's own
+                       save-type pattern, the + New chip's door).
+                       Signed in, the press is the settled toggle,
+                       unchanged. */
+                    var A = window.__jboAuth;
+                    if (A && A.user) { applySave(k, want); return; }
+                    var door = function () {
+                        if (window.__jboGoogleDoor) {
+                            window.__jboGoogleDoor('deck-save', { key: k, want: want });
+                        }
+                    };
+                    if (A && typeof A.verify === 'function') {
+                        A.verify().then(function (u) {
+                            if (u) applySave(k, want); else door();
+                        });
+                        return;
+                    }
+                    door();
                 });
             })(b, w);
             w.appendChild(b);
@@ -30436,6 +30533,14 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             var remoteData = res.data.data;
             if (remoteData) {
                 (remoteData.saved || []).forEach(function (k) { saved[k] = true; });
+                /* A standing completion intent outranks the
+                   union: this read may predate the completion's
+                   push, and the pressed state is the newer fact. */
+                for (var ik in saveIntent) {
+                    var it = saveIntent[ik];
+                    if (!it || Date.now() > it.until) { delete saveIntent[ik]; continue; }
+                    if (it.want) saved[ik] = true; else delete saved[ik];
+                }
                 persistSaved();
                 paintAll();
                 reapply();
@@ -30489,15 +30594,31 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (pushTimer) clearTimeout(pushTimer);
         pushTimer = setTimeout(pushNow, 600);
     }
+    var pushPromise = null;
     function pushNow() {
-        if (pushing) return;
+        if (pushing) return pushPromise;
         pushing = true;
-        storePut(version, localPayload()).then(function (res) {
+        var sentPayload = localPayload();
+        var sentJson = '';
+        try { sentJson = JSON.stringify(sentPayload); } catch (e) {}
+        pushPromise = storePut(version, sentPayload).then(function (res) {
             pushing = false;
             var body = res.body || {};
-            if (res.status === 200 && body.ok) { version = body.version; emit(); }
+            if (res.status === 200 && body.ok) {
+                version = body.version; emit();
+                /* A change that landed while this push was in
+                   flight was coalesced onto it — the payload that
+                   went up predates the change, so the newest state
+                   never reached the account. If the record has
+                   moved since this push captured it, push again:
+                   the latest state always lands. */
+                var nowJson = '';
+                try { nowJson = JSON.stringify(localPayload()); } catch (e) {}
+                if (nowJson && nowJson !== sentJson) pushNow();
+            }
             else if (res.status === 409) { pull(); }
         }).catch(function () { pushing = false; });
+        return pushPromise;
     }
 
     /* ---------------- the open conflict choice ---------------- */
@@ -30579,6 +30700,17 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         } catch (e) {}
     }
     var plLastVis = null;
+        /* A standing deck-save intent outranks the local set:
+           if a unioning pull or a stale write moved the local
+           set off the pressed state, put it back — the change
+           check below then carries it up to the account. */
+        for (var ik in saveIntent) {
+            if (Object.prototype.hasOwnProperty.call(saveIntent, ik)
+                && saveIntent[ik].until > Date.now()
+                && !!saved[ik] !== saveIntent[ik].want) {
+                applySave(ik, saveIntent[ik].want);
+            }
+        }
     setInterval(function () {
         /* A verdict flip repaints the saved layer at once: a
            session settling restores the bookmarks, a session lost
@@ -32437,7 +32569,7 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
 </style>
 <!-- The profile sheet lives in the shared core now (comments-widget.js, 2026-12-05): Manage profile opens it in place on every page, this one included. -->
 
-<script src="comments-widget.js?v=use-5805150c469b" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script src="comments-widget.js?v=use-888e3ed272e1" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
     <script src="usage.js" defer></script>
 <script>
 /* =====================================================================
@@ -32582,13 +32714,15 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
     /* The sheet's and the link view's one door. The pending action
        is written first so the redirect flow's return resumes into
        the linked state exactly where the visitor left. */
-    window.__jboGoogleDoor = function (resumeKind) {
+    window.__jboGoogleDoor = function (resumeKind, detail) {
         if (Auth.user) { linkAccount(true); return; }
         if (Auth.user === undefined) {
-            Auth.ensure().then(function () { window.__jboGoogleDoor(resumeKind); });
+            Auth.ensure().then(function () { window.__jboGoogleDoor(resumeKind, detail); });
             return;
         }
-        writePending({ kind: resumeKind || 'sheet', ts: Date.now() });
+        var rec = { kind: resumeKind || 'sheet', ts: Date.now() };
+        if (detail) { for (var dk in detail) { rec[dk] = detail[dk]; } }
+        writePending(rec);
         startPendingWatch();
         Auth.signIn('google');
         /* The core's signIn takes no callback: a concluded
@@ -32639,6 +32773,21 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
             confirmPending(p, function () {
                 var chip = document.querySelector('[data-tp-new]');
                 return !!chip && chip.classList.contains('on');
+            });
+        } else if (p.kind === 'deck-save') {
+            /* A deck save pressed signed out (Johnny, 2026-12-08):
+               the deck block lands the exact pressed save on the
+               pulled account set, and the pending clears only once
+               the save state has held — the same discipline as
+               every other resumed kind. */
+            if (typeof p.key === 'string' && typeof window.__jboDeckSaveComplete === 'function') {
+                window.__jboDeckSaveComplete(p.key, !!p.want);
+            }
+            confirmPending(p, function () {
+                return typeof window.__jboIsSavedKey === 'function'
+                    && window.__jboIsSavedKey(p.key) === !!p.want
+                    && typeof window.__jboDeckSaveSettled === 'function'
+                    && window.__jboDeckSaveSettled(p.key, !!p.want);
             });
         } else if (p.kind === 'rcg') {
             resumeRcgLink();
@@ -32739,6 +32888,24 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
            signOut once did at press time. */
         if (!u) { linkState = 'idle'; boundFor = ''; window.__jboAccountBound = false; }
         if (u) {
+            /* A resumed deck save rides the account store
+               alone: start it on the settle itself, in
+               parallel with the link bridge, so a slow bind
+               (a different feature's round trips) can never
+               hold the pressed save back. Its completion and
+               confirm run exactly as in completePending. */
+            var pd = readPending();
+            if (pd && pd.kind === 'deck-save'
+                && typeof pd.key === 'string'
+                && typeof window.__jboDeckSaveComplete === 'function') {
+                window.__jboDeckSaveComplete(pd.key, !!pd.want);
+                confirmPending(pd, function () {
+                    return typeof window.__jboIsSavedKey === 'function'
+                        && window.__jboIsSavedKey(pd.key) === !!pd.want
+                        && typeof window.__jboDeckSaveSettled === 'function'
+                        && window.__jboDeckSaveSettled(pd.key, !!pd.want);
+                });
+            }
             linkAccount().then(function () { completePending(); });
         } else if (firstSettle) {
             /* A pending action older than this page load rode a
