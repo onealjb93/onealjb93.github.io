@@ -1037,6 +1037,16 @@ OCF_TAGS = [
 CAPEX_TAGS = [
     ("us-gaap", "PaymentsToAcquirePropertyPlantAndEquipment"),
     ("ifrs-full", "PurchaseOfPropertyPlantAndEquipment"),
+    # The first us-gaap concept above is a retired FASB tag: filers
+    # migrated their purchases-of-property-and-equipment line off it
+    # (NVDA's series ends in 2020, WM's in 2022, LLY never used it).
+    # The successor concepts the line lives under today are appended
+    # after it; fact_entries' freshness doctrine (a series whose
+    # latest end is > ~18 months fresher supersedes) hands the leg
+    # to the current concept wherever the retired one has gone stale,
+    # and leaves names still filing under the original tag untouched.
+    ("us-gaap", "PaymentsToAcquireProductiveAssets"),
+    ("us-gaap", "PaymentsToAcquireOtherPropertyPlantAndEquipment"),
 ]
 # Pass 2 (2026-11-22): the Drill Down's harder checks — gross
 # margin needs gross profit; net debt vs EBITDA needs EBITDA
@@ -1384,8 +1394,19 @@ def build_scoreboard_block(facts, price, fallback_shares, mcap_billions,
     cur_assets = latest(CURRENT_ASSET_TAGS)
     cur_liabs = latest(CURRENT_LIAB_TAGS)
     ppe = latest(PPE_TAGS)
-    ocf = ttm(OCF_TAGS)
-    capex = ttm(CAPEX_TAGS)
+    ocf, ocf_period = ttm_value(entries(OCF_TAGS))
+    capex, capex_period = ttm_value(entries(CAPEX_TAGS))
+    if capex is not None and ocf is not None \
+            and _fresher_by_margin(ocf_period, capex_period):
+        # The capex figure's period ends > ~18 months before the
+        # operating-cash-flow figure's — the two legs would describe
+        # different windows, and the capex number can only be a stale
+        # annual the TTM builder fell back to (NVDA's published FCF
+        # subtracted its FY2012 capex, the last annual under the
+        # retired tag, from current cash flow). No current capex
+        # figure means no FCF figure: absent, never a stale
+        # substitute (2026-12-08 fix).
+        capex = None
     gross_profit = ttm(GROSS_PROFIT_TAGS)
     da_ttm = ttm(DA_TAGS)
     ebitda = None
