@@ -11219,7 +11219,22 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
             fiber: fiber, iron: iron, method: method, activityLabel: a.label
         };
     }
+    /* Privacy gate (OPEN-1, Johnny's rule 2026-12-08): the stored
+       profile (age, sex, weight, height, activity) is personal
+       data. It may drive the targets bar, the day line and the
+       scorecards only while a LIVE signed-in session for the
+       copy's account is settled (the widget's localVisible
+       verdict). Otherwise the engine reads it as absent and the
+       page stands on the FDA standard targets. The copy stays
+       stored and returns when the verdict does. */
+    function profVisible() {
+        try {
+            var S = window.__jboAccountSync;
+            return !!(S && S.localVisible && S.localVisible());
+        } catch (e) { return false; }
+    }
     function loadProfile() {
+        if (!profVisible()) return null;
         try {
             var raw = localStorage.getItem(PROFILE_KEY);
             if (!raw) return null;
@@ -12052,6 +12067,10 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
     }
     function toggleProfileEditor(btn) {
         if (!profBlock || !btn) return;
+        if (!profVisible()) {
+            if (typeof window.__jboOpenGooglePopup === 'function') window.__jboOpenGooglePopup();
+            return;
+        }
         var row = btn.closest ? btn.closest('.combiner-profile-row') : null;
         if (!profBlock.hidden && profAnchor && row === profAnchor) { hideProfileEditor(); return; }
         if (row && row.parentNode) row.parentNode.insertBefore(profBlock, row.nextSibling);
@@ -12117,6 +12136,21 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
         renderTargetsBar();
         updateStatus();
     }
+    /* The engine boots before identity settles, so it starts on
+       the standard targets; this watcher lands the visitor's own
+       targets the moment the verdict settles for them, and takes
+       them off the screen the moment the session is lost. */
+    var profLastVis = null;
+    setInterval(function () {
+        var v = profVisible();
+        var p = v ? loadProfile() : null;
+        if (v !== profLastVis || (v && !!p !== !!savedProfile)) {
+            profLastVis = v;
+            savedProfile = p;
+            if (p) fillForm(p);
+            refreshTargets();
+        }
+    }, 800);
     function renderTargetsBar() {
         if (!targetsBar || !targetsBasis) return;
         var btns = targetsBar.querySelectorAll('[data-targets-value]');
@@ -12142,6 +12176,10 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
     
     function openTargetsEditor() {
         if (!profBlock || !targetsBar) return;
+        if (!profVisible()) {
+            if (typeof window.__jboOpenGooglePopup === 'function') window.__jboOpenGooglePopup();
+            return;
+        }
         if (!profBlock.hidden && profAnchor === targetsBar) { hideProfileEditor(); return; }
         var head = document.querySelector('.feel-hero');
         if (head && head.parentNode) head.parentNode.insertBefore(profBlock, head.nextSibling);
@@ -17865,16 +17903,48 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         if (!bar || !chipsEl || !openBtn || !clearBtn) return;
         var savedScrollY = null;
         var prevPins = [];
+        var visRestored = false;
+        var pinClearing = false;
 
+        /* Privacy gate (OPEN-1, Johnny's rule 2026-12-08): the
+           cook-pin selection is personal data. It renders, and is
+           restored from its stored copy, only while a LIVE
+           signed-in session for the copy's account is settled
+           (the widget's localVisible verdict). The stored copy
+           itself is never deleted by the gate. */
+        function pinVisible() {
+            try {
+                var S = window.__jboAccountSync;
+                return !!(S && S.localVisible && S.localVisible());
+            } catch (e) { return false; }
+        }
+        function pinGatePress() {
+            if (typeof window.__jboOpenGooglePopup === 'function') window.__jboOpenGooglePopup();
+        }
         function pins() {
             if (window.__jboCookIds) return window.__jboCookIds();
             return Array.prototype.slice.call(document.querySelectorAll('.cook-toggle.selected'))
                 .map(function (b) { return b.getAttribute('data-cook-for'); });
         }
         function save() {
+            /* Write gate (OPEN-1 repair, checker veto 2026-12-08):
+               while the live-session verdict does not hold, the DOM
+               selection is not the member's selection (the restore
+               replay has not run), so writing it would overwrite the
+               stored copy with an empty or partial set. Writes are
+               no-ops until the verdict holds; the stored copy is
+               never deleted or rewritten by the gate. */
+            if (!pinVisible() || !visRestored) return;
             try { localStorage.setItem(KEY, JSON.stringify(pins())); } catch (e) {  }
         }
         function render() {
+            if (!pinVisible()) {
+                bar.classList.remove('show');
+                document.body.classList.remove('cookpins-visible');
+                if (noteEl) noteEl.textContent = '';
+                syncPinH();
+                return;
+            }
             var p = pins();
             prevPins = p.slice();
             if (!mq.matches || p.length === 0) {
@@ -17921,6 +17991,16 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         document.addEventListener('click', function (e) {
             var t = e.target;
             if (!t || !t.closest) return;
+            if (!pinVisible() && !pinClearing && t.closest('.cook-toggle')) {
+                e.preventDefault();
+                e.stopPropagation();
+                pinGatePress();
+                return;
+            }
+        }, true);
+        document.addEventListener('click', function (e) {
+            var t = e.target;
+            if (!t || !t.closest) return;
             var chip = t.closest('[data-pin-open]');
             if (chip) { openAt(pins().indexOf(chip.getAttribute('data-pin-open'))); return; }
             if (t.closest('#cookPinOpen')) { openAt(0); return; }
@@ -17955,7 +18035,10 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         else if (mq.addListener) mq.addListener(render);
         // Restore saved pins on a phone-width load by replaying the cards'
         // own toggle clicks, so the selection lives in exactly one system.
-        if (mq.matches) {
+        // Gated (OPEN-1): the replay runs only while the live-session
+        // verdict holds; the watcher below runs it when the verdict
+        // settles after the page has loaded.
+        if (mq.matches && pinVisible()) {
             var stored = [];
             try { stored = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { stored = []; }
             if (stored && stored.length) {
@@ -17964,9 +18047,48 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                     if (btn && !btn.classList.contains('selected')) btn.click();
                 });
             }
+            visRestored = true;
         }
         
         window.__jboPinSync = function () { save(); render(); };
+        var pinLastVis = null;
+        setInterval(function () {
+            var v = pinVisible();
+            if (v ? (pinLastVis !== true) : (pinLastVis === true)) {
+                if (!v) {
+                    visRestored = false;
+                    /* Session lost mid-visit: the cards must not keep
+                       showing the member's selection. Clear the DOM
+                       state only — the stored copy stays as it was
+                       (save() is gated, so this cannot write), and
+                       the flip back to visible restores from it. */
+                    /* Clear through the cards' own toggle clicks, so
+                       the cook system's own selection model clears with
+                       the DOM — stripping the class directly would
+                       desync the two, and the restore replay's click
+                       would then toggle the model OFF and write the
+                       empty set over the stored copy. pinClearing lets
+                       these clicks past the gate above without opening
+                       the sign-in door; the save they schedule finds
+                       writes disarmed (visRestored is false). */
+                    pinClearing = true;
+                    Array.prototype.slice.call(document.querySelectorAll('.cook-toggle.selected'))
+                        .forEach(function (b) { b.click(); });
+                    pinClearing = false;
+                }
+                if (v && mq.matches) {
+                    var stored2 = [];
+                    try { stored2 = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { stored2 = []; }
+                    (stored2 || []).forEach(function (id) {
+                        var btn = document.querySelector('.cook-toggle[data-cook-for="' + id + '"]');
+                        if (btn && !btn.classList.contains('selected')) btn.click();
+                    });
+                }
+                if (v) visRestored = true;
+                render();
+            }
+            pinLastVis = v;
+        }, 1000);
         render();
     })();
 </script> 
@@ -23996,7 +24118,19 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         } catch (e) {}
         return ids;
     }
+    function mvVisible() {
+        try {
+            var S = window.__jboAccountSync;
+            return !!(S && S.localVisible && S.localVisible());
+        } catch (e) { return false; }
+    }
     function refreshMineIds() {
+        /* Privacy gate (OPEN-1, Johnny's rule 2026-12-08): the
+           My recipes set is personal data -- while no live session
+           for the copy's account is settled it reads as empty, so
+           the Mine view, its button and the bind door all stand
+           down. The stored list is untouched. */
+        if (!mvVisible()) { state.mineIds = {}; return state.mineIds; }
         var ids = localMineIds();
         if (window.__jboBoundIds) Object.keys(window.__jboBoundIds).forEach(function (id) { ids[id] = true; });
         state.mineIds = ids;
@@ -24107,6 +24241,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         refreshMineIds();
         refreshIdentity();
     });
+    /* A verdict flip mid-visit re-runs the Mine render: settling
+       restores it, losing the session takes it off the screen. */
+    var mvLastVis = null;
+    setInterval(function () {
+        var v = mvVisible();
+        if (mvLastVis !== null && v !== mvLastVis) { refreshMineIds(); syncViewControl(); syncDoor(); }
+        mvLastVis = v;
+    }, 1000);
 
     
     var doorBar = null;
@@ -24452,6 +24594,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     window.__jboActFreq = ACT_FREQ;
 
     function targetsState() {
+        /* Privacy gate (OPEN-1): the summary line spells out the
+           stored profile's own numbers, so it stands down while
+           no live session for the copy's account is settled. */
+        try {
+            var S = window.__jboAccountSync;
+            if (!(S && S.localVisible && S.localVisible())) return { mode: 'standard', profile: null, hasProfile: false };
+        } catch (e) { return { mode: 'standard', profile: null, hasProfile: false }; }
         var mode = 'standard', p = null;
         try { mode = localStorage.getItem('jbo-nutrition-mode-v1') || 'standard'; } catch (e) {}
         try { var raw = localStorage.getItem('jbo-nutrition-profile-v1'); if (raw) p = JSON.parse(raw); } catch (e) {}
@@ -24501,6 +24650,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         placeInto(tBubble, document.getElementById('targetsBar') || tAnchor);
     }
     function openTargets(fromEl) {
+        try {
+            var S2 = window.__jboAccountSync;
+            if (!(S2 && S2.localVisible && S2.localVisible())) {
+                if (typeof window.__jboOpenGooglePopup === 'function') window.__jboOpenGooglePopup();
+                return;
+            }
+        } catch (e) { return; }
         ensureTBubble();
         if (bubble && !bubble.hidden) close();
         var prof = document.getElementById('nutrition-profile');
@@ -30089,12 +30245,29 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     function entrySig(e) { return [e && e.age, e && e.sex, e && e.weightLb, e && e.heightFt, e && e.heightIn, e && e.activity].join('|'); }
 
     /* ---------------- the Saved set ---------------- */
+    /* Privacy gate (OPEN-1, Johnny's rule 2026-12-08 -- "gate
+       everything: nothing personal renders signed out"): this
+       layer's renders may show the device copy only while a LIVE
+       signed-in session for the copy's account is settled -- the
+       widget's own localVisible verdict, the same one the target
+       chip's name already uses on this page. The copy itself is
+       never deleted here: it stays stored and reappears when the
+       verdict returns. */
+    function plVisible() {
+        try {
+            var S = window.__jboAccountSync;
+            return !!(S && S.localVisible && S.localVisible());
+        } catch (e) { return false; }
+    }
+    function plGatePress() {
+        if (typeof window.__jboOpenGooglePopup === 'function') window.__jboOpenGooglePopup();
+    }
     var saved = {};
     (lsGet(SAVED_LS) || []).forEach(function (k) { saved[k] = true; });
     function savedList() { return Object.keys(saved); }
     function persistSaved() { lsSet(SAVED_LS, savedList()); }
-    window.__jboSavedCount = function () { return savedList().length; };
-    window.__jboIsSavedKey = function (k) { return !!saved[k]; };
+    window.__jboSavedCount = function () { return plVisible() ? savedList().length : 0; };
+    window.__jboIsSavedKey = function (k) { return plVisible() && !!saved[k]; };
     function cardKey(w) {
         var lid = w.getAttribute('data-live-id');
         if (lid) return 'live:' + lid;
@@ -30104,7 +30277,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     var BM = '<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10V20l-5-3.6L7 20z"/></svg>';
     function paintCard(w) {
         var k = cardKey(w); if (!k) return;
-        var on = !!saved[k];
+        var on = plVisible() && !!saved[k];
         w.classList.toggle('jbo-saved', on);
         var b = w.querySelector(':scope > .pl-save');
         if (b) {
@@ -30123,6 +30296,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             (function (btn, wrap) {
                 btn.addEventListener('click', function (e) {
                     e.stopPropagation();
+                    if (!plVisible()) { plGatePress(); return; }
                     var k = cardKey(wrap); if (!k) return;
                     if (saved[k]) delete saved[k]; else saved[k] = true;
                     persistSaved();
@@ -30159,7 +30333,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
        live state + a 'jbo-profile' event on every change. */
     window.__jboProfileState = {
         get version() { return version; },
-        get savedCount() { return savedList().length; },
+        get savedCount() { return plVisible() ? savedList().length : 0; },
         get conflict() { return !!conflict; }
     };
     function emit() {
@@ -30361,7 +30535,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         var hint = document.getElementById('tpAlreadyHint');
         if (!hint || !hint.parentNode) return;
         var roster = lsGet(ROSTER_KEY);
-        hint.parentNode.hidden = !(roster && roster.list && roster.list.length);
+        hint.parentNode.hidden = !(plVisible() && roster && roster.list && roster.list.length);
     }
 
     /* ---------------- watch + boot ---------------- */
@@ -30374,7 +30548,14 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             lastMode = (localStorage.getItem(MODE_KEY) || '') + '|' + (localStorage.getItem(MODE_U_KEY) || '');
         } catch (e) {}
     }
+    var plLastVis = null;
     setInterval(function () {
+        /* A verdict flip repaints the saved layer at once: a
+           session settling restores the bookmarks, a session lost
+           mid-visit takes them off the screen on this tick. */
+        var visNow = plVisible();
+        if (plLastVis !== null && visNow !== plLastVis) { paintAll(); reapply(); }
+        plLastVis = visNow;
         var r = '', s = '', u = '', m = '';
         try {
             r = localStorage.getItem(ROSTER_KEY) || '';
@@ -33347,6 +33528,11 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
     function toggleGrocery(door) {
         lastDoor = (door && door.nodeType === 1) ? door : (document.getElementById('groceryListBtn') || lastDoor);
         if (mode === 'grocery') { closeShell(lastDoor); return; }
+        /* Privacy gate (OPEN-1, Johnny's rule 2026-12-08): the
+           grocery list is personal data -- pressing its door with
+           no live session for the copy's account opens Google
+           sign-in instead, and the list never renders. */
+        if (!gVisible()) { gGatePress(); return; }
         if (mode) closeShell(false);
         renderGrocery();
         groceryEl.hidden = false;
@@ -33361,6 +33547,7 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
        from, so the sheet can tell a fresh count from a
        stale one. Read-only: it never writes the list. */
     window.__jboGroceryToBuy = function () {
+        if (!gVisible()) return { n: 0, picks: [], extra: [], checks: {} };
         var st = gLoad();
         st.checks = st.checks || {}; st.extra = st.extra || []; st.picks = st.picks || [];
         var live = livePicks();
@@ -33442,8 +33629,27 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
 
     /* ---------- the grocery manager ---------- */
     var GKEY = 'jbo-grocery-v1';
+    /* Privacy gate (OPEN-1, Johnny's rule 2026-12-08): the list
+       renders only while a LIVE signed-in session for the copy's
+       account is settled (the widget's localVisible verdict).
+       The stored list is never touched by the gate. */
+    function gVisible() {
+        try {
+            var S = window.__jboAccountSync;
+            return !!(S && S.localVisible && S.localVisible());
+        } catch (e) { return false; }
+    }
+    function gGatePress() {
+        if (typeof window.__jboOpenGooglePopup === 'function') window.__jboOpenGooglePopup();
+    }
     function gLoad() { try { return JSON.parse(localStorage.getItem(GKEY)) || {}; } catch (e) { return {}; } }
     function gSave(s) { try { localStorage.setItem(GKEY, JSON.stringify(s)); } catch (e) { } }
+    var gLastVis = null;
+    setInterval(function () {
+        var v = gVisible();
+        if (gLastVis !== null && v !== gLastVis) renderGrocery();
+        gLastVis = v;
+    }, 1000);
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -33554,6 +33760,14 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
         return 'Other';
     }
     function renderGrocery() {
+        if (!gVisible()) {
+            /* Signed out / unsettled / another account: the empty
+               state only -- no item, no recipe name, no count from
+               the stored list, and no write back to it. */
+            groceryEl.innerHTML = '<h3 class="gb-g-title">Grocery List</h3>'
+                + '<p class="gb-g-sub">Nothing on the list yet. Tap <strong>Cook</strong> on two or three recipe cards and the list builds itself from their ingredients.</p>';
+            return;
+        }
         var st = gLoad();
         st.checks = st.checks || {}; st.extra = st.extra || []; st.picks = st.picks || [];
         var live = livePicks();

@@ -27551,7 +27551,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // No combined score exists for them until the nightly
         // grades do, and none is invented here.
         var ADD_KEY = "jbo-scoreboard-added-v1";
+        /* Privacy gate (OPEN-1, Johnny's rule 2026-12-08): the
+           added-ticker set and the stored chart selection are the
+           visitor's own -- they render only while a LIVE signed-in
+           session for the copy's account is settled (the widget's
+           localVisible verdict). Signed out, the chart stands on
+           the published set, all selected -- the no-store first
+           visit exactly. The stored copies are never deleted. */
+        function sbVisible() {
+            try {
+                var S = window.__jboAccountSync;
+                return !!(S && S.localVisible && S.localVisible());
+            } catch (e) { return false; }
+        }
         function extraTickers() {
+            if (!sbVisible()) return [];
             var added = [], removed = [];
             try {
                 var rawAdd = window.localStorage.getItem(ADD_KEY);
@@ -27640,10 +27654,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (!tickers.length) return; // no data yet; retry later
             selected = {};
             var stored = null;
-            try {
-                var raw = window.localStorage.getItem(STOCKS_KEY);
-                if (raw !== null) stored = JSON.parse(raw);
-            } catch (e) { /* storage unavailable */ }
+            if (sbVisible()) {
+                try {
+                    var raw = window.localStorage.getItem(STOCKS_KEY);
+                    if (raw !== null) stored = JSON.parse(raw);
+                } catch (e) { /* storage unavailable */ }
+            }
             if (Array.isArray(stored)) {
                 stored.forEach(function (t) { if (tickers.indexOf(t) >= 0) selected[t] = true; });
             } else {
@@ -27652,11 +27668,25 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         function saveSelection() {
             if (!selected) return;
+            if (!sbVisible()) return; /* a signed-out tap moves the chart for this visit only; it never writes the personal store */
             try { window.localStorage.setItem(STOCKS_KEY, JSON.stringify(Object.keys(selected).sort())); } catch (e) { /* storage unavailable */ }
         }
         function selectedCount() {
             return selected ? Object.keys(selected).length : 0;
         }
+        /* A verdict flip re-derives the selection: settling
+           restores the stored selection and the added tickers'
+           chips; losing the session returns the chart to the
+           published set, all selected. */
+        var sbLastVis = null;
+        setInterval(function () {
+            var v = sbVisible();
+            if (sbLastVis !== null && v !== sbLastVis) {
+                selected = null;
+                if (sbData) { buildChips(); applyFocus(); draw(); }
+            }
+            sbLastVis = v;
+        }, 800);
         function syncChips() {
             if (!chipsEl || !selected) return;
             var colors = assignedColors();
@@ -28926,17 +28956,40 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         if (!block || !select || !addBtn || !body) return;
 
         function isTicker(t) { return typeof t === "string" && /^[A-Z][A-Z0-9.\-]{0,9}$/.test(t); }
+        /* Privacy gate (OPEN-1, Johnny's rule 2026-12-08): the
+           added/removed set is the visitor's own selection -- it
+           loads and renders only while a LIVE signed-in session
+           for the copy's account is settled (the widget's
+           localVisible verdict). The stored copy is never
+           deleted by the gate; it reappears on sign-in. */
+        function sbAddVisible() {
+            try {
+                var S = window.__jboAccountSync;
+                return !!(S && S.localVisible && S.localVisible());
+            } catch (e) { return false; }
+        }
         var state = { added: [], removed: [], welcomed: [] };
-        try {
-            var rawStored = window.localStorage.getItem(ADD_KEY);
-            if (rawStored) {
-                var parsed = JSON.parse(rawStored);
-                if (parsed && Array.isArray(parsed.added)) state.added = parsed.added.filter(isTicker);
-                if (parsed && Array.isArray(parsed.removed)) state.removed = parsed.removed.filter(isTicker);
-                if (parsed && Array.isArray(parsed.welcomed)) state.welcomed = parsed.welcomed.filter(isTicker);
-            }
-        } catch (e) { /* storage unavailable: the layer runs unpersisted */ }
+        function loadSbState() {
+            var st = { added: [], removed: [], welcomed: [] };
+            if (!sbAddVisible()) return st;
+            try {
+                var rawStored = window.localStorage.getItem(ADD_KEY);
+                if (rawStored) {
+                    var parsed = JSON.parse(rawStored);
+                    if (parsed && Array.isArray(parsed.added)) st.added = parsed.added.filter(isTicker);
+                    if (parsed && Array.isArray(parsed.removed)) st.removed = parsed.removed.filter(isTicker);
+                    if (parsed && Array.isArray(parsed.welcomed)) st.welcomed = parsed.welcomed.filter(isTicker);
+                }
+            } catch (e) { /* storage unavailable: the layer runs unpersisted */ }
+            return st;
+        }
+        state = loadSbState();
         function save() {
+            /* Write gate (OPEN-1 repair, symmetry with saveSelection):
+               signed out, state was loaded empty, so writing it would
+               overwrite the member's stored added/removed set. No-op
+               until the live-session verdict holds. */
+            if (!sbAddVisible()) return;
             try { window.localStorage.setItem(ADD_KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ }
         }
 
@@ -29189,6 +29242,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
 
         addBtn.addEventListener("click", function () {
+            if (!sbAddVisible()) {
+                if (typeof window.__jboOpenGooglePopup === "function") window.__jboOpenGooglePopup();
+                return;
+            }
             var t = select.value;
             if (!t) { showConfirm("Choose a stock first \u2014 the list holds every Nasdaq-100 stock that isn\u2019t on the scoreboard yet."); return; }
             if (state.added.indexOf(t) < 0) state.added.push(t);
@@ -29217,6 +29274,24 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             openRequest("remove", t);
             showConfirm(nameOf(t) + " (" + t + ") is off your scoreboard here. The request to stop grading it opened in a new tab \u2014 tap Submit there.");
         });
+        /* A verdict flip re-renders the layer: settling reloads
+           the stored set; losing the session empties the rendered
+           set and takes any added rows off the table. */
+        var sbAddLastVis = null;
+        setInterval(function () {
+            var v = sbAddVisible();
+            if (sbAddLastVis !== null && v !== sbAddLastVis) {
+                state = loadSbState();
+                if (!v && body) {
+                    Array.prototype.slice.call(body.querySelectorAll("tr[data-sb-added]")).forEach(function (row) {
+                        if (row.parentNode) row.parentNode.removeChild(row);
+                    });
+                }
+                buildPicker();
+                renderAll();
+            }
+            sbAddLastVis = v;
+        }, 800);
         if (window.MutationObserver && body) {
             new MutationObserver(function () { patchTable(); }).observe(body, { childList: true });
         }

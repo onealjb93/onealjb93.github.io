@@ -3628,7 +3628,41 @@ html.jv-framed body { padding-top: 0 !important; }
         var lovedMap = {};
         lovedList.forEach(function (k) { lovedMap[k] = 1; });
 
+        /* Privacy gate (OPEN-1, Johnny's rule 2026-12-08 -- "gate
+           everything: nothing personal renders signed out"): the
+           loved set is personal data. The device copy stays stored
+           (in lovedRaw here, and in localStorage untouched), but
+           the RENDERED set -- hearts, the header count, the Loved
+           view and gallery -- follows the LIVE signed-in session
+           verdict (the widget's localVisible) at all times, not
+           just on an explicit sign-out event: a session that is
+           absent, expired, or unreachable leaves the rendered set
+           empty. */
+        var lovedRaw = lovedList.slice();
+        var rgVis = null;
+        function rgVisible() {
+            try {
+                var S = window.__jboAccountSync;
+                return !!(S && S.localVisible && S.localVisible());
+            } catch (e) { return false; }
+        }
+        function rgReadRaw() {
+            try {
+                var arr = JSON.parse(localStorage.getItem(LOVED_KEY) || '[]');
+                return Array.isArray(arr) ? arr.filter(function (k) { return typeof k === 'string'; }) : [];
+            } catch (e) { return []; }
+        }
+        function rgRebuildMap() {
+            lovedMap = {};
+            lovedList.forEach(function (k) { lovedMap[k] = 1; });
+        }
+        lovedList = [];
+        rgRebuildMap();
+
         function saveLoved() {
+            /* Never write the gated (empty) rendered set over the
+               stored copy: writes land only while the verdict holds. */
+            if (!rgVisible()) return;
             try { localStorage.setItem(LOVED_KEY, JSON.stringify(lovedList)); } catch (e) {}
             // Block (6) keeps the shared profile in step.
             if (window.__jboHeartsChanged) { window.__jboHeartsChanged(); }
@@ -3801,6 +3835,10 @@ html.jv-framed body { padding-top: 0 !important; }
         function toggleLove(prefix) {
             var st = GEN[prefix];
             if (!st.shownId) { return; }
+            if (!rgVisible()) {
+                if (typeof window.__jboOpenGooglePopup === 'function') window.__jboOpenGooglePopup();
+                return;
+            }
             var key = st.poolKey + ':' + st.shownId;
             // Account gate (2026-12-03, block (6)): a signed-out tap
             // does not save here — block (6) starts Google sign-in
@@ -3897,12 +3935,53 @@ html.jv-framed body { padding-top: 0 !important; }
             });
         }
         document.getElementById('loved-toggle').addEventListener('click', function () {
+            if (!rgVisible()) {
+                if (typeof window.__jboOpenGooglePopup === 'function') window.__jboOpenGooglePopup();
+                return;
+            }
             // The toggle is the Loved gallery's door (block at the end
             // of this script); the deck-filter view stays as a fallback.
             if (window.__rgOpenGallery) { window.__rgOpenGallery(); }
             else { setLovedOnly(!lovedOnly); }
         });
         updateLovedCount();
+
+        /* The verdict tick: identity settles after this script
+           runs, so the rendered set is re-derived from the stored
+           copy whenever the verdict flips -- restored in full on
+           sign-in, emptied on any loss (expiry, outage settle,
+           another account), with the stored copy left intact. An
+           explicit sign-out clear empties the stored copy too, and
+           the tick follows it down via rgReadRaw. */
+        setInterval(function () {
+            var v = rgVisible();
+            if (rgVis !== null && v === rgVis) {
+                /* Steady state: keep the raw copy in step with
+                   whichever side is authoritative right now -- the
+                   rendered set while visible, the stored copy
+                   while not (an explicit sign-out clear empties
+                   the store, and the raw copy follows it down). */
+                if (v) { lovedRaw = lovedList.slice(); }
+                else { lovedRaw = rgReadRaw(); }
+                return;
+            }
+            /* A flip (or the first reading): on settling, restore
+               the rendered set from the raw copy; on loss, keep
+               the raw copy and empty the rendered set. */
+            if (v) { lovedList = lovedRaw.slice(); }
+            else {
+                if (rgVis !== null) lovedRaw = lovedList.slice();
+                lovedList = [];
+                if (lovedOnly) setLovedOnly(false);
+            }
+            rgVis = v;
+            rgRebuildMap();
+            updateLovedCount();
+            ['animals', 'art', 'arch', 'space', 'quotes', 'engineering', 'websites', 'scifi', 'charts'].forEach(function (p) {
+                if (GEN[p]) syncHeart(p);
+            });
+            if (window.__rgRefreshGallery) window.__rgRefreshGallery();
+        }, 700);
 
         setup('animals', 'animals');
         setup('art', 'paintings');
@@ -7652,7 +7731,9 @@ html.jv-framed body { padding-top: 0 !important; }
             // The sync block exists only in Personal Loved, and only
             // when a store is configured at all — before that, there
             // is nothing to sync with and the block stays away.
-            var show = part === 'personal' && !!(st && st.configured());
+            var visG = false;
+            try { var SG = window.__jboAccountSync; visG = !!(SG && SG.localVisible && SG.localVisible()); } catch (e) {}
+            var show = part === 'personal' && visG && !!(st && st.configured());
             syncEl.hidden = !show;
             if (!show) { return; }
             // The block's title promises "on every device"; the line
