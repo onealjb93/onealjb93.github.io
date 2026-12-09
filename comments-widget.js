@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-47118ccf68ef';
+    var BUILD_ID = 'wl2-826def3459d1';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -924,6 +924,34 @@
     catch (e) { /* nothing to clear */ }
   }
 
+  // The return token's second chance (2026-12-09, session
+  // persistence). takeAuthToken scrubs the one-time token from
+  // the address bar the moment it is read, and the trade that
+  // spends it is a single POST at the phone's flakiest network
+  // moment — the handover right after the provider's pages. A
+  // dropped trade used to strand a completed sign-in at a
+  // signed-out page with no way back but signing in again. The
+  // token is therefore kept in this tab's session storage until
+  // the trade CONFIRMS; a later settle in the same tab retries
+  // it. The Worker's five-minute window bounds its life, a
+  // definitive refusal (400/404) drops it, and explicit sign-out
+  // drops it too — a leftover token can never resurrect a
+  // session the person ended.
+  var RETURN_STASH_KEY = 'jbo-auth-return';
+  function stashReturn(token) {
+    if (!token) return;
+    try { window.sessionStorage.setItem(RETURN_STASH_KEY, token); }
+    catch (e) { /* the fragment trade still runs its once */ }
+  }
+  function stashedReturn() {
+    try { return window.sessionStorage.getItem(RETURN_STASH_KEY) || null; }
+    catch (e) { return null; }
+  }
+  function dropReturn() {
+    try { window.sessionStorage.removeItem(RETURN_STASH_KEY); }
+    catch (e) { /* nothing to drop */ }
+  }
+
   // --- the Auth core ---------------------------------------------
   // ONE sign-in implementation for the whole page. The comments
   // surfaces and the header chip read and drive this state and
@@ -981,6 +1009,7 @@
     },
 
     exchange: function (token) {
+      stashReturn(token);
       return this.call('/auth/exchange', {
         method: 'POST',
         body: JSON.stringify({ token: token }),
@@ -989,6 +1018,13 @@
         // is what frees the /me below from cookie-jar timing.
         if (res.status === 200 && res.body && res.body.session) {
           saveSession(res.body.session);
+          dropReturn();
+        } else if (res.status === 400 || res.status === 404) {
+          // A definitive refusal — the token is invalid, expired,
+          // spent, or its account is gone: stop offering it. An
+          // HTTP failure (429, 5xx) or a dropped request proves
+          // nothing and keeps the stash for a later settle.
+          dropReturn();
         }
         return res.status === 200;
       })
@@ -1027,10 +1063,12 @@
     // never retried.
     meSettled: function () {
       var self = this;
-      return this.me().catch(function () {
-        return new Promise(function (res) {
-          window.setTimeout(res, 900);
-        }).then(function () { return self.me(); });
+      return tradeStashed().then(function () {
+        return self.me().catch(function () {
+          return new Promise(function (res) {
+            window.setTimeout(res, 900);
+          }).then(function () { return self.me(); });
+        });
       });
     },
 
@@ -1044,7 +1082,9 @@
     verify: function () {
       if (this._verifying) return this._verifying;
       var self = this;
-      this._verifying = this.me().then(function (u) {
+      this._verifying = tradeStashed().then(function () {
+        return self.me();
+      }).then(function (u) {
         self._verifying = null;
         self._setUser(u);
         return u;
@@ -1062,7 +1102,7 @@
       if (this._ready) return this._ready;
       var self = this;
       var ret = takeAuthToken();
-      var step = ret ? this.exchange(ret) : Promise.resolve(false);
+      var step = ret ? this.exchange(ret) : tradeStashed();
       this._ready = step.then(function (exchanged) {
         return self.meSettled().then(function (u) {
           self._setUser(u);
@@ -1161,6 +1201,7 @@
       // failed, one delayed retry lands it when the network
       // returns — unless a fresh sign-in has superseded it.
       clearSession();
+      dropReturn();
       var clear = function () {
         return self.call('/auth/signout', { method: 'POST', body: '{}' });
       };
@@ -1182,6 +1223,16 @@
   // every page now runs on this single core — one exchange,
   // one /me, one stored session.
   window.__jboAuth = Auth;
+
+  // Trade a stashed return token, if one is waiting (2026-12-09,
+  // session persistence): resolves true when a trade was
+  // attempted, so the caller's /me reads the session it minted.
+  // With no stash it is a no-op that costs no traffic.
+  function tradeStashed() {
+    var st = stashedReturn();
+    if (!st) return Promise.resolve(false);
+    return Auth.exchange(st).then(function () { return true; });
+  }
 
   // A sign-in finished in the popup posts its exchange token back
   // here; one listener serves every surface on the page.
@@ -1210,7 +1261,7 @@
   // and verify() invents nothing on a network failure.
   function healSession() {
     if (Auth.user === undefined ||
-        (Auth.user === null && storedSession())) {
+        (Auth.user === null && (storedSession() || stashedReturn()))) {
       Auth.verify();
     }
   }
