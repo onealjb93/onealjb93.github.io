@@ -4473,6 +4473,233 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
        sheet (the picker's Markets & futures lineup). */
     .sa-info-chip[hidden] { display: none; }
 </style>
+<style id="gsrEntryStyle">
+/* Guided Stock Review (live, Slice B): entry buttons + the native
+   fullscreen host shell. The entry follows entry-mock v3 (commit
+   7b77542): the pill sits in line in the Stock Review header block,
+   beneath the section's line, outside the collapsible body — visible
+   collapsed and expanded, never in the title row. The review itself
+   is the settled mock's module (mock-guided-review.html), ported
+   native — no iframe — and loads its data only on entry intent from
+   review-data/ (Slice A, commit d8e5bca). */
+.gsr-entry-row { margin-top: 12px; }
+.gsr-entry-btn { font-size: 0.95rem; padding: 8px 16px; cursor: pointer; }
+.gsr-entry-btn[hidden] { display: none; }
+.gsr-head-btn { flex: none; white-space: nowrap; cursor: pointer; font-size: 0.85rem; padding: 6px 12px; min-height: 44px; display: inline-flex; align-items: center; margin: 0 0 12px; }
+#gsrShell[hidden] { display: none; }
+#gsrShell { background: var(--bg-color); color: var(--text-color); }
+#gsrShell:fullscreen, #gsrShell:-webkit-full-screen { display: flex; flex-direction: column; height: 100%; width: 100%; margin: 0; box-sizing: border-box; background: var(--bg-color); }
+#gsrShell.gsr-fs { position: fixed; inset: 0; z-index: 1200; display: flex; flex-direction: column; width: 100vw; width: 100dvw; height: 100vh; height: 100dvh; margin: 0; box-sizing: border-box; background: var(--bg-color); }
+.gsr-shell-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 0.6rem; flex: none; padding: calc(env(safe-area-inset-top, 0px) + 0.6rem) 0.6rem 0.5rem; background: var(--bg-color); border-bottom: 1px solid var(--border-color); }
+.gsr-shell-title { font-family: Georgia, "Times New Roman", serif; font-size: 1.15rem; font-weight: 700; flex: 1 1 auto; min-width: 0; }
+.gsr-shell-stock { color: var(--subtext-color); font-size: 0.9rem; flex: none; }
+.gsr-shell-close { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 6px 12px; flex: none; cursor: pointer; font-size: 1rem; }
+#gsrShell .gsr-panel { flex: 1 1 auto; min-height: 0; width: 100%; max-width: 680px; margin: 0 auto; max-height: none; border: none; border-radius: 0; box-shadow: none; position: relative; }
+.gsr-switch-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.gsr-switch-row label { font-size: 0.82rem; color: var(--subtext-color); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.gsr-select { font: inherit; font-size: 16px; color: var(--text-color); background: var(--hover-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 8px 14px; max-width: 100%; }
+.gsr-load-note { padding: 22px 20px; font-size: 0.95rem; line-height: 1.55; }
+
+    /* ---- the guide (liquid glass, in the air) ---- */
+    .gsr-panel { background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
+        -webkit-backdrop-filter: blur(var(--glass-blur)); border: 1px solid var(--border-color);
+        border-radius: var(--glass-radius); box-shadow: var(--glass-shadow); color: var(--text-color);
+        width: 100%; max-width: 580px; margin: auto 0; display: flex; flex-direction: column;
+        max-height: calc(100dvh - 28px); position: relative; }
+    .gsr-head { padding: 18px 20px 0; flex: none; }
+    .gsr-title-row { display: flex; align-items: flex-start; gap: 10px; }
+    .gsr-title { font-family: Georgia, "Times New Roman", serif; font-size: 1.3rem; font-weight: 700; margin: 0; }
+    .gsr-sub { color: var(--subtext-color); font-size: 0.88rem; margin-top: 3px; }
+    .gsr-x { margin-left: auto; width: 38px; height: 38px; border-radius: 50%; flex: none;
+        border: 1px solid var(--border-color); background: transparent; color: var(--text-color);
+        font-size: 1.05rem; cursor: pointer; }
+    .gsr-prog-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+    .gsr-prog-label { font-size: 0.82rem; color: var(--subtext-color); white-space: nowrap; }
+    .gsr-segs { display: flex; gap: 4px; flex: 1; }
+    .gsr-seg { height: 5px; border-radius: 999px; background: var(--hover-bg); flex: 1; border: 1px solid var(--border-color); }
+    .gsr-seg.done { background: var(--accent-color); border-color: transparent; }
+    .gsr-sumdoor { background: none; border: none; color: var(--link-color); font: inherit;
+        font-size: 0.85rem; font-weight: 600; cursor: pointer; padding: 4px 0; white-space: nowrap; }
+    .gsr-body { padding: 16px 20px 6px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+    .gsr-step-name { font-size: 0.8rem; letter-spacing: 0.09em; text-transform: uppercase;
+        color: var(--subtext-color); font-weight: 700; }
+    .gsr-verdict { font-family: Georgia, "Times New Roman", serif; font-size: 1.45rem; font-weight: 700;
+        line-height: 1.25; margin-top: 6px; }
+    .gsr-ev { margin-top: 14px; border-top: 1px solid var(--border-color); }
+    .gsr-row { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border-color);
+        font-size: 0.93rem; align-items: baseline; }
+    .gsr-row .k { color: var(--subtext-color); flex: none; width: 42%; }
+    .gsr-row .v { margin-left: auto; text-align: right; font-weight: 600; }
+    .gsr-row .v small { display: block; font-weight: 400; color: var(--subtext-color); font-size: 0.8rem; }
+    .gsr-group { margin-top: 16px; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase;
+        color: var(--subtext-color); font-weight: 700; }
+    .gsr-light { flex: none; width: 11px; height: 11px; border-radius: 50%; margin-top: 2px; }
+    .gsr-light.pass { background: var(--pass-text); } .gsr-light.fail { background: var(--fail-text); }
+    .gsr-light.cd { background: var(--subtext-color); }
+    .gsr-check .k { width: auto; flex: 1; color: var(--text-color); }
+    .gsr-check .k small { display: block; color: var(--subtext-color); font-size: 0.8rem; }
+    .gsr-quote { margin-top: 14px; font-size: 0.97rem; line-height: 1.55; background: var(--hover-bg);
+        border-radius: 14px; padding: 12px 14px; }
+    .gsr-note { margin-top: 12px; font-size: 0.85rem; color: var(--subtext-color); line-height: 1.5; }
+    .gsr-note b { color: var(--text-color); }
+    .gsr-score { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
+    .gsr-score-num { font-family: Georgia, "Times New Roman", serif; font-size: 2.6rem; font-weight: 700; line-height: 1; }
+    .gsr-score-cap { color: var(--subtext-color); font-size: 0.85rem; }
+    .gsr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .gsr-gchip { font-size: 0.82rem; border: 1px solid var(--border-color); border-radius: 999px; padding: 5px 10px; }
+    .gsr-gchip b { font-weight: 700; }
+    .gsr-notelabel { display: block; margin-top: 18px; font-size: 0.82rem; font-weight: 700;
+        letter-spacing: 0.06em; text-transform: uppercase; color: var(--subtext-color); }
+    .gsr-notebox { width: 100%; box-sizing: border-box; margin-top: 8px; min-height: 64px; resize: vertical;
+        border: 1px solid var(--border-color); border-radius: 14px; background: var(--hover-bg);
+        color: var(--text-color); font: inherit; font-size: 16px; padding: 10px 12px; }
+    .gsr-foot { display: flex; gap: 8px; padding: 14px 20px 18px; align-items: center; flex: none; }
+    .gsr-btn { border: 1px solid var(--border-color); background: transparent; color: var(--text-color);
+        border-radius: 999px; padding: 10px 18px; font: inherit; font-size: 0.95rem; cursor: pointer; }
+    .gsr-btn.primary { background: var(--accent-color); border-color: transparent; color: #fff; font-weight: 600; margin-left: auto; }
+    .gsr-btn.skip { margin-left: auto; } .gsr-btn.primary.after-skip { margin-left: 0; }
+    .gsr-btn[disabled] { opacity: 0.45; cursor: default; }
+    .gsr-sumrow { padding: 11px 0; border-bottom: 1px solid var(--border-color); }
+    .gsr-sumrow .t { font-weight: 700; font-size: 0.95rem; }
+    .gsr-sumrow .vd { margin-top: 2px; font-size: 0.93rem; }
+    .gsr-sumrow .nt { margin-top: 3px; font-size: 0.88rem; color: var(--subtext-color); font-style: italic; }
+    .gsr-noblend { margin-top: 14px; font-size: 0.9rem; line-height: 1.55; background: var(--hover-bg);
+        border-radius: 14px; padding: 12px 14px; }
+    .gsr-saved { margin-top: 10px; font-size: 0.85rem; color: var(--pass-text); font-weight: 600; }
+
+    /* ---- v2 additions: story threads, the one scale language, the
+       signal pop-up, the grade's working. Same tokens as v1. ---- */
+    .gsr-thread { margin-top: 10px; font-size: 0.88rem; line-height: 1.5; color: var(--subtext-color); }
+    .gsr-thread b { color: var(--text-color); }
+
+    /* The scale: one construction everywhere. A name line, a track of
+       zones, a needle for the value, ticks for the references, the
+       range ends, and one line of meaning. */
+    .gsr-scale { margin-top: 14px; }
+    .gsr-scale-top { display: flex; align-items: baseline; gap: 10px; font-size: 0.92rem; }
+    .gsr-scale-top .nm { font-weight: 600; }
+    .gsr-scale-top .vl { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .gsr-track { position: relative; height: 22px; margin-top: 20px; border-radius: 6px;
+        background: var(--hover-bg); border: 1px solid var(--border-color); }
+    .gsr-zone { position: absolute; top: 0; height: 100%; overflow: hidden; }
+    .gsr-zone:first-child { border-radius: 5px 0 0 5px; } .gsr-zone.last { border-radius: 0 5px 5px 0; }
+    .gsr-zone.good { background: color-mix(in srgb, var(--pass-text) 20%, transparent); }
+    .gsr-zone.bad { background: color-mix(in srgb, var(--fail-text) 20%, transparent); }
+    .gsr-zone.mid { background: color-mix(in srgb, var(--subtext-color) 12%, transparent); }
+    .gsr-zone i { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+        font-style: normal; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em;
+        text-transform: uppercase; color: var(--subtext-color); white-space: nowrap; }
+    .gsr-band { position: absolute; top: 0; height: 100%; background: color-mix(in srgb, var(--accent-color) 22%, transparent);
+        border-left: 1px solid var(--accent-color); border-right: 1px solid var(--accent-color); }
+    .gsr-needle { position: absolute; top: -5px; width: 2px; height: 32px; background: var(--text-color);
+        transform: translateX(-1px); z-index: 3; }
+    .gsr-needle::after { content: ""; position: absolute; top: -6px; left: 50%; transform: translateX(-50%);
+        border: 5px solid transparent; border-top: 6px solid var(--text-color); border-bottom: none; }
+    .gsr-needle.today { background: var(--accent-color); }
+    .gsr-needle.today::after { border-top-color: var(--accent-color); }
+    .gsr-needle i { position: absolute; bottom: 36px; left: 50%; transform: translateX(-50%);
+        font-style: normal; font-size: 0.7rem; font-weight: 700; white-space: nowrap; color: var(--text-color); }
+    .gsr-needle.today i { color: var(--accent-color); }
+    .gsr-needle.lbl-l i { transform: translateX(-88%); } .gsr-needle.lbl-r i { transform: translateX(-12%); }
+    .gsr-mark { position: absolute; top: 0; width: 1px; height: 22px; background: var(--subtext-color); z-index: 2; }
+    .gsr-mark i { position: absolute; top: 25px; left: 50%; transform: translateX(-50%);
+        font-style: normal; font-size: 0.68rem; color: var(--subtext-color); white-space: nowrap; }
+    .gsr-mark.lbl-l i { transform: translateX(-88%); } .gsr-mark.lbl-r i { transform: translateX(-12%); }
+    .gsr-mark i.row2 { top: 40px; }
+    .gsr-scale-ends { display: flex; justify-content: space-between; margin-top: 3px;
+        font-size: 0.7rem; color: var(--subtext-color); font-variant-numeric: tabular-nums; }
+    .gsr-scale.has-marks .gsr-scale-ends { margin-top: 19px; }
+    .gsr-scale.has-marks2 .gsr-scale-ends { margin-top: 34px; }
+    .gsr-scale-mean { margin-top: 5px; font-size: 0.86rem; line-height: 1.45; }
+    .gsr-scale-mean b { font-weight: 700; }
+
+    .gsr-sigrow { display: flex; gap: 10px; align-items: baseline; width: 100%; text-align: left;
+        padding: 9px 0; border: none; border-bottom: 1px solid var(--border-color); background: none;
+        color: var(--text-color); font: inherit; font-size: 0.93rem; cursor: pointer; }
+    .gsr-sigrow .k { color: var(--subtext-color); flex: none; width: 42%; }
+    .gsr-sigrow .v { margin-left: auto; text-align: right; font-weight: 600; }
+    .gsr-sigrow .v small { display: block; font-weight: 400; color: var(--link-color); font-size: 0.78rem; }
+    .gsr-allbtn { margin-top: 10px; }
+    .gsr-check2 { padding: 8px 0 9px; border-bottom: 1px solid var(--border-color); }
+    .gsr-check2 .gsr-scale { margin-top: 0; }
+    .gsr-check2 .gsr-track { margin-top: 4px; }
+    .gsr-check2 .gsr-scale-ends { margin-top: 13px; line-height: 1.2; }
+    .gsr-why { margin-top: 4px; font-size: 0.79rem; line-height: 1.4; color: var(--subtext-color); }
+
+    /* Fix round: compact faces (mini degree scale, detail one tap away)
+       and tick-anchored mark labels. */
+    .gsr-scale-top .vl { white-space: nowrap; }
+    .gsr-mark.al-r i { transform: translateX(-95%); }
+    .gsr-mark.al-l i { transform: translateX(-5%); }
+    .gsr-light.mid { background: var(--star-color); }
+    .gsr-sigrow .k small { display: block; font-weight: 400; color: var(--subtext-color); font-size: 0.78rem; }
+    .gsr-mini { position: relative; flex: none; align-self: center; width: 54px; height: 7px;
+        border-radius: 4px; border: 1px solid var(--border-color); background: var(--hover-bg); }
+    .gsr-mini .z { position: absolute; top: 0; height: 100%; }
+    .gsr-mini .z.good { background: color-mix(in srgb, var(--pass-text) 38%, transparent); }
+    .gsr-mini .z.bad { background: color-mix(in srgb, var(--fail-text) 38%, transparent); }
+    .gsr-mini .z.mid { background: color-mix(in srgb, var(--subtext-color) 32%, transparent); }
+    .gsr-mini .mt { position: absolute; top: -2px; width: 2px; height: 11px;
+        background: var(--subtext-color); transform: translateX(-50%); }
+    .gsr-mini .d { position: absolute; top: 50%; width: 9px; height: 9px; border-radius: 50%;
+        background: var(--text-color); transform: translate(-50%, -50%);
+        box-shadow: 0 0 0 2px var(--glass-bg-solid); }
+    .gsr-sumrow { padding: 8px 0; }
+    .gsr-sumrow .vd { margin-top: 0; }
+    .gsr-body .gsr-row { padding-top: 7px; padding-bottom: 7px; }
+    .gsr-checkrow { padding: 6px 0; align-items: center; }
+    .gsr-checkrow .k { flex: 1; width: auto; font-size: 0.9rem; }
+    .gsr-checkrow .v small { display: inline; margin-left: 6px; }
+    .gsr-drow .k { flex: 1; width: auto; }
+    .gsr-ev.wide .k { width: 32%; }
+    .gsr-gchip { font-size: 0.78rem; padding: 4px 8px; }
+    .gsr-mark i.row2 { top: 47px; }
+    .gsr-scale.has-marks2 .gsr-scale-ends { margin-top: 41px; }
+    .gsr-stance { flex-wrap: wrap; padding: 3px 0; }
+    .gsr-stance .sw { flex: 1 1 100%; }
+    .gsr-noblend { line-height: 1.45; }
+
+    .gsr-pop { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column;
+        background: var(--glass-bg-solid); backdrop-filter: blur(var(--glass-blur)); -webkit-backdrop-filter: blur(var(--glass-blur));
+        border-radius: var(--glass-radius); }
+    .gsr-pop[hidden] { display: none; }
+    .gsr-pop-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px 0; flex: none; }
+    .gsr-pop-title { font-family: Georgia, "Times New Roman", serif; font-size: 1.1rem; font-weight: 700; }
+    .gsr-pop-body { padding: 12px 20px 18px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+    .gsr-pop-cap { margin-top: 10px; font-size: 0.9rem; line-height: 1.5; }
+    #gsrPopChart { width: 100%; height: 210px; display: block; touch-action: pan-y; }
+    .gsr-segtog { display: flex; gap: 8px; margin: 0 0 10px; }
+    .gsr-sumstory { margin-top: 6px; font-size: 0.98rem; line-height: 1.5; }
+    .gsr-strip { display: flex; gap: 6px; margin-top: 12px; }
+    .gsr-station { flex: 1 1 0; border: 1px solid var(--border-color); border-radius: 10px; padding: 7px 8px; }
+    .gsr-station.neg { background: color-mix(in srgb, var(--fail-text) 10%, transparent); }
+    .gsr-station.pos { background: color-mix(in srgb, var(--pass-text) 10%, transparent); }
+    .gsr-station-h { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--subtext-color); margin-bottom: 4px; }
+    .gsr-smini { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; padding: 1.5px 0; }
+    .gsr-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+    .gsr-dot.pos { background: var(--pass-text); } .gsr-dot.neg { background: var(--fail-text); } .gsr-dot.mix { background: var(--subtext-color); }
+    .gsr-station-e { font-size: 0.82rem; color: var(--subtext-color); }
+    .gsr-cdrow { margin-top: 6px; font-size: 0.85rem; color: var(--subtext-color); }
+    .gsr-sumrow { cursor: pointer; }
+    .gsr-sumrow .sl { font-weight: 700; font-size: 0.85rem; margin-left: 6px; }
+    .gsr-sumrow .sl.pos { color: var(--pass-text); } .gsr-sumrow .sl.neg { color: var(--fail-text); }
+    .gsr-sumrow .sl.mix, .gsr-sumrow .sl.cd { color: var(--subtext-color); }
+    .gsr-sumrow .why { margin-top: 2px; font-size: 0.88rem; color: var(--subtext-color); line-height: 1.45; }
+    .gsr-counts { margin-top: 12px; font-size: 0.92rem; line-height: 1.5; }
+    .gsr-closing { margin-top: 8px; font-size: 0.92rem; line-height: 1.5; }
+    .gsr-segtog .gsr-btn { flex: 1; }
+
+    .gsr-stance { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--border-color); font-size: 0.88rem; }
+    .gsr-stance:last-of-type { border-bottom: none; }
+    .gsr-stance .sn { flex: none; width: 34%; font-weight: 600; }
+    .gsr-stance .sl { flex: none; font-weight: 700; }
+    .gsr-stance .sl.pos { color: var(--pass-text); } .gsr-stance .sl.neg { color: var(--fail-text); }
+    .gsr-stance .sl.mix, .gsr-stance .sl.cd { color: var(--subtext-color); }
+    .gsr-stance .sw { color: var(--subtext-color); font-size: 0.84rem; }
+    .gsr-final { margin-top: 12px; font-family: Georgia, "Times New Roman", serif; font-size: 1.3rem; font-weight: 700; }
+    @media (min-width: 900px) { #fmChart { height: 230px; } }
+
+</style>
 </head>
 <body>
     <script>
@@ -8040,6 +8267,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
     <div class="stock-review-section collapsible-section" id="stockreview">
         <h2 class="section-title"><button type="button" class="section-toggle" data-section="stockreview" aria-expanded="false" aria-controls="stockreview-body"><span class="section-chevron" aria-hidden="true">&#9654;</span><span class="section-toggle-text">Stock Review</span></button><button type="button" class="filter-pill chart-share-btn fin-share-btn" data-share-section="stockreview" aria-label="Share this section" title="Share this section"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#jboShareIcon"></use></svg></button><button type="button" class="filter-pill chart-fs-btn" id="stockreviewFsBtn" aria-label="Full screen" aria-pressed="false"><svg class="chart-fs-icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg class="chart-fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M20 9h-4a1 1 0 0 1-1-1V4"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M4 15h4a1 1 0 0 1 1 1v4"/></svg></button></h2>
         <p class="pulse-line" id="stockreviewPulse" hidden></p>
+        <button type="button" class="filter-pill gsr-head-btn" id="gsrHeadBtn">Guided Stock Review</button>
         <div class="section-body" id="stockreview-body" hidden>
         <div class="sr-picker">
             <div class="selector-group" style="max-width: 320px;">
@@ -8054,6 +8282,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
 <div class="src-centre" id="srCentre" hidden>
     <div class="src-panel">
         <div class="src-co" id="srCentreName"></div>
+        <div class="gsr-entry-row"><button type="button" class="filter-pill gsr-entry-btn" id="gsrEntryBtn" hidden>Guide me through this stock</button></div>
         <div class="src-meta" id="srCentreMeta"></div>
         <div class="src-score">
             <svg class="src-ring" viewBox="0 0 86 86" aria-hidden="true" focusable="false"><circle cx="43" cy="43" r="37" fill="none" stroke="var(--border-color)" stroke-width="7"/><circle id="srRingArc" cx="43" cy="43" r="37" fill="none" stroke="var(--pass-text)" stroke-width="7" stroke-linecap="round" stroke-dasharray="232.48" stroke-dashoffset="232.48" transform="rotate(-90 43 43)"/></svg>
@@ -30673,7 +30902,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         if (resCards) setPulse("resourcesPulse", "Outside tools worth opening &mdash; a compound-growth calculator, a fear-and-greed gauge, and a 150-year-old market clock");
         var legendTerms = document.querySelectorAll("#legendList .legend-item").length;
         if (legendTerms) setPulse("legendPulse", legendTerms + " terms &middot; every word on this page, explained in plain language");
-        setPulse("stockreviewPulse", "One stock, three looks &mdash; committee grades, Johnny&rsquo;s checklist, and the share-count story.");
+        setPulse("stockreviewPulse", "One stock, three looks &mdash; committee grades, Johnny&rsquo;s checklist, and the share-count story &mdash; plus the Guided Stock Review, a step-by-step walk through all of it.");
     })();
 </script>
 <script>
@@ -40839,5 +41068,1470 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         #srcBar .or-tog { font-size: inherit; }
     }
 </style>
+<div class="gsr-shell" id="gsrShell" hidden role="dialog" aria-modal="true" aria-label="Guided Stock Review">
+    <div class="gsr-shell-bar">
+        <span class="gsr-shell-title">Guided Stock Review</span>
+        <span class="gsr-shell-stock" id="gsrShellStock"></span>
+        <button type="button" class="filter-pill chart-fs-btn gsr-shell-close" id="gsrShellClose" aria-label="Close Guided Stock Review" title="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M20 9h-4a1 1 0 0 1-1-1V4"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M4 15h4a1 1 0 0 1-1 1v-4"/></svg><span>Close</span></button>
+    </div>
+<div class="gsr-panel" role="dialog" aria-modal="true" aria-labelledby="gsrTitle" id="gsrPanel">
+        <div class="gsr-head">
+            <div class="gsr-title-row">
+                <div>
+                    <h2 class="gsr-title" id="gsrTitle">Guided Stock Review</h2>
+                    <div class="gsr-sub" id="gsrSub">—</div>
+                </div>
+                <button type="button" class="gsr-x" id="gsrClose" aria-label="Close the guide">&times;</button>
+            </div>
+            <div class="gsr-prog-row" id="gsrProgRow">
+                <span class="gsr-prog-label" id="gsrProgLabel">Step 1 of 7</span>
+                <span class="gsr-segs" id="gsrSegs"></span>
+                <button type="button" class="gsr-sumdoor" id="gsrSumDoor">See the summary</button>
+            </div>
+        <div class="gsr-switch-row"><label for="gsrTickerSel">Stock</label><select id="gsrTickerSel" class="gsr-select" aria-label="Stock to review"></select></div>
+        </div>
+        <div class="gsr-body" id="gsrBody"></div>
+        <div class="gsr-foot" id="gsrFoot"></div>
+        <div class="gsr-pop" id="gsrPop" hidden>
+            <div class="gsr-pop-head">
+                <span class="gsr-pop-title" id="gsrPopTitle">Signals</span>
+                <button type="button" class="gsr-x" id="gsrPopClose" aria-label="Close this view">&times;</button>
+            </div>
+            <div class="gsr-pop-body" id="gsrPopBody"></div>
+        </div>
+    </div>
+</div>
+<script>
+// Guided Stock Review entry (live): the entry button follows the
+// Stock Review shared pick (#srTicker / window.__srPick, the same
+// selection that runs Johnny's Stock Checklist), and the shell
+// mirrors the Checklist's Full screen handler (checklistFsBtn on
+// #screener): Fullscreen API where offered, fixed-overlay fallback
+// where not, engagement check, scroll saved/restored, Esc leaves.
+(function () {
+    "use strict";
+    var btn = document.getElementById('gsrEntryBtn');
+    var sel = document.getElementById('srTicker');
+    var shell = document.getElementById('gsrShell');
+    var closeBtn = document.getElementById('gsrShellClose');
+    var stockEl = document.getElementById('gsrShellStock');
+    if (!btn || !sel || !shell || !closeBtn) return;
+    var current = "";
+    function syncBtn(t) {
+        var t2 = t || sel.value || "";
+        if (!t2) {
+            var meta = document.getElementById('srCentreMeta');
+            var centre = document.getElementById('srCentre');
+            if (meta && centre && !centre.hidden && meta.textContent) t2 = meta.textContent.split("\u00B7")[0].trim();
+        }
+        current = t2;
+        if (!t2) { btn.hidden = true; return; }
+        btn.textContent = "Guide me through " + t2;
+        btn.hidden = false;
+    }
+    sel.addEventListener('change', function () { syncBtn(sel.value); });
+    if (window.__srPick && !window.__srPick.__gsrEntryWrapped) {
+        var origPick = window.__srPick;
+        var wrapped = function (t) { var r = origPick(t); syncBtn(t); return r; };
+        wrapped.__gsrEntryWrapped = true;
+        window.__srPick = wrapped;
+    }
+    var centreEl = document.getElementById('srCentre');
+    if (centreEl && window.MutationObserver) new MutationObserver(function () { syncBtn(); }).observe(centreEl, { attributes: true, attributeFilter: ['hidden'] });
+    syncBtn();
+
+    var fsOn = false, fsFallback = false, fsSaved = null, fsScrollY = null;
+    function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+    function syncFs() {
+        var on = (fsElement() === shell) || fsFallback;
+        if (on === fsOn) return;
+        fsOn = on;
+        if (!on) {
+            shell.hidden = true;
+            if (fsScrollY != null) {
+                var y = fsScrollY; fsScrollY = null;
+                requestAnimationFrame(function () { window.scrollTo(window.scrollX, y); });
+            }
+        }
+        window.dispatchEvent(new Event('resize'));
+    }
+    function enterFsFallback() {
+        fsFallback = true;
+        shell.classList.add('gsr-fs');
+        fsSaved = { html: document.documentElement.style.overflow, body: document.body.style.overflow };
+        document.documentElement.style.overflow = 'hidden';
+        document.body.style.overflow = 'hidden';
+        syncFs();
+    }
+    function exitFsFallback() {
+        if (!fsFallback) return;
+        fsFallback = false;
+        shell.classList.remove('gsr-fs');
+        if (fsSaved) { document.documentElement.style.overflow = fsSaved.html; document.body.style.overflow = fsSaved.body; fsSaved = null; }
+        syncFs();
+    }
+    function exitFs() {
+        if (fsFallback) { exitFsFallback(); return; }
+        if (fsElement()) {
+            var exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) { try { var xp = exit.call(document); if (xp && xp.catch) xp.catch(function () {}); } catch (err) {} return; }
+        }
+        // No native fullscreen engaged (e.g. Esc already left it): just close.
+        fsOn = false; shell.hidden = true;
+        if (fsScrollY != null) { var y = fsScrollY; fsScrollY = null; requestAnimationFrame(function () { window.scrollTo(window.scrollX, y); }); }
+    }
+    function showShell() {
+        if (fsScrollY == null) fsScrollY = window.scrollY;
+        shell.hidden = false;
+        var req = shell.requestFullscreen || shell.webkitRequestFullscreen;
+        if (req) {
+            try {
+                var p = req.call(shell);
+                if (p && p.catch) p.catch(function () { enterFsFallback(); });
+                setTimeout(function () { if (!fsOn && !fsElement() && !fsFallback && !shell.hidden) enterFsFallback(); }, 400);
+            } catch (err) { enterFsFallback(); }
+        } else { enterFsFallback(); }
+        if (closeBtn.focus) closeBtn.focus();
+    }
+    // Open the review on a stock: its payload loads first (entry
+    // intent only — nothing is fetched at page load), then the shell
+    // rises and the module renders. A payload that cannot load shows
+    // an honest note in the shell, never a fabricated review.
+    function openReview(t) {
+        if (stockEl) stockEl.textContent = t || "";
+        if (!window.__gsrLoad) return;
+        window.__gsrLoad(t).then(function () {
+            if (shell.hidden) showShell();
+            if (window.__gsrRenderCurrent) window.__gsrRenderCurrent();
+        }, function () {
+            if (shell.hidden) showShell();
+            var b = document.getElementById('gsrBody'), f = document.getElementById('gsrFoot');
+            if (b) b.innerHTML = '<p class="gsr-load-note">The review data for ' + t + ' could not be loaded, so there is no review to show for it. Nothing has been filled in or guessed.</p>';
+            if (f) f.innerHTML = "";
+        });
+    }
+    window.__gsrOpen = openReview;
+    window.__gsrExitShell = exitFs;
+    window.__gsrShellOpen = function () { return !shell.hidden; };
+    btn.addEventListener('click', function () { syncBtn(); if (current) openReview(current); });
+    // Header-block entry (v3): the in-line button beneath the
+    // section's line. With a stock picked it opens the review
+    // directly, exactly like the centre button; with none picked
+    // it opens the section instead — never an empty review —
+    // leaving the visitor at the picker.
+    var headBtn = document.getElementById('gsrHeadBtn');
+    if (headBtn) headBtn.addEventListener('click', function () {
+        syncBtn();
+        if (current) { openReview(current); return; }
+        var body = document.getElementById('stockreview-body');
+        var toggle = document.querySelector('.section-toggle[data-section="stockreview"]');
+        if (body && body.hidden && toggle) toggle.click();
+    });
+    closeBtn.addEventListener('click', exitFs);
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    document.addEventListener('keydown', function (e) {
+        // The module's own Esc handler runs first for its pop-up; this
+        // is the backstop for focus sitting outside the module.
+        if (!shell.hidden && (e.key === 'Escape' || e.key === 'Esc' || e.keyCode === 27)) {
+            var pop = document.getElementById('gsrPop');
+            if (pop && !pop.hidden) return;
+            exitFs();
+        }
+    });
+})();
+</script>
+<script>
+
+(function () {
+    "use strict";
+    var DATA = { stocks: {}, market: null, sectors_asof: null, data_through: null, btc_price: null, btc_date: null };
+    var FHIST = {};
+    var $ = function (id) { return document.getElementById(id); };
+    var MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    function fmtD8(ymd) { if (!ymd) return "\u2014"; var s = String(ymd); if (s.indexOf("-") >= 0) return fmtD(s); return fmtD(s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8)); }
+    function fmtD(iso) { if (!iso) return "—"; var p = iso.split("-"); return MON[+p[1]-1] + " " + (+p[2]) + ", " + p[0]; }
+    function fmtMoney(v) { return "$" + Math.round(v).toLocaleString("en-US"); }
+    function fmtRange(lo, hi) { return hi ? fmtMoney(lo) + " – " + fmtMoney(hi) : "Over " + fmtMoney(lo - 1); }
+    function fmtShares(v) { return v.toLocaleString("en-US"); }
+    function esc(s) { return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+    /* ---------- worksheet state (kept across closes; per stock) ---------- */
+    var LS_KEY = "gsrLiveV1";
+    var store = { stock: "NVDA", sheets: {} };
+    try { var raw = localStorage.getItem(LS_KEY); if (raw) store = JSON.parse(raw); } catch (e) {}
+    function sheet(t) {
+        if (!store.sheets[t]) store.sheets[t] = { step: 1, view: "step", notes: {}, skipped: {}, saved: null };
+        if (!store.sheets[t].skipped) store.sheets[t].skipped = {};
+        return store.sheets[t];
+    }
+    function persist() { try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) {} }
+
+    var STEPS = [
+        { key: "indicator",   name: "Johnny\u2019s indicator" },
+        { key: "valuation",   name: "Valuation" },
+        { key: "checklist",   name: "Johnny\u2019s Stock Checklist" },
+        { key: "committee",   name: "My Investor Committee" },
+        { key: "politicians", name: "Politicians" },
+        { key: "insiders",    name: "Insiders" },
+        { key: "sector",      name: "Sector" }
+    ];
+    function S() { return DATA.stocks[store.stock]; }
+
+    /* ---------- the guide ---------- */
+    var body = $("gsrBody"), foot = $("gsrFoot");
+    var lastSaveOk = null;
+
+    function openGuide() {
+        render();
+        $("gsrClose").focus();
+    }
+    function closeGuide() {
+        closePop();
+        if (window.__gsrExitShell) window.__gsrExitShell();
+    }
+    $("gsrClose").addEventListener("click", closeGuide);
+    document.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape") return;
+        if (window.__gsrShellOpen && !window.__gsrShellOpen()) return;
+        if (!pop.hidden) { closePop(); return; }
+        closeGuide();
+    });
+    $("gsrSumDoor").addEventListener("click", function () {
+        var sh = sheet(store.stock); sh.view = "summary"; persist(); render();
+    });
+
+    function row(k, v, small) {
+        return '<div class="gsr-row"><span class="k">' + k + '</span><span class="v">' + v +
+               (small ? "<small>" + small + "</small>" : "") + "</span></div>";
+    }
+    /* ---------- v2: verdicts and stances, computed from the data ----------
+       Every tally, verdict and the final grade derive from the same rows
+       at render time, so the numbers can never disagree with each other. */
+    function allChecks(s) { return s.checklist.step0.concat(s.checklist.step1); }
+    function tallyOf(s) {
+        var p = 0, f = 0, c = 0;
+        allChecks(s).forEach(function (r) { if (r.state === "pass") p++; else if (r.state === "fail") f++; else c++; });
+        return { pass: p, fail: f, cd: c, n: p + f + c };
+    }
+    function latestSignal(s) {
+        var sig = s.indicator.signals;
+        return sig && sig.length ? sig[0] : null;
+    }
+    function valZones(s) {
+        var v = s.valuation, out = [];
+        function add(key, name, zone, word) { out.push({ key: key, name: name, zone: zone, word: word }); }
+        if (v.pe == null && v.eps_ttm < 0) add("pe", "P/E", "bad", "fail");
+        else if (v.pe == null) add("pe", "P/E", "cd", "can\u2019t be determined");
+        else add("pe", "P/E", v.pe <= 15 ? "good" : v.pe <= 20 ? "mid" : "bad", v.pe <= 15 ? "cheap" : v.pe <= 20 ? "fair" : "expensive");
+        if (v.peg == null) add("peg", "PEG", "cd", "can\u2019t be determined");
+        else add("peg", "PEG", v.peg < 1 ? "good" : v.peg <= 2 ? "mid" : "bad", v.peg < 1 ? "cheap" : v.peg <= 2 ? "fair" : "expensive");
+        if (v.roe == null) add("roe", "ROE", "cd", "can\u2019t be determined");
+        else add("roe", "ROE", v.roe >= 15 ? "good" : v.roe >= 0 ? "mid" : "bad", v.roe >= 15 ? "strong" : v.roe >= 0 ? "middling" : "losing money");
+        if (v.debt == null) add("debt", "Debt / equity", "cd", "can\u2019t be determined");
+        else add("debt", "Debt / equity", v.debt <= 0.5 ? "good" : v.debt <= 2 ? "mid" : "bad", v.debt <= 0.5 ? "light" : v.debt <= 2 ? "middling" : "heavy");
+        return out;
+    }
+    function stepVerdicts(s) {
+        var ls = latestSignal(s), vz = valZones(s), t = tallyOf(s), cm = s.committee,
+            p = s.politicians, n = s.insiders, sc = s.sector, out = {};
+        out.indicator = ls ? "In its " + (ls.side === "buy" ? "buy" : "sell") + " zone \u00B7 " + fmtD(ls.d) + " at $" + ls.px.toFixed(2) : "No readings on record";
+        var good = vz.filter(function (z) { return z.zone === "good"; }),
+            bad = vz.filter(function (z) { return z.zone === "bad"; }),
+            cds = vz.filter(function (z) { return z.zone === "cd"; });
+        if (bad.length && good.length >= bad.length)
+            out.valuation = "Mostly cheap or strong \u2014 the " + bad.map(function (z) { return z.name; }).join(" and ") + " is the exception";
+        else if (bad.length > good.length)
+            out.valuation = "Mostly expensive or weak where it can be read";
+        else if (good.length) out.valuation = "Cheap or strong on every measure we can read";
+        else out.valuation = "Nothing here can be priced";
+        if (cds.length) out.valuation += " \u00B7 " + cds.length + " can\u2019t be determined";
+        out.checklist = t.pass + " pass \u00B7 " + t.fail + " fail" + (t.cd ? " \u00B7 " + t.cd + " can\u2019t determine" : "");
+        out.committee = cm.score_pct == null ? "Can\u2019t determine \u2014 no committee grade on record" : "Score " + cm.score_pct + "% \u2014 " + cm.pass_n + " of the " + cm.graded_n + " investors who grade it pass it" +
+            (cm.holders.length ? " \u00B7 " + cm.holders.length + " hold it" : " \u00B7 none holds it");
+        var pbv = p.buys ? p.buys.vol : 0, psv = p.sells ? p.sells.vol : 0;
+        out.politicians = (p.n_buys || p.n_sells)
+            ? (psv > pbv ? "More selling than buying" : pbv > psv ? "More buying than selling" : "Buying and selling about even") +
+              " \u2014 " + fmtMoney(psv) + " sold against " + fmtMoney(pbv) + " bought (disclosed midpoints)"
+            : "No trades on record";
+        out.insiders = (n.n_buys ? n.n_buys + " buys \u00B7 " : "No buys \u00B7 ") + n.n_sells + " sells in the year to " + fmtD(n.as_of);
+        out.sector = !sc.label ? "Can\u2019t determine \u2014 no sector on record for this stock" : sc.label.split(" \u00B7 ")[0] + " \u00B7 " + (sc.above200 ? "above" : "below") + " its 200-day line \u00B7 RSI " + sc.rsi.toFixed(1) +
+            (sc.rsi_rank === sc.n_sectors ? ", the lowest of the " + sc.n_sectors + " sectors" : ", ranked " + sc.rsi_rank + " of " + sc.n_sectors + " sectors");
+        return out;
+    }
+    function stepStances(s) {
+        var ls = latestSignal(s), vz = valZones(s), t = tallyOf(s), cm = s.committee,
+            p = s.politicians, n = s.insiders, sc = s.sector, out = [];
+        var pbv = p.buys ? p.buys.vol : 0, psv = p.sells ? p.sells.vol : 0;
+        out.push({ key: "indicator", lean: ls ? (ls.side === "buy" ? "pos" : "neg") : "cd",
+            why: ls ? "The latest reading put it in its " + ls.side + " zone, " + fmtD(ls.d) + ", at $" + ls.px.toFixed(2) + " \u2014 the gauge read it " + (ls.side === "buy" ? "cheap." : "expensive.") : "No reading on record." });
+        var good = vz.filter(function (z) { return z.zone === "good"; }).length,
+            bad = vz.filter(function (z) { return z.zone === "bad"; }).length,
+            cds = vz.filter(function (z) { return z.zone === "cd"; }).map(function (z) { return z.name; });
+        out.push({ key: "valuation", lean: good > bad ? "pos" : bad > good ? "neg" : "mix",
+            why: good + " of the priced measures " + (good === 1 ? "looks" : "look") + " cheap or strong, " + bad + " " + (bad === 1 ? "looks" : "look") + " expensive or weak" +
+                 (cds.length ? "; " + cds.join(" and ") + " can\u2019t be determined" : "") + "." });
+        out.push({ key: "checklist", lean: t.pass > t.fail ? "pos" : t.fail > t.pass ? "neg" : "mix",
+            why: t.pass + " passes against " + t.fail + " fails" + (t.cd ? ", with " + t.cd + " that can\u2019t be determined" : "") + "." });
+        out.push({ key: "committee", lean: cm.score_pct >= 50 ? "pos" : cm.score_pct === 0 ? "neg" : "mix",
+            why: cm.score_pct == null ? "No score can be counted." : cm.score_pct > 50 ? "Its committee score is " + cm.score_pct + "% \u2014 above the halfway line." : cm.score_pct === 50 ? "Its committee score is 50% \u2014 exactly the halfway line." : cm.score_pct === 0 ? "Its committee score is 0% \u2014 no grader passes it." : "Its committee score is " + cm.score_pct + "% \u2014 below the halfway line." });
+        out.push({ key: "politicians", lean: !(p.n_buys || p.n_sells) ? "cd" : pbv > psv ? "pos" : psv > pbv ? "neg" : "mix",
+            why: (p.n_buys || p.n_sells) ? (pbv > 0 && psv > 0 ? "Sells outweigh buys about " + (psv / pbv).toFixed(1) + " to 1, at the disclosed ranges\u2019 midpoints." : psv > 0 ? "Buys: none reported. Sells total about " + fmtMoney(psv) + " at range midpoints." : "Sells: none reported. Buys total about " + fmtMoney(pbv) + " at range midpoints.") : "No reported trades \u2014 nothing to judge." });
+        out.push({ key: "insiders", lean: n.n_buys ? "pos" : n.n_sells ? "neg" : "cd",
+            why: n.n_buys ? n.n_buys + " open-market buys in the year \u2014 insider buying is the rare, loud signal." :
+                 n.n_sells ? n.n_sells + " sells and no buys in the year. Selling is routine, but the grade counts this step in full." : "No open-market trades in the year." });
+        if (!sc.label) out.push({ key: "sector", lean: "cd",
+            why: "No sector is on record for this stock, so this step can't be determined." });
+        else out.push({ key: "sector", lean: sc.above200 ? "pos" : "neg",
+            why: sc.label.split(" \u00B7 ")[0] + " sits " + Math.abs(sc.vs200_pct).toFixed(1) + "% " + (sc.above200 ? "above" : "below") + " its 200-day average, with the " + (sc.rsi_rank === sc.n_sectors ? "lowest" : "") + " RSI of the " + sc.n_sectors + " sectors." });
+        return out;
+    }
+    function conclusionOf(stances) {
+        var pos = 0, neg = 0;
+        stances.forEach(function (x) { if (x.lean === "pos") pos++; else if (x.lean === "neg") neg++; });
+        var d = pos - neg;
+        return { pos: pos, neg: neg, diff: d, word: d >= 2 ? "Buy" : d <= -2 ? "Sell" : "Hold" };
+    }
+    /* The anchor rule: the verdict starts from Johnny's indicator — its
+       latest signal stands until a contrary signal replaces it. The other
+       six steps are weighed openly, and a net against the gauge pulls the
+       answer one step toward Hold, never across it. With no signal on
+       record the gauge is silent and the count decides, as before. */
+    function anchorVerdict(s, stances) {
+        var base = conclusionOf(stances), ls = latestSignal(s), oPos = 0, oNeg = 0;
+        stances.forEach(function (x) {
+            if (x.key === "indicator") return;
+            if (x.lean === "pos") oPos++; else if (x.lean === "neg") oNeg++;
+        });
+        var out = { pos: base.pos, neg: base.neg, diff: base.diff, countWord: base.word,
+                    othersNet: oPos - oNeg, oPos: oPos, oNeg: oNeg,
+                    anchored: !!ls, tempered: false, anchorWord: null, signal: ls };
+        if (!ls) { out.word = base.word; return out; }
+        out.anchorWord = ls.side === "buy" ? "Buy" : "Sell";
+        out.tempered = (out.anchorWord === "Buy" && out.othersNet < 0) ||
+                        (out.anchorWord === "Sell" && out.othersNet > 0);
+        out.word = out.tempered ? "Hold" : out.anchorWord;
+        return out;
+    }
+
+    /* ---------- the one scale language ----------
+       name line (name + value) · track of zones · needle for the value ·
+       ticks for the references · the range ends · one line of meaning. */
+    function scaleHTML(o) {
+        var span = o.hi - o.lo;
+        function pc(v) { var p = (v - o.lo) / span * 100; return Math.max(0, Math.min(100, p)); }
+        function lblCls(v) { var p = pc(v); return p < 14 ? " lbl-r" : p > 86 ? " lbl-l" : ""; }
+        /* Mark labels sit at their ticks. When two labels would run into
+           each other, they stagger onto two rows and each anchors its
+           nearest edge to its own tick, so no two labels touch and each
+           label still reads off its own tick. */
+        var marks = (o.marks || []).map(function (m) {
+            return { v: m.v, label: m.label, row: m.row || 0, align: "" };
+        });
+        function halfW(m) { return m.label.length * 0.85; }
+        var sorted = marks.slice().sort(function (a, b) { return a.v - b.v; });
+        for (var i = 0; i < sorted.length - 1; i++) {
+            var ma = sorted[i], mb = sorted[i + 1];
+            if (pc(mb.v) - pc(ma.v) < halfW(ma) + halfW(mb)) {
+                if (ma.row === mb.row) { mb.row = ma.row + 1; if (mb.row > 1) { mb.row = 1; ma.row = 0; } }
+                ma.align = (pc(ma.v) - halfW(ma) * 2 < 2) ? "al-l" : "al-r";
+                mb.align = (pc(mb.v) + halfW(mb) * 2 > 98) ? "al-r" : "al-l";
+            }
+        }
+        var anyRow = marks.some(function (m) { return m.row; });
+        var h = '<div class="gsr-scale' + (marks.length ? " has-marks" : "") + (anyRow ? " has-marks2" : "") + '">' +
+            '<div class="gsr-scale-top"><span class="nm">' + o.name + '</span>' +
+            (o.val ? '<span class="vl">' + o.val + "</span>" : "") + "</div>" +
+            '<div class="gsr-track">';
+        var prev = o.lo;
+        (o.zones || []).forEach(function (z, i, arr) {
+            h += '<span class="gsr-zone ' + z.cls + (i === arr.length - 1 ? " last" : "") + '" style="left:' + pc(prev) + "%;width:" + ((z.to - prev) / span * 100) + '%">' +
+                 (z.label && (z.to - prev) / span >= 0.12 ? "<i>" + esc(z.label) + "</i>" : "") + "</span>";
+            prev = z.to;
+        });
+        if (o.band) h += '<span class="gsr-band" style="left:' + pc(o.band[0]) + "%;width:" + ((o.band[1] - o.band[0]) / span * 100) + '%"></span>';
+        marks.forEach(function (m) {
+            h += '<span class="gsr-mark' + lblCls(m.v) + (m.align ? " " + m.align : "") + '" style="left:' + pc(m.v) + '%"><i' + (m.row ? ' class="row2"' : "") + ">" + esc(m.label) + "</i></span>";
+        });
+        if (o.needle)
+            h += '<span class="gsr-needle' + (o.needle.today ? " today" : "") + lblCls(o.needle.v) + '" style="left:' + pc(o.needle.v) + '%">' +
+                 (o.needle.label ? "<i>" + esc(o.needle.label) + "</i>" : "") + "</span>";
+        h += '</div><div class="gsr-scale-ends"><span>' + esc(o.loLabel) + "</span><span>" + esc(o.hiLabel) + "</span></div>";
+        if (o.mean) h += '<p class="gsr-scale-mean">' + o.mean + "</p>";
+        return h + "</div>";
+    }
+    /* The compact degree indication on a step's face: the same zones and
+       the same true position as the full scale, in miniature. The full
+       scale sits one tap away, on the row itself. */
+    function miniScale(o) {
+        var span = o.hi - o.lo;
+        function pc(v) { var p = (v - o.lo) / span * 100; return Math.max(0, Math.min(100, p)); }
+        var h = '<span class="gsr-mini">', prev = o.lo;
+        (o.zones || []).forEach(function (z) {
+            h += '<span class="z ' + z.cls + '" style="left:' + pc(prev) + "%;width:" + ((z.to - prev) / span * 100) + '%"></span>';
+            prev = z.to;
+        });
+        if (o.mark != null) h += '<span class="mt" style="left:' + pc(o.mark) + '%"></span>';
+        h += '<span class="d" style="left:' + pc(o.value) + '%"></span></span>';
+        return h;
+    }
+    /* The geometry of one checklist check's degree scale, shared by the
+       face's mini scale and the pop-up's full scale so they can never
+       disagree. Null when there is no value to place. */
+    function checkGeom(r) {
+        var cs = CHECK_SCALE[r.key];
+        if (!cs || typeof r.value !== "number") return null;
+        var lo = Math.min(cs.lo, r.value < cs.lo ? r.value * 1.1 : cs.lo),
+            hi = Math.max(cs.hi, r.value > cs.hi ? r.value * 1.1 : cs.hi);
+        var zones = cs.atleast
+            ? [{ to: cs.bar, cls: "bad" }, { to: hi, cls: "good" }]
+            : [{ to: cs.bar, cls: "good" }, { to: hi, cls: "bad" }];
+        return { lo: lo, hi: hi, bar: cs.bar, zones: zones, cs: cs };
+    }
+    function money2(v) { return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    /* A people's-prices scale (committee, politicians, insiders): the
+       range people actually paid, average and median ticked, today
+       needled. Same construction as every other scale. */
+    function peopleScale(name, agg, today, avgWord) {
+        var lo = Math.min(agg.lo, today), hi = Math.max(agg.hi, today);
+        if (hi === lo) hi = lo + 1;
+        return scaleHTML({ name: name, val: agg.n + (agg.n === 1 ? " trade" : " trades"),
+            lo: lo, hi: hi, loLabel: "Low " + money2(agg.lo), hiLabel: "High " + money2(agg.hi),
+            band: [agg.lo, agg.hi],
+            marks: [{ v: agg.avg, label: (avgWord || "Average") + " " + money2(agg.avg) },
+                    { v: agg.median, label: "Median " + money2(agg.median) }],
+            needle: { v: today, label: "Today " + money2(today), today: true } });
+    }
+
+    /* ---------- story threads: one line in, one line out ---------- */
+    function threadOpen(key, s) {
+        var ls = latestSignal(s);
+        var M = {
+            indicator: "The story starts with <b>Johnny\u2019s indicator</b> \u2014 his valuation gauge. It scores how cheap or expensive the stock is; a signal is the gauge entering its buy zone or its sell zone. This is what it has said about this stock so far.",
+            valuation: "Step 1 ended with the gauge in its <b>" + (ls ? ls.side + " zone</b>, " + fmtD(ls.d) : "no zone") + ". Now the <b>price tag</b>: what the business costs for what it earns.",
+            checklist: "Price is half the story. This step runs the <b>business itself</b> \u2014 its size, debts and profits \u2014 through Johnny\u2019s checklist.",
+            committee: "So far, the numbers. Now the <b>people</b>: the investors Johnny follows, each judging by their own rules.",
+            politicians: "Next, a different crowd: <b>members of Congress</b> who reported buying or selling this stock.",
+            insiders: "Closest to the business of all: the company\u2019s <b>own officers and directors</b>, trading their own money.",
+            sector: "Last, the <b>water this stock swims in</b> \u2014 its sector, against the sector\u2019s own normal."
+        };
+        return '<p class="gsr-thread">' + M[key] + "</p>";
+    }
+    function threadClose(key) {
+        var M = {
+            indicator: "Johnny\u2019s indicator is one voice. Next, the price tag.",
+            valuation: "Next, the business itself, through the checklist.",
+            checklist: "Next, the people \u2014 what the committee holds and how it grades this stock.",
+            committee: "Next, the politicians.",
+            politicians: "Next, the insiders \u2014 the people who run the company.",
+            insiders: "One step left: the sector.",
+            sector: "That is the whole story. The summary pulls it together and gives our answer."
+        };
+        return '<p class="gsr-thread">' + M[key] + "</p>";
+    }
+
+    /* ---------- checklist: why each bar is where it is ---------- */
+    var CHECK_WHY = {
+        mcap: "Bigger companies are easier to trade and harder to knock over. The checklist starts at $1B.",
+        price: "Very cheap shares swing hard and cost more to trade. The floor is $10.",
+        volume: "Plenty of daily trading means a fair price when you buy or sell.",
+        ey: "A year of operating profit for each $100 of the company\u2019s whole value. Cutoff: 8%.",
+        pe: "The price divided by a year of earnings per share. 20 or less is the bar; Graham\u2019s strict line is 15.",
+        pb: "Price against book value per share \u2014 what the company owns minus what it owes. 3 or less.",
+        peg: "The P/E divided by the growth rate \u2014 Lynch\u2019s way of pricing growth. 1 or less; under 0.5 is a standout.",
+        roic: "Profit on all the capital in the business, debt and owners\u2019 money together. 15% or more.",
+        roe: "Profit on the owners\u2019 money. The bar is 15% or more.",
+        de: "How much debt funds the company, against the owners\u2019 money. 0.5 or less.",
+        nde: "Debt minus cash, against a year of cash earnings \u2014 years to clear the debt. 2 or less.",
+        fcfni: "How much of reported profit turns into real cash. Profit that isn\u2019t cash is suspect. 90% or more.",
+        gm: "The share of each sales dollar left after making what was sold. 40% or more.",
+        fcfy: "Free cash flow for each $100 of the company\u2019s market value. 4% or more.",
+        fscore: "Piotroski\u2019s nine strength checks, scored 0 to 9. The checklist wants 7 or more.",
+        earn5: "Profit every year is sturdier than dipping into loss. Five straight years."
+    };
+    /* A degree scale for one check: the pass zone and the fail zone
+       split at the bar; the needle sits at the stock's true value. */
+    var CHECK_SCALE = {
+        mcap: { lo: 0, hi: 2e9, bar: 1e9, fmt: function (v) { return v >= 1e12 ? "$" + (v / 1e12).toFixed(1) + "T" : v >= 1e9 ? "$" + (v / 1e9).toFixed(0) + "B" : "$" + (v / 1e6).toFixed(0) + "M"; }, atleast: true },
+        price: { lo: 0, hi: 20, bar: 10, fmt: function (v) { return "$" + v.toFixed(0); }, atleast: true },
+        volume: { lo: 0, hi: 1e6, bar: 5e5, fmt: function (v) { return v >= 1e6 ? (v / 1e6).toFixed(0) + "M" : (v / 1e3).toFixed(0) + "K"; }, atleast: true },
+        ey: { lo: -10, hi: 16, bar: 8, fmt: function (v) { return v.toFixed(0) + "%"; }, atleast: true },
+        pe: { lo: 0, hi: 40, bar: 20, fmt: function (v) { return v.toFixed(0); }, atleast: false },
+        pb: { lo: 0, hi: 6, bar: 3, fmt: function (v) { return v.toFixed(0); }, atleast: false },
+        peg: { lo: 0, hi: 2, bar: 1, fmt: function (v) { return v.toFixed(1); }, atleast: false },
+        roic: { lo: -25, hi: 30, bar: 15, fmt: function (v) { return v.toFixed(0) + "%"; }, atleast: true },
+        roe: { lo: -25, hi: 30, bar: 15, fmt: function (v) { return v.toFixed(0) + "%"; }, atleast: true },
+        de: { lo: 0, hi: 1, bar: 0.5, fmt: function (v) { return v.toFixed(1); }, atleast: false },
+        nde: { lo: 0, hi: 4, bar: 2, fmt: function (v) { return v.toFixed(0); }, atleast: false },
+        fcfni: { lo: 0, hi: 180, bar: 90, fmt: function (v) { return v.toFixed(0) + "%"; }, atleast: true },
+        gm: { lo: 0, hi: 80, bar: 40, fmt: function (v) { return v.toFixed(0) + "%"; }, atleast: true },
+        fcfy: { lo: -10, hi: 8, bar: 4, fmt: function (v) { return v.toFixed(0) + "%"; }, atleast: true },
+        fscore: { lo: 0, hi: 9, bar: 7, fmt: function (v) { return v.toFixed(0); }, atleast: true },
+        earn5: { lo: 0, hi: 5, bar: 5, fmt: function (v) { return v.toFixed(0); }, atleast: true }
+    };
+    function checkRow(r) {
+        var word = r.state === "pass" ? "Pass" : r.state === "fail" ? "Fail" : "Can\u2019t determine";
+        var g = checkGeom(r);
+        var mini = g ? miniScale({ lo: g.lo, hi: g.hi, zones: g.zones, value: r.value }) : "";
+        return '<button type="button" class="gsr-sigrow gsr-checkrow" data-detail="check" data-key="' + r.key + '">' +
+            '<span class="gsr-light ' + r.state + '"></span>' +
+            '<span class="k">' + esc(r.label) + "</span>" + mini +
+            '<span class="v">' + esc(r.display) + "<small>" + word + "</small></span></button>";
+    }
+    /* One tap away: the check's full degree scale and its plain why,
+       in the same pop-up the signal list uses. */
+    function checkDetail(r) {
+        var word = r.state === "pass" ? "Pass" : r.state === "fail" ? "Fail" : "Can\u2019t determine";
+        var h = '<div class="gsr-ev" style="border-top:none;margin-top:0">' +
+            row("Value", esc(r.display)) +
+            row("The checklist asks for", esc(r.rule)) +
+            row("Verdict", word) + "</div>";
+        var g = checkGeom(r);
+        if (g) {
+            h += scaleHTML({ name: "", lo: g.lo, hi: g.hi, loLabel: g.cs.fmt(g.lo), hiLabel: g.cs.fmt(g.hi),
+                zones: g.zones, marks: [{ v: g.bar, label: "Bar " + g.cs.fmt(g.bar) }],
+                needle: { v: r.value } });
+        } else if (r.state === "cd") {
+            h += '<p class="gsr-why">No scale \u2014 there is no value to place. This check counts neither as a pass nor as a fail.</p>';
+        } else if (r.key === "pe" && r.state === "fail") {
+            h += '<p class="gsr-why">No scale \u2014 there are no earnings to divide the price by, so no P/E exists to place.</p>';
+        }
+        if (CHECK_WHY[r.key]) h += '<p class="gsr-why">' + CHECK_WHY[r.key] + "</p>";
+        if (r.key === "peg" && S().checklist.peg_reason)
+            h += '<p class="gsr-why">' + esc(S().checklist.peg_reason) + "</p>";
+        return h;
+    }
+    function checklistStory(s) {
+        var ck = allChecks(s), t = tallyOf(s);
+        var cheap = ["ey", "pe", "pb", "peg"], quality = ["roic", "roe", "de", "nde", "fcfni", "gm", "fcfy", "fscore", "earn5"];
+        function failsIn(keys) { return ck.filter(function (r) { return keys.indexOf(r.key) >= 0 && r.state === "fail"; }).map(function (r) { return r.label; }); }
+        var cf = failsIn(cheap), qf = failsIn(quality);
+        var cdNames = ck.filter(function (r) { return r.state === "cd"; }).map(function (r) { return r.label; });
+        var h = "<b>The story of the business:</b> " + esc(s.name) + " passes " + t.pass + " of the " + t.n + " checks";
+        if (cf.length && !qf.length) h += ". Every failure is a <b>price</b> failure (" + cf.join(", ") + ") \u2014 the business is strong; today\u2019s price is the argument.";
+        else if (qf.length && !cf.length) h += ". The failures are <b>strength</b> failures (" + qf.join(", ") + ") \u2014 the price is not the problem; the business is.";
+        else if (cf.length && qf.length) h += ". It fails on <b>price</b> (" + cf.join(", ") + ") and on <b>strength</b> (" + qf.join(", ") + ").";
+        else h += " \u2014 nothing fails.";
+        if (cdNames.length) h += " " + cdNames.join(" and ") + " can\u2019t be determined, and count neither way.";
+        return '<p class="gsr-note">' + h + "</p>";
+    }
+
+    /* ---------- the signal pop-up ---------- */
+    var pop = $("gsrPop"), popBody = $("gsrPopBody"), popTitle = $("gsrPopTitle");
+    function closePop() { pop.hidden = true; }
+    $("gsrPopClose").addEventListener("click", closePop);
+    function sigToggle(active) {
+        return '<div class="gsr-segtog" role="group" aria-label="Readings view">' +
+            '<button type="button" class="gsr-btn' + (active === "table" ? " primary" : "") + '" data-sigview="table" aria-pressed="' + (active === "table") + '">Table</button>' +
+            '<button type="button" class="gsr-btn' + (active === "chart" ? " primary" : "") + '" data-sigview="chart" aria-pressed="' + (active === "chart") + '">Chart</button></div>';
+    }
+    function wireSigToggle() {
+        Array.prototype.forEach.call(popBody.querySelectorAll("[data-sigview]"), function (b) {
+            b.addEventListener("click", function () {
+                if (b.dataset.sigview === "chart") openSignalChartAll(); else openSignalList();
+            });
+        });
+    }
+    function openSignalList() {
+        var s = S();
+        popTitle.textContent = "Every reading \u00B7 " + store.stock;
+        var h = sigToggle("table") + '<p class="gsr-note" style="margin-top:0">Every time the gauge entered its buy zone or its sell zone, newest first. Press one to see it on the price chart.</p><div class="gsr-ev">';
+        s.indicator.signals.forEach(function (g, i) {
+            h += '<button type="button" class="gsr-sigrow" data-sig="' + i + '">' +
+                 '<span class="gsr-light ' + (g.side === "buy" ? "pass" : "fail") + '"></span>' +
+                 '<span class="k">' + (g.side === "buy" ? "Buy" : "Sell") + " zone</span>" +
+                 '<span class="v">' + fmtD(g.d) + "<small>" + (g.side === "buy" ? "Read cheap" : "Read expensive") + " \u00B7 closed at $" + g.px.toFixed(2) + " \u00B7 see it on the chart</small></span></button>";
+        });
+        popBody.innerHTML = h + "</div>";
+        wireSigToggle();
+        Array.prototype.forEach.call(popBody.querySelectorAll("[data-sig]"), function (b) {
+            b.addEventListener("click", function () { openSignalChart(+b.dataset.sig); });
+        });
+        pop.hidden = false; popBody.scrollTop = 0;
+    }
+    function openSignalChart(idx) {
+        var s = S(), g = s.indicator.signals[idx];
+        if (!g) return;
+        popTitle.textContent = (g.side === "buy" ? "Buy" : "Sell") + " zone \u00B7 " + fmtD(g.d);
+        popBody.innerHTML = '<canvas id="gsrPopChart" aria-label="Price chart with the ' + g.side + ' zone reading of ' + fmtD(g.d) + ' marked"></canvas>' +
+            '<p class="gsr-pop-cap">The ' + (g.side === "buy" ? "green" : "red") + " dot is this reading: the gauge read " + esc(s.name) +
+            (g.side === "buy" ? " <b>cheap \u2014 in its buy zone</b>" : " <b>expensive \u2014 in its sell zone</b>") + " that day, when it closed at <b>$" + g.px.toFixed(2) + "</b>. The line is the full price history in this page\u2019s daily file.</p>" +
+            '<button type="button" class="gsr-btn gsr-allbtn" id="gsrPopBack">All readings</button>';
+        pop.hidden = false; popBody.scrollTop = 0;
+        $("gsrPopBack").addEventListener("click", openSignalList);
+        drawPopChart(g);
+    }
+    function drawPopChart(g) {
+        var cv = document.getElementById("gsrPopChart"); if (!cv) return;
+        var s = S(), hist = s.indicator.hist;
+        function paint() {
+            var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+            if (!W) return;
+            cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+            var ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, W, H);
+            var cs = getComputedStyle(document.body);
+            var line = cs.getPropertyValue("--accent-color").trim() || "#4da6ff";
+            var sub = cs.getPropertyValue("--subtext-color").trim() || "#9198a1";
+            var col = g.side === "buy" ? (cs.getPropertyValue("--pass-text").trim() || "#3fb950") : (cs.getPropertyValue("--fail-text").trim() || "#ff7b72");
+            var lo = Infinity, hi = -Infinity;
+            hist.forEach(function (p) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; });
+            var pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+            var t0 = Date.parse(hist[0][0]), t1 = Date.parse(hist[hist.length - 1][0]);
+            function X(iso) { return 6 + (Date.parse(iso) - t0) / (t1 - t0) * (W - 12); }
+            function Y(v) { return 10 + (hi - v) / (hi - lo) * (H - 30); }
+            ctx.beginPath();
+            hist.forEach(function (p, i) { var x = X(p[0]), y = Y(p[1]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+            ctx.strokeStyle = line; ctx.lineWidth = 1.5; ctx.stroke();
+            var gx = X(g.d), gy = Y(g.px);
+            ctx.beginPath(); ctx.arc(gx, gy, 9, 0, 6.2832); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke();
+            ctx.beginPath(); ctx.arc(gx, gy, 5, 0, 6.2832); ctx.fillStyle = col; ctx.fill();
+            ctx.fillStyle = sub; ctx.font = "11px -apple-system, sans-serif"; ctx.textAlign = "left";
+            ctx.fillText(fmtD(hist[0][0]), 6, H - 4);
+            ctx.textAlign = "right"; ctx.fillText(fmtD(hist[hist.length - 1][0]), W - 6, H - 4);
+            ctx.fillStyle = col; ctx.font = "bold 11px -apple-system, sans-serif";
+            ctx.textAlign = gx > W - 110 ? "right" : "left";
+            ctx.fillText((g.side === "buy" ? "Buy" : "Sell") + " \u00B7 " + fmtD(g.d) + " \u00B7 $" + g.px.toFixed(2), gx > W - 110 ? gx - 12 : gx + 12, Math.max(12, gy - 10));
+        }
+        paint();
+    }
+
+    function openSignalChartAll() {
+        var s = S(), i = s.indicator;
+        popTitle.textContent = "Every reading \u00B7 " + store.stock;
+        popBody.innerHTML = sigToggle("chart") +
+            '<canvas id="gsrPopChart" aria-label="Price chart with every buy zone and sell zone reading marked"></canvas>' +
+            '<p class="gsr-pop-cap">Every reading on the price chart \u2014 <b>' + i.n_buys + ' buy zone</b> in green, <b>' + i.n_sells + ' sell zone</b> in red. Press any dot to see that reading.</p>';
+        pop.hidden = false; popBody.scrollTop = 0;
+        wireSigToggle();
+        drawPopChartAll();
+    }
+    function drawPopChartAll() {
+        var cv = document.getElementById("gsrPopChart"); if (!cv) return;
+        var s = S(), hist = s.indicator.hist, sigs = s.indicator.signals, dots = [];
+        function paint() {
+            var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+            if (!W) return;
+            cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+            var ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, W, H);
+            var cs = getComputedStyle(document.body);
+            var line = cs.getPropertyValue("--accent-color").trim() || "#4da6ff";
+            var sub = cs.getPropertyValue("--subtext-color").trim() || "#9198a1";
+            var buy = cs.getPropertyValue("--pass-text").trim() || "#3fb950";
+            var sell = cs.getPropertyValue("--fail-text").trim() || "#ff7b72";
+            var lo = Infinity, hi = -Infinity;
+            hist.forEach(function (p) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; });
+            var pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+            var t0 = Date.parse(hist[0][0]), t1 = Date.parse(hist[hist.length - 1][0]);
+            function X(iso) { return 6 + (Date.parse(iso) - t0) / (t1 - t0) * (W - 12); }
+            function Y(v) { return 10 + (hi - v) / (hi - lo) * (H - 30); }
+            ctx.beginPath();
+            hist.forEach(function (p, i) { var x = X(p[0]), y = Y(p[1]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+            ctx.strokeStyle = line; ctx.lineWidth = 1.5; ctx.stroke();
+            dots = [];
+            sigs.forEach(function (g, idx) {
+                var x = X(g.d), y = Y(g.px);
+                dots.push({ x: x, y: y, idx: idx });
+                ctx.beginPath(); ctx.arc(x, y, 5, 0, 6.2832);
+                ctx.fillStyle = g.side === "buy" ? buy : sell; ctx.fill();
+            });
+            ctx.fillStyle = sub; ctx.font = "11px -apple-system, sans-serif"; ctx.textAlign = "left";
+            ctx.fillText(fmtD(hist[0][0]), 6, H - 4);
+            ctx.textAlign = "right"; ctx.fillText(fmtD(hist[hist.length - 1][0]), W - 6, H - 4);
+        }
+        paint();
+        cv.style.cursor = "pointer";
+        cv.addEventListener("click", function (ev) {
+            var r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top, best = null, bd = 20;
+            dots.forEach(function (d) { var dd = Math.hypot(d.x - mx, d.y - my); if (dd < bd) { bd = dd; best = d; } });
+            if (best) openSignalChart(best.idx);
+        });
+    }
+
+    /* ---------- detail pop-ups: full scales one tap away ----------
+       The steps carry the glanceable face; each row opens the same
+       pop-up the signal list uses, with the full scale and its why. */
+    function valDetail(key) {
+        var v = S().valuation, h = "";
+        if (key === "pe") {
+            if (v.pe != null) {
+                h += scaleHTML({ name: "P/E \u2014 price for each $1 of yearly earnings", val: v.pe.toFixed(2),
+                    lo: 0, hi: 40, loLabel: "0", hiLabel: "40",
+                    zones: [{ to: 15, cls: "good", label: "Cheap" }, { to: 20, cls: "mid", label: "Fair" }, { to: 40, cls: "bad", label: "Expensive" }],
+                    marks: [{ v: 20, label: "Johnny\u2019s bar: 20" }],
+                    needle: { v: v.pe },
+                    mean: "You pay <b>$" + v.pe.toFixed(2) + "</b> for each $1 of yearly earnings. Johnny\u2019s checklist bar is 20 or less; Graham\u2019s strict line is 15." });
+            } else {
+                h += v.eps_ttm == null ? '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">P/E \u2014 price for each $1 of yearly earnings</span><span class="vl">Can\u2019t determine</span></div>' + '<p class="gsr-scale-mean">No P/E can be read \u2014 the published files carry no earnings per share for this stock, so there is nothing to divide into the price.</p></div>' : '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">P/E \u2014 price for each $1 of yearly earnings</span><span class="vl">Fail</span></div>' +
+                     '<p class="gsr-scale-mean">No P/E \u2014 lost $' + Math.abs(v.eps_ttm).toFixed(2) + ' a share. The company lost $' + Math.abs(v.eps_ttm).toFixed(2) + " per share over the last year, so there are no earnings to divide into the price \u2014 no P/E exists. The live checklist counts that as a fail, and Step 3 shows the same verdict.</p></div>";
+            }
+        }
+        if (key === "peg") {
+            if (v.peg != null) {
+                h += scaleHTML({ name: "PEG \u2014 the P/E against the growth rate", val: v.peg.toFixed(2),
+                    lo: 0, hi: 3, loLabel: "0", hiLabel: "3",
+                    zones: [{ to: 1, cls: "good", label: "Cheap" }, { to: 2, cls: "mid", label: "Fair" }, { to: 3, cls: "bad", label: "Expensive" }],
+                    marks: [{ v: 1, label: "Lynch\u2019s line: 1" }],
+                    needle: { v: v.peg },
+                    mean: "Growth is priced at <b>" + v.peg.toFixed(2) + "</b>. Lynch\u2019s rule: under 1 is cheap" + (v.peg < 0.5 ? " \u2014 and under 0.5, where this sits, is his standout zone" : "") + "; over 2 is expensive." });
+            } else {
+                h += '<div class="gsr-scale"><div class="gsr-scale-top"><span class="nm">PEG \u2014 the P/E against the growth rate</span><span class="vl">Can\u2019t determine</span></div>' +
+                     '<p class="gsr-scale-mean">PEG divides the P/E by the earnings growth rate. With a year of losses there is no P/E and no growth rate, so PEG can\u2019t be determined.</p></div>';
+            }
+        }
+        if (key === "roe" && v.roe != null) {
+            var rlo = Math.min(-25, v.roe * 1.15), rhi = Math.max(60, v.roe * 1.15);
+            h += scaleHTML({ name: "Return on equity \u2014 profit on the owners\u2019 money", val: v.roe.toFixed(1) + "%",
+                lo: rlo, hi: rhi, loLabel: rlo.toFixed(0) + "%", hiLabel: rhi.toFixed(0) + "%",
+                zones: [{ to: 0, cls: "bad", label: "Losing" }, { to: 15, cls: "mid", label: "Below bar" }, { to: rhi, cls: "good", label: "Strong" }],
+                marks: [{ v: 15, label: "Checklist bar: 15%" }],
+                needle: { v: v.roe },
+                mean: v.roe >= 0 ? "The business earns <b>$" + v.roe.toFixed(2) + " of profit for each $100</b> of the owners\u2019 money \u2014 " + (v.roe >= 15 ? "well over" : "under") + " the checklist\u2019s 15% bar."
+                                  : "The business <b>lost $" + Math.abs(v.roe).toFixed(2) + " for each $100</b> of the owners\u2019 money \u2014 it is shrinking what the owners have in it." });
+        }
+        if (key === "debt" && v.debt != null) {
+            var dhi = Math.max(3, v.debt * 1.15);
+            h += scaleHTML({ name: "Debt / equity \u2014 debt against the owners\u2019 money", val: v.debt.toFixed(2),
+                lo: 0, hi: dhi, loLabel: "0", hiLabel: dhi.toFixed(1),
+                zones: [{ to: 0.5, cls: "good", label: "Light" }, { to: 2, cls: "mid", label: "Middle" }, { to: dhi, cls: "bad", label: "Heavy" }],
+                marks: [{ v: 0.5, label: "Checklist bar: 0.5" }],
+                needle: { v: v.debt },
+                mean: "Debt is <b>$" + v.debt.toFixed(2) + " for each $1</b> of the owners\u2019 money \u2014 " + (v.debt <= 0.5 ? "light; the checklist\u2019s bar is 0.5 or less." : v.debt <= 2 ? "past the checklist\u2019s 0.5 bar, short of heavy." : "heavy; the checklist\u2019s bar is 0.5 or less.") });
+        }
+        if (FUND_BAR[key]) h += fundChartHTML(key);
+        return h;
+    }
+    function peopleDetail(key) {
+        var s = S(), h = "";
+        if (key === "pb" || key === "ps") {
+            var p = s.politicians, agg = key === "pb" ? p.buys : p.sells;
+            if (!agg) return "";
+            h += peopleScale(key === "pb" ? "Buy prices \u2014 the stock\u2019s close on each trade date" : "Sell prices \u2014 the stock\u2019s close on each trade date", agg, p.today);
+            h += key === "pb"
+                ? '<p class="gsr-scale-mean">Volume: about <b>' + fmtMoney(agg.vol) + "</b> disclosed \u2014 the midpoints of the reported ranges, so an estimate; at those prices that is roughly " + fmtShares(agg.shares_est) + " shares (also an estimate).</p>"
+                : '<p class="gsr-scale-mean">Volume: about <b>' + fmtMoney(agg.vol) + "</b> disclosed (range midpoints, an estimate); roughly " + fmtShares(agg.shares_est) + " shares (an estimate).</p>";
+            var lpts = p.latest.filter(function (r) { return (key === "pb") === (r.side === "Buy"); })
+                               .map(function (r) { return { d: r.traded, px: r.px, side: r.side === "Buy" ? "buy" : "sell" }; });
+            if (lpts.length) {
+                popChart = { points: lpts };
+                h += '<canvas id="gsrPopChart" aria-label="Price chart with the most recent trades marked"></canvas>' +
+                     '<p class="gsr-pop-cap">The most recent ' + (key === "pb" ? "buys" : "sells") + ' on the price line \u2014 when they happened is part of the picture. The scale above covers every reported trade; the dots are the dated trades Step 5 lists.</p>';
+            }
+        } else {
+            var n = s.insiders, ag2 = key === "ib" ? n.buys : n.sells;
+            if (!ag2) return "";
+            h += peopleScale(key === "ib" ? "Buy prices \u2014 exact Form 4 prices" : "Sell prices \u2014 exact Form 4 prices", ag2, n.today, "Average (by shares)");
+            h += key === "ib"
+                ? '<p class="gsr-scale-mean">Volume: <b>' + fmtShares(ag2.shares) + " shares</b>, exact as filed.</p>"
+                : '<p class="gsr-scale-mean">Volume: <b>' + fmtShares(n.sell_shares) + " shares</b>, exact as filed. The average sale price, " + money2(ag2.avg) + ", is " + (ag2.avg > n.today ? "above" : "below") + " today\u2019s " + money2(n.today) + ".</p>";
+            var dpts = [];
+            n.recent_days.forEach(function (d) {
+                var sh = key === "ib" ? d.buy_shares : d.sell_shares;
+                if (!sh) return;
+                var tot = 0, wsum = 0;
+                d.names.forEach(function (t) { if ((key === "ib") === (t.side === "Buy")) { tot += t.shares; wsum += t.shares * t.price; } });
+                if (tot) dpts.push({ d: d.date, px: wsum / tot, side: key === "ib" ? "buy" : "sell" });
+            });
+            if (dpts.length) {
+                popChart = { points: dpts };
+                h += '<canvas id="gsrPopChart" aria-label="Price chart with the recent trading days marked"></canvas>' +
+                     '<p class="gsr-pop-cap">The recent ' + (key === "ib" ? "buying" : "selling") + ' days on the price line, each dot at that day\u2019s average price \u2014 when they happened is part of the picture. On Step 6, press any day for the people and prices behind it.</p>';
+            }
+        }
+        return h;
+    }
+    function vixMean(mk) {
+        var band = mk.vix < 15 ? ["calm", "15 and under"] : mk.vix < 20 ? ["normal", "15\u201320"] : mk.vix < 30 ? ["uneasy", "20\u201330"] : ["fear", "30 and over"];
+        var h = "At <b>" + mk.vix.toFixed(2) + "</b>, the VIX sits in the <b>" + band[0] + "</b> band (" + band[1] + "), " +
+            (mk.vix > mk.vix_avg ? "above" : mk.vix < mk.vix_avg ? "below" : "at") + " its long-run average of about " + mk.vix_avg + " \u2014 the market is bracing for " +
+            (mk.vix > mk.vix_avg ? "more" : "less") + " movement than usual over the next month. Past " + mk.vix_soften + ", Johnny\u2019s indicator softens its buy gate; this reading is " +
+            (mk.vix >= mk.vix_soften ? "at or past" : "below") + " that line.";
+        return h;
+    }
+    function sectorDetail(key) {
+        var sc = S().sector, h = "";
+        if (key === "trend") {
+            var tlo = sc.sma200 * 0.85, thi = sc.sma200 * 1.15;
+            h += scaleHTML({ name: "Trend \u2014 the sector fund (" + sc.fund + ") against its 200-day average", val: money2(sc.last_close),
+                lo: tlo, hi: thi, loLabel: money2(tlo), hiLabel: money2(thi),
+                zones: [{ to: sc.sma200, cls: "bad", label: "Below" }, { to: thi, cls: "good", label: "Above" }],
+                marks: [{ v: sc.sma200, label: "200-day average " + money2(sc.sma200) + " \u2014 the normal" }],
+                needle: { v: sc.last_close, label: fmtD8(sc.last_date) + " close" },
+                mean: "The fund closed <b>" + Math.abs(sc.vs200_pct).toFixed(1) + "% " + (sc.above200 ? "above" : "below") + "</b> its 200-day average \u2014 " + (sc.above200 ? "the trend against its own normal is up." : "against its own normal, the trend is down.") });
+        }
+        if (key === "rsi") {
+            h += scaleHTML({ name: "RSI \u2014 momentum, 0 to 100", val: sc.rsi.toFixed(1),
+                lo: 0, hi: 100, loLabel: "0", hiLabel: "100",
+                zones: [{ to: 30, cls: "bad", label: "Sold off" }, { to: 70, cls: "mid", label: "Normal" }, { to: 100, cls: "bad", label: "Overheated" }],
+                needle: { v: sc.rsi },
+                mean: "RSI " + sc.rsi.toFixed(1) + " sits in the <b>normal band</b> (30\u201370) \u2014 under 30 would mean sold off hard; over 70, overheated. Ranked by RSI, highest first, this sector is <b>" + sc.rsi_rank + " of " + sc.n_sectors + "</b>" + (sc.rsi_rank === sc.n_sectors ? " \u2014 the lowest RSI of the eleven sectors, so it has been sold harder than any other." : ".") });
+        }
+        if (key === "pe") {
+            h += scaleHTML({ name: "Sector P/E \u2014 price for each $1 of the sector\u2019s earnings", val: sc.pe.toFixed(1),
+                lo: 0, hi: Math.max(sc.pe, sc.pe_median) * 1.3, loLabel: "0", hiLabel: (Math.max(sc.pe, sc.pe_median) * 1.3).toFixed(0),
+                marks: [{ v: sc.pe_median, label: "Middle sector: " + sc.pe_median.toFixed(1) }],
+                needle: { v: sc.pe },
+                mean: "At <b>" + sc.pe.toFixed(1) + "</b>, this sector\u2019s P/E is " + (Math.abs(sc.pe - sc.pe_median) < 0.05 ? "exactly the middle of the eleven sectors" : sc.pe > sc.pe_median ? "above the middle sector (" + sc.pe_median.toFixed(1) + ")" : "below the middle sector (" + sc.pe_median.toFixed(1) + ")") + " \u2014 neither the cheap end nor the expensive end of the market. (State Street\u2019s published fund figure, dated " + fmtD(sc.pe_asof) + " in the file.)" });
+        }
+        return h;
+    }
+        function marketDetail(key) {
+        var mk = DATA.market, h = "";
+        if (key === "trend") {
+            var tlo = mk.sma200 * 0.85, thi = mk.sma200 * 1.15;
+            h += scaleHTML({ name: "Trend — the S&P 500 against its 200-day average", val: money2(mk.last_close),
+                lo: tlo, hi: thi, loLabel: money2(tlo), hiLabel: money2(thi),
+                zones: [{ to: mk.sma200, cls: "bad", label: "Below" }, { to: thi, cls: "good", label: "Above" }],
+                marks: [{ v: mk.sma200, label: "200-day average " + money2(mk.sma200) + " — the normal" }],
+                needle: { v: mk.last_close, label: fmtD(mk.asof) + " close" },
+                mean: "The S&P 500 closed <b>" + Math.abs(mk.vs200_pct).toFixed(2) + "% " + (mk.above200 ? "above" : "below") + "</b> its 200-day average — " + (mk.above200 ? "the market's trend against its own normal is up." : "against its own normal, the market's trend is down.") });
+        }
+        if (key === "rsi") {
+            h += scaleHTML({ name: "RSI — momentum, 0 to 100", val: mk.rsi.toFixed(1),
+                lo: 0, hi: 100, loLabel: "0", hiLabel: "100",
+                zones: [{ to: 30, cls: "bad", label: "Sold off" }, { to: 70, cls: "mid", label: "Normal" }, { to: 100, cls: "bad", label: "Overheated" }],
+                needle: { v: mk.rsi },
+                mean: "RSI " + mk.rsi.toFixed(1) + " sits in the <b>normal band</b> (30–70) — under 30 would mean sold off hard; over 70, overheated." });
+        }
+        if (key === "vix") {
+            h += scaleHTML({ name: "VIX — how much movement the market is bracing for over the next month", val: mk.vix.toFixed(2),
+                lo: 10, hi: 40, loLabel: "10", hiLabel: "40",
+                zones: [{ to: 15, cls: "good", label: "Calm" }, { to: 20, cls: "mid", label: "Normal" }, { to: 30, cls: "bad", label: "Uneasy" }, { to: 40, cls: "bad", label: "Fear" }],
+                marks: [{ v: mk.vix_avg, label: "Long-run average: about " + mk.vix_avg + " — the normal" },
+                        { v: mk.vix_soften, label: mk.vix_soften + " — the level where Johnny’s indicator softens its buy gate" }],
+                needle: { v: mk.vix, label: fmtD(mk.vix_asof || mk.asof) + " reading" },
+                mean: vixMean(mk) });
+            popVix = true;
+            h += '<canvas id="gsrPopChart" aria-label="Chart of the VIX each day for the last 60 trading days"></canvas>' +
+                 '<p class="gsr-pop-cap">The VIX each day for the last 60 trading days, ' + fmtD(mk.vix_hist[0][0]) + " – " + fmtD(mk.vix_hist[mk.vix_hist.length - 1][0]) + " \u2014 its highest reading in this window is " + mk.vix_hist.reduce(function (m, p) { return p[1] > m[1] ? p : m; }, mk.vix_hist[0])[1].toFixed(2) + " on " + fmtD(mk.vix_hist.reduce(function (m, p) { return p[1] > m[1] ? p : m; }, mk.vix_hist[0])[0]) + ". The dashed line is " + mk.vix_soften + ", where Johnny’s indicator softens its buy gate.</p>";
+        }
+        return h;
+    }
+    /* ---------- the VIX over time: daily closes from the same
+       published daily file as every other series on this page. */
+    var popVix = null;
+    function drawVixChart() {
+        var cv = document.getElementById("gsrPopChart"); if (!cv) return;
+        var pts = DATA.market.vix_hist, soft = DATA.market.vix_soften;
+        function paint() {
+            var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+            if (!W || pts.length < 2) return;
+            cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+            var ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, W, H);
+            var cs = getComputedStyle(document.body);
+            var line = cs.getPropertyValue("--accent-color").trim() || "#4da6ff";
+            var sub = cs.getPropertyValue("--subtext-color").trim() || "#9198a1";
+            var good = cs.getPropertyValue("--pass-text").trim() || "#3fb950";
+            var lo = Infinity, hi = -Infinity;
+            pts.forEach(function (p) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; });
+            lo = Math.min(lo, soft); hi = Math.max(hi, soft);
+            var span = (hi - lo) || 1; lo -= span * 0.08; hi += span * 0.08;
+            var t0 = Date.parse(pts[0][0]), t1 = Date.parse(pts[pts.length - 1][0]);
+            function X(iso) { return 6 + (Date.parse(iso) - t0) / Math.max(1, t1 - t0) * (W - 12); }
+            function Y(v) { return 10 + (hi - v) / (hi - lo) * (H - 30); }
+            ctx.beginPath(); ctx.setLineDash([4, 4]);
+            ctx.moveTo(6, Y(soft)); ctx.lineTo(W - 6, Y(soft));
+            ctx.strokeStyle = good; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+            ctx.fillStyle = good; ctx.font = "11px -apple-system, sans-serif"; ctx.textAlign = "left";
+            ctx.fillText(soft + " — buy gate softens", 8, Math.max(11, Y(soft) - 4));
+            ctx.beginPath();
+            pts.forEach(function (p, i) { var x = X(p[0]), y = Y(p[1]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+            ctx.strokeStyle = line; ctx.lineWidth = 1.5; ctx.stroke();
+            ctx.fillStyle = sub; ctx.font = "11px -apple-system, sans-serif"; ctx.textAlign = "left";
+            ctx.fillText(fmtD(pts[0][0]), 6, H - 4);
+            ctx.textAlign = "right"; ctx.fillText(fmtD(pts[pts.length - 1][0]), W - 6, H - 4);
+        }
+        paint();
+    }
+    /* ---------- trades over time: the price line with the people's
+       dated prices on it. One painter for committee, politicians,
+       insiders — the points differ, the picture is the same. */
+    var popChart = null;
+    function drawTimeChart(points) {
+        var cv = document.getElementById("gsrPopChart"); if (!cv) return;
+        var s = S(), hist = s.indicator.hist;
+        function paint() {
+            var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+            if (!W) return;
+            cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+            var ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, W, H);
+            var cs = getComputedStyle(document.body);
+            var line = cs.getPropertyValue("--accent-color").trim() || "#4da6ff";
+            var sub = cs.getPropertyValue("--subtext-color").trim() || "#9198a1";
+            var buy = cs.getPropertyValue("--pass-text").trim() || "#3fb950";
+            var sell = cs.getPropertyValue("--fail-text").trim() || "#ff7b72";
+            var lo = Infinity, hi = -Infinity;
+            hist.forEach(function (p) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; });
+            points.forEach(function (p) { if (p.px < lo) lo = p.px; if (p.px > hi) hi = p.px; });
+            var pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+            var t0 = Date.parse(hist[0][0]), t1 = Date.parse(hist[hist.length - 1][0]);
+            function X(iso) { return 6 + (Date.parse(iso) - t0) / (t1 - t0) * (W - 12); }
+            function Y(v) { return 10 + (hi - v) / (hi - lo) * (H - 30); }
+            ctx.beginPath();
+            hist.forEach(function (p, i) { var x = X(p[0]), y = Y(p[1]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+            ctx.strokeStyle = line; ctx.lineWidth = 1.5; ctx.stroke();
+            points.forEach(function (p) {
+                ctx.beginPath(); ctx.arc(X(p.d), Y(p.px), 5, 0, 6.2832);
+                ctx.fillStyle = p.side === "buy" ? buy : sell; ctx.fill();
+            });
+            ctx.fillStyle = sub; ctx.font = "11px -apple-system, sans-serif"; ctx.textAlign = "left";
+            ctx.fillText(fmtD(hist[0][0]), 6, H - 4);
+            ctx.textAlign = "right"; ctx.fillText(fmtD(hist[hist.length - 1][0]), W - 6, H - 4);
+        }
+        paint();
+    }
+    function openCommitteeTime() {
+        var s = S(), cm = s.committee;
+        var pts = cm.holders.map(function (x) {
+            var q = (x.entry_q || "").match(/Q(\d) (\d{4})/);
+            var d = q ? q[2] + "-" + ("0" + ((+q[1] - 1) * 3 + 1)).slice(-2) + "-01" : null;
+            return d ? { d: d, px: x.basis, side: "buy" } : null;
+        }).filter(Boolean);
+        if (!pts.length) return;
+        popTitle.textContent = "What the holders paid, over time \u00B7 " + store.stock;
+        popBody.innerHTML = '<canvas id="gsrPopChart" aria-label="Price chart with each committee holder\u2019s entry price marked"></canvas>' +
+            '<p class="gsr-pop-cap">Each green dot is a holder\u2019s entry \u2014 ' + cm.holders.map(function (x) { return esc(x.name) + ", " + esc(x.entry_q || "") + ", " + money2(x.basis); }).join("; ") +
+            '. Entries are dated by quarter, because the filings are quarterly; the prices are the filing-based estimates from Step 4.</p>';
+        pop.hidden = false; popBody.scrollTop = 0;
+        drawTimeChart(pts);
+    }
+    function openDayDetail(idx) {
+        var s = S(), d = s.insiders.recent_days[idx];
+        if (!d) return;
+        popTitle.textContent = fmtD(d.date) + " \u00B7 " + store.stock;
+        var h = '<div class="gsr-ev" style="border-top:none;margin-top:0">' + d.names.map(function (t) {
+            return row(esc(t.name), t.side, fmtShares(t.shares) + " shares at " + money2(t.price) + (t.role ? " \u00B7 " + esc(t.role) : ""));
+        }).join("") + '</div>' +
+        '<p class="gsr-note">Every trade filed for this day, at the exact Form 4 prices. The day is ' + fmtD(d.date) + ' \u2014 when is part of the picture.</p>';
+        popBody.innerHTML = h;
+        pop.hidden = false; popBody.scrollTop = 0;
+    }
+
+    /* ---------- a metric over time: one step per filing, the
+       checklist's bar drawn across. Point-in-time values only —
+       each step is what the filings then published said. */
+    var popFund = null;
+    var FUND_BAR = { pe: { v: 20, label: "Johnny\u2019s bar: 20" }, peg: { v: 1, label: "Lynch\u2019s line: 1" },
+                     roe: { v: 15, label: "Checklist bar: 15%", pct: true }, debt: { v: 0.5, label: "Checklist bar: 0.5" } };
+    var FUND_NAME = { pe: "P/E", peg: "PEG", roe: "Return on equity", debt: "Debt / equity" };
+    function drawFundChart(key) {
+        var cv = document.getElementById("gsrPopChart"); if (!cv) return;
+        var pts = (FHIST[store.stock] || {})[key] || [], bar = FUND_BAR[key];
+        function paint() {
+            var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+            if (!W || pts.length < 2) return;
+            cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+            var ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, W, H);
+            var cs = getComputedStyle(document.body);
+            var line = cs.getPropertyValue("--accent-color").trim() || "#4da6ff";
+            var sub = cs.getPropertyValue("--subtext-color").trim() || "#9198a1";
+            var good = cs.getPropertyValue("--pass-text").trim() || "#3fb950";
+            var lo = Infinity, hi = -Infinity;
+            pts.forEach(function (p) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; });
+            if (bar) { lo = Math.min(lo, bar.v); hi = Math.max(hi, bar.v); }
+            var span = (hi - lo) || 1; lo -= span * 0.08; hi += span * 0.08;
+            var t0 = Date.parse(pts[0][0]), t1 = Date.parse(pts[pts.length - 1][0]);
+            function X(iso) { return 6 + (Date.parse(iso) - t0) / Math.max(1, t1 - t0) * (W - 12); }
+            function Y(v) { return 10 + (hi - v) / (hi - lo) * (H - 30); }
+            if (bar) {
+                ctx.beginPath(); ctx.setLineDash([4, 4]);
+                ctx.moveTo(6, Y(bar.v)); ctx.lineTo(W - 6, Y(bar.v));
+                ctx.strokeStyle = good; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+                ctx.fillStyle = good; ctx.font = "11px -apple-system, sans-serif"; ctx.textAlign = "left";
+                ctx.fillText(bar.label, 8, Math.max(11, Y(bar.v) - 4));
+            }
+            ctx.beginPath();
+            pts.forEach(function (p, i) {
+                var x = X(p[0]), y = Y(p[1]);
+                if (i === 0) ctx.moveTo(x, y); else { ctx.lineTo(x, Y(pts[i - 1][1])); ctx.lineTo(x, y); }
+                if (i === pts.length - 1) ctx.lineTo(W - 6, y);
+            });
+            ctx.strokeStyle = line; ctx.lineWidth = 1.5; ctx.stroke();
+            pts.forEach(function (p) {
+                ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 2.5, 0, 6.2832); ctx.fillStyle = line; ctx.fill();
+            });
+            ctx.fillStyle = sub; ctx.font = "11px -apple-system, sans-serif"; ctx.textAlign = "left";
+            ctx.fillText(fmtD(pts[0][0]), 6, H - 4);
+            ctx.textAlign = "right"; ctx.fillText(fmtD(pts[pts.length - 1][0]), W - 6, H - 4);
+        }
+        paint();
+    }
+    function fundChartHTML(key) {
+        var pts = (FHIST[store.stock] || {})[key] || [], bar = FUND_BAR[key];
+        if (pts.length < 2 || !bar) return "";
+        var first = pts[0], last = pts[pts.length - 1];
+        function fv(v) { return bar.pct ? v.toFixed(1) + "%" : v.toFixed(2); }
+        popFund = key;
+        return '<canvas id="gsrPopChart" aria-label="' + FUND_NAME[key] + ' at each filing, with the checklist bar marked"></canvas>' +
+            '<p class="gsr-pop-cap"><b>' + FUND_NAME[key] + ' over time</b> \u2014 one step per filing, each step what the filings then published said. First: ' + fv(first[1]) + ' (' + fmtD(first[0]) + '). Latest: ' + fv(last[1]) + ' (' + fmtD(last[0]) + ').</p>';
+    }
+
+    function openDetail(kind, key) {
+        var s = S(), title = "", h = "";
+        if (kind === "check") {
+            var r = allChecks(s).filter(function (x) { return x.key === key; })[0];
+            if (!r) return;
+            title = r.label + " \u00B7 " + store.stock;
+            h = checkDetail(r);
+        } else if (kind === "val") {
+            title = "Valuation \u00B7 " + store.stock;
+            h = valDetail(key);
+        } else if (kind === "people") {
+            title = (key.charAt(0) === "p" ? "Politicians" : "Insiders") + " \u00B7 " + store.stock;
+            h = peopleDetail(key);
+            if (!h) return;
+        } else if (kind === "sector") {
+            title = "Sector \u00B7 " + store.stock;
+            h = sectorDetail(key);
+        } else if (kind === "market") {
+            title = "Market \u00B7 " + store.stock;
+            h = marketDetail(key);
+        } else { return; }
+        popTitle.textContent = title;
+        popBody.innerHTML = h;
+        pop.hidden = false; popBody.scrollTop = 0;
+        if (popChart) { drawTimeChart(popChart.points); popChart = null; }
+        if (popFund) { drawFundChart(popFund); popFund = null; }
+        if (popVix) { drawVixChart(); popVix = null; }
+    }
+
+    function stepEvidence(key) {
+        var s = S(), h = "";
+        if (key === "indicator") {
+            var i = s.indicator, ls = latestSignal(s);
+            h += '<div class="gsr-ev">';
+            [["buy", "Latest buy zone entry", i.last_buy, i.last_buy_px], ["sell", "Latest sell zone entry", i.last_sell, i.last_sell_px]].forEach(function (r) {
+                if (!r[2]) { h += row(r[1], "None on record"); return; }
+                var idx = i.signals.findIndex(function (g) { return g.d === r[2] && g.side === r[0]; });
+                h += '<button type="button" class="gsr-sigrow" data-latest="' + idx + '"><span class="k">' + r[1] + '</span>' +
+                     '<span class="v">' + fmtD(r[2]) + "<small>Closed at $" + r[3].toFixed(2) + " \u00B7 see it on the chart</small></span></button>";
+            });
+            h += row("Last close", "$" + s.price.toFixed(2), fmtD(s.price_date)) + "</div>";
+            h += '<p class="gsr-note">The gauge has read this stock cheap \u2014 in its buy zone \u2014 ' + i.n_buys + (i.n_buys === 1 ? " time" : " times") + " and expensive \u2014 in its sell zone \u2014 " + i.n_sells + (i.n_sells === 1 ? " time" : " times") + ", back to " +
+                 (i.signals.length ? i.signals[i.signals.length - 1].d.slice(0, 4) : "\u2014") + ". The latest reading is the one that counts today.</p>";
+            h += '<button type="button" class="gsr-btn gsr-allbtn" id="gsrAllSig">See all ' + i.signals.length + " readings</button>";
+            setTimeout(function () {
+                var b = $("gsrAllSig"); if (b) b.addEventListener("click", openSignalList);
+                Array.prototype.forEach.call(body.querySelectorAll("[data-latest]"), function (el) {
+                    el.addEventListener("click", function () { openSignalChart(+el.dataset.latest); });
+                });
+            }, 0);
+        }
+        if (key === "valuation") {
+            var v = s.valuation, vz = valZones(s);
+            function vrow(zkey, name, def, valText, mini) {
+                var z = vz.filter(function (x) { return x.key === zkey; })[0];
+                var cls = z.zone === "good" ? "pass" : z.zone === "bad" ? "fail" : z.zone === "mid" ? "mid" : "cd";
+                var word = z.zone === "cd" ? "Can\u2019t determine" : z.word.charAt(0).toUpperCase() + z.word.slice(1);
+                return '<button type="button" class="gsr-sigrow gsr-drow" data-detail="val" data-key="' + zkey + '">' +
+                    '<span class="gsr-light ' + cls + '"></span>' +
+                    '<span class="k">' + name + "<small>" + def + "</small></span>" + (mini || "") +
+                    '<span class="v">' + valText + "<small>" + word + "</small></span></button>";
+            }
+            h += '<div class="gsr-ev">';
+            h += vrow("pe", "P/E", "Price for each $1 of yearly earnings",
+                v.pe != null ? v.pe.toFixed(2) : "No P/E",
+                v.pe != null ? miniScale({ lo: 0, hi: 40, zones: [{ to: 15, cls: "good" }, { to: 20, cls: "mid" }, { to: 40, cls: "bad" }], value: v.pe }) : "");
+            h += vrow("peg", "PEG", "The P/E against the growth rate",
+                v.peg != null ? v.peg.toFixed(2) : "\u2014",
+                v.peg != null ? miniScale({ lo: 0, hi: 3, zones: [{ to: 1, cls: "good" }, { to: 2, cls: "mid" }, { to: 3, cls: "bad" }], value: v.peg }) : "");
+            if (v.roe != null) {
+                var rlo2 = Math.min(-25, v.roe * 1.15), rhi2 = Math.max(60, v.roe * 1.15);
+                h += vrow("roe", "Return on equity", "Profit on the owners\u2019 money", v.roe.toFixed(1) + "%",
+                    miniScale({ lo: rlo2, hi: rhi2, zones: [{ to: 0, cls: "bad" }, { to: 15, cls: "mid" }, { to: rhi2, cls: "good" }], value: v.roe }));
+            }
+            if (v.debt != null) {
+                var dhi2 = Math.max(3, v.debt * 1.15);
+                h += vrow("debt", "Debt / equity", "Debt against the owners\u2019 money", v.debt.toFixed(2),
+                    miniScale({ lo: 0, hi: dhi2, zones: [{ to: 0.5, cls: "good" }, { to: 2, cls: "mid" }, { to: dhi2, cls: "bad" }], value: v.debt }));
+            }
+            h += "</div>";
+            h += '<p class="gsr-note">Each measure\u2019s full scale \u2014 and what its lines mean \u2014 is one tap away, on the measure itself. ' + (v.fundamentals_as_of ? "Fundamentals as of " + fmtD(v.fundamentals_as_of) + ", from the company\u2019s SEC filings. " : "No fundamentals are on record for this stock in the published files. ") + 'The zones are the checklist\u2019s own lines, from the Finance page.</p>';
+        }
+        if (key === "checklist") {
+            var c = s.checklist, t = tallyOf(s);
+            h += '<div class="gsr-group">Step 0 \u2014 Big enough to trust</div><div class="gsr-ev" style="border-top:none">' +
+                 c.step0.map(checkRow).join("") + "</div>";
+            if (store.stock === "CIFR")
+                h += '<p class="gsr-note"><b>Kept by choice:</b> Cipher trades below the checklist\u2019s $10 floor \u2014 it stays in Johnny\u2019s stocks by choice, as the live page\u2019s own note says.</p>';
+            h += '<div class="gsr-group">Step 1 \u2014 Cheap and strong</div><div class="gsr-ev" style="border-top:none">' +
+                 c.step1.map(checkRow).join("") + "</div>";
+            h += '<p class="gsr-note">Tally: <b>' + t.pass + " pass \u00B7 " + t.fail + " fail" +
+                 (t.cd ? " \u00B7 " + t.cd + " can\u2019t determine" : "") + "</b> of " + t.n +
+                 " checks \u2014 counted from the rows above. The bars are the live checklist\u2019s own, as published on the Finance page.</p>";
+            h += checklistStory(s);
+        }
+        if (key === "committee") {
+            var cm = s.committee;
+            var noGrade = cm.formula.concat(cm.judgment).filter(function (g) { return g.passed == null; }).map(function (g) { return g.name; });
+            h += (cm.score_pct == null ? '<p class="gsr-note">No committee grade is on record for this stock — My Investor Committee has not graded it, so this step can’t be determined from a score.</p>' : '<div class="gsr-score"><span class="gsr-score-num">') + cm.score_pct + '%</span>' +
+                 '<span class="gsr-score-cap">My Investor Committee score<br>as of ' + fmtD(cm.as_of) + "</span></div>";
+            h += '<p class="gsr-note" style="margin-top:6px">The score counts verdicts: <b>' + cm.pass_n + " of the " + cm.graded_n +
+                 " investors who can grade " + esc(s.name) + " pass it</b> \u2014 that share is the " + cm.score_pct + "%." +
+                 (cm.score_pct == null ? "" : noGrade.length ? " " + noGrade.join(" and ") + " ha" + (noGrade.length === 1 ? "s" : "ve") + " no grade for it, so the score is out of " + cm.graded_n + ", not " + cm.n_investors + "." : "") + "</p>";
+            if (cm.holders.length) {
+                h += '<div class="gsr-group">Held by the committee</div><div class="gsr-ev">' +
+                    cm.holders.map(function (x) {
+                        return row(esc(x.name), (x.gain_pct > 0 ? "+" : "") + x.gain_pct.toFixed(1) + "%",
+                            "Paid " + money2(x.basis) + " \u00B7 now $" + s.price.toFixed(2) + " \u00B7 held since " + esc(x.entry_q || ""));
+                    }).join("") + "</div>";
+                h += '<p class="gsr-note">The entry prices above are from each member\u2019s filings and are estimates.</p>';
+                var bs = cm.buy_scale;
+                if (bs) h += scaleHTML({ name: "What the holders paid \u2014 their entry prices", val: "",
+                    lo: Math.min(bs.lo, bs.today), hi: Math.max(bs.hi, bs.today),
+                    loLabel: "Lowest " + money2(bs.lo), hiLabel: "Highest " + money2(bs.hi),
+                    band: [bs.lo, bs.hi],
+                    marks: [{ v: bs.avg, label: "Average " + money2(bs.avg) }, { v: bs.median, label: "Median " + money2(bs.median) }],
+                    needle: { v: bs.today, label: "Today " + money2(bs.today), today: true },
+                    mean: bs.today > bs.hi ? "Today\u2019s price is <b>above every holder\u2019s entry</b> \u2014 all " + bs.n + " are ahead on price."
+                        : bs.today < bs.lo ? "Today\u2019s price is <b>below every holder\u2019s entry</b>."
+                        : "Today\u2019s price sits <b>inside</b> the range the holders paid." });
+                h += '<button type="button" class="gsr-btn gsr-allbtn" id="gsrCommTime">See the entries over time</button>';
+                setTimeout(function () { var b = $("gsrCommTime"); if (b) b.addEventListener("click", openCommitteeTime); }, 0);
+            } else {
+                h += '<p class="gsr-note">No member of My Investor Committee holds this stock in the latest filings \u2014 so there are no entry prices to put on a scale.</p>';
+            }
+            function chip(g) {
+                return '<span class="gsr-gchip">' + esc(g.name) + (g.passed == null ? " \u00B7 no grade" : " <b>" + g.passed + "/" + g.tested + "</b>") + "</span>";
+            }
+            h += '<div class="gsr-group">Formula grades</div><div class="gsr-chips">' + cm.formula.map(chip).join("") + "</div>";
+            h += '<div class="gsr-group">Judgment grades</div><div class="gsr-chips">' + cm.judgment.map(chip).join("") + "</div>";
+            h += '<p class="gsr-note">The committee is ' + cm.n_investors + " investors plus Johnny. Grades are each framework\u2019s own tests, run on this page.</p>";
+        }
+        if (key === "politicians") {
+            var p = s.politicians;
+            if (p.n_buys || p.n_sells) {
+                h += '<div class="gsr-ev">';
+                if (p.buys) {
+                    h += '<button type="button" class="gsr-sigrow gsr-drow" data-detail="people" data-key="pb"><span class="k">Buys reported<small>' + p.n_members + ' members of Congress in all</small></span>' +
+                         '<span class="v">' + p.n_buys + "<small>See the prices</small></span></button>";
+                } else {
+                    h += row("Buys reported", "0", p.n_members + " members of Congress in all");
+                }
+                if (p.sells) {
+                    h += '<button type="button" class="gsr-sigrow gsr-drow" data-detail="people" data-key="ps"><span class="k">Sells reported<small>Trades dated ' + fmtD(p.window_from) + " \u2013 " + fmtD(p.as_of) + '</small></span>' +
+                         '<span class="v">' + p.n_sells + "<small>See the prices</small></span></button>";
+                } else {
+                    h += row("Sells reported", "0", "Trades dated " + fmtD(p.window_from) + " \u2013 " + fmtD(p.as_of));
+                }
+                h += "</div>";
+                h += '<div class="gsr-group">Most recent trades</div><div class="gsr-ev wide">' +
+                    p.latest.map(function (r) {
+                        return row(esc(r.member), r.side, fmtRange(r.low, r.high) + " \u00B7 traded " + fmtD(r.traded) + " at $" + r.px.toFixed(2));
+                    }).join("") + "</div>";
+                if (p.top3_same_member) {
+                    var sameRange = p.latest.length === 3 && p.latest.every(function (r) { return r.low === p.latest[0].low && r.high === p.latest[0].high; });
+                    var sameSide = p.latest.length === 3 && p.latest.every(function (r) { return r.side === p.latest[0].side; });
+                    h += '<p class="gsr-note">All three most recent trades are the same member \u2014 <b>' + esc(p.top3_same_member) + "</b>" +
+                        (sameRange ? ", the same " + fmtRange(p.latest[0].low, p.latest[0].high) + " range" : "") +
+                        " on " + p.latest.map(function (r) { return fmtD(r.traded); }).join(", ") +
+                        ". That is what the filings hold; it is one member\u2019s " + (sameSide ? (p.latest[0].side === "Buy" ? "buying" : "selling") : "trading") + ", not a crowd\u2019s.</p>";
+                }
+                h += '<p class="gsr-note">Amounts are the disclosed ranges from STOCK Act filings, verbatim \u2014 Congress reports ranges, not exact figures. Prices are the stock\u2019s close on each trade date, from this page\u2019s daily file.</p>';
+            } else {
+                h += '<p class="gsr-note">No member of Congress has reported buying or selling ' + esc(s.name) +
+                     " in the past year (" + fmtD(p.window_from) + " \u2013 " + fmtD(p.as_of) +
+                     "). This tool has nothing to judge \u2014 that is a finding, not a gap in the data.</p>";
+            }
+        }
+        if (key === "insiders") {
+            var n = s.insiders;
+            h += '<div class="gsr-ev">';
+            if (n.buys) {
+                h += '<button type="button" class="gsr-sigrow gsr-drow" data-detail="people" data-key="ib"><span class="k">Open-market buys<small>' + fmtShares(n.buy_shares) + ' shares</small></span>' +
+                     '<span class="v">' + n.n_buys + "<small>See the prices</small></span></button>";
+            } else {
+                h += row("Open-market buys", String(n.n_buys), "None in the window");
+            }
+            if (n.sells) {
+                h += '<button type="button" class="gsr-sigrow gsr-drow" data-detail="people" data-key="is"><span class="k">Open-market sells<small>' + fmtShares(n.sell_shares) + ' shares</small></span>' +
+                     '<span class="v">' + n.n_sells + "<small>See the prices</small></span></button>";
+            } else {
+                h += row("Open-market sells", String(n.n_sells), fmtShares(n.sell_shares) + " shares");
+            }
+            h += row("Window", fmtD(n.window_from) + " \u2013 " + fmtD(n.as_of), "SEC Form 4 filings") + "</div>";
+            if (!n.n_buys)
+                h += '<p class="gsr-note"><b>No insider buys</b> in the year to ' + fmtD(n.as_of) + ' \u2014 not one open-market purchase by an officer, director or 10% owner. So there is no buy scale to draw.</p>';
+            if (n.recent_days.length) {
+                h += '<div class="gsr-group">Most recent days</div><div class="gsr-ev wide">' +
+                    n.recent_days.map(function (d, di) {
+                        var side = d.sell_shares && d.buy_shares ? "Buys and sells" : d.sell_shares ? "Sold " + fmtShares(d.sell_shares) + " shares" : "Bought " + fmtShares(d.buy_shares) + " shares";
+                        return '<button type="button" class="gsr-sigrow" data-day="' + di + '"><span class="k">' + fmtD(d.date) + '</span>' +
+                               '<span class="v">' + side + "<small>" + d.trades + (d.trades === 1 ? " trade" : " trades") + " \u00B7 " + esc(d.people.join(", ")) + " \u00B7 see the trades</small></span></button>";
+                    }).join("") + "</div>";
+                setTimeout(function () {
+                    Array.prototype.forEach.call(body.querySelectorAll("[data-day]"), function (el) {
+                        el.addEventListener("click", function () { openDayDetail(+el.dataset.day); });
+                    });
+                }, 0);
+            }
+            h += '<p class="gsr-note">Open-market purchases and sales by the company\u2019s own officers, directors and 10% owners, at the exact prices in their Form 4 filings. Insider buying is the rarer, louder signal; selling is routine.</p>';
+        }
+        if (key === "sector") {
+            var sc = s.sector;
+            if (!sc.label || sc.sma200 == null) {
+                h += '<p class="gsr-note">No sector is on record for ' + esc(s.name) + ' in the published files \u2014 this step can\u2019t be determined. The market backdrop below is still the weather it trades in.</p>';
+            } else {
+            var tlo = sc.sma200 * 0.85, thi = sc.sma200 * 1.15;
+            h += '<div class="gsr-ev wide">' + row("Sector", esc(sc.label), "From the stock\u2019s own profile on this page") + "</div>";
+            h += '<div class="gsr-ev">' +
+                '<button type="button" class="gsr-sigrow gsr-drow" data-detail="sector" data-key="trend"><span class="k">Trend<small>Sector fund (' + sc.fund + ') vs its 200-day average</small></span>' +
+                miniScale({ lo: tlo, hi: thi, zones: [{ to: sc.sma200, cls: "bad" }, { to: thi, cls: "good" }], value: sc.last_close }) +
+                '<span class="v">' + money2(sc.last_close) + "<small>" + Math.abs(sc.vs200_pct).toFixed(1) + "% " + (sc.above200 ? "above" : "below") + " the average</small></span></button>" +
+                '<button type="button" class="gsr-sigrow gsr-drow" data-detail="sector" data-key="rsi"><span class="k">RSI<small>Momentum, 0 to 100</small></span>' +
+                miniScale({ lo: 0, hi: 100, zones: [{ to: 30, cls: "bad" }, { to: 70, cls: "mid" }, { to: 100, cls: "bad" }], value: sc.rsi }) +
+                '<span class="v">' + sc.rsi.toFixed(1) + "<small>" + (sc.rsi < 30 ? "Sold off" : sc.rsi > 70 ? "Overheated" : "Normal band") + "</small></span></button>" +
+                '<button type="button" class="gsr-sigrow gsr-drow" data-detail="sector" data-key="pe"><span class="k">Sector P/E<small>Price for $1 of the sector\u2019s earnings</small></span>' +
+                miniScale({ lo: 0, hi: Math.max(sc.pe, sc.pe_median) * 1.3, zones: [{ to: Math.max(sc.pe, sc.pe_median) * 1.3, cls: "mid" }], mark: sc.pe_median, value: sc.pe }) +
+                '<span class="v">' + sc.pe.toFixed(1) + "<small>Middle sector: " + sc.pe_median.toFixed(1) + "</small></span></button>" +
+                "</div>";
+            h += '<p class="gsr-note">Each scale in full is one tap away, on its row. Sector data as of ' + fmtD(DATA.sectors_asof) + ". A stock swims in its sector\u2019s water \u2014 this is the water.</p>";
+            }
+
+            var mk = DATA.market;
+            var mlo = mk.sma200 * 0.85, mhi = mk.sma200 * 1.15;
+            h += '<div class="gsr-group">Market</div>';
+            h += '<p class="gsr-note">The market is the weather this stock is trading in — the backdrop, not the score. Nothing in this part enters the count.</p>';
+            h += '<div class="gsr-ev">' +
+                '<button type="button" class="gsr-sigrow gsr-drow" data-detail="market" data-key="trend"><span class="k">Market trend<small>S&P 500 vs its 200-day average</small></span>' +
+                miniScale({ lo: mlo, hi: mhi, zones: [{ to: mk.sma200, cls: "bad" }, { to: mhi, cls: "good" }], value: mk.last_close }) +
+                '<span class="v">' + money2(mk.last_close) + "<small>" + Math.abs(mk.vs200_pct).toFixed(2) + "% " + (mk.above200 ? "above" : "below") + " the average</small></span></button>" +
+                '<button type="button" class="gsr-sigrow gsr-drow" data-detail="market" data-key="rsi"><span class="k">Market momentum<small>Momentum, 0 to 100</small></span>' +
+                miniScale({ lo: 0, hi: 100, zones: [{ to: 30, cls: "bad" }, { to: 70, cls: "mid" }, { to: 100, cls: "bad" }], value: mk.rsi }) +
+                '<span class="v">' + mk.rsi.toFixed(1) + "<small>" + (mk.rsi < 30 ? "Sold off" : mk.rsi > 70 ? "Overheated" : "Normal band") + "</small></span></button>" +
+                '<button type="button" class="gsr-sigrow gsr-drow" data-detail="market" data-key="vix"><span class="k">VIX<small>How much movement the market is bracing for</small></span>' +
+                miniScale({ lo: 10, hi: 40, zones: [{ to: 15, cls: "good" }, { to: 20, cls: "mid" }, { to: 30, cls: "bad" }, { to: 40, cls: "bad" }], mark: mk.vix_soften, value: mk.vix }) +
+                '<span class="v">' + mk.vix.toFixed(2) + "<small>" + (mk.vix < 15 ? "Calm" : mk.vix < 20 ? "Normal" : mk.vix < 30 ? "Uneasy" : "Fear") + " · normal is about " + mk.vix_avg + "</small></span></button>" +
+                "</div>";
+            h += '<p class="gsr-note">Market data as of ' + fmtD(mk.asof) + ".</p>";
+        }
+        return h;
+    }
+
+    /* The qualitative half of the grade: the steps' story in words,
+       built from the same stances the counts use. */
+    function summaryStory(s, stances) {
+        var SHORT = {
+            indicator: ["Johnny\u2019s indicator reads it cheap \u2014 in its buy zone", "Johnny\u2019s indicator reads it expensive \u2014 in its sell zone"],
+            valuation: ["the price looks cheap for the business", "the price looks expensive for the business"],
+            checklist: ["the checklist passes it", "the checklist fails it"],
+            committee: ["the committee leans in", "the committee stays away"],
+            politicians: ["Congress has been buying on balance", "Congress has been selling on balance"],
+            insiders: ["insiders have been buying", "insiders have only sold"],
+            sector: ["its sector is trending up", "its sector is trending down"]
+        };
+        function joinWords(a) {
+            return a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+        }
+        var pos = [], neg = [], cd = [];
+        stances.forEach(function (x, i) {
+            if (x.lean === "pos") pos.push(SHORT[x.key][0]);
+            else if (x.lean === "neg") neg.push(SHORT[x.key][1]);
+            else if (x.lean === "cd") cd.push(STEPS[i].name);
+        });
+        var av = anchorVerdict(s, stances), ls = av.signal, ind = s.indicator, h = "";
+        if (ls) {
+            var cheapSide = ls.side === "buy";
+            h += "The answer starts with Johnny\u2019s indicator. Its latest reading put the stock in its " +
+                (cheapSide ? "buy" : "sell") + " zone on " + fmtD(ls.d) + ", at $" + ls.px.toFixed(2) +
+                ", and that call stands until the gauge reads it " + (cheapSide ? "expensive" : "cheap") + ". ";
+            if (cheapSide) {
+                h += ind.n_sells
+                    ? "The gauge has read this stock cheap " + ind.n_buys + " times against " + ind.n_sells +
+                      " expensive readings, and it has not said sell since " + ind.last_sell.slice(0, 4) + ". "
+                    : "The gauge has read this stock cheap " + (ind.n_buys === 2 ? "twice" : ind.n_buys + " times") +
+                      " and never once expensive \u2014 no sell reading, ever. ";
+            } else {
+                h += ind.n_buys
+                    ? "The gauge has read this stock expensive " + ind.n_sells + " times against " + ind.n_buys +
+                      " cheap readings, and it has not said buy since " + ind.last_buy.slice(0, 4) + ". "
+                    : "The gauge has read this stock expensive " + (ind.n_sells === 2 ? "twice" : ind.n_sells + " times") +
+                      " and never once cheap \u2014 no buy reading, ever. ";
+            }
+        } else {
+            h += "Johnny\u2019s indicator has no reading on this stock \u2014 the gauge is silent, so the other steps decide this one on their count. ";
+        }
+        if (pos.length) h += "For it: " + joinWords(pos) + ". ";
+        if (neg.length) h += "Against it: " + joinWords(neg) + ". ";
+
+        if (av.anchored && av.tempered) {
+            h += "Set the indicator aside and the other six steps run " + av.oPos + " positive against " + av.oNeg +
+                " negative, so the answer is pulled one step back \u2014 " + av.anchorWord + " to Hold \u2014 and no further: " +
+                "the other steps can temper the gauge\u2019s call, never reverse it.";
+        } else if (av.anchored && av.othersNet === 0 && (av.oPos || av.oNeg)) {
+            h += "Set the indicator aside and the other six steps split evenly, " + av.oPos + " positive and " + av.oNeg +
+                " negative, so nothing pulls the answer back \u2014 it stands with the gauge.";
+        } else if (av.anchored && ((av.anchorWord === "Buy" && av.othersNet > 0) || (av.anchorWord === "Sell" && av.othersNet < 0))) {
+            h += "The other six steps lean the gauge\u2019s way as well, so the answer stands with the gauge.";
+        } else if (av.anchored) {
+            h += "The answer stands with the gauge.";
+        }
+        else if (pos.length && neg.length) h += "The steps disagree \u2014 the strip below shows where each one stands, and nothing is averaged away.";
+        else if (pos.length) h += "The steps agree.";
+        else if (neg.length) h += "The steps agree.";
+        return h.trim();
+    }
+
+    function render() {
+        var s = S(), sh = sheet(store.stock);
+        $("gsrSub").textContent = s.name + " \u00B7 " + store.stock + " \u00B7 $" + s.price.toFixed(2) +
+            " at the last close, " + fmtD(s.price_date);
+        var swEl = $("gsrTickerSel"); if (swEl && swEl.value !== store.stock) swEl.value = store.stock;
+        var shEl = $("gsrShellStock"); if (shEl) shEl.textContent = store.stock;
+        var isSum = sh.view === "summary";
+        $("gsrProgRow").style.display = isSum ? "none" : "flex";
+        if (!isSum) {
+            $("gsrProgLabel").textContent = "Step " + sh.step + " of 7";
+            $("gsrSegs").innerHTML = STEPS.map(function (_, i) {
+                return '<span class="gsr-seg' + (i < sh.step ? " done" : "") + '"></span>';
+            }).join("");
+            var st = STEPS[sh.step - 1];
+            var h = '<div class="gsr-step-name">' + st.name + "</div>" +
+                    '<div class="gsr-verdict">' + esc(stepVerdicts(s)[st.key]) + "</div>" +
+                    threadOpen(st.key, s) +
+                    stepEvidence(st.key) +
+                    threadClose(st.key);
+            h += '<label class="gsr-notelabel" for="gsrNote">Your note</label>' +
+                 '<textarea class="gsr-notebox" id="gsrNote" placeholder="What do you make of this step?">' +
+                 esc(sh.notes[st.key] || "") + "</textarea>";
+            body.innerHTML = h;
+            Array.prototype.forEach.call(body.querySelectorAll("[data-detail]"), function (el) {
+                el.addEventListener("click", function () { openDetail(el.dataset.detail, el.dataset.key); });
+            });
+            var ta = $("gsrNote");
+            ta.addEventListener("input", function () { sh.notes[st.key] = ta.value; persist(); });
+            foot.innerHTML =
+                '<button type="button" class="gsr-btn" id="gsrBack"' + (sh.step === 1 ? " disabled" : "") + ">Back</button>" +
+                (sh.step < 7
+                    ? '<button type="button" class="gsr-btn skip" id="gsrSkip">Skip</button>' +
+                      '<button type="button" class="gsr-btn primary after-skip" id="gsrNext">Next</button>'
+                    : '<button type="button" class="gsr-btn primary" id="gsrNext">See the summary</button>');
+            $("gsrBack").addEventListener("click", function () { if (sh.step > 1) { sh.step--; persist(); render(); } });
+            var sk = $("gsrSkip");
+            if (sk) sk.addEventListener("click", function () {
+                sh.skipped[STEPS[sh.step - 1].key] = true; sh.step++; persist(); render();
+            });
+            $("gsrNext").addEventListener("click", function () {
+                if (sh.step < 7) { sh.step++; persist(); render(); }
+                else { sh.view = "summary"; persist(); render(); }
+            });
+        } else {
+            var sverdicts = stepVerdicts(s);
+            var stances = stepStances(s), concl = anchorVerdict(s, stances);
+            var leanWord = { pos: "Leans positive", neg: "Leans negative", mix: "Mixed", cd: "Can\u2019t determine" };
+            var shortName = { indicator: "Johnny\u2019s indicator", valuation: "Valuation", checklist: "Johnny\u2019s Stock Checklist", committee: "My Investor Committee", politicians: "Politicians", insiders: "Insiders", sector: "Sector" };
+            var nMix = stances.filter(function (x) { return x.lean === "mix"; }).length,
+                nCd = stances.filter(function (x) { return x.lean === "cd"; }).length;
+            var h2 = '<div class="gsr-step-name">Summary</div>' +
+                '<div class="gsr-final" style="margin-top:2px">Our answer: ' + concl.word + '</div>' +
+                '<p class="gsr-sumstory">' + summaryStory(s, stances) + '</p>';
+            function station(lean, title) {
+                var items = stances.filter(function (x) { return x.lean === lean; });
+                var inner = items.length ? items.map(function (x) {
+                    return '<div class="gsr-smini"><span class="gsr-dot ' + lean + '"></span>' + shortName[x.key] + '</div>';
+                }).join("") : '<div class="gsr-station-e">None</div>';
+                return '<div class="gsr-station ' + lean + '"><div class="gsr-station-h">' + title + '</div>' + inner + '</div>';
+            }
+            h2 += '<div class="gsr-strip">' + station("neg", "Against") + station("mix", "Mixed") + station("pos", "For") + '</div>';
+            if (nCd) h2 += '<p class="gsr-cdrow">Can\u2019t determine: ' + stances.filter(function (x) { return x.lean === "cd"; }).map(function (x) { return shortName[x.key]; }).join(", ") + ' \u2014 nothing to judge there.</p>';
+            STEPS.forEach(function (st, i) {
+                var note = (sh.notes[st.key] || "").trim();
+                var nt = note ? "\u201C" + esc(note) + "\u201D" : (sh.skipped[st.key] ? "Skipped \u2014 no note" : "");
+                h2 += '<div class="gsr-sumrow" data-gostep="' + (i + 1) + '"><span class="t">' + st.name + '</span>' +
+                      '<span class="sl ' + stances[i].lean + '">' + leanWord[stances[i].lean] + '</span>' +
+                      '<div class="vd">' + esc(sverdicts[st.key]) + '</div>' +
+                      '<div class="why">' + esc(stances[i].why) + '</div>' +
+                      (nt ? '<div class="nt">' + nt + '</div>' : '') + '</div>';
+            });
+            h2 += '<p class="gsr-counts"><b>The count:</b> ' + concl.pos + (concl.pos === 1 ? " step leans positive, " : " steps lean positive, ") + concl.neg + (concl.neg === 1 ? " leans negative" : " lean negative") +
+                (nMix ? ", " + nMix + " mixed" : "") + (nCd ? ", " + nCd + " can\u2019t be determined" : "") +
+                ' \u2014 a difference of ' + (concl.diff > 0 ? "+" : "") + concl.diff + '. ' +
+                (!concl.anchored
+                    ? 'Two or more apart is a Buy; \u22122 or lower is a Sell; anything between is a Hold.</p>'
+                    : concl.tempered
+                        ? 'On the count alone that would read ' + concl.countWord + ', but the answer follows the gauge, pulled one step back to Hold by the other steps.</p>'
+                        : concl.countWord !== concl.word
+                            ? 'On the count alone that would read ' + concl.countWord + ', but the count does not outvote the gauge \u2014 the answer follows Johnny\u2019s indicator.</p>'
+                            : 'The count and the gauge point the same way, and the answer follows Johnny\u2019s indicator.</p>') +
+                '<p class="gsr-closing">This review is a tool for you to use. Our process and our work are shown above, step by step, and this is our answer. What you do with it is yours.</p>';
+            if (sh.saved) h2 += '<div class="gsr-saved">' + (lastSaveOk === false ? "This browser blocked the save \u2014 the review could not be kept on this device." : "Saved on this device \u00B7 " + esc(sh.saved)) + "</div>";
+            body.innerHTML = h2;
+            Array.prototype.forEach.call(body.querySelectorAll("[data-gostep]"), function (el) {
+                el.addEventListener("click", function () { sh.step = +el.dataset.gostep; sh.view = "step"; persist(); render(); });
+            });
+            foot.innerHTML =
+                '<button type="button" class="gsr-btn" id="gsrBackSteps">Back to the steps</button>' +
+                '<button type="button" class="gsr-btn" id="gsrRestart">Start again</button>' +
+                '<button type="button" class="gsr-btn primary" id="gsrSave"' + (sh.saved ? " disabled" : "") + ">" +
+                (sh.saved ? "Saved" : "Save this review") + "</button>";
+            $("gsrBackSteps").addEventListener("click", function () { sh.view = "step"; persist(); render(); });
+            $("gsrRestart").addEventListener("click", function () {
+                store.sheets[store.stock] = { step: 1, view: "step", notes: {}, skipped: {}, saved: null }; persist(); render();
+            });
+            var sv = $("gsrSave");
+            if (sv) sv.addEventListener("click", function () {
+                sh.saved = fmtD(new Date().toISOString().slice(0, 10)); persist();
+                try {
+                    var back = localStorage.getItem(LS_KEY) || "";
+                    lastSaveOk = back.indexOf('"saved":"' + sh.saved + '"') >= 0;
+                } catch (e) { lastSaveOk = false; }
+                render();
+            });
+        }
+        body.scrollTop = 0;
+    }
+
+    /* ---------- hosted data loading: on entry intent only ----------
+       shared.json is fetched once; each stock's payload is fetched
+       when the review is opened on it or switched to it; the Step 2
+       history payload (review-data/history.json) is fetched once and
+       covers only the names it carries — every other name's metric
+       pop-ups render their scale and sentence with no chart. */
+    var sharedPromise = null, histPromise = null;
+    function buildSwitcher(list) {
+        var sw = $("gsrTickerSel");
+        if (!sw || sw.options.length) return;
+        (list || []).forEach(function (t) {
+            var o = document.createElement("option");
+            o.value = t; o.textContent = t;
+            sw.appendChild(o);
+        });
+        sw.addEventListener("change", function () { if (sw.value) window.__gsrOpen(sw.value); });
+    }
+    function loadShared() {
+        if (!sharedPromise) sharedPromise = fetch("review-data/shared.json").then(function (r) {
+            if (!r.ok) throw new Error("shared " + r.status);
+            return r.json();
+        }).then(function (j) {
+            DATA.market = j.market; DATA.sectors_asof = j.sectors_asof;
+            DATA.data_through = j.data_through; DATA.btc_price = j.btc_price; DATA.btc_date = j.btc_date;
+            buildSwitcher(j.tickers || Object.keys(DATA.stocks));
+            return j;
+        });
+        return sharedPromise;
+    }
+    function loadHist() {
+        if (!histPromise) histPromise = fetch("review-data/history.json").then(function (r) {
+            return r.ok ? r.json() : {};
+        }).then(function (j) { FHIST = j || {}; return FHIST; }, function () { FHIST = {}; return FHIST; });
+        return histPromise;
+    }
+    window.__gsrLoad = function (t) {
+        return Promise.all([loadShared(), loadHist()]).then(function () {
+            if (DATA.stocks[t]) return DATA.stocks[t];
+            return fetch("review-data/" + encodeURIComponent(t) + ".json").then(function (r) {
+                if (!r.ok) throw new Error("no payload for " + t);
+                return r.json();
+            }).then(function (j) { DATA.stocks[t] = j; return j; });
+        }).then(function () { store.stock = t; sheet(t); return t; });
+    };
+    window.__gsrRenderCurrent = function () { openGuide(); };
+})();
+
+</script>
 </body>
 </html>
