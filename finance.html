@@ -11176,7 +11176,7 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
     <!-- Global shared script handling theme toggle & interactions -->
     <script src="script.js"></script>
     <script>window.__jboBuildFinance = 'wl2-1798867686e4';</script>
-    <script src="comments-widget.js?v=use-4e429688201d" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+    <script src="comments-widget.js?v=use-4e7fd8c048dd" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
     <script src="usage.js" defer></script>
     <script>
         // Stock table data comes from finance-data.json (written weekdays by the
@@ -17497,7 +17497,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var q = quotes[k];
                 if (!q) return;
                 tailBandQ[k] = { price: q.price, qt: q.qt, sym: q.sym, at: Date.now() };
-                tailAcceptBand(k, q);
+                // A snapshot quote is recorded but NEVER
+                // accepted into a forming tail bar: a
+                // minutes-old price must not dress as a
+                // forming bar.
+                if (!q.snap) tailAcceptBand(k, q);
             });
         });
         function tailAcceptQuote(key, j) {
@@ -17521,9 +17525,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (tailAbort) { try { tailAbort.abort(); } catch (e) {} tailAbort = null; }
             var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
             tailAbort = ctl;
-            fetch(QUOTE_API_URL + "?symbol=" + encodeURIComponent(sym), { cache: "no-store", signal: ctl ? ctl.signal : undefined })
-                .then(function (r) { if (!r.ok) throw new Error("quote " + r.status); return r.json(); })
-                .then(function (j) { if (cur.key === key) tailAcceptQuote(key, j); })
+            quoteFetchWithFallback(sym)
+                .then(function (j) {
+                    // A snapshot answer is NOT passed to
+                    // tailAcceptQuote: a minutes-old price
+                    // must not dress as a forming bar — the
+                    // chart rests on its record, the settled
+                    // failed-feed behaviour.
+                    if (j && !j.from_snapshot && cur.key === key) tailAcceptQuote(key, j);
+                })
                 .catch(function () { /* a failed quote forms no bar — the chart rests on its record */ });
         }
         function tailQuoteSync() {
@@ -19651,9 +19661,39 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var s = chartData && chartData.series ? chartData.series[k] : null;
             return (s && s.symbol) || k;
         }
+        // The /quote route with the snapshot behind it
+        // (dual-source fallback, 2026-12-08): the Worker
+        // first, with an ~6s timeout; the answer's shape is
+        // validated (numeric price and change_pct). On ANY
+        // failure — non-OK, timeout, malformed — the answer
+        // is resolved from the snapshot's quotes map as a
+        // Worker-shaped object carrying from_snapshot:true,
+        // or null when the snapshot lacks the symbol.
+        function quoteFetchWithFallback(symbol) {
+            var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+            var timer6 = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 6000) : null;
+            return fetch(QUOTE_API_URL + "?symbol=" + encodeURIComponent(symbol), { cache: "no-store", signal: ctl ? ctl.signal : undefined })
+                .then(function (r) {
+                    if (timer6) clearTimeout(timer6);
+                    if (!r.ok) throw new Error("quote " + r.status);
+                    return r.json();
+                })
+                .then(function (j) {
+                    if (!j || typeof j.price !== "number" || typeof j.change_pct !== "number") throw new Error("quote shape");
+                    return j;
+                })
+                .catch(function () {
+                    if (timer6) clearTimeout(timer6);
+                    if (!window.jboQuoteSnapshot) return null;
+                    return window.jboQuoteSnapshot().then(function (snap) {
+                        var q = snap && snap.quotes ? snap.quotes[symbol] : null;
+                        if (!q || typeof q.price !== "number" || typeof q.change_pct !== "number") return null;
+                        return { service: "quote", symbol: symbol, price: q.price, prev_close: q.prev_close, change_pct: q.change_pct, quote_time: q.quote_time, day_high: q.day_high, day_low: q.day_low, from_snapshot: true };
+                    }).catch(function () { return null; });
+                });
+        }
         function fetchDdQuote(k) {
-            return fetch(QUOTE_API_URL + "?symbol=" + encodeURIComponent(ddSymbolFor(k)), { cache: "no-store" })
-                .then(function (r) { if (!r.ok) throw new Error("quote " + r.status); return r.json(); })
+            return quoteFetchWithFallback(ddSymbolFor(k))
                 .then(function (j) {
                     if (!j || typeof j.price !== "number" || typeof j.change_pct !== "number") {
                         var hb = ddQuoteHealth[k] || (ddQuoteHealth[k] = { ok: 0, fail: 0 });
@@ -19662,11 +19702,25 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     }
                     var hs = ddQuoteHealth[k] || (ddQuoteHealth[k] = { ok: 0, fail: 0 });
                     hs.ok = Date.now();
-                    // fromQuote: paintDdRow recomputes the move from
-                    // this price against the daily series' latest
-                    // completed close (ddDailyBase); j.change_pct
-                    // stands only until that series is in hand.
-                    ddLive[k] = { price: j.price, pct: j.change_pct, decimals: 2, unit: null, fromQuote: true, quoteTime: (typeof j.quote_time === "number" ? j.quote_time : null) };
+                    if (j.from_snapshot) {
+                        // The snapshot answer: the rows and
+                        // the face paint its price, but
+                        // fromQuote stays false — liveFaceState
+                        // can never call a minutes-old price
+                        // fresh, so the live dot never pulses
+                        // for it. The health record stamps ok:
+                        // the poll did succeed, via the
+                        // fallback, so the layer stays on and
+                        // the rows keep updating from the
+                        // snapshot while the Worker is down.
+                        ddLive[k] = { price: j.price, pct: j.change_pct, decimals: 2, unit: null, fromQuote: false, fromSnapshot: true, quoteTime: (typeof j.quote_time === "number" ? j.quote_time : null) };
+                    } else {
+                        // fromQuote: paintDdRow recomputes the move from
+                        // this price against the daily series' latest
+                        // completed close (ddDailyBase); j.change_pct
+                        // stands only until that series is in hand.
+                        ddLive[k] = { price: j.price, pct: j.change_pct, decimals: 2, unit: null, fromQuote: true, quoteTime: (typeof j.quote_time === "number" ? j.quote_time : null) };
+                    }
                     paintDdKey(k);
                     return true;
                 })
@@ -29760,6 +29814,27 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     })();
     </script>
     <script>
+    // Quotes snapshot loader (2026-12-08): the site's second
+    // quote source — quotes-snapshot.json, published to
+    // GitHub Pages by the quotes-snapshot workflow from the
+    // same Yahoo v8 feed the futures Worker reads. One cached
+    // promise per page load, fetched only when a consumer
+    // asks (at poll time, never at parse time); any failure
+    // resolves null and the caller keeps its settled
+    // behaviour.
+    window.jboQuoteSnapshot = (function () {
+        var p = null;
+        return function () {
+            if (!p) {
+                p = fetch('quotes-snapshot.json', { cache: 'no-store' })
+                    .then(function (r) { if (!r.ok) throw new Error('snapshot ' + r.status); return r.json(); })
+                    .catch(function () { return null; });
+            }
+            return p;
+        };
+    })();
+    </script>
+    <script>
     // Futures strip (2026-11-22): live index futures above the
     // chart, fed by the futures Worker — a small Cloudflare Worker
     // that reads Yahoo Finance server-side and answers with the
@@ -30347,6 +30422,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         var lastMoveAt = null;
         var lastFetchOk = false;
         var lastLeadTime = null;
+        var snapshotMode = false; // the strip is painting the snapshot, not the Worker
         // The strip's one state, carried by light, never words:
         // it dims and desaturates when nothing is moving — the
         // newest futures trade is old, or no price has changed
@@ -30441,7 +30517,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 c.decimals = typeof q.decimals === 'number'
                     ? q.decimals : 2;
                 c.prevClose = q.prev_close;
-                c.fallback = false;
+                c.fallback = snapshotMode;
                 if (c.target === null) {
                     c.target = q.price;
                     c.shown = q.price;
@@ -30471,7 +30547,17 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 lastMoveAt = Date.now();
             }
             applyQuiet();
-            saveBand(data);
+            if (snapshotMode) {
+                // A snapshot is minutes old by construction:
+                // it never earns the live light and never
+                // writes the device store — the strip stands
+                // dim, the page's honesty by light, exactly
+                // as for the daily-close fallback.
+                lastFetchOk = false;
+                applyQuiet();
+            } else {
+                saveBand(data);
+            }
             // The chart selector's band rows ride this same feed
             // (dropdown build, 2026-11-23): each poll hands the
             // entries it just painted to the dropdown, keyed by
@@ -30497,6 +30583,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     };
                 }
             });
+            if (snapshotMode) {
+                Object.keys(ddQuotes).forEach(function (k) { ddQuotes[k].snap = true; });
+            }
             if (Object.keys(ddQuotes).length) {
                 document.dispatchEvent(new CustomEvent('jbo:strip-quotes', { detail: { quotes: ddQuotes } }));
             }
@@ -30608,6 +30697,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             return true;
         }
         function renderFallbackAll() {
+            // In snapshot mode the snapshot's figures stand:
+            // its cells are marked fallback, which is the
+            // very flag this sweep paints over, so the daily
+            // closes must not replace them.
+            if (snapshotMode) return;
             Object.keys(cells).forEach(function (key) {
                 if (key === 'btc') return;
                 var c = cells[key];
@@ -30632,12 +30726,41 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         ensureFallback();
         seedBandFromStore();
         function load() {
-            fetch(FUTURES_API_URL, { cache: 'no-store' })
+            var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+            var timer8 = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 8000) : null;
+            fetch(FUTURES_API_URL, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
                 .then(function (r) {
+                    if (timer8) clearTimeout(timer8);
                     if (!r.ok) throw new Error('futures ' + r.status);
                     return r.json();
                 })
-                .then(render)
+                .then(function (data) {
+                    snapshotMode = false;
+                    render(data);
+                })
+                .catch(function () {
+                    if (timer8) clearTimeout(timer8);
+                    loadSnapshotBand();
+                });
+        }
+        // The Worker's board did not answer: paint the
+        // snapshot's board instead (dual-source fallback,
+        // 2026-12-08). It renders in snapshot mode — cells
+        // marked fallback, the strip standing dim, nothing
+        // written to the device store. No snapshot board:
+        // today's renderFailure stands.
+        function loadSnapshotBand() {
+            if (!window.jboQuoteSnapshot) { renderFailure(); return; }
+            window.jboQuoteSnapshot()
+                .then(function (snap) {
+                    var board = snap && snap.board;
+                    if (board && ((board.market && board.market.length) || (board.futures && board.futures.length))) {
+                        snapshotMode = true;
+                        render(board);
+                    } else {
+                        renderFailure();
+                    }
+                })
                 .catch(renderFailure);
         }
         var timer = null;

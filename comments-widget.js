@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-ceee86b3ff42';
+    var BUILD_ID = 'wl2-f26b93d73040';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -6709,6 +6709,32 @@
        row bare — no invented price. */
     var psrQuotes = {};
     var psrQuoteTimer = null;
+    /* The snapshot fallback's loader (dual-source quotes,
+       2026-12-08): one cached promise for
+       quotes-snapshot.json, fetched relative — the same way
+       this widget already fetches btc-state.json. */
+    function psrQuoteSnapshot() {
+        if (!psrQuoteSnapshot.p) {
+            psrQuoteSnapshot.p = fetch('quotes-snapshot.json', { cache: 'no-store' })
+                .then(function (r) { if (!r.ok) throw new Error('snapshot ' + r.status); return r.json(); })
+                .catch(function () { return null; });
+        }
+        return psrQuoteSnapshot.p;
+    }
+    function psrSnapshotQuote(k, syms) {
+        return psrQuoteSnapshot().then(function (snap) {
+            if (!snap || !snap.quotes) return null;
+            var sym = (snap.keys && snap.keys[k]) || null;
+            var q = sym ? snap.quotes[sym] : null;
+            if (!q) {
+                for (var i = 0; i < syms.length; i++) {
+                    if (snap.quotes[syms[i]]) { q = snap.quotes[syms[i]]; break; }
+                }
+            }
+            if (!q || typeof q.price !== 'number') return null;
+            return { price: q.price, change_pct: q.change_pct, quote_time: q.quote_time, from_snapshot: true };
+        });
+    }
     function psrFetchQuote(k) {
         if (k === 'BTC') {
             /* Bitcoin's live price is the Bitcoin block's own
@@ -6733,7 +6759,7 @@
         var syms = [k];
         if (k.indexOf('.') >= 0) syms.push(k.replace('.', '-'));
         var attempt = function (i) {
-            if (i >= syms.length) return Promise.resolve(null);
+            if (i >= syms.length) return psrSnapshotQuote(k, syms);
             return fetch('https://futures.johnbryantoneal.workers.dev/quote?symbol=' + encodeURIComponent(syms[i]), { cache: 'no-store' })
                 .then(function (r) { return r.json(); })
                 .then(function (j) {

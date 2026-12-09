@@ -1,0 +1,55 @@
+name: Quotes Snapshot (fallback source)
+
+# The site's second quote source (Johnny's ruling, 2026-12-08):
+# the futures Worker stays primary, but a snapshot of the same
+# Yahoo v8 feed is published to GitHub Pages on a ~5-minute
+# market-hours cadence, so one provider's exhausted quota can
+# never take the live layer down. The repo is public (verified
+# 2026-12-08 via the GitHub API: "private": false), so Actions
+# minutes are free. Amended 2026-12-09 (pool separation): the
+# futures band is snapshot-primary, so the snapshot publishes
+# across all futures hours — every 5 minutes Mon-Fri UTC plus
+# the Sunday-evening Globex reopen — not only the old
+# 12:00-22:55 UTC window.
+on:
+  schedule:
+    - cron: '*/5 * * * 1-5' # Every 5 minutes, Mon-Fri, all day UTC — the band is snapshot-primary now, so the snapshot must publish across overnight Globex hours too, not only 12:00-22:55 UTC
+    - cron: '*/5 22,23 * * 0' # Sunday-evening reopen: 22:00-23:55 UTC Sunday covers the 18:00 ET Globex reopen in both EST and EDT
+  workflow_dispatch: # Allows you to manually trigger it anytime from the GitHub Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: quotes-snapshot
+  cancel-in-progress: false
+
+jobs:
+  quotes-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      # Stdlib only — no dependencies to install, no secrets,
+      # no API keys: Yahoo's public v8 chart endpoint.
+      # The builder FAILS CLOSED (non-zero exit, nothing written)
+      # on a thin answer, so a bad run never replaces the last
+      # good snapshot and this commit step never runs.
+      - name: Build quotes snapshot
+        run: python build_quotes_snapshot.py
+
+      - name: Commit and push changes
+        if: success()
+        run: |
+          git config --global user.name "GitHub Actions Bot"
+          git config --global user.email "actions@github.com"
+          git add quotes-snapshot.json
+          git commit -m "Quotes snapshot refresh [skip ci]" || exit 0
+          git pull --rebase origin main
+          git push
