@@ -22393,6 +22393,12 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         var wk = rec.workup || null;
         if (wk && wk.stage === 'stuck') return true;
         if (wk && wk.stage === 'done') return false;
+        /* Declared research (2026-12-09): stage 'research' is the
+           machinery's own current verdict that the build continues
+           in the research lane — a declared state, not an
+           undeclared stall — so the ten-minute freshness mark
+           never flips it to a problem while the stage stands. */
+        if (wk && wk.stage === 'research') return false;
         var last = 0;
         if (wk) {
             if (wk.at) last = Math.max(last, wk.at || 0);
@@ -22516,7 +22522,8 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         var st = wk.stage || '';
         if (st === 'done') return 100;
         /* Stage credit (item 3, one law with the Build Show's copy):
-           reading 5, extracted-or-anatomy 20, matching floored at
+           reading 5, research 10 (a declared research state: the
+           dish is found, the card not yet started), extracted-or-anatomy 20, matching floored at
            20, scorecard 90 — the dial can never sit at 0 while the
            build has visibly begun. Counters read the live pair
            (units/done); matched/total is legacy, read only when no
@@ -22535,6 +22542,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         }
         var floor = 0;
         if (st === 'reading' || st === 'identified') floor = 5;
+        else if (st === 'research') floor = 10;
         else if (st === 'extracted' || st === 'matching' || st === 'stuck') floor = 20;
         else if (st === 'scorecard') floor = 90;
         if (floor < 20 && buildHasAnatomy(rec)) floor = 20;
@@ -27508,7 +27516,8 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         var st = wk.stage || '';
         if (st === 'done') return 100;
         /* Stage credit (item 3, one law with the deck dial's copy):
-           reading 5, extracted-or-anatomy 20, matching floored at
+           reading 5, research 10 (a declared research state: the
+           dish is found, the card not yet started), extracted-or-anatomy 20, matching floored at
            20, scorecard 90 — the bar can never sit at 0 while the
            card beside it is already filling. Counters read the live
            pair (units/done); matched/total is legacy, read only
@@ -27527,6 +27536,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         }
         var floor = 0;
         if (st === 'reading' || st === 'identified') floor = 5;
+        else if (st === 'research') floor = 10;
         else if (st === 'extracted' || st === 'matching' || st === 'stuck') floor = 20;
         else if (st === 'scorecard') floor = 90;
         if (floor < 20) {
@@ -27879,6 +27889,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (stage === 'extracted') return 'Reading the ingredients…';
         if (stage === 'matching') return 'Matching the ingredients…';
         if (stage === 'scorecard') return 'Building the scorecard…';
+        if (stage === 'research') return 'Researching the recipe — your card will still be built';
         if (stage === 'done') return 'Your recipe is ready';
         if (stage === 'stuck') return 'The build hit a problem — your draft is saved on this card';
         return 'Getting your recipe started…';
@@ -27901,6 +27912,12 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         var wk = rec.workup || null;
         if (wk && wk.stage === 'stuck') return true;
         if (wk && wk.stage === 'done') return false;
+        /* Declared research (2026-12-09): the machinery's own
+           current verdict that the build continues in the
+           research lane — declared, not an undeclared stall —
+           so it is never orphaned while the stage stands (the
+           deck's buildOrphaned carries the same law). */
+        if (wk && wk.stage === 'research') return false;
         var last = 0;
         if (wk) {
             if (wk.at) last = Math.max(last, wk.at || 0);
@@ -27939,7 +27956,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
            old, yields to the stage's own line — the line can never
            sit frozen on a phrase the build left behind. */
         var KIND_RANK = { read: 0, fetch: 0, 'found-ing': 1, 'found-step': 1, 'struct-step': 1, parse: 2, grams: 2, search: 2, match: 2, estimate: 2, note: 2, question: 2, nutrient: 3, prose: 3, done: 4 };
-        var STAGE_RANK = { reading: 0, identified: 0, extracted: 1, matching: 2, scorecard: 3 };
+        var STAGE_RANK = { reading: 0, identified: 0, extracted: 1, matching: 2, research: 2, scorecard: 3 };
         var newestT = 0, newestRank = -1;
         for (var j = evs.length - 1; j >= 0; j--) {
             var ej = evs[j];
@@ -27981,6 +27998,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                 continue;
             }
             if (kind === 'note') {
+                if (ref === 'research') return 'Researching the recipe — your card will still be built';
                 var counted = /^(.+?) — ([\d.]+) g counted/.exec(text);
                 if (counted) return 'Counted ' + shortRef(counted[1]) + ' — ' + counted[2] + ' g';
                 var checking = /^Checking the nutrition database for (.+)$/.exec(text);
@@ -28127,6 +28145,18 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (!titleEl) return;
         var card = cardOf(rec || {});
         var t = (rec && rec.title) || card.title || 'Your recipe';
+        /* Declared research (2026-12-09): the card has not started,
+           so its title is still the submission's provisional words —
+           the dish the build actually found is the honest title
+           while the research state stands (photoWorkup's dish,
+           else the ledger's own now-line title). No other state
+           takes this branch. */
+        var wkT = (rec && rec.workup) || {};
+        if (wkT.stage === 'research') {
+            var dishT = (rec.photoWorkup && rec.photoWorkup.dish)
+                || (wkT.now && wkT.now.title) || '';
+            if (dishT) t = dishT;
+        }
         if (window.__jboTitleCase) t = window.__jboTitleCase(t);
         if (titleEl.textContent !== t) titleEl.textContent = t;
         titleEl.title = t;
