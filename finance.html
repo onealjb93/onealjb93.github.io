@@ -29833,6 +29833,25 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             return p;
         };
     })();
+    // Revalidating variant for the futures band (pool
+    // separation, 2026-12-09): the band polls every 30s
+    // with the snapshot as its PRIMARY source, so a promise
+    // cached for the whole page load would freeze
+    // generated_at at first fetch and the band could never
+    // see a newly published snapshot. This variant fetches
+    // on every call with default cache semantics — the
+    // browser/CDN revalidates with the stored ETag, so a
+    // repeat poll costs a 304, not the body — and the
+    // caller judges freshness from the parsed body's
+    // generated_at, never from arrival time. The /quote
+    // consumers keep the cached loader above: they are a
+    // fallback path, where one fetch per page load is the
+    // right cost.
+    window.jboQuoteSnapshotFresh = function () {
+        return fetch('quotes-snapshot.json', { cache: 'default' })
+            .then(function (r) { if (!r.ok) throw new Error('snapshot ' + r.status); return r.json(); })
+            .catch(function () { return null; });
+    };
     </script>
     <script>
     // Futures strip (2026-11-22): live index futures above the
@@ -30725,7 +30744,54 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         }
         ensureFallback();
         seedBandFromStore();
+        // The band's snapshot fetch (pool separation,
+        // 2026-12-09): revalidating, never the page-load
+        // cached promise — the band polls every 30s as the
+        // snapshot's primary consumer and must see each
+        // newly published generated_at. Falls back to the
+        // cached loader if the Fresh variant is absent.
+        function fetchBandSnapshot() {
+            if (window.jboQuoteSnapshotFresh) return window.jboQuoteSnapshotFresh();
+            if (window.jboQuoteSnapshot) return window.jboQuoteSnapshot();
+            return Promise.resolve(null);
+        }
+        // A snapshot earns the primary seat only when it is
+        // well-formed AND fresh: the v1 schema, BOTH board
+        // sets present with at least 12 entries each (the
+        // builder's fail-closed floor), a numeric
+        // generated_at, and — while the market is open —
+        // an age of at most 600 seconds, judged from the
+        // body's generated_at, never arrival time. While
+        // marketClosed() any age is acceptable: the figures
+        // are the last session's closes, the same truth
+        // the Worker would serve.
+        function freshSnapshotBoard(snap) {
+            if (!snap || snap.schema !== 'quotes-snapshot/v1' || !snap.board) return null;
+            var mkt = snap.board.market, fut = snap.board.futures;
+            if (!mkt || !fut || mkt.length < 12 || fut.length < 12) return null;
+            if (typeof snap.generated_at !== 'number' || !isFinite(snap.generated_at)) return null;
+            if (marketClosed()) return snap.board;
+            return (Date.now() / 1000 - snap.generated_at) <= 600 ? snap.board : null;
+        }
         function load() {
+            fetchBandSnapshot()
+                .then(function (snap) {
+                    var board = freshSnapshotBoard(snap);
+                    if (board) {
+                        snapshotMode = true;
+                        render(board);
+                    } else {
+                        loadWorkerBand();
+                    }
+                })
+                .catch(function () { loadWorkerBand(); });
+        }
+        // The fallback seat: the futures Worker, exactly as
+        // the dual-source build leaves it — ~8s timeout, a
+        // healthy answer renders as live (saveBand, no snap
+        // flag), any failure falls to the snapshot at any
+        // age, else renderFailure().
+        function loadWorkerBand() {
             var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
             var timer8 = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 8000) : null;
             fetch(FUTURES_API_URL, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
@@ -30743,15 +30809,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     loadSnapshotBand();
                 });
         }
-        // The Worker's board did not answer: paint the
-        // snapshot's board instead (dual-source fallback,
-        // 2026-12-08). It renders in snapshot mode — cells
-        // marked fallback, the strip standing dim, nothing
-        // written to the device store. No snapshot board:
-        // today's renderFailure stands.
+        // Neither source earned the live seat this poll and
+        // the Worker did not answer: paint the snapshot's
+        // board at any age in snapshot mode — cells marked
+        // fallback, the strip standing dim, nothing written
+        // to the device store. No snapshot board: today's
+        // renderFailure stands.
         function loadSnapshotBand() {
-            if (!window.jboQuoteSnapshot) { renderFailure(); return; }
-            window.jboQuoteSnapshot()
+            fetchBandSnapshot()
                 .then(function (snap) {
                     var board = snap && snap.board;
                     if (board && ((board.market && board.market.length) || (board.futures && board.futures.length))) {
