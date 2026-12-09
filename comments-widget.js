@@ -11120,6 +11120,13 @@
   //     counts re-read once a minute; closing the bubble stops
   //     the poll. The session is the only credential here too,
   //     and no Buttondown key exists anywhere in this section.
+  //   · usage — (2026-12-09, analytics Slice 2 Slice B): the
+  //     Usage dashboard (DESIGN §4) directly below Subscribers,
+  //     read from the comments Worker's owner-gated
+  //     GET /owner/usage?range=today|7d|30d — verdict sentence
+  //     first, four KPI cards, top pages, and the filter-health
+  //     footer. It re-reads on open and on the same one-minute
+  //     poll as Subscribers while the bubble stays open.
   // A decision re-reads the counts, so the badges move with the
   // queues and disappear at zero without a reload. Closing the
   // bubble returns the page to exactly where it was (the
@@ -11143,6 +11150,10 @@
     var subsInFlight = false;
     var subsShown = null;   // the counts on screen right now
     var subsGood = null;    // last good {counts, body} for the failure path
+    var usageRange = 'today'; // the Usage section's range control
+    var usageInFlight = false;
+    var usageGood = null;   // last good /owner/usage body
+    var usageSec = null;    // the open Usage section, for the poll
     var counts = null;      // {tickers, recipes, comments, covers, total}
     var ownerKnown = false; // a 200 from /owner/counts this view
     var rowEl = null, rowBadge = null, toggleBadge = null;
@@ -11252,7 +11263,57 @@
         '.jc-sub-label{font-weight:700;font-size:.85rem;' +
         'margin:.65rem 0 .25rem}' +
         '.jc-sub-line{color:var(--subtext-color,#9a958a);' +
-        'font-size:.85rem;padding:.15rem 0}';
+        'font-size:.85rem;padding:.15rem 0}' +
+        // The Usage section (2026-12-09, analytics Slice 2
+        // Slice B): the standing line in small type, the verdict
+        // sentence leading, one segmented range control, four
+        // KPI cards in the Stripe shape (label, big number,
+        // delta, sparkline, period label) on the queue item's
+        // frame, ranked page rows with a thin share bar, and
+        // the filter-health footer in the subtext voice.
+        '.jc-use-stand{color:var(--subtext-color,#9a958a);' +
+        'font-size:.82rem;line-height:1.45;margin:.1rem 0 .55rem}' +
+        '.jc-use-verdict{font-size:1rem;font-weight:600;' +
+        'line-height:1.45;margin:.1rem 0 .6rem}' +
+        '.jc-use-prefix{color:var(--subtext-color,#9a958a);' +
+        'font-size:.85rem;line-height:1.45;margin:.1rem 0 .35rem}' +
+        '.jc-use-seg{display:flex;gap:0;border:1px solid ' +
+        'var(--border-color,rgba(140,135,120,.4));' +
+        'border-radius:999px;padding:2px;margin-bottom:.65rem;' +
+        'background:var(--glass-bg,rgba(60,58,50,.35))}' +
+        '.jc-use-seg button{flex:1;font:inherit;font-size:.85rem;' +
+        'font-weight:600;cursor:pointer;border:none;' +
+        'border-radius:999px;padding:.34rem .4rem;background:none;' +
+        'color:var(--subtext-color,#9a958a)}' +
+        '.jc-use-seg button[aria-pressed="true"]{' +
+        'background:var(--card-bg,rgba(38,36,31,.85));' +
+        'color:var(--text-color,#e8e4da)}' +
+        '.jc-use-kpis{display:grid;' +
+        'grid-template-columns:1fr 1fr;gap:.55rem;' +
+        'margin-bottom:.65rem}' +
+        '.jc-use-kpi{border:1px solid var(--border-color,' +
+        'rgba(140,135,120,.35));border-radius:14px;' +
+        'padding:.6rem .7rem;background:var(--card-bg,' +
+        'rgba(38,36,31,.6))}' +
+        '.jc-use-kpi-label{font-size:.72rem;font-weight:700;' +
+        'letter-spacing:.06em;text-transform:uppercase;' +
+        'color:var(--subtext-color,#9a958a)}' +
+        '.jc-use-big{font-size:1.55rem;font-weight:700;' +
+        'font-variant-numeric:tabular-nums;line-height:1.15;' +
+        'margin:.15rem 0 .1rem}' +
+        '.jc-use-big-split{font-size:1.05rem;padding-top:.3rem}' +
+        '.jc-use-delta{font-size:.8rem;color:var(--subtext-color,' +
+        '#9a958a);font-variant-numeric:tabular-nums}' +
+        '.jc-use-note{font-size:.78rem;color:var(--subtext-color,' +
+        '#9a958a);line-height:1.4;margin-top:.2rem}' +
+        '.jc-use-spark{display:block;margin-top:.35rem}' +
+        '.jc-use-bar{height:3px;border-radius:2px;' +
+        'background:var(--hover-bg,rgba(140,135,120,.25));' +
+        'margin:.1rem 0 .3rem;overflow:hidden}' +
+        '.jc-use-bar i{display:block;height:100%;border-radius:2px;' +
+        'background:var(--link-color,#7db4e8)}' +
+        '.jc-use-foot{color:var(--subtext-color,#9a958a);' +
+        'font-size:.82rem;line-height:1.5;margin-top:.6rem}';
       var st = el('style');
       st.id = 'jbo-admin-style';
       st.textContent = css;
@@ -11361,6 +11422,7 @@
         clearInterval(subsTimer);
         subsTimer = null;
       }
+      usageSec = null;
       if (!scrim) return;
       scrim.remove();
       scrim = null;
@@ -11862,6 +11924,258 @@
       });
     }
 
+    // --- usage --------------------------------------------------
+    // The Usage section (2026-12-09, analytics Slice 2 Slice B):
+    // the dashboard of DESIGN §4, read from the comments Worker's
+    // owner-gated GET /owner/usage. Every number on it is the
+    // route's own exact count — the section composes sentences
+    // from those numbers by fixed rules and invents nothing.
+    var USAGE_PAGE_LABELS = {
+      home: 'Home', finance: 'Finance', bitcoin: 'Bitcoin',
+      cooking: 'Cooking', board: 'Message Board', health: 'Health',
+      world: 'View the World', games: 'Games', books: 'Books',
+      podcasts: 'Podcasts', sustainability: 'Sustainability',
+      about: 'About', other: 'Other',
+    };
+    var USAGE_RANGES = [
+      { key: 'today', label: 'Today' },
+      { key: '7d', label: '7 days' },
+      { key: '30d', label: '30 days' },
+    ];
+
+    function usagePageLabel(key) {
+      return USAGE_PAGE_LABELS[key] || key;
+    }
+
+    function usageDayLabel(dayStr) {
+      if (!dayStr) return '';
+      try {
+        return new Date(dayStr + 'T12:00:00')
+          .toLocaleDateString(undefined, {
+            month: 'short', day: 'numeric', year: 'numeric',
+          });
+      } catch (e) { return dayStr; }
+    }
+
+    function usageVerdict(b) {
+      var n = b.current.visitors;
+      var when = b.range === 'today' ? 'today'
+        : b.range === '7d' ? 'in the last 7 days'
+        : 'in the last 30 days';
+      if (!n) {
+        return b.range === 'today' ? 'No visitors yet today.'
+          : 'No visitors ' + when + '.';
+      }
+      var s = n + (n === 1 ? ' visitor ' : ' visitors ') + when;
+      var top = b.top_pages && b.top_pages[0];
+      if (top) {
+        s += ' — ' + usagePageLabel(top.page) + ' is where they ' +
+          (b.range === 'today' ? 'go' : 'went') + '.';
+      } else s += '.';
+      return s;
+    }
+
+    function usageSpark(vals, w, h) {
+      var svg = document.createElementNS(
+        'http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'jc-use-spark');
+      svg.setAttribute('width', String(w));
+      svg.setAttribute('height', String(h));
+      svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      svg.setAttribute('aria-hidden', 'true');
+      var max = 0;
+      vals.forEach(function (v) { if (v > max) max = v; });
+      var pts = vals.map(function (v, i) {
+        var x = vals.length > 1
+          ? (i / (vals.length - 1)) * (w - 4) + 2 : w / 2;
+        var y = max > 0 ? h - 3 - (v / max) * (h - 6) : h - 3;
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      }).join(' ');
+      var line = document.createElementNS(
+        'http://www.w3.org/2000/svg', 'polyline');
+      line.setAttribute('points', pts);
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', 'var(--link-color,#7db4e8)');
+      line.setAttribute('stroke-width', '1.5');
+      line.setAttribute('stroke-linejoin', 'round');
+      line.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(line);
+      return svg;
+    }
+
+    function usageKpi(label, bigText, bigCls, deltaText, noteText,
+                      sparkVals) {
+      var card = el('div', 'jc-use-kpi');
+      card.appendChild(el('div', 'jc-use-kpi-label', label));
+      card.appendChild(el('div',
+        'jc-use-big' + (bigCls ? ' ' + bigCls : ''), bigText));
+      if (deltaText != null) {
+        card.appendChild(el('div', 'jc-use-delta', deltaText));
+      }
+      if (sparkVals) card.appendChild(usageSpark(sparkVals, 120, 26));
+      if (noteText) {
+        card.appendChild(el('div', 'jc-use-note', noteText));
+      }
+      return card;
+    }
+
+    // Delta line for a plain count card: shown only on the
+    // multi-day ranges, and suppressed to "—" when the previous
+    // period is under 10 (DESIGN §4.7 — no honest comparison
+    // exists on a handful of people).
+    function usageDelta(cur, prev, range) {
+      if (range === 'today') return null;
+      if (prev < 10) return '— · too few to compare';
+      var d = cur - prev;
+      var pct = Math.round((d / prev) * 100);
+      return (d > 0 ? '+' : '') + d + ' (' +
+        (pct > 0 ? '+' : '') + pct + '%) vs the period before';
+    }
+
+    function renderUsage(sec, b) {
+      usageGood = b;
+      sec.count = b.current.visitors;
+      sec.head.textContent = sec.name;
+      sec.list.textContent = '';
+      sec.list.appendChild(el('p', 'jc-use-stand',
+        'Real visitors only — you and Muse are never counted. ' +
+        'Every number here is an exact count, never an estimate.'));
+      var fh = b.filter_health || {};
+      if (fh.counting_since) {
+        var ageDays = Math.round(
+          (new Date(b.to_day + 'T12:00:00') -
+           new Date(fh.counting_since + 'T12:00:00')) / 86400000);
+        if (ageDays < 14) {
+          sec.list.appendChild(el('p', 'jc-use-prefix',
+            'Counting since ' + usageDayLabel(fh.counting_since) +
+            ' — the first days are the baseline, not a trend.'));
+        }
+      }
+      sec.list.appendChild(el('p', 'jc-use-verdict', usageVerdict(b)));
+
+      var seg = el('div', 'jc-use-seg');
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', 'Usage range');
+      USAGE_RANGES.forEach(function (r) {
+        var btn = el('button', null, r.label);
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed',
+          r.key === b.range ? 'true' : 'false');
+        btn.addEventListener('click', function () {
+          if (usageRange === r.key) return;
+          usageRange = r.key;
+          refreshUsage(sec);
+        });
+        seg.appendChild(btn);
+      });
+      sec.list.appendChild(seg);
+
+      var periodLabel = b.range === 'today' ? 'today so far'
+        : b.range === '7d' ? 'last 7 days' : 'last 30 days';
+      var daily = b.daily || [];
+      var series = function (key) {
+        return daily.map(function (d) { return d[key]; });
+      };
+      var kpis = el('div', 'jc-use-kpis');
+      kpis.appendChild(usageKpi('Visitors',
+        String(b.current.visitors), '',
+        usageDelta(b.current.visitors, b.previous.visitors, b.range),
+        (b.range === 'today' ? periodLabel
+          : 'visitor-days — the same person counts once per day'),
+        series('visitors')));
+      kpis.appendChild(usageKpi('Visits',
+        String(b.current.visits), '',
+        usageDelta(b.current.visits, b.previous.visits, b.range),
+        periodLabel, series('visits')));
+      kpis.appendChild(usageKpi('Page views',
+        String(b.current.page_views), '',
+        usageDelta(b.current.page_views, b.previous.page_views,
+          b.range),
+        periodLabel, series('page_views')));
+      var bc = b.current.by_class, bp = b.previous.by_class;
+      var split = bc.new + ' new · ' + bc.returning + ' returning';
+      if (bc.unknown > 0) split += ' · ' + bc.unknown + ' unknown';
+      var prevSplit = null;
+      if (b.range !== 'today') {
+        prevSplit = 'before: ' + bp.new + ' new · ' + bp.returning +
+          ' returning' + (bp.unknown > 0
+            ? ' · ' + bp.unknown + ' unknown' : '');
+      }
+      kpis.appendChild(usageKpi('New–returning', split,
+        'jc-use-big-split', prevSplit, periodLabel,
+        series('page_views')));
+      sec.list.appendChild(kpis);
+
+      sec.list.appendChild(el('div', 'jc-sub-label', 'Top pages'));
+      var totalViews = b.current.page_views;
+      if (!b.top_pages || !b.top_pages.length) {
+        sec.list.appendChild(el('p', 'jc-admin-empty',
+          'No page views counted in this range yet.'));
+      }
+      (b.top_pages || []).forEach(function (tp) {
+        var row = el('div', 'jc-sub-row');
+        row.appendChild(el('span', 'jc-sub-name',
+          usagePageLabel(tp.page)));
+        row.appendChild(el('span', 'jc-sub-count',
+          String(tp.views)));
+        sec.list.appendChild(row);
+        var bar = el('div', 'jc-use-bar');
+        var fill = el('i');
+        fill.style.width = totalViews > 0
+          ? Math.max(2, Math.round((tp.views / totalViews) * 100)) + '%'
+          : '0%';
+        bar.appendChild(fill);
+        sec.list.appendChild(bar);
+      });
+
+      sec.list.appendChild(el('div', 'jc-sub-label', 'What they used'));
+      sec.list.appendChild(el('p', 'jc-admin-empty',
+        'Feature use isn’t counted yet — page views are what’s ' +
+        'counted for now.'));
+
+      var foot = el('div', 'jc-use-foot');
+      foot.appendChild(el('div', null,
+        'Today: ' + (fh.dropped_automation || 0) +
+        ' automated visits and ' + (fh.dropped_bot || 0) +
+        ' bot hits were filtered out and never counted.'));
+      if (fh.counting_since) {
+        foot.appendChild(el('div', null,
+          'Counting since ' + usageDayLabel(fh.counting_since) +
+          ' · Updated ' + (fh.updated_et || '') + ' ET'));
+      }
+      sec.list.appendChild(foot);
+    }
+
+    function usageRefreshFailed(sec) {
+      if (usageGood) {
+        renderUsage(sec, usageGood);
+        sec.list.appendChild(el('p', 'jc-admin-empty',
+          'Couldn’t refresh — showing the last numbers I could read.'));
+        return;
+      }
+      sec.count = 0;
+      sec.head.textContent = sec.name;
+      sec.list.textContent = '';
+      sec.list.appendChild(el('p', 'jc-admin-empty',
+        'Couldn’t load usage numbers — close and try again.'));
+    }
+
+    function refreshUsage(sec) {
+      usageSec = sec;
+      if (usageInFlight) return;
+      usageInFlight = true;
+      authCall('/owner/usage?range=' + usageRange)
+        .then(function (r) {
+          usageInFlight = false;
+          if (r.status === 200 && r.body && r.body.current) {
+            renderUsage(sec, r.body);
+          } else usageRefreshFailed(sec);
+        }).catch(function () {
+          usageInFlight = false;
+          usageRefreshFailed(sec);
+        });
+    }
+
     function openAdmin() {
       if (scrim) return;
       injectAdminStyle();
@@ -11898,6 +12212,7 @@
       var secC = section(body, 'Comments held');
       var secV = section(body, 'Cover photos held');
       var secS = section(body, 'Subscribers');
+      var secG = section(body, 'Usage');
       var secU = section(body, 'Usage counting');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
@@ -11921,10 +12236,12 @@
       }).catch(function () { fillFailed(secC); });
       loadCovers(secV);
       refreshSubscribers(secS);
+      refreshUsage(secG);
       fillUsageToggle(secU);
       if (subsTimer) clearInterval(subsTimer);
       subsTimer = setInterval(function () {
         refreshSubscribers(secS);
+        if (usageSec) refreshUsage(usageSec);
       }, 60000);
     }
 
