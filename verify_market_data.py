@@ -1181,12 +1181,44 @@ def _nasdaq(sym, through):
 def _yahoo_chart_closes(sym):
     """Yahoo v8 chart daily closes for one symbol as
     {iso-date: close}, or None. Used for the COMEX contract
-    months (instruments Nasdaq does not carry)."""
+    months (instruments Nasdaq does not carry).
+
+    Transport is the pipeline builder's own proven form, not
+    fetch_text's: Yahoo throttles the generic browser
+    User-Agent from the automation environment's egress —
+    proven 2026-12-10 by probe runs inside GitHub Actions
+    (every browser-UA form drew HTTP 429, including for GC=F
+    itself, while the builder's declared User-Agent —
+    "Mozilla/5.0 (onealjb93.github.io chart updater)" — with
+    period1/period2 parameters drew HTTP 200 for GC=F and
+    the contract months alike). The first two pipeline runs
+    carrying the GOLD contract leg failed on exactly this:
+    the front contract could not be fetched, so the leg
+    could not run. Same source, same data — the request now
+    identifies itself the way the pipeline's builder does,
+    alternating query1/query2 as the builder does."""
+    raw = None
+    now = int(time.time())
+    for host in ("query1.finance.yahoo.com",
+                 "query2.finance.yahoo.com"):
+        url = ("https://%s/v8/finance/chart/%s"
+               "?period1=%d&period2=%d&interval=1d"
+               "&events=div,split"
+               % (host, urllib.parse.quote(sym),
+                  now - 100 * 86400, now + 86400))
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent":
+                              "Mozilla/5.0 (onealjb93.github.io "
+                              "chart updater)"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+            break
+        except Exception:
+            raw = None
+    if raw is None:
+        return None
     try:
-        raw = fetch_text(
-            "https://query1.finance.yahoo.com/v8/finance/chart/%s"
-            "?range=6mo&interval=1d"
-            % urllib.parse.quote(sym))
         result = (json.loads(raw).get("chart") or {}) \
             .get("result") or []
         if not result:
