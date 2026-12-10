@@ -2746,7 +2746,7 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                 <button type="button" class="submit-send-btn" id="srSendBtn" disabled>Send recipe</button>
                 <p class="submit-need" id="srNeed" role="status">Add a photo, a link, or a few words to start</p>
             </div>
-            <p class="submit-promise">Saved as a draft ✓ — only you can see it until you final-submit it.</p>
+            <p class="submit-promise">Submitted ✓ — that’s the whole submission. Your card is building now, and only you can see it while it builds.</p>
             </div>
             </div>
             <p class="submit-status" id="srStatus" role="status"></p>
@@ -20729,8 +20729,8 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             if (!flag) return '';
             if (flag.kind === 'duplicate') {
                 return flag.title
-                    ? 'Saved as a draft ✓ — this looks a lot like \u201C' + flag.title + '\u201D, which is already here. If yours is different, you\u2019ll be asked to confirm when you final-submit — and it still goes in.'
-                    : 'Saved as a draft ✓ — this looks a lot like a recipe already in the queue. If yours is different, you\u2019ll be asked to confirm when you final-submit — and it still goes in.';
+                    ? 'Submitted ✓ — this looks a lot like \u201C' + flag.title + '\u201D, which is already here. Yours still goes in as its own card.'
+                    : 'Submitted ✓ — this looks a lot like a recipe already in the queue. Yours still goes in as its own card.';
             }
             return 'Saved as a draft ✓ — heads up: a similar recipe is already here. Yours looks like a different version, so it stands as its own recipe.';
         }
@@ -23263,12 +23263,29 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         if (!last) return false;
         return Date.now() - last > 10 * 60 * 1000;
     }
+    /* Declared handoff (2026-12-10): stage 'research' is written
+       only by the machinery's handoff display write, and it means
+       the automatic build has ENDED — the dish was found, the
+       sources could not be read by the automatic pass, and the
+       card is being finished with a closer look. The strip
+       renders that conclusion, never a build in progress: the
+       line below, and no progress dial (buildDial carries the
+       same law — a percentage is a building claim). If the stage
+       leaves 'research', the finishing work has begun and the
+       live rendering resumes on its own. One law with the Build
+       Show's handedOff. */
+    function buildHandedOff(rec) {
+        var wk = (rec && rec.workup) || null;
+        return !!(wk && wk.stage === 'research');
+    }
     function buildStageText(rec, id) {
+        if (buildHandedOff(rec)) return 'Being finished with a closer look — your card will appear here when it\u2019s ready';
         if (buildOrphaned(rec)) return 'The build hit a problem — your draft is saved on this card';
         return (buildHasAnatomy(rec) && anatomyShown[id]) ? 'Building your scorecard\u2026' : 'Building your recipe\u2026';
     }
 
     function buildStageName(rec, id) {
+        if (buildHandedOff(rec)) return 'Being finished with a closer look';
         if (buildOrphaned(rec)) return 'Build hit a problem';
         return (buildHasAnatomy(rec) && anatomyShown[id]) ? 'Building your scorecard' : 'Building your recipe';
     }
@@ -23432,11 +23449,14 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         if (!w) return;
         var bar = w.querySelector('.live-review-strip');
         var dial = bar ? bar.querySelector('.live-dial') : null;
-        if (!complete && buildOrphaned(rec)) {
+        if (!complete && (buildOrphaned(rec) || buildHandedOff(rec))) {
             /* A dead build shows no progress dial (2026-12-04):
                a percentage ring is a building claim, and nothing
-               is building. The finalize button leaves its cell
-               exactly as the completion path leaves it. */
+               is building. The same law covers a declared handoff
+               (2026-12-10): the automatic build has ended, so the
+               ring and its percent leave with it. The finalize
+               button leaves its cell exactly as the completion
+               path leaves it. */
             if (dial) dial.remove();
             delete dialShown[id];
             if (dialTween[id]) { clearInterval(dialTween[id]); delete dialTween[id]; }
@@ -28233,8 +28253,8 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
    own corner, clear of the cluster. */
 .bs-head { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; width: 100%; max-width: 560px; gap: 0.1rem; }
 @media (max-width: 700px) { .bs-head { max-width: calc(100% - 5.25rem); } }
-.bs-title { font-family: Georgia, 'Times New Roman', serif; font-size: 1.14rem; font-weight: 650; line-height: 1.2; color: var(--text-color); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bs-meter { display: flex; align-items: baseline; justify-content: center; gap: 0.55rem; min-width: 0; max-width: 100%; }
+.bs-title { font-family: Georgia, 'Times New Roman', serif; font-size: 1.14rem; font-weight: 650; line-height: 1.2; color: var(--text-color); max-width: 100%; overflow-wrap: break-word; }
+.bs-meter { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 0.55rem; min-width: 0; max-width: 100%; }
 .bs-pct { flex: none; font-size: 0.82rem; font-weight: 700; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: right; }
 .bs-elapsed { flex: none; font-size: 0.82rem; font-weight: 600; color: var(--subtext-color); font-variant-numeric: tabular-nums; min-width: 2.9em; }
 /* Playback slots (item 4): a slot's box is laid out from the start;
@@ -28248,7 +28268,7 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
 .bs-chrome, .bs-col { pointer-events: auto; }
 /* The deck's building affordances are the re-entry door (item 5). */
 .live-dial, .live-build-line { cursor: pointer; }
-.bs-status { flex: 0 1 auto; min-width: 0; font-size: 0.9rem; color: var(--text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-status { flex: 0 1 auto; min-width: 0; font-size: 0.9rem; line-height: 1.25; color: var(--text-color); overflow-wrap: break-word; }
 .bs-takeover { position: absolute; right: 0.9rem; top: 50%; transform: translateY(-50%); flex: none; font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--subtext-color); background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 0.34rem 0.8rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .bs-takeover:active { transform: translateY(-50%) scale(0.96); }
 .bs-scroll { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: auto; }
@@ -28300,7 +28320,14 @@ body.light-mode #cookHeadUnit .pb-recipes-seg #submitRecipeBtn[aria-expanded="tr
        untouched — same button, same press, same close. */
     .bs-stage { inset: 3vh 0; }
     .bs-head { max-width: 100%; }
-    .bs-title { font-size: 1.08rem; max-width: 12rem; }
+    /* The wrapped title (2026-12-10) keeps clear of the chrome's
+       two corners — the ✕ at the left, Take over at the right:
+       the cap is the width between them (measured on the live
+       chrome: the ✕ ends 57 px in, Take over begins 83 px from
+       the right edge, the title is centred), so a long dish
+       name wraps inside its own column and never slides under
+       either button. */
+    .bs-title { font-size: 1.08rem; max-width: calc(100vw - 14.25rem); }
     /* Take over rides on the title row's right corner, so the
        meter line below it — percent, timer, status — centres on
        the full width and never slides under the button. */
@@ -28851,13 +28878,31 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (t.length > 42) t = t.slice(0, 41).trim() + '…';
         return t;
     }
+    /* Declared handoff (2026-12-10): stage 'research' is written
+       only by the machinery's handoff display write, and it means
+       the automatic build has ENDED — the dish was found, the
+       automatic pass could not read its sources, and the card is
+       being finished with a closer look. The show renders that
+       conclusion in the visitor's words: what happened, and what
+       happens next. The percent and the elapsed clock hide while
+       the state stands (setPct), and the poll slows to a
+       heartbeat (applySnapshot) — a frozen 10% under a counting
+       clock is a build claim nothing is making. If the stage
+       leaves 'research', the finishing work has begun and the
+       live rendering resumes on its own. One law with the
+       deck's buildHandedOff. */
+    var HANDED_OFF_LINE = 'We\u2019ve found your dish — this one is being finished with a closer look. Your card will appear here when it\u2019s ready.';
+    function handedOff(rec) {
+        var wk = (rec && rec.workup) || null;
+        return !!(wk && wk.stage === 'research');
+    }
     function stageFallback(stage) {
         if (stage === 'reading') return 'Reading your recipe…';
         if (stage === 'identified') return 'Reading your photo…';
         if (stage === 'extracted') return 'Reading the ingredients…';
         if (stage === 'matching') return 'Matching the ingredients…';
         if (stage === 'scorecard') return 'Building the scorecard…';
-        if (stage === 'research') return 'Researching the recipe — your card will still be built';
+        if (stage === 'research') return HANDED_OFF_LINE;
         if (stage === 'done') return 'Your recipe is ready';
         if (stage === 'stuck') return 'The build hit a problem — your draft is saved on this card';
         return 'Getting your recipe started…';
@@ -28902,6 +28947,10 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         var wk = (rec && rec.workup) || {};
         var stage = wk.stage || '';
         if (stage === 'done') return 'Your recipe is ready';
+        /* The concluded handoff outranks every event-derived
+           line: the run that wrote those events has ended, so no
+           activity phrase may stand for it (2026-12-10). */
+        if (stage === 'research') return HANDED_OFF_LINE;
         /* FIX 1 \u2014 the waiting-state contract (CRON-BODY annex,
            the Marsala occasion): a born record that is not yet
            claimed is being prepared, not working. The machinery
@@ -28966,7 +29015,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
                 continue;
             }
             if (kind === 'note') {
-                if (ref === 'research') return 'Researching the recipe — your card will still be built';
+                if (ref === 'research') return HANDED_OFF_LINE;
                 var counted = /^(.+?) — ([\d.]+) g counted/.exec(text);
                 if (counted) return 'Counted ' + shortRef(counted[1]) + ' — ' + counted[2] + ' g';
                 var checking = /^Checking the nutrition database for (.+)$/.exec(text);
@@ -29131,15 +29180,24 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     }
     function setPct(rec) {
         var p = buildProgress(rec);
-        if (pctEl) pctEl.textContent = p + '%';
+        /* Concluded handoff (2026-12-10): the percent and the
+           elapsed clock are building claims, and the automatic
+           build has ended — both hide while the state stands and
+           return the moment the stage moves on. */
+        var off = handedOff(rec);
+        if (pctEl) { pctEl.hidden = off; if (!off) pctEl.textContent = p + '%'; }
+        if (elapsedEl) elapsedEl.hidden = off;
         return p;
     }
     /* The elapsed timer (item 2): a truthful count-up from the
        build's own start — the first workup event's timestamp once
        one exists, the show's open moment until then. Elapsed only;
-       never an estimate, never a promise. */
+       never an estimate, never a promise. It never paints over a
+       concluded handoff (2026-12-10): the run it would time has
+       ended. */
     function tickElapsed() {
         if (!elapsedEl || !S.t0) return;
+        if (S.rec && handedOff(S.rec)) return;
         var sec = Math.max(0, Math.floor((Date.now() - S.t0) / 1000));
         var t = Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
         if (elapsedEl.textContent !== t) elapsedEl.textContent = t;
@@ -29560,6 +29618,11 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         setPct(rec);
         setTitle(rec);
         setStatus(statusFor(rec));
+        /* Concluded handoff (2026-12-10): the scorecard skeleton
+           says "Counting so far" — a building claim — so it steps
+           aside while the handoff stands and returns the moment
+           the finishing work starts the card. */
+        if (scEl && !S.landed) scEl.hidden = handedOff(rec);
     }    /* The review strip / controls bar, mirrored from script39's
        myControlsBar + buildStrip. The buttons cannot reuse script39's
        closures, so they ride its exported paths: Final submit calls
@@ -29782,9 +29845,20 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             }
         });
     }
+    /* The poll's cadence follows the state (2026-12-10): one
+       second while a build is live; a thirty-second heartbeat
+       over a concluded handoff — the show stays open and still
+       lands the finished card the moment the finishing work
+       completes it, without spinning on a build that has ended. */
+    function armPoll() {
+        if (S.timer) { clearInterval(S.timer); S.timer = 0; }
+        if (S.open && S.token) S.timer = setInterval(pollNow, S.pollSlow ? 30000 : 1000);
+    }
     function applySnapshot(rec) {
         if (!S.open || !rec) return;
         S.rec = rec;
+        var offPoll = handedOff(rec);
+        if (offPoll !== !!S.pollSlow) { S.pollSlow = offPoll; armPoll(); }
         valveRender(rec);
         var wk = rec.workup || {};
         if (wk.stage === 'stuck') S.stuck = true;
@@ -29899,9 +29973,10 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         setPct(S.rec || {});
         setTitle(S.rec || {});
         setStatus(S.token ? statusFor(S.rec || {}) : 'This build is saved in your recipes below — open it there to watch it.');
+        S.pollSlow = false;
         if (S.rec) applySnapshot(S.rec);
         else pollNow();
-        if (S.token) S.timer = setInterval(pollNow, 1000);
+        armPoll();
         S.clockTimer = setInterval(tickElapsed, 1000);
         tickElapsed();
         try { document.dispatchEvent(new CustomEvent('bs:opened', { detail: { id: id } })); } catch (e) {}
