@@ -10214,8 +10214,15 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
         var t0 = Date.now();
         (function poll() {
             var vs = null;
-            try { vs = window.__room && window.__room.state ? window.__room.state().viewState : null; } catch (e) { /* rebuilding */ }
-            if (vs === 'flightback' || vs === 'back' || Date.now() - t0 > 8000) { ffTo(0, 700); return; }
+            /* the room's state() exposes its view as `.view` — this
+               poller read `.viewState` until 2026-12-09 (Slice 0),
+               so it NEVER matched and every framed return sat out
+               the full timeout under the pale fade: a guaranteed
+               ~8 s white hang on the way back to the room, before
+               any rebuild time. Read the real key; the timeout is
+               only the never-trap safety now. */
+            try { vs = window.__room && window.__room.state ? window.__room.state().view : null; } catch (e) { /* rebuilding */ }
+            if (vs === 'flightback' || vs === 'back' || Date.now() - t0 > 4000) { ffTo(0, 700); return; }
             window.setTimeout(poll, 120);
         })();
     }
@@ -10739,24 +10746,53 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
             roomOpen = true;
             document.documentElement.classList.add('gr-lock');
             if (disposedReturn) {
-                /* the room was released for this game: rebuild it
-                   fresh behind the veil, resume at the station the
-                   game belongs to, and run the start backwards —
-                   the rebuilt room is the same room (parked state
-                   is deterministic), so the return is Δ=0 */
+                /* the room was released for this game: bring it
+                   back at the station the game belongs to. First
+                   try the revive (Slice 0, 2026-12-09): the
+                   disposed instance kept its whole scene — only
+                   its context died — so a fresh renderer on the
+                   retained scene returns the room in well under a
+                   second. The full rebuild below (fresh module,
+                   fresh GLB parse) remains as the fallback if the
+                   revive is unavailable or fails: the return may
+                   never trap the visitor, whatever it costs. */
                 var roomId = disposedReturn;
                 disposedReturn = null;
                 returnPending = roomId;
                 if (veil) veil.classList.remove('off');
                 /* the disposed module took its canvas with it —
                    the room renders into the shared #gr-canvas
-                   element, so give the fresh module a fresh one
-                   in the same spot (first child, as in the markup) */
+                   element, so give the returning module a fresh
+                   one in the same spot (first child, as in the
+                   markup) */
                 if (!document.getElementById('gr-canvas')) {
                     var freshCanvas = document.createElement('canvas');
                     freshCanvas.id = 'gr-canvas';
                     overlay.insertBefore(freshCanvas, overlay.firstChild);
                 }
+                roomApi = window.__room || null;
+                var revived = false;
+                if (roomApi && roomApi.reviveForReturn) {
+                    try { revived = !!roomApi.reviveForReturn(); } catch (e) { revived = false; }
+                }
+                if (revived) {
+                    roomApi.setHostActive(true);
+                    roomApi.refit();
+                    roomApi.resumeAtStation(roomId);
+                    roomApi.hostReturn();
+                    /* the revived instance already fired its
+                       ready signal at boot, so it never fires
+                       again: lift the veil and the frame fade off
+                       its first real frames from here */
+                    roomApi.onNextFrame(function () {
+                        if (returnPending === roomId) returnPending = null;
+                        if (veil) veil.classList.add('off');
+                        if (fg) ffTo(0, 700);
+                    });
+                    guardScroll();
+                    return;
+                }
+                roomApi = null;
                 loadRoom(true).then(function () {
                     if (!roomApi) { returnPending = null; leaveNavigate(); return; }
                     roomApi.setHostActive(true);
@@ -10804,9 +10840,14 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
     window.__roomHost.roomReady = function () {
         if (returnPending) {
             /* a rebuilt room's first complete frame: lift the
-               veil off the return already in motion */
+               veil off the return already in motion — and the
+               frame fade with it (Slice 0, 2026-12-09: the fade
+               used to wait for watchFlightback's full timeout,
+               which is most of why the return read as a white
+               page that never came back) */
             returnPending = null;
             if (veil) veil.classList.add('off');
+            ffTo(0, 700);
             return;
         }
         if (roomOpen || backFrom === 'threads') return;

@@ -23,8 +23,12 @@ const t0 = performance.now();
 window.__roomStats = { loadMs: null, fps: 0, frames: 0, errors: [] };
 window.addEventListener('error', e => window.__roomStats.errors.push(String(e.message || e.error)));
 
-const canvas = document.getElementById('gr-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+/* canvas and renderer are `let`, not `const` (Slice 0, 2026-12-09):
+   the return from a game that took the room's context revives THIS
+   instance on a fresh canvas + renderer over the retained scene —
+   see reviveForReturn in the host contract below. */
+let canvas = document.getElementById('gr-canvas');
+let renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 /* REPAIR 2026-12-01: the floor bake is one 1024² texture over 12.4 m —
    sampled at standing glancing angles with anisotropy 1 it smears into
    giant streaks (Johnny's "the floor is distorted"). Max anisotropy is
@@ -1260,32 +1264,42 @@ function stepSwap(dt) {
   }
 }
 
-/* ---------------- input: drag look, taps ---------------- */
+/* ---------------- input: drag look, taps ----------------
+   The pointer wiring lives in wireCanvas so reviveForReturn can
+   re-wire the fresh canvas the host seats on a return (Slice 0,
+   2026-12-09): the listeners belong to the element, not the module,
+   and a revived room on an unwired canvas would take no input. */
 let drag = null;
-canvas.addEventListener('pointerdown', e => {
-  drag = { x: e.clientX, y: e.clientY, lx: look.x, lp: look.pitch, moved: 0, t: performance.now() };
-  canvas.setPointerCapture(e.pointerId);
-});
-canvas.addEventListener('pointermove', e => {
-  if (!drag) return;
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
-  if (view.state === 'room' && !flight) {
-    look.x = drag.lx - dx / innerWidth * 1.9;
-    look.pitch = drag.lp + dy / innerHeight * 1.9;
-    clampLook();
-  }
-});
-canvas.addEventListener('pointerup', e => {
-  if (!drag) return;
-  const wasTap = drag.moved < 9 && performance.now() - drag.t < 450;
-  drag = null;
-  if (!wasTap || !hostActive) return;
-  if (view.state === 'flight' && flight) { flight.t = Math.max(flight.t, 0.999); return; }
-  if (view.state !== 'room') return;
-  tapStation(stationAtPoint(e.clientX, e.clientY));
-});
-canvas.addEventListener('pointercancel', () => { drag = null; });
+function wireCanvas(c) {
+  c.style.webkitTouchCallout = 'none';
+  c.style.webkitUserSelect = 'none';
+  c.style.userSelect = 'none';
+  c.addEventListener('pointerdown', e => {
+    drag = { x: e.clientX, y: e.clientY, lx: look.x, lp: look.pitch, moved: 0, t: performance.now() };
+    c.setPointerCapture(e.pointerId);
+  });
+  c.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+    if (view.state === 'room' && !flight) {
+      look.x = drag.lx - dx / innerWidth * 1.9;
+      look.pitch = drag.lp + dy / innerHeight * 1.9;
+      clampLook();
+    }
+  });
+  c.addEventListener('pointerup', e => {
+    if (!drag) return;
+    const wasTap = drag.moved < 9 && performance.now() - drag.t < 450;
+    drag = null;
+    if (!wasTap || !hostActive) return;
+    if (view.state === 'flight' && flight) { flight.t = Math.max(flight.t, 0.999); return; }
+    if (view.state !== 'room') return;
+    tapStation(stationAtPoint(e.clientX, e.clientY));
+  });
+  c.addEventListener('pointercancel', () => { drag = null; });
+}
+wireCanvas(canvas);
 
 /* ---------------- walking (REPAIR 2026-12-01) ----------------
    Johnny's verdict: "I can't walk." Root cause, named precisely: the
@@ -1511,6 +1525,48 @@ window.__room = {
       renderer.forceContextLoss();
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
     } catch (e) { /* already gone */ }
+  },
+  /* Slice 0 (2026-12-09) — the prompt return. disposeForGame kills
+     only the CONTEXT: the scene, its geometries and its decoded
+     texture images stay in this instance's memory (they always did —
+     a disposed instance was orphaned, never unloaded). So the way
+     back needs no module re-import, no GLB re-parse and no texture
+     re-decode: a fresh renderer on the canvas the host seated, its
+     textures re-uploading from the retained CPU-side data on the
+     first frames. The room is back in well under a second where the full
+     rebuild took many seconds of white on Johnny's phone — the long
+     white hang he read, correctly, as a broken exit. The host keeps
+     the rebuild as the fallback if this returns false. */
+  reviveForReturn() {
+    if (!disposed) return true;
+    const c = document.getElementById('gr-canvas');
+    if (!c) return false;
+    try {
+      canvas = c;
+      wireCanvas(c);
+      renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      disposed = false;
+      lastT = performance.now();
+      /* the rebuild this replaces always booted with the craft
+         parked; the retained instance still holds the departure's
+         final pose — flown out past the valley, turned, its shadow
+         faded to nothing — so the returned room stood at an empty
+         stand (the state checks passed; the filmstrip caught it).
+         Restore the parked scene the station view expects. */
+      flight = null;
+      if (discGroup && A.AnchorDisc) { discGroup.position.copy(A.AnchorDisc); discGroup.rotation.set(0, 0, 0); }
+      if (starGroup && A.AnchorDisc) { starGroup.position.copy(A.AnchorDisc); starGroup.rotation.set(0, 0, 0); }
+      if (kartGroup && A.AnchorKart) { kartGroup.position.copy(A.AnchorKart); kartGroup.rotation.set(0, 0, 0); }
+      for (const s of [discShadow, starShadow, kartShadow]) if (s) s.material.opacity = 1;
+      setParked(parkedCraft);
+      if (fadeEl) fadeEl.style.opacity = '0';
+      return true;
+    } catch (e) { return false; }
   },
   _backTap: () => { if (atStation) exitStation(); else if (centred) uncentre(); },
   _pillTap: () => { if (centred) approach(centred); },
