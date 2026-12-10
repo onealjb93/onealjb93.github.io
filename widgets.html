@@ -125,7 +125,7 @@ h2 + p { color: var(--sub); margin: 0 0 10px; max-width: 66ch; font-size: .94rem
     <h3>Step 2 — Make your widget key</h3>
     <p id="keyState">Checking your sign-in…</p>
     <button type="button" class="getbtn" id="mintBtn" disabled>Make my widget key</button>
-    <p class="quiet">The button makes the key. The key is what lets <b>Daily Quote</b>, <b>My Stocks</b> and <b>The Big One</b> read your account: it is made here, held only by this page while you fetch the scripts in Step 3, and baked straight into them — you never see it, type it, or paste it. Keep this page open until the three account scripts are in Scriptable: the key lives only here, and closing the page lets it go. <b>Bitcoin + The Wire</b> gets its own read-only key the same way, from the site's side — nothing for you to do.</p>
+    <p class="quiet">The key is made on this page — by the button above, or on the tap of the first account script you fetch in Step 3. The key is what lets <b>Daily Quote</b>, <b>My Stocks</b> and <b>The Big One</b> read your account: it is made here, held only by this page while you fetch the scripts in Step 3, and baked straight into them — you never see it, type it, or paste it. Keep this page open until the three account scripts are in Scriptable: the key lives only here, and closing the page lets it go. <b>Bitcoin + The Wire</b> gets its own read-only key the same way, from the site's side — nothing for you to do.</p>
     <p class="quiet">One caution: making a fresh key replaces the old one. A widget already running on the old key stops at its next refresh until you fetch its script again — so if you make a fresh key, fetch the three account scripts right after, before you leave this page.</p>
     <p class="quiet"><button type="button" class="linkbtn" id="revokeBtn" hidden>Turn my widget key off</button><span id="revokeState"></span></p>
 </div>
@@ -283,14 +283,62 @@ h2 + p { color: var(--sub); margin: 0 0 10px; max-width: 66ch; font-size: .94rem
         if (el) el.innerHTML = html;
     }
     function refreshButtons() {
+        // The script buttons are never left disabled. The key's
+        // value lives only in the scripts that carry it — the site
+        // keeps a fingerprint, never the key — so a member who
+        // returns with a key already made cannot be handed it
+        // again here; gating the buttons on this page holding a
+        // key left them dead on every return visit (Johnny's
+        // report, 2026-12-10: the Daily Quote button would not
+        // press). A press always answers: the handler fetches, or
+        // makes the key on the tap, or says on the card why it
+        // cannot.
         scriptButtons().forEach(function (btn) {
-            var name = btn.getAttribute('data-script');
-            if (name === 'btc-wire') {
-                btn.disabled = !sessionToken();
-            } else if (NAMES[name]) {
-                btn.disabled = !widgetKey;
-            }
+            btn.disabled = false;
         });
+    }
+    function applyMintedKey(token, sourceBtn) {
+        widgetKey = token;
+        keyState.innerHTML = '<b>Your key is made.</b> Now fetch ' +
+            'the three account scripts from their cards below — ' +
+            'each one carries the key inside it. Keep this page ' +
+            'open until all three are in Scriptable: the key ' +
+            'lives only here, and closing the page lets it go.';
+        mintBtn.textContent = 'Make a fresh widget key';
+        mintBtn.disabled = false;
+        revokeBtn.hidden = false;
+        revokeState.textContent = '';
+        if (sourceBtn) {
+            scriptButtons().forEach(function (other) {
+                var n = other.getAttribute('data-script');
+                if (other !== sourceBtn && NAMES[n]) {
+                    setStatus(other, 'The key just changed — fetch ' +
+                        'this script too, so all three account ' +
+                        'widgets carry the same key.');
+                }
+            });
+        }
+        refreshButtons();
+    }
+    function ensureKey(btn) {
+        // An account script fetched from this page needs a key
+        // made in this page. If none is held, the press makes it.
+        if (widgetKey) return Promise.resolve(true);
+        setStatus(btn, 'Making a fresh key…');
+        return apiCall('/widgets/token', { method: 'POST', body: {} })
+            .then(function (r) {
+                if (r.status !== 200 || !r.body.token) {
+                    setStatus(btn, 'The key could not be made — ' +
+                        'check your sign-in and try again.');
+                    return false;
+                }
+                applyMintedKey(r.body.token, btn);
+                return true;
+            }).catch(function () {
+                setStatus(btn, 'The key could not be made — the ' +
+                    'site could not be reached. Try again.');
+                return false;
+            });
     }
     function signedOut() {
         keyState.innerHTML = '<b>You are not signed in on this device.</b> ' +
@@ -319,9 +367,11 @@ h2 + p { color: var(--sub); margin: 0 0 10px; max-width: 66ch; font-size: .94rem
                     : '';
                 keyState.innerHTML = '<b>Your widget key is on</b>' +
                     (when ? ' (made ' + when + ')' : '') +
-                    '. To fetch the account scripts from this page, make a ' +
-                    'fresh key — it replaces the one your widgets may ' +
-                    'already carry, so fetch the three scripts right after.';
+                    '. Its value lives only in the scripts that ' +
+                    'carry it, so an account script fetched here ' +
+                    'gets a fresh key made on the tap — the fresh ' +
+                    'key replaces this one, so fetch all three ' +
+                    'account scripts in this visit.';
                 mintBtn.textContent = 'Make a fresh widget key';
             } else {
                 keyState.innerHTML = '<b>No widget key yet.</b> One tap ' +
@@ -348,17 +398,7 @@ h2 + p { color: var(--sub); margin: 0 0 10px; max-width: 66ch; font-size: .94rem
                         'Check your sign-in and try again.';
                     return;
                 }
-                widgetKey = r.body.token;
-                keyState.innerHTML = '<b>Your key is made.</b> Now fetch ' +
-                    'the three account scripts from their cards below — ' +
-                    'each one carries the key inside it. Keep this page ' +
-                    'open until all three are in Scriptable: the key ' +
-                    'lives only here, and closing the page lets it go.';
-                mintBtn.textContent = 'Make a fresh widget key';
-                mintBtn.disabled = false;
-                revokeBtn.hidden = false;
-                revokeState.textContent = '';
-                refreshButtons();
+                applyMintedKey(r.body.token, null);
             }).catch(function () {
                 mintBtn.disabled = false;
                 mintBtn.textContent = 'Make my widget key';
@@ -423,9 +463,9 @@ h2 + p { color: var(--sub); margin: 0 0 10px; max-width: 66ch; font-size: .94rem
         btn.addEventListener('click', function () {
             var name = btn.getAttribute('data-script');
             btn.disabled = true;
-            setStatus(btn, 'Preparing the script…');
             var done = function () { btn.disabled = false; refreshButtons(); };
             if (btn.getAttribute('data-file')) {
+                setStatus(btn, 'Preparing the script…');
                 // No key inside: the site's own file, shared as-is
                 // under its widget name.
                 fetch(btn.getAttribute('data-file')).then(function (r) {
@@ -442,44 +482,65 @@ h2 + p { color: var(--sub); margin: 0 0 10px; max-width: 66ch; font-size: .94rem
                 });
                 return;
             }
-            var body = NAMES[name] && name !== 'btc-wire'
-                ? { token: widgetKey } : {};
-            // The script door answers with the script itself, not
-            // JSON — fetch it directly so the file arrives whole.
-            fetch(API + '/widgets/script/' + name, {
-                method: 'POST',
-                headers: {
-                    'X-Comments-Request': '1',
-                    'Authorization': 'Bearer ' + sessionToken(),
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(body)
-            }).then(function (r) {
-                if (r.status === 403) {
-                    setStatus(btn, 'This script is the site ' +
-                        'owner\u2019s alone.');
-                    return null;
-                }
-                if (!r.ok) {
-                    setStatus(btn, 'The script could not be prepared — ' +
-                        (name === 'btc-wire'
-                            ? 'check your sign-in and try again.'
-                            : 'make a fresh key above, then try again.'));
-                    return null;
-                }
-                return r.blob();
-            }).then(function (blob) {
-                if (blob) {
-                    return shareFile(new File([blob], NAMES[name],
-                        { type: 'text/javascript' }), btn);
-                }
-            }).then(done).catch(function () {
-                setStatus(btn, 'The script could not be fetched — ' +
-                    'check your connection and try again.');
+            if (!sessionToken()) {
+                setStatus(btn, 'Sign in on the site first, then ' +
+                    'tap again — this script is fetched with your ' +
+                    'sign-in.');
                 done();
-            });
+                return;
+            }
+            var fetchScript = function () {
+                setStatus(btn, 'Preparing the script…');
+                var body = NAMES[name] && name !== 'btc-wire'
+                    ? { token: widgetKey } : {};
+                // The script door answers with the script itself,
+                // not JSON — fetch it directly so the file
+                // arrives whole.
+                fetch(API + '/widgets/script/' + name, {
+                    method: 'POST',
+                    headers: {
+                        'X-Comments-Request': '1',
+                        'Authorization': 'Bearer ' + sessionToken(),
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(body)
+                }).then(function (r) {
+                    if (r.status === 403) {
+                        setStatus(btn, 'This script is the site ' +
+                            'owner\u2019s alone.');
+                        return null;
+                    }
+                    if (!r.ok) {
+                        setStatus(btn, 'The script could not be ' +
+                            'prepared — ' +
+                            (name === 'btc-wire'
+                                ? 'check your sign-in and try again.'
+                                : 'try again — a fresh key is made ' +
+                                  'on the tap when one is needed.'));
+                        return null;
+                    }
+                    return r.blob();
+                }).then(function (blob) {
+                    if (blob) {
+                        return shareFile(new File([blob], NAMES[name],
+                            { type: 'text/javascript' }), btn);
+                    }
+                }).then(done).catch(function () {
+                    setStatus(btn, 'The script could not be fetched — ' +
+                        'check your connection and try again.');
+                    done();
+                });
+            };
+            if (NAMES[name]) {
+                ensureKey(btn).then(function (ok) {
+                    if (ok) { fetchScript(); } else { done(); }
+                });
+            } else {
+                fetchScript();
+            }
         });
     });
+    refreshButtons();
     checkState();
 })();
 </script>
