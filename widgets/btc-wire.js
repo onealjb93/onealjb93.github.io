@@ -2,15 +2,17 @@
 // The indicator's verdict at a glance: score on its true 0–100 scale,
 // the zone, the day count, the price — and today's Wire subject beneath.
 // Data: btc-state.json (the Bitcoin page's own state file) + the Wire
-// Worker's status surface (owner read; paste your key below).
+// Worker's widget door — a scoped, read-only surface that answers
+// only this widget: today's subject, approval, send state, and the
+// sections' states. The key is baked in when the script is fetched
+// from the site's setup page; there is nothing to paste.
 // Tap → the Bitcoin page.
 
-const OWNER_KEY = "PASTE-YOURS-HERE"; // Wire read key — paste once, here only.
-const OWNER_EMAIL = "johnbryantoneal@gmail.com"; // picks your row in the status read
+const OWNER_KEY = "PASTE-YOURS-HERE"; // Wire read key — baked in at download, never pasted.
 
 const SITE = "https://johnny-oneal.com";
 const BTC_URL = SITE + "/btc-state.json";
-const WIRE_URL = "https://wire.johnbryantoneal.workers.dev/status/";
+const WIRE_URL = "https://wire.johnbryantoneal.workers.dev/widget/";
 const BUY_MAX = 7.79, SELL_MIN = 92.91; // the scale's own zone edges — never repainted
 
 // ---------- palette (the site's own tokens, both appearances) ----------
@@ -102,9 +104,9 @@ async function getWireLine(cache) {
   if (!OWNER_KEY || OWNER_KEY === "PASTE-YOURS-HERE") return null;
   try {
     const j = await fetchJSON(WIRE_URL + etToday(), { "Authorization": "Bearer " + OWNER_KEY });
-    const subs = j.subscribers || [];
-    const mine = subs.find(s => (s.email || "").toLowerCase() === OWNER_EMAIL);
-    if (mine && mine.subject) return { text: mine.subject, sent: (j.proof && j.proof.state === "approved") };
+    // The widget door answers for the owner alone: the subject is
+    // his, or null before the day's email is assembled.
+    if (j && j.subject) return { text: j.subject, sent: !!j.sent };
     const secs = Array.isArray(j.sections) ? j.sections : [];
     const live = secs.filter(s => s.state && s.state.indexOf("signal") >= 0)
       .map(s => s.section === "bitcoin" ? "Bitcoin" : s.section.charAt(0).toUpperCase() + s.section.slice(1));
