@@ -47,8 +47,13 @@ const scene = new THREE.Scene();
    background is now the fog's own haze colour: a gap past the scenery
    reads as sky, never as a hole. */
 scene.background = new THREE.Color(0xC3D0DA);
-/* warm haze for the vista only — bites past ~26 m */
-scene.fog = new THREE.Fog(0xC3D0DA, 26, 85);
+/* warm haze — bites past ~26 m. Fidelity 1 (2026-12-10): the far
+   reach extends to 230 m now that a real environment stands out
+   there (sky dome, photo cylinder, far ground — see
+   buildEnvironment below); at room distances (<10 m) the change is
+   nil, and the terrain hazes gradually into the horizon colour
+   instead of ending against it. */
+scene.fog = new THREE.Fog(0xC3D0DA, 26, 230);
 
 /* FOV LAW (framing fix, 2026-11-28 — Johnny's device verdict: the entry
    was "way too far zoomed in… I can't see anything well, including the
@@ -110,6 +115,177 @@ sunLight.position.set(14, 9, -2);
 scene.add(sunLight);
 const fireLight = new THREE.PointLight(0xff7a26, 12, 7.5, 1.8);
 scene.add(fireLight);
+
+/* ---------------- the environment (Fidelity 1, 2026-12-10) ----------------
+   Johnny's verdict on Slices 0–3, from his own walked recording:
+   the photograph read as a floating billboard, and past its edges
+   the world ENDED — flat green wedge, flat colour sky. The two
+   vista cards were the whole world past the porch, and a plane
+   always has an edge. The cards stay (from the porch they carry
+   the near outlook at the right parallax), but they are no longer
+   the world's boundary. Around the scene now stands an environment:
+   - a SKY DOME: a gradient sky with the sun's glow, so every
+     upward sight line lands on sky, never on flat background;
+   - a PHOTO CYLINDER: the hero photograph itself (the same
+     byte-exact valley-vista.jpg the cards wear), wrapped 360°
+     around the scene at 148 m, mirrored panel to panel so no join
+     shows, its horizon seated at the eye's horizon — the photo's
+     world continued in every direction, so a sight line past a
+     card's edge lands on the same valley, farther away;
+   - a FAR GROUND apron (built with the terrain, below): the
+     terrain's own height function rolled out to the cylinder's
+     foot, so the ground runs to a hazed horizon instead of
+     stopping at the near mesh's straight edge.
+   Nothing here fetches a new file: the cylinder wears the vista's
+   own image (the browser cache serves the second read), the dome
+   and apron are generated. The boot diet stands. */
+const ENV_CENTRE = new THREE.Vector3(10, 0, -5);
+{
+  /* The dome wears a PAINTED equirectangular canvas, not a custom
+     shader: a vertical gradient (zenith -> mid -> horizon -> the
+     low haze below the eye line) with the sun's glow painted at
+     the sun's own azimuth and elevation. A ShaderMaterial dome
+     was tried first and rendered perfectly — but in the gate's
+     SwiftShader Chromium its program was the one program in the
+     scene whose info log three's own shader-error checker read
+     as null during the departure's recompile, throwing a
+     TypeError inside getUniforms and failing the zero-page-error
+     gate on both themes. The painted dome compiles as the plain
+     MeshBasicMaterial every other surface uses, and the gate
+     runs clean. Canvas layout: SphereGeometry uv u sweeps the
+     azimuth (u = phi/2pi, direction (-cos phi, ·, sin phi) at the
+     equator) and v runs 1 at the zenith to 0 at the nadir; with
+     flipY the canvas top is the zenith. The sun (14, 9, -2)
+     normalised is (0.83, 0.53, -0.12): phi = 3.283 -> u 0.523,
+     elevation v = 0.679 -> canvas y 0.321 of the height. */
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 512;
+  const g = cv.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0.00, 'rgb(107,153,202)');
+  grad.addColorStop(0.30, 'rgb(148,176,204)');
+  grad.addColorStop(0.47, 'rgb(178,194,209)');
+  grad.addColorStop(0.52, 'rgb(199,208,217)');
+  grad.addColorStop(0.58, 'rgb(205,213,221)');
+  grad.addColorStop(1.00, 'rgb(199,208,217)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 1024, 512);
+  const sunX = 0.523 * 1024, sunY = 0.321 * 512;
+  let glow = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, 150);
+  glow.addColorStop(0, 'rgba(255,224,178,0.55)');
+  glow.addColorStop(0.25, 'rgba(255,224,178,0.18)');
+  glow.addColorStop(1, 'rgba(255,224,178,0)');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, 1024, 512);
+  glow = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, 34);
+  glow.addColorStop(0, 'rgba(255,236,200,0.85)');
+  glow.addColorStop(1, 'rgba(255,236,200,0)');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, 1024, 512);
+  const skyTex = new THREE.CanvasTexture(cv);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(205, 32, 16),
+    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false }));
+  sky.position.copy(ENV_CENTRE);
+  sky.frustumCulled = false;
+  sky.renderOrder = -10;
+  scene.add(sky);
+}
+let envCyl = null;
+new THREE.TextureLoader().load(new URL('./valley-vista.jpg', import.meta.url).href, base => {
+  /* The cylinder's texture is a CANVAS holding only the landscape
+     window of the photograph — cols 190..350, rows 88..235 of the
+     680x260 crop: the big pine, the peaks, the forest, the river's
+     head. Nothing else may ever reach the cylinder, and a UV
+     sub-window cannot promise that: repeat/offset sampling sweeps
+     the whole image around the circle (the walked gate's strips
+     caught the terrace's columns as streaks, then the figure
+     himself as a brown ghost in the east panel — at that azimuth
+     the sampling stood at cols ~480, whatever the window said).
+     Drawing the window into its own canvas makes the promise
+     structural: the terrace, its columns, its table and the figure
+     are not in the texture, in any direction, at any repeat. The
+     photograph file itself is untouched — this is a runtime crop
+     of the same bytes the cards wear. Six mirrored panels of the
+     canvas wrap the full circle, peaks over forest over floor in
+     every direction. */
+  const cv = document.createElement('canvas');
+  cv.width = 448; cv.height = 412;
+  cv.getContext('2d').drawImage(base.image, 190, 88, 160, 147, 0, 0, 448, 412);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = false;
+  t.anisotropy = MAX_ANISO;
+  t.wrapS = THREE.MirroredRepeatWrapping;
+  t.wrapT = THREE.MirroredRepeatWrapping;
+  t.repeat.set(6, -1);
+  t.offset.set(0, 1);
+  const geo = new THREE.CylinderGeometry(148, 148, 170, 64, 1, true);
+  /* the cylinder's rim must never read as a rim: a generated
+     alpha gradient fades its top quarter into the dome's sky and
+     its foot into the ground haze, so the photograph's world
+     dissolves into the sky instead of ending at an edge — the
+     walked gate's first strip caught the hard rim arcing across
+     the valley views, and this is the fix it named. */
+  const acv = document.createElement('canvas');
+  acv.width = 1; acv.height = 256;
+  const ag = acv.getContext('2d');
+  const grad = ag.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, '#000');
+  grad.addColorStop(0.22, '#fff');
+  grad.addColorStop(0.80, '#fff');
+  grad.addColorStop(1.0, '#666');
+  ag.fillStyle = grad;
+  ag.fillRect(0, 0, 1, 256);
+  const alphaTex = new THREE.CanvasTexture(acv);
+  envCyl = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    map: t, fog: false, side: THREE.DoubleSide,
+    transparent: true, alphaMap: alphaTex, depthWrite: false,
+  }));
+  envCyl.position.set(ENV_CENTRE.x, 26, ENV_CENTRE.z);
+  envCyl.frustumCulled = false;
+  envCyl.renderOrder = -9;
+  scene.add(envCyl);
+}, undefined, () => { /* no image, no cylinder — the dome and the cards remain */ });
+
+/* Fidelity 1: the GLB's valley vegetation was placeholder form —
+   five low-poly pines east of the deck (cone canopies on dark
+   trunks, one merged cluster per tree in Auto_LeafGreen /
+   Auto_Bark, with two far lawn blobs in Auto_LeafGreen2) that read
+   at walking distance as plastic cones, one with a black band at
+   its base. They are removed from view here — bare ground under a
+   real sky outranks placeholders; real-form vegetation is
+   Fidelity 2's whole brief. The surgery is by triangle, in world
+   space, and its boundary is the deck's east edge (x 11.5): every
+   triangle of those three merged meshes whose centroid stands
+   east of it collapses to a point far below ground. The porch
+   topiary and the interior tree (x <= 10) are untouched, as is
+   every other mesh. Walk areas never referenced the trees, so
+   walk integrity is unchanged. */
+function killValleyPlaceholders(o) {
+  const geo = o.geometry;
+  if (!geo || !geo.attributes.position) return;
+  const pos = geo.attributes.position;
+  const idx = geo.index;
+  const inv = new THREE.Matrix4().copy(o.matrixWorld).invert();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), cen = new THREE.Vector3();
+  const sinkLocal = new THREE.Vector3();
+  let killed = 0;
+  const triCount = idx ? idx.count / 3 : pos.count / 3;
+  const getI = k => idx ? idx.getX(k) : k;
+  for (let t = 0; t < triCount; t++) {
+    a.fromBufferAttribute(pos, getI(t * 3)).applyMatrix4(o.matrixWorld);
+    b.fromBufferAttribute(pos, getI(t * 3 + 1)).applyMatrix4(o.matrixWorld);
+    c.fromBufferAttribute(pos, getI(t * 3 + 2)).applyMatrix4(o.matrixWorld);
+    cen.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+    if (cen.x <= 11.5) continue;
+    sinkLocal.set(cen.x, -9, cen.z).applyMatrix4(inv);
+    for (let k = 0; k < 3; k++) pos.setXYZ(getI(t * 3 + k), sinkLocal.x, sinkLocal.y, sinkLocal.z);
+    killed++;
+  }
+  if (killed) { pos.needsUpdate = true; geo.computeBoundingSphere(); }
+}
 
 /* ---------------- the room ---------------- */
 const A = {};            // anchors (three-space positions from the GLB)
@@ -427,6 +603,31 @@ function skinVista(o) {
     t.repeat.set(0.7979, -0.58); t.offset.set(-0.1316, 1.0);
   }
   o.material = new THREE.MeshBasicMaterial({ map: t, fog: false });
+  /* Fidelity 1 (2026-12-10): the cards' tops end at a world height
+     of ~24 m, and from out in the valley that top edge still drew a
+     straight line against the sky (the walked gate's edge-east
+     frame) — tone-matched, but a line. The cards now fade out over
+     their top metres into the environment behind them, so the
+     photograph's sky hands over to the dome's sky with no cut.
+     A world-space fade; the settled framing, mapping and the arm
+     window are untouched. */
+  /* The fade runs 18 -> 22 m and is complete by 22 m: full
+     strength through every height the settled station views reach
+     (their frame tops touch ~17 m at the cards), so the porch
+     outlook is untouched, and the handover is finished before the
+     cards' top edge. (Two earlier theories about a brown ghost in
+     the valley views were tried against this fade and disproven —
+     the ghost was the photo cylinder's own sampling, fixed at the
+     cylinder. The fade's job is only the top-edge handover.) */
+  o.material.transparent = true;
+  o.material.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying float vWY;\n' + sh.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      '#include <worldpos_vertex>\n  vWY = (modelMatrix * vec4(transformed, 1.0)).y;');
+    sh.fragmentShader = 'varying float vWY;\n' + sh.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      '#include <dithering_fragment>\n  gl_FragColor.a *= smoothstep(22.0, 18.0, vWY);');
+  };
 }
 new THREE.TextureLoader().load(new URL('./valley-vista.jpg', import.meta.url).href, base => {
   base.colorSpace = THREE.SRGBColorSpace;
@@ -445,6 +646,7 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
     if (o.name && (o.name.startsWith('Anchor') || o.name === 'FireAnchor')) A[o.name] = o.position.clone();
     if (!o.isMesh) return;
     const n = o.name, m = o.material;
+    if (n === 'Auto_LeafGreen' || n === 'Auto_LeafGreen2' || n === 'Auto_Bark') killValleyPlaceholders(o);
     if (!m) return;
     if (n === 'TreeRidge') {
       o.visible = false;   /* the vista's own treeline carries it — the box read as a floating beam */
@@ -1519,6 +1721,46 @@ function terrainY(x, z) {
   tex.anisotropy = MAX_ANISO;
   const ground = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, fog: true }));
   scene.add(ground);
+
+  /* Fidelity 1 (2026-12-10) — the FAR GROUND. The near terrain is
+     54 m across; from out in the valley its straight far edge was
+     the end of the world (Johnny's recording, 0:09–0:15: the green
+     rolls to a hard line against flat colour). This apron carries
+     the same ground to the photo cylinder's foot, 148 m out: inside
+     the near mesh's footprint it underlaps at the terrain's own
+     heights (a hair lower, so the two never z-fight and the seam
+     cannot show), and past the footprint it rolls on — the valley
+     floor easing into broad far undulation eastward, a quiet
+     plateau behind the house westward — all of it under the scene
+     fog, so distance hazes it into the horizon colour the dome and
+     the photograph share. Same generated skin as the near ground,
+     stretched wider; no new fetch. */
+  const farGeo = new THREE.PlaneGeometry(320, 320, 72, 72);
+  farGeo.rotateX(-Math.PI / 2);
+  {
+    const fp = farGeo.attributes.position;
+    for (let i = 0; i < fp.count; i++) {
+      const x = fp.getX(i) + ENV_CENTRE.x, z = fp.getZ(i) + ENV_CENTRE.z;
+      const dx = Math.max(3 - x, 0, x - 57), dz = Math.max(-32 - z, 0, z - 22);
+      const d = Math.hypot(dx, dz);
+      let y = terrainY(x, z) - 0.05;
+      if (d > 0) {
+        const roll = -3.35 + Math.sin(x * 0.021 + z * 0.013) * 1.15 + Math.cos(z * 0.017 - x * 0.009) * 0.85;
+        const behind = -0.40 + Math.sin(z * 0.03) * 0.30 + Math.cos(x * 0.05) * 0.15;
+        const target = x < 3 ? behind : roll;
+        const t = Math.min(1, d / 55);
+        y = y * (1 - t) + target * t;
+      }
+      fp.setXYZ(i, x, y, z);
+    }
+    farGeo.computeVertexNormals();
+    const farTex = tex.clone();
+    farTex.needsUpdate = true;
+    farTex.repeat.set(15, 15);
+    const far = new THREE.Mesh(farGeo, new THREE.MeshBasicMaterial({ map: farTex, fog: true }));
+    far.frustumCulled = false;
+    scene.add(far);
+  }
 }
 
 /* ---------------- walking (REPAIR 2026-12-01) ----------------
