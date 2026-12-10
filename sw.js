@@ -10,7 +10,7 @@
  * VERSION: bump this constant on every push that changes any served file,
  * so the activate step evicts every older cache.
  */
-const VERSION = 'jbo-pwa-v62';
+const VERSION = 'jbo-pwa-v63';
 const STATIC_CACHE = VERSION + '-static';
 const PAGE_CACHE = VERSION + '-pages';
 const OFFLINE_URL = '/offline.html';
@@ -39,6 +39,111 @@ self.addEventListener('activate', (event) => {
 function isStaticAsset(url) {
   return /\.(?:png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf)$/i.test(url.pathname);
 }
+
+// --- admin push: the icon badge while the app is closed ------
+// The comments Worker pushes the Admin queues' live total when
+// it changes (the owner opted in from Admin → Notifications).
+// The payload is the whole message: {count, title, body, url}.
+// The badge is set from the count alone — a count of zero
+// clears it — and a notification carries the same number in
+// words. Every step is defensive: a malformed payload still
+// shows a plain notification, and a badge API that is absent
+// (or throws) never breaks the handler.
+function setBadgeFromCount(count) {
+  const n = Number(count) || 0;
+  const apply = (target) => {
+    if (!target) return Promise.resolve();
+    if (n > 0 && typeof target.setAppBadge === 'function') {
+      return target.setAppBadge(n);
+    }
+    if (n <= 0 && typeof target.clearAppBadge === 'function') {
+      return target.clearAppBadge();
+    }
+    return Promise.resolve();
+  };
+  return Promise.resolve()
+    .then(() => apply(self.registration))
+    .catch(() => {})
+    .then(() => apply(self.navigator))
+    .catch(() => {});
+}
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (e) {}
+  const title = data.title || 'Admin';
+  const body = data.body || 'Something is waiting on you';
+  const url = data.url || '/';
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(title, {
+      body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag: 'jbo-admin',
+      data: { url },
+    }),
+    setBadgeFromCount(data.count),
+  ]).catch(() => {}));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data &&
+    event.notification.data.url) || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then((list) => {
+        for (const client of list) {
+          if ('focus' in client) {
+            if ('navigate' in client) {
+              client.navigate(url).catch(() => {});
+            }
+            return client.focus();
+          }
+        }
+        return self.clients.openWindow(url);
+      })
+      .catch(() => {}));
+});
+
+// If the push service rotates this device's subscription, re-
+// register the fresh one with the comments Worker so the icon
+// badge never silently stops. Best-effort by design: the Admin
+// bubble's Notifications section also re-registers on open.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const res = await fetch(
+        'https://comments.johnbryantoneal.workers.dev' +
+        '/push/vapid-public-key');
+      const body = await res.json();
+      const key = body && body.key;
+      if (!key) return;
+      const pad = '='.repeat((4 - (key.length % 4)) % 4);
+      const b64 = (key + pad).replace(/-/g, '+').replace(/_/g, '/');
+      const raw = atob(b64);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) {
+        bytes[i] = raw.charCodeAt(i);
+      }
+      const sub = await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: bytes,
+      });
+      await fetch(
+        'https://comments.johnbryantoneal.workers.dev' +
+        '/owner/push-subscribe', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Comments-Request': '1',
+          },
+          body: JSON.stringify(sub.toJSON()),
+        });
+    } catch (e) { /* the Admin open re-registers instead */ }
+  })());
+});
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;

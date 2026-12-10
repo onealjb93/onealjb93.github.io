@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-503ea8e2640c';
+    var BUILD_ID = 'wl2-eb71dcdbe0a5';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -12834,6 +12834,29 @@
         b.hidden = !(total > 0);
         b.textContent = total > 0 ? String(total) : '';
       });
+      paintAppBadge();
+    }
+
+    // The app-icon badge (2026-12-09, Tier 1 of Johnny's
+    // home-screen ruling): the SAME total the pills show, set
+    // on the installed app's icon through the Badging API
+    // whenever the count settles in a running app — cleared at
+    // zero, and cleared when the owner signs out (the queues
+    // are no longer this device's to announce). Capability-
+    // detected: where the API does not exist (a browser tab, an
+    // older OS) it silently does nothing and the pills above
+    // still carry the number.
+    function paintAppBadge() {
+      try {
+        if (!('setAppBadge' in navigator)) return;
+        var p = null;
+        if (ownerKnown && counts && counts.total > 0) {
+          p = navigator.setAppBadge(counts.total);
+        } else if ('clearAppBadge' in navigator) {
+          p = navigator.clearAppBadge();
+        }
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) { /* the icon is a courtesy, never a failure */ }
     }
 
     function renderChrome() {
@@ -12886,6 +12909,7 @@
         toggleBadge.remove();
         toggleBadge = null;
       }
+      paintAppBadge();
       closeAdmin();
     }
 
@@ -13031,6 +13055,124 @@
             fillUsageToggle(sec);
           }
         }));
+      sec.list.appendChild(btns);
+    }
+
+    function u8FromB64Url(s) {
+      var pad = '='.repeat((4 - (s.length % 4)) % 4);
+      var b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
+      var raw = atob(b64);
+      var out = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) {
+        out[i] = raw.charCodeAt(i);
+      }
+      return out;
+    }
+
+    // --- device notifications (the app-icon badge, Tier 2) -----
+    // One opt-in section of the bubble: the owner's own tap asks
+    // the browser's permission — never an auto-prompt, never on
+    // page load — and registers this device's push subscription
+    // with the comments Worker. From then on, a queue change
+    // pushes the new total to this device and the service worker
+    // sets the icon badge from it. The state shown is this
+    // device's own: the browser's permission and its live
+    // subscription, read fresh on every open.
+    function fillNotifications(sec) {
+      sec.count = 0;
+      sec.head.textContent = sec.name;
+      sec.list.textContent = '';
+      var supported = ('serviceWorker' in navigator) &&
+        ('PushManager' in window) && ('Notification' in window);
+      if (!supported) {
+        sec.list.appendChild(el('p', 'jc-admin-empty',
+          'Not supported on this device'));
+        return;
+      }
+      if (Notification.permission === 'denied') {
+        sec.list.appendChild(el('p', 'jc-admin-empty',
+          'Blocked in browser settings'));
+        return;
+      }
+      navigator.serviceWorker.getRegistration()
+        .then(function (reg) {
+          if (!reg) {
+            sec.list.appendChild(el('p', 'jc-admin-empty',
+              'Not supported on this page'));
+            return null;
+          }
+          return reg.pushManager.getSubscription()
+            .then(function (sub) {
+              paintNotifState(sec, reg, sub);
+              // Self-heal: a live subscription re-registers with
+              // the Worker on open, so an endpoint rotation
+              // never silently orphans this device.
+              if (sub) {
+                authCall('/owner/push-subscribe', {
+                  method: 'POST',
+                  body: JSON.stringify(sub.toJSON()),
+                }).catch(function () {});
+              }
+            });
+        })
+        .catch(function () {
+          sec.list.appendChild(el('p', 'jc-admin-empty',
+            'Couldn’t load.'));
+        });
+    }
+
+    function paintNotifState(sec, reg, sub) {
+      sec.list.textContent = '';
+      sec.list.appendChild(el('p', 'jc-admin-empty', sub
+        ? 'On · the count rides this device’s icon'
+        : 'Off on this device'));
+      var btns = el('div', 'jc-admin-btns');
+      if (sub) {
+        btns.appendChild(mkBtn('Turn off', '', function (btn) {
+          btn.disabled = true;
+          var endpoint = sub.endpoint;
+          sub.unsubscribe().catch(function () {})
+            .then(function () {
+              return authCall('/owner/push-unsubscribe', {
+                method: 'POST',
+                body: JSON.stringify({ endpoint: endpoint }),
+              }).catch(function () {});
+            })
+            .then(function () { fillNotifications(sec); });
+        }));
+      } else {
+        btns.appendChild(mkBtn('Get notified on this device',
+          'jc-admin-approve', function (btn) {
+            btn.disabled = true;
+            Notification.requestPermission()
+              .then(function (perm) {
+                if (perm !== 'granted') {
+                  fillNotifications(sec);
+                  return null;
+                }
+                return authCall('/push/vapid-public-key')
+                  .then(function (r) {
+                    if (r.status !== 200 || !r.body ||
+                        !r.body.key) {
+                      throw new Error('no key');
+                    }
+                    return reg.pushManager.subscribe({
+                      userVisibleOnly: true,
+                      applicationServerKey:
+                        u8FromB64Url(r.body.key),
+                    });
+                  })
+                  .then(function (fresh) {
+                    return authCall('/owner/push-subscribe', {
+                      method: 'POST',
+                      body: JSON.stringify(fresh.toJSON()),
+                    });
+                  })
+                  .then(function () { fillNotifications(sec); });
+              })
+              .catch(function () { fillNotifications(sec); });
+          }));
+      }
       sec.list.appendChild(btns);
     }
 
@@ -13287,9 +13429,19 @@
 
     function renderSubscribers(sec, counts, body) {
       subsShown = counts;
-      sec.count = counts.total;
-      sec.head.textContent =
-        'Subscribers · ' + counts.total + ' total';
+      var events0 = (body && body.events) || [];
+      var unacked0 = events0.filter(function (e) {
+        return !e.acknowledged;
+      });
+      // The section's own attention count rides its header
+      // (2026-12-09): unacknowledged changes are this section's
+      // queue, named as a number in the dashboard register; the
+      // subscriber total keeps its place beside them.
+      sec.count = unacked0.length;
+      sec.head.textContent = unacked0.length
+        ? 'Subscribers · ' + unacked0.length + ' new · ' +
+          counts.total + ' total'
+        : 'Subscribers · ' + counts.total + ' total';
       sec.list.textContent = '';
       SUBS_PICKS.forEach(function (p) {
         var row = el('div', 'jc-sub-row');
@@ -13329,6 +13481,9 @@
               if (r.status === 200 && r.body) {
                 subsGood = { counts: subsShown, body: r.body };
                 renderSubscribers(sec, subsShown, r.body);
+                // The acknowledgment emptied this section's
+                // queue: every badge re-reads the total.
+                fetchCounts();
               } else {
                 btn.disabled = false;
                 banner.appendChild(el('div', 'jc-admin-err',
@@ -13407,6 +13562,9 @@
             res.body.baseline !== undefined) {
           subsGood = { counts: fetched, body: res.body };
           renderSubscribers(sec, fetched, res.body);
+          // An observe can raise or clear an unacknowledged
+          // change: the badges re-read the queues' own total.
+          fetchCounts();
         } else subsRefreshFailed(sec);
       }).catch(function () {
         subsInFlight = false;
@@ -13751,6 +13909,7 @@
       var secG = section(body, 'Usage',
         'Visitors and page views');
       var secU = section(body, 'Usage counting');
+      var secN = section(body, 'Notifications');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
       // fetchCounts writes the subline the moment it lands.
@@ -13775,6 +13934,7 @@
       refreshSubscribers(secS);
       refreshUsage(secG);
       fillUsageToggle(secU);
+      fillNotifications(secN);
       if (subsTimer) clearInterval(subsTimer);
       subsTimer = setInterval(function () {
         refreshSubscribers(secS);
