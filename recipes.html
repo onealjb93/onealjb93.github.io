@@ -1691,6 +1691,32 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 .sr-hero-remove:active { transform: scale(0.96); }
 
 #srCoverThumb { display: none; }
+/* Cover framing (2026-12-10): the editor's photo is framed in
+   a stage locked to the card cover's settled 6/5. The image is
+   positioned in percentages of the stage only — uniform scale
+   by construction; no render path may stretch it. The same
+   classes dress the card cover door's framing overlay. */
+.sr-frame-box { margin-top: 12px; }
+.sr-frame-box[hidden] { display: none; }
+.sr-frame-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.sr-frame-title { font-weight: 600; font-size: 0.95rem; color: var(--text-color); }
+.sr-frame-reset { font-family: inherit; font-size: 0.88rem; font-weight: 600; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); background: var(--card-bg, rgba(127, 127, 127, 0.05)); color: var(--text-color); cursor: pointer; }
+.sr-frame-reset:active { transform: scale(0.96); }
+.sr-frame-stage { position: relative; width: 100%; aspect-ratio: 6/5; overflow: hidden; border-radius: 14px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); background: rgba(127, 127, 127, 0.08); touch-action: none; cursor: grab; }
+.sr-frame-stage:active { cursor: grabbing; }
+.sr-frame-img { position: absolute; max-width: none; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.sr-frame-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.sr-frame-zoom-label { font-size: 0.9rem; font-weight: 600; color: var(--text-color); }
+.sr-frame-zoom { flex: 1; min-height: 44px; accent-color: var(--primary-color, #20503A); }
+.sr-frame-hint { margin: 6px 0 0; font-size: 0.85rem; line-height: 1.45; color: var(--subtext-color); }
+.cover-frame-overlay { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4, 8, 6, 0.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.cover-frame-overlay[hidden] { display: none; }
+.cover-frame-card { width: min(430px, 100%); max-height: 92vh; overflow: auto; border-radius: 20px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); background: var(--bg-color, #0d1512); padding: 16px; }
+.cover-frame-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cover-frame-btn { font-family: inherit; font-size: 0.92rem; font-weight: 600; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35)); background: var(--card-bg, rgba(127, 127, 127, 0.05)); color: var(--text-color); cursor: pointer; }
+.cover-frame-btn:active { transform: scale(0.96); }
+.cover-frame-btn.main { background: var(--link-color, #20503A); border-color: var(--link-color, #20503A); color: #fff; }
+.cover-frame-status { margin: 8px 0 0; font-size: 0.88rem; color: var(--subtext-color); }
 .sr-box-field { margin-top: 16px; }
 .sr-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; margin: 2px 0 18px; }
 .sr-add-row .submit-add-link { margin-top: 0; }
@@ -2653,6 +2679,20 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                     <textarea id="srDishDesc" rows="2" placeholder="Say or type a few words — “Grandma’s chicken soup, a little spicy, with noodles”"></textarea>
                     <p class="submit-hint submit-dictate-note" id="srDishDictateNote" role="status" hidden></p>
                 </div>
+            </div>
+            <div class="sr-frame-box" id="srFrameBox" hidden>
+                <div class="sr-frame-head">
+                    <span class="sr-frame-title">Frame the cover photo</span>
+                    <button type="button" class="sr-frame-reset" id="srFrameReset">Reset</button>
+                </div>
+                <div class="sr-frame-stage" id="srFrameStage">
+                    <img class="sr-frame-img" id="srFrameImg" alt="Your cover photo — drag to frame it" draggable="false">
+                </div>
+                <div class="sr-frame-row">
+                    <label class="sr-frame-zoom-label" for="srFrameZoom">Zoom</label>
+                    <input type="range" class="sr-frame-zoom" id="srFrameZoom" min="100" max="300" step="1" value="100" aria-label="Zoom the cover photo">
+                </div>
+                <p class="sr-frame-hint">Drag the photo to move it. The card shows exactly this frame.</p>
             </div>
             <div class="submit-field sr-box-field">
                 <div class="submit-label-row">
@@ -19236,7 +19276,68 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         var shareBtn = document.getElementById('srShareBtn');
         var coverInput = document.getElementById('srCoverInput');
         var coverThumb = document.getElementById('srCoverThumb');
-        var coverPhoto = null;  
+        var coverPhoto = null;
+        /* Cover framing (2026-12-10): the frame is {z, fx, fy} —
+           zoom (1 = the whole cover-fit picture) and the frame's
+           centre as fractions of the source. The card cover's
+           settled aspect is 6/5; the framed region is the only
+           crop the card ever gets, baked at save. The state
+           lives outside the DOM, so the editor's own re-renders
+           cannot lose it. coverFrameTouched separates "the
+           person framed this" from "a photo is merely present":
+           untouched photos keep the legacy full-frame bake, and
+           a preloaded record cover (an edit that never touches
+           the photo) sends no cover at all. */
+        var COVER_ASPECT = 6 / 5;
+        var coverFrame = null;
+        var coverFrameTouched = false;
+        var coverPhotoIsPreload = false;
+        var coverNatural = null;
+        function frameDefault() { return { z: 1, fx: 0.5, fy: 0.5 }; }
+        function frameIsDefault(f) { return !!f && f.z === 1 && f.fx === 0.5 && f.fy === 0.5; }
+        /* The framed source rectangle for an image of W×H under
+           frame f: the largest 6/5 rectangle that fits (the
+           z = 1 frame), shrunk by z around the centre, the
+           centre clamped so the rectangle never leaves the
+           picture. Shared with the card cover door through
+           window.__jboCoverFrameKit. */
+        function frameRectFor(W, H, f) {
+            var rw, rh;
+            if (W / H >= COVER_ASPECT) { rh = H; rw = H * COVER_ASPECT; }
+            else { rw = W; rh = W / COVER_ASPECT; }
+            rw /= f.z; rh /= f.z;
+            var cx = Math.min(Math.max(f.fx * W, rw / 2), W - rw / 2);
+            var cy = Math.min(Math.max(f.fy * H, rh / 2), H - rh / 2);
+            return { x: cx - rw / 2, y: cy - rh / 2, w: rw, h: rh };
+        }
+        function loadCoverImage(src) {
+            return new Promise(function (res, rej) {
+                var im = new Image();
+                im.onload = function () { res(im); };
+                im.onerror = rej;
+                im.src = src;
+            });
+        }
+        /* Bake exactly the framed region at the cover's proper
+           proportions — the same ≤235 KB budget and quality
+           ladder spirit as the legacy full-frame bake. */
+        function bakeFramedCover() {
+            if (!coverPhoto || !coverFrame) return Promise.resolve(null);
+            return loadCoverImage(coverPhoto.url).then(function (im) {
+                var W = im.naturalWidth, H = im.naturalHeight;
+                if (!W || !H) return null;
+                var r = frameRectFor(W, H, coverFrame);
+                var outW = Math.max(1, Math.min(1200, Math.round(r.w)));
+                var outH = Math.round(outW / COVER_ASPECT);
+                var c = document.createElement('canvas');
+                c.width = outW; c.height = outH;
+                c.getContext('2d').drawImage(im, r.x, r.y, r.w, r.h, 0, 0, outW, outH);
+                var qs = [0.85, 0.78, 0.7, 0.6, 0.5, 0.4], out = null;
+                for (var i = 0; i < qs.length; i++) { out = c.toDataURL('image/jpeg', qs[i]); if (out.length <= 235000) break; }
+                return out;
+            }).catch(function () { return null; });
+        }
+        window.__jboCoverFrameKit = { rectFor: frameRectFor, aspect: COVER_ASPECT };
         var videoPreview = document.getElementById('srVideoPreview');
         var videoPlayer = document.getElementById('srVideoPlayer');
         var videoRemove = document.getElementById('srVideoRemove');
@@ -19817,6 +19918,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             coverThumb.innerHTML = '';
             coverThumb.hidden = !coverPhoto;
             if (window.__jboSyncHeroCover) window.__jboSyncHeroCover();
+            updateFramer();
             if (!coverPhoto) return;
             var wrap = document.createElement('span');
             wrap.className = 'submit-thumb';
@@ -19836,15 +19938,151 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         function clearCoverPhoto() {
             if (coverPhoto) URL.revokeObjectURL(coverPhoto.url);
             coverPhoto = null;
+            coverFrame = null;
+            coverFrameTouched = false;
+            coverPhotoIsPreload = false;
+            coverNatural = null;
             renderCoverThumb();
         }
         function setCoverPhoto(f) {
             clearVideo();
             clearCoverPhoto();
             coverPhoto = { file: f, url: URL.createObjectURL(f) };
+            coverFrame = frameDefault();
             renderCoverThumb();
             refresh();
         }
+        /* ——— The framer: drag, pinch, wheel and slider over a
+           stage locked to 6/5. The stage image is positioned in
+           percentages of the stage alone (width% = 100·W/rectW,
+           left% = −100·rectX/rectW, top% = −100·rectY/rectH),
+           so the render is a uniform scale of the source at
+           every size — a stretched or squeezed preview is
+           impossible by construction. ——— */
+        var frameBox = document.getElementById('srFrameBox');
+        var frameStage = document.getElementById('srFrameStage');
+        var frameImg = document.getElementById('srFrameImg');
+        var frameZoom = document.getElementById('srFrameZoom');
+        var frameResetBtn = document.getElementById('srFrameReset');
+        function applyFrame() {
+            if (!coverPhoto || !coverFrame || !coverNatural) return;
+            var W = coverNatural.w, H = coverNatural.h;
+            var r = frameRectFor(W, H, coverFrame);
+            frameImg.style.width = (100 * W / r.w) + '%';
+            frameImg.style.left = (-100 * r.x / r.w) + '%';
+            frameImg.style.top = (-100 * r.y / r.h) + '%';
+            if (frameZoom && document.activeElement !== frameZoom) frameZoom.value = String(Math.round(coverFrame.z * 100));
+        }
+        var framePreviewTimer = 0;
+        function syncFramePreviews() {
+            /* The hero and the cover thumb show the SAME framed
+               bake the card will get — never the CSS's own crop. */
+            if (!coverFrameTouched) return;
+            clearTimeout(framePreviewTimer);
+            framePreviewTimer = setTimeout(function () {
+                bakeFramedCover().then(function (uri) {
+                    if (!uri) return;
+                    var heroImg = document.getElementById('srHeroImg');
+                    if (heroImg && coverPhoto) heroImg.src = uri;
+                    var timg = coverThumb.querySelector('img');
+                    if (timg && coverPhoto) timg.src = uri;
+                });
+            }, 120);
+        }
+        function markFrameTouched() {
+            coverFrameTouched = true;
+            applyFrame();
+            syncFramePreviews();
+        }
+        function updateFramer() {
+            var show = !!(coverPhoto && coverFrame);
+            if (frameBox) frameBox.hidden = !show;
+            if (!show) { coverNatural = null; return; }
+            if (frameImg.getAttribute('src') !== coverPhoto.url) frameImg.src = coverPhoto.url;
+            loadCoverImage(coverPhoto.url).then(function (im) {
+                if (!coverPhoto) return;
+                coverNatural = { w: im.naturalWidth, h: im.naturalHeight };
+                applyFrame();
+            }).catch(function () {});
+        }
+        if (frameStage) {
+            var pointers = new Map();
+            var pinchD0 = 0, pinchZ0 = 1;
+            frameStage.addEventListener('pointerdown', function (e) {
+                pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                try { frameStage.setPointerCapture(e.pointerId); } catch (err) {}
+                if (pointers.size === 2) {
+                    var ps = Array.from(pointers.values());
+                    pinchD0 = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+                    pinchZ0 = coverFrame ? coverFrame.z : 1;
+                }
+                e.preventDefault();
+            });
+            frameStage.addEventListener('pointermove', function (e) {
+                if (!pointers.has(e.pointerId) || !coverFrame || !coverNatural) return;
+                var prev = pointers.get(e.pointerId);
+                var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+                pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                var rect = frameStage.getBoundingClientRect();
+                if (pointers.size === 2) {
+                    var ps = Array.from(pointers.values());
+                    var d = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+                    if (pinchD0 > 0) {
+                        coverFrame.z = Math.min(3, Math.max(1, pinchZ0 * d / pinchD0));
+                        markFrameTouched();
+                    }
+                    return;
+                }
+                if (!rect.width || !rect.height) return;
+                var r = frameRectFor(coverNatural.w, coverNatural.h, coverFrame);
+                coverFrame.fx -= (dx / rect.width) * (r.w / coverNatural.w);
+                coverFrame.fy -= (dy / rect.height) * (r.h / coverNatural.h);
+                var rr = frameRectFor(coverNatural.w, coverNatural.h, coverFrame);
+                coverFrame.fx = (rr.x + rr.w / 2) / coverNatural.w;
+                coverFrame.fy = (rr.y + rr.h / 2) / coverNatural.h;
+                markFrameTouched();
+            });
+            var endPointer = function (e) { pointers.delete(e.pointerId); };
+            frameStage.addEventListener('pointerup', endPointer);
+            frameStage.addEventListener('pointercancel', endPointer);
+            frameStage.addEventListener('wheel', function (e) {
+                if (!coverFrame) return;
+                e.preventDefault();
+                coverFrame.z = Math.min(3, Math.max(1, coverFrame.z * (e.deltaY < 0 ? 1.08 : 0.92)));
+                markFrameTouched();
+            }, { passive: false });
+        }
+        if (frameZoom) frameZoom.addEventListener('input', function () {
+            if (!coverFrame) return;
+            coverFrame.z = Math.min(3, Math.max(1, (parseInt(frameZoom.value, 10) || 100) / 100));
+            markFrameTouched();
+        });
+        if (frameResetBtn) frameResetBtn.addEventListener('click', function () {
+            if (!coverFrame) return;
+            coverFrame = frameDefault();
+            markFrameTouched();
+        });
+        window.__jboCoverFrameState = function () {
+            if (!coverPhoto || !coverFrame) return null;
+            return { z: coverFrame.z, fx: coverFrame.fx, fy: coverFrame.fy, touched: coverFrameTouched, preload: coverPhotoIsPreload, natural: coverNatural };
+        };
+        /* The deck editor's preload bridge (2026-12-10): an edit
+           opens with the record's own cover already in the photo
+           slot, at the full frame, untouched — framing it or
+           replacing it is the editor's choice; leaving it alone
+           sends no cover at all. */
+        window.__jboPreloadEditCover = function (thumb) {
+            clearCoverPhoto();
+            if (!thumb || thumb.indexOf('data:image/') !== 0) { updateFramer(); return; }
+            fetch(thumb).then(function (r) { return r.blob(); }).then(function (b) {
+                var f = new File([b], 'cover.jpg', { type: b.type || 'image/jpeg' });
+                coverPhoto = { file: f, url: URL.createObjectURL(f) };
+                coverFrame = frameDefault();
+                coverPhotoIsPreload = true;
+                renderCoverThumb();
+                refresh();
+            }).catch(function () {});
+        };
         coverInput.addEventListener('change', function () {
             if (coverInput.files && coverInput.files.length) {
                 var f = coverInput.files[0];
@@ -20555,7 +20793,11 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 
                 rec.card = { title: editTitle };
             }
-            var pickedMedia = files.length > 0 || !!coverPhoto || !!videoFile;
+            /* A preloaded record cover is not a pick (2026-12-10):
+               it sits in the slot so it can be framed; an edit
+               that never touches the photo writes neither
+               cover nor media. */
+            var pickedMedia = files.length > 0 || !!videoFile || (!!coverPhoto && !coverPhotoIsPreload);
             if (!editingId || pickedMedia) {
                 var mediaDone = files.filter(function (e) { return e.fits && e.up && e.up.key; });
                 rec.media = mediaDone.map(function (e) { return { key: e.up.key, name: e.file.name || 'media', size: e.file.size, kind: e.kind }; });
@@ -20615,14 +20857,47 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                     } catch (e) { resolve(null); }
                 });
             };
-            var thumbJob = thumbSrc ? coverThumb(thumbSrc).catch(function () { return null; }) : Promise.resolve(null);
+            var framedOnly = !!(editingId && coverPhoto && coverPhotoIsPreload && coverFrameTouched);
+            var thumbJob = (coverPhoto && coverFrameTouched)
+                ? bakeFramedCover().catch(function () { return null; })
+                : (thumbSrc ? coverThumb(thumbSrc).catch(function () { return null; }) : Promise.resolve(null));
             thumbJob.then(function (thumb) {
+                /* The save's door is chosen by the identity the
+                   editor actually holds (2026-12-10): the
+                   submitter's token first, then the recipe owner
+                   key, then the session the owner arrived with —
+                   the inbox's session-gated /owner/edit, the same
+                   gate as his Approve and Delete. */
+                var mineToken = editingId ? (window.__jboEditingToken || '') : '';
+                var sessionRoute = false;
+                var headers = { 'Content-Type': 'application/json' };
+                if (editingId && !mineToken) {
+                    var ok = ''; try { ok = localStorage.getItem('jbo-recipe-owner') || ''; } catch (e) {}
+                    if (ok) headers['X-Owner-Key'] = ok;
+                    else {
+                        var st = ''; try { st = localStorage.getItem('jbo-session') || ''; } catch (e) {}
+                        if (st) { sessionRoute = true; headers['Authorization'] = 'Bearer ' + st; headers['X-Comments-Request'] = '1'; }
+                    }
+                }
                 if (thumb && (!editingId || pickedMedia)) {
                     if (thumb.length <= 240000) rec.cover = { kind: 'photo', thumb: thumb };
                     else if (!rec.cover) rec.cover = { kind: 'photo' };
                 }
+                else if (thumb && framedOnly) {
+                    /* Framing the record's own cover (2026-12-10):
+                       the cover becomes the framed bake; where the
+                       old cover picture rides the media list it is
+                       swapped for the bake, and the list is
+                       otherwise left exactly as it was. */
+                    rec.cover = { kind: 'photo', thumb: thumb };
+                    var oldRec = window.__jboEditingRecord;
+                    var oldThumb = oldRec && oldRec.cover && oldRec.cover.thumb;
+                    if (oldThumb && oldRec && Array.isArray(oldRec.media) && oldRec.media.indexOf(oldThumb) >= 0) {
+                        rec.media = oldRec.media.map(function (m) { return m === oldThumb ? thumb : m; });
+                    }
+                }
                 
-                if (rec.cover && (!editingId || pickedMedia)) {
+                if (rec.cover && (!editingId || pickedMedia) && !sessionRoute) {
                     rec.coverLocked = true;
                     rec.coverNote = 'submitted';
                 }
@@ -20636,11 +20911,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                         }
                     }, 6000);
                 }
-                var headers = { 'Content-Type': 'application/json' };
-                
-                var mineToken = editingId ? (window.__jboEditingToken || '') : '';
-                if (editingId && !mineToken) { var k = ''; try { k = localStorage.getItem('jbo-recipe-owner') || ''; } catch (e) {} if (k) headers['X-Owner-Key'] = k; }
-                var url = INBOX_API + (editingId ? (mineToken ? '/edit-mine' : '/edit') : '/submit');
+                var url = INBOX_API + (editingId ? (mineToken ? '/edit-mine' : (sessionRoute ? '/owner/edit' : '/edit')) : '/submit');
                 if (!editingId && window.__jboDeviceKey) { try { rec.deviceKey = window.__jboDeviceKey(); } catch (e) {} }
                 var payload = editingId ? (mineToken ? { id: editingId, token: mineToken, patch: rec } : { id: editingId, patch: rec }) : rec;
                 if (editingId && mineToken === 'device' && window.__jboDeviceKey) { try { payload.deviceKey = window.__jboDeviceKey(); } catch (e) {} }
@@ -20648,8 +20919,10 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                     if (!data || (!data.ok && !data.id)) throw new Error('inbox');
                     var saved;
                     if (editingId && mineToken && data.recipe) {
-                        
                         saved = Object.assign({}, data.recipe, { id: editingId, __mineSaved: true });
+                    } else if (editingId && sessionRoute && data.recipe) {
+                        saved = Object.assign({}, data.recipe, { id: editingId });
+                        if (window.__jboEditingHeldOwner) saved.__heldOwner = true;
                     } else if (editingId) {
                         saved = Object.assign({}, rec, { id: editingId });
                     } else {
@@ -22014,6 +22287,24 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             }).catch(function () { applyResolutionLocal(rec, patch); });
             return;
         }
+        if (rec.__heldOwner && rec.status === 'pending') {
+            /* The session owner's resolution rides /owner/edit
+               (2026-12-10): without it the patch lived only on
+               this screen and the record never learned it — the
+               same silent-loss class as the editor's save. */
+            var stok = deckSessionToken();
+            if (stok) {
+                var f2 = window.__jboFetchBounded || fetch;
+                f2(API + '/owner/edit', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Comments-Request': '1', 'Authorization': 'Bearer ' + stok }, body: JSON.stringify({ id: rec.id, patch: patch }) }).then(function (r) { return r.json(); }).then(function (data) {
+                    if (data && data.ok && data.recipe) {
+                        var m = Object.assign({}, records[rec.id] || rec, data.recipe);
+                        m.__heldOwner = true;
+                        render(m);
+                    } else applyResolutionLocal(rec, patch);
+                }).catch(function () { applyResolutionLocal(rec, patch); });
+                return;
+            }
+        }
         applyResolutionLocal(rec, patch);
     }
     function applyResolutionLocal(rec, patch) {
@@ -22434,8 +22725,126 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         img.onerror = function () { URL.revokeObjectURL(url); };
         img.src = url;
     }
+    /* The cover door's framer (2026-12-10): picking a photo for
+       a card opens the same 6/5 framing stage the recipe editor
+       uses — drag, pinch, wheel, slider, Reset — and only the
+       framed bake is written, through the door's settled
+       /edit-mine call. Cancelling writes nothing. */
+    var doorFrame = null;
+    window.__jboDoorFrameState = function () { return doorFrame; };
+    function doorRectFor(W, H, f) {
+        if (window.__jboCoverFrameKit) return window.__jboCoverFrameKit.rectFor(W, H, f);
+        var A = 6 / 5, rw, rh;
+        if (W / H >= A) { rh = H; rw = H * A; } else { rw = W; rh = W / A; }
+        rw /= f.z; rh /= f.z;
+        var cx = Math.min(Math.max(f.fx * W, rw / 2), W - rw / 2);
+        var cy = Math.min(Math.max(f.fy * H, rh / 2), H - rh / 2);
+        return { x: cx - rw / 2, y: cy - rh / 2, w: rw, h: rh };
+    }
+    function openCoverFramer(id, file) {
+        var kit = window.__jboCoverFrameKit;
+        var A = kit ? kit.aspect : 6 / 5;
+        var url = URL.createObjectURL(file);
+        var frame = { z: 1, fx: 0.5, fy: 0.5 };
+        var nat = null;
+        doorFrame = frame;
+        var ov = document.getElementById('coverFrameOverlay');
+        if (!ov) {
+            ov = document.createElement('div');
+            ov.className = 'cover-frame-overlay';
+            ov.id = 'coverFrameOverlay';
+            ov.innerHTML = '<div class="cover-frame-card">'
+                + '<div class="sr-frame-head"><span class="sr-frame-title">Frame the cover photo</span>'
+                + '<button type="button" class="sr-frame-reset" id="coverFrameReset">Reset</button></div>'
+                + '<div class="sr-frame-stage" id="coverFrameStage"><img class="sr-frame-img" id="coverFrameImg" alt="Your cover photo — drag to frame it" draggable="false"></div>'
+                + '<div class="sr-frame-row"><label class="sr-frame-zoom-label" for="coverFrameZoom">Zoom</label>'
+                + '<input type="range" class="sr-frame-zoom" id="coverFrameZoom" min="100" max="300" step="1" value="100" aria-label="Zoom the cover photo"></div>'
+                + '<p class="sr-frame-hint">Drag the photo to move it. The card shows exactly this frame.</p>'
+                + '<div class="cover-frame-btns"><button type="button" class="cover-frame-btn" id="coverFrameCancel">Cancel</button>'
+                + '<button type="button" class="cover-frame-btn main" id="coverFrameSave">Use this framing</button></div>'
+                + '<p class="cover-frame-status" id="coverFrameStatus" role="status"></p></div>';
+            document.body.appendChild(ov);
+        }
+        ov.hidden = false;
+        var stage = ov.querySelector('#coverFrameStage');
+        var img = ov.querySelector('#coverFrameImg');
+        var zoom = ov.querySelector('#coverFrameZoom');
+        var status = ov.querySelector('#coverFrameStatus');
+        status.textContent = '';
+        img.src = url;
+        var probe = new Image();
+        probe.onload = function () { nat = { w: probe.naturalWidth, h: probe.naturalHeight }; apply(); };
+        probe.src = url;
+        function apply() {
+            if (!nat) return;
+            var r = doorRectFor(nat.w, nat.h, frame);
+            img.style.width = (100 * nat.w / r.w) + '%';
+            img.style.left = (-100 * r.x / r.w) + '%';
+            img.style.top = (-100 * r.y / r.h) + '%';
+            if (document.activeElement !== zoom) zoom.value = String(Math.round(frame.z * 100));
+        }
+        var pointers = new Map(), pinchD0 = 0, pinchZ0 = 1;
+        stage.onpointerdown = function (e) {
+            pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+            if (pointers.size === 2) {
+                var ps = Array.from(pointers.values());
+                pinchD0 = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+                pinchZ0 = frame.z;
+            }
+            e.preventDefault();
+        };
+        stage.onpointermove = function (e) {
+            if (!pointers.has(e.pointerId) || !nat) return;
+            var prev = pointers.get(e.pointerId);
+            var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+            pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            var rect = stage.getBoundingClientRect();
+            if (pointers.size === 2) {
+                var ps = Array.from(pointers.values());
+                var d = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+                if (pinchD0 > 0) { frame.z = Math.min(3, Math.max(1, pinchZ0 * d / pinchD0)); apply(); }
+                return;
+            }
+            if (!rect.width || !rect.height) return;
+            var r = doorRectFor(nat.w, nat.h, frame);
+            frame.fx -= (dx / rect.width) * (r.w / nat.w);
+            frame.fy -= (dy / rect.height) * (r.h / nat.h);
+            var rr = doorRectFor(nat.w, nat.h, frame);
+            frame.fx = (rr.x + rr.w / 2) / nat.w;
+            frame.fy = (rr.y + rr.h / 2) / nat.h;
+            apply();
+        };
+        stage.onpointerup = stage.onpointercancel = function (e) { pointers.delete(e.pointerId); };
+        stage.onwheel = function (e) {
+            e.preventDefault();
+            frame.z = Math.min(3, Math.max(1, frame.z * (e.deltaY < 0 ? 1.08 : 0.92)));
+            apply();
+        };
+        zoom.oninput = function () { frame.z = Math.min(3, Math.max(1, (parseInt(zoom.value, 10) || 100) / 100)); apply(); };
+        ov.querySelector('#coverFrameReset').onclick = function () { frame.z = 1; frame.fx = 0.5; frame.fy = 0.5; apply(); };
+        function close() { ov.hidden = true; doorFrame = null; URL.revokeObjectURL(url); }
+        ov.querySelector('#coverFrameCancel').onclick = close;
+        ov.querySelector('#coverFrameSave').onclick = function () {
+            if (!nat) return;
+            var r = doorRectFor(nat.w, nat.h, frame);
+            var outW = Math.max(1, Math.min(1200, Math.round(r.w)));
+            var outH = Math.round(outW / A);
+            var c = document.createElement('canvas');
+            c.width = outW; c.height = outH;
+            c.getContext('2d').drawImage(probe, r.x, r.y, r.w, r.h, 0, 0, outW, outH);
+            var q = 0.85, data = c.toDataURL('image/jpeg', q);
+            while (data.length > 235000 && q > 0.45) { q -= 0.1; data = c.toDataURL('image/jpeg', q); }
+            close();
+            replaceCoverData(id, data);
+        };
+    }
     function replaceCover(id, file) {
-        downscaleCover(file, function (data) {
+        if (file && /^image\//.test(file.type || '')) { openCoverFramer(id, file); return; }
+        downscaleCover(file, function (data) { replaceCoverData(id, data); });
+    }
+    function replaceCoverData(id, data) {
+        {
             var tok = (records[id] || {}).editToken || mineToken(id);
             apiStatus('/edit-mine', { id: id, token: tok, patch: { cover: { kind: 'photo', thumb: data }, coverLocked: true, coverNote: 'submitted' } }).then(function (res) {
                 if (res.data && res.data.ok) {
@@ -22449,7 +22858,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                     if (door) { var label = door.querySelector('span'); if (label) { var old = label.textContent; label.textContent = 'Try again'; setTimeout(function () { label.textContent = old; }, 2200); } }
                 }
             }).catch(function () {});
-        });
+        }
     }
     function removeMine(id) {
         var st = (records[id] || {}).status;
@@ -22641,6 +23050,8 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
     function enterEdit(rec) {
         ensureTitleField();
         window.__jboEditingId = rec.id;
+        window.__jboEditingRecord = rec;
+        window.__jboEditingHeldOwner = !!rec.__heldOwner;
         
         window.__jboEditingToken = rec.editToken || mineToken(rec.id) || ((window.__jboBoundIds && window.__jboBoundIds[rec.id]) ? 'device' : '');
         window.__jboEditingUnenriched = !(rec.card && rec.card.why);
@@ -22677,6 +23088,11 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         });
         var combine = document.getElementById('srCombine');
         if (combine) { combine.checked = !!rec.combine; combine.dispatchEvent(new Event('change', { bubbles: true })); }
+        /* The record's own cover opens in the editor's photo
+           slot (2026-12-10), at the full frame and untouched,
+           so it can be framed or replaced in place; an edit
+           that never touches it sends no cover at all. */
+        if (window.__jboPreloadEditCover) window.__jboPreloadEditCover(rec.cover && rec.cover.kind === 'photo' ? (rec.cover.thumb || '') : '');
         if (sendBtn) sendBtn.textContent = 'Save changes';
         if (panel && panel.hidden && toggleBtn) toggleBtn.click();
         if (window.__jboBringPanelToView) window.__jboBringPanelToView();
@@ -22684,6 +23100,8 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
     window.__jboExitEdit = function () {
         window.__jboEditingId = null;
         window.__jboEditingToken = '';
+        window.__jboEditingRecord = null;
+        window.__jboEditingHeldOwner = false;
         window.__jboEditingUnenriched = false;
         window.__jboEditingPhoto = false;
         window.__jboPhotoReviewEdit = false;
@@ -22693,7 +23111,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
     };
     var closeBtn = document.getElementById('submitRecipeClose');
     if (closeBtn) closeBtn.addEventListener('click', function () {
-        if (window.__jboEditingId) { window.__jboEditingId = null; window.__jboEditingToken = ''; window.__jboEditingUnenriched = false; window.__jboEditingPhoto = false; window.__jboPhotoReviewEdit = false; if (titleField) titleField.hidden = true; if (sendBtn) sendBtn.textContent = 'Send recipe'; }
+        if (window.__jboEditingId) { window.__jboEditingId = null; window.__jboEditingToken = ''; window.__jboEditingRecord = null; window.__jboEditingHeldOwner = false; window.__jboEditingUnenriched = false; window.__jboEditingPhoto = false; window.__jboPhotoReviewEdit = false; if (titleField) titleField.hidden = true; if (sendBtn) sendBtn.textContent = 'Send recipe'; }
     });
 
     
@@ -33137,7 +33555,7 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
 </style>
 <!-- The profile sheet lives in the shared core now (comments-widget.js, 2026-12-05): Manage profile opens it in place on every page, this one included. -->
 
-<script src="comments-widget.js?v=use-65078b481563" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script src="comments-widget.js?v=use-c35d0fe62bcf" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
     <script src="usage.js" defer></script>
 <script>
 /* =====================================================================
