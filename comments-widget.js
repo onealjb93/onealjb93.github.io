@@ -10077,7 +10077,7 @@
     var PREFS_API = 'https://alert-prefs.johnbryantoneal.workers.dev';
     var SUBS_DEFS = [
         { key: 'bitcoin', name: 'Bitcoin alerts', desc: 'Buy and sell signals from Johnny\u2019s \u20bf Indicator.' },
-        { key: 'finance', name: 'Johnny\u2019s indicator alerts', desc: 'Buy and sell signals from Johnny\u2019s indicator on the Finance page.' },
+        { key: 'finance', name: 'Johnny\u2019s indicator alerts', desc: 'Buy and sell signals from Johnny\u2019s indicator on the Investing page.' },
         { key: 'politicians', name: 'Politicians\u2019 trades alerts', desc: 'New trades disclosed by members of Congress.' },
         { key: 'insiders', name: 'Insiders\u2019 trades alerts', desc: 'New open-market buys and sells by company insiders, from SEC Form 4 filings.' }
     ];
@@ -10741,7 +10741,7 @@
         } else if (st.phase === 'linked') {
             body = '<div class="psr-sec"><div class="psr-sub">This account\u2019s email belongs to a subscription that is managed from a footer link in its emails. Use the \u201cUpdate your subscriptions\u201d link in any alert email to manage it.</div></div>';
         } else if (st.phase === 'nosub') {
-            body = '<div class="psr-sec"><div class="psr-sub">There is no subscription at <b>' + esc(st.email) + '</b> yet. Subscribe from the Bitcoin or Finance page and your alerts will show up here.</div></div>';
+            body = '<div class="psr-sec"><div class="psr-sub">There is no subscription at <b>' + esc(st.email) + '</b> yet. Subscribe from the Bitcoin or Investing page and your alerts will show up here.</div></div>';
         } else if (st.phase === 'ready') {
             var form = '';
             if (st.formOpen) {
@@ -16471,10 +16471,10 @@ var SunlightC = (function () {
     // route's own exact count — the section composes sentences
     // from those numbers by fixed rules and invents nothing.
     var USAGE_PAGE_LABELS = {
-      home: 'Home', finance: 'Finance', bitcoin: 'Bitcoin',
-      cooking: 'Cooking', board: 'Message Board', health: 'Health',
-      world: 'View the World', games: 'Games', books: 'Books',
-      podcasts: 'Podcasts', sustainability: 'Sustainability',
+      home: 'Home', finance: 'Investing', bitcoin: 'Bitcoin',
+      cooking: 'Cooking', board: 'Message Board', health: 'Healthy Living',
+      world: 'View the World', games: 'Game House', books: 'Books',
+      podcasts: 'Podcasts', sustainability: 'Sustainable Abundance',
       about: 'About', other: 'Other',
     };
     var USAGE_RANGES = [
@@ -16647,7 +16647,7 @@ var SunlightC = (function () {
       signin_card_dismissed: 'Dismissed the sign-in card',
     };
     var USAGE_FEATURE_GROUPS = [
-      { name: 'Finance', events: [
+      { name: 'Investing', events: [
         'checklist_run', 'guided_review_opened',
         'guided_review_completed', 'chart_fullscreen_opened',
         'people_bubble_opened', 'indicator_explainer_opened',
@@ -16659,9 +16659,9 @@ var SunlightC = (function () {
         'board_post_created', 'board_comment_created'] },
       { name: 'View the World', events: [
         'photo_hearted', 'photo_fullscreen_opened'] },
-      { name: 'Health', events: [
+      { name: 'Healthy Living', events: [
         'health_review_opened', 'health_tracker_used'] },
-      { name: 'Games', events: ['game_started'] },
+      { name: 'Game House', events: ['game_started'] },
       { name: 'Search', events: ['search_run'] },
       { name: 'Sign in', events: ['signed_in'] },
       { name: 'Site-wide', events: [
@@ -16926,8 +16926,8 @@ var SunlightC = (function () {
         return steps[0];
       };
       var jFirst = [
-        journey('Finance', jn.finance || [],
-          ['visited Finance', 'ran the checklist',
+        journey('Investing', jn.finance || [],
+          ['visited Investing', 'ran the checklist',
            'opened the Guided Review', 'finished it']),
         journey('Cooking', jn.cooking || [],
           ['visited Cooking', 'opened a recipe',
