@@ -805,8 +805,20 @@
       '.jbo-acct-initial{font-size:11px;font-weight:600;' +
       'color:var(--text-color,#e8e4da);line-height:1}' +
       '.jbo-acct-btn.jbo-acct-pending{opacity:.55;cursor:default}' +
+      // The label's type (Johnny, 2026-12-10 — treatment C of
+      // the explore-type mock): the section-label voice —
+      // 0.72rem, weight 700, letterspaced 0.16em, uppercase by
+      // transform only; the words "Explore pages" never change.
+      // The font-family restates the toggle's own stack with
+      // !important so the treatment holds on the homepage too,
+      // where the Synthesis rule (body.home *) forces Georgia
+      // over everything else it governs — the chip label alone
+      // is excepted, nothing else the rule touches moves.
       '.jbo-chip3 .site-nav-toggle{background:none;border:none;' +
-      'border-radius:0;height:32px;padding:0}' +
+      'border-radius:0;height:32px;padding:0;' +
+      'font-family:-apple-system,BlinkMacSystemFont,"Inter",' +
+      'sans-serif !important;font-size:0.72rem;font-weight:700;' +
+      'letter-spacing:0.16em;text-transform:uppercase}' +
       '.jbo-chip3 .site-nav-toggle:hover{' +
       'color:var(--link-color,#7db4e8)}' +
       // Style D3 responsive steps (mirror the toggle's own).
