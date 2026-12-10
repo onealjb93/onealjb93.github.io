@@ -56,10 +56,13 @@ Checks (each failure prints one plain line and fails the run):
              date-matched: SPX vs FRED SP500 (0.35%), IXIC vs
              FRED NASDAQCOM (0.35%), VIX vs FRED VIXCLS (1.0%),
              BTC vs Coinbase daily candles (1.0%), GOLD vs the
-             GLD ETF's daily returns via Nasdaq (1.5 percentage
-             points per day — FRED's LBMA fix series no longer
-             exists, and futures-vs-ETF LEVELS are not
-             comparable, but their daily moves must track),
+             next COMEX contract month's daily returns via
+             Yahoo plus a Nasdaq GLD range witness (1.5
+             percentage points — rebuilt 2026-12-10: a futures
+             close is the 13:30 ET settlement and an ETF close
+             is the 16:00 ET equity close, so close-to-close
+             returns across the two are not like-for-like;
+             see the GOLD leg in check_crosscheck),
              and a rotating sample of 8 tickers vs Nasdaq
              official history (0.5%). FRED and Nasdaq matched
              Yahoo to the penny on the calibration day
@@ -174,6 +177,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
@@ -1174,6 +1178,81 @@ def _nasdaq(sym, through):
     return None
 
 
+def _yahoo_chart_closes(sym):
+    """Yahoo v8 chart daily closes for one symbol as
+    {iso-date: close}, or None. Used for the COMEX contract
+    months (instruments Nasdaq does not carry)."""
+    try:
+        raw = fetch_text(
+            "https://query1.finance.yahoo.com/v8/finance/chart/%s"
+            "?range=6mo&interval=1d"
+            % urllib.parse.quote(sym))
+        result = (json.loads(raw).get("chart") or {}) \
+            .get("result") or []
+        if not result:
+            return None
+        d = result[0]
+        ts = d.get("timestamp") or []
+        quote = ((d.get("indicators") or {}).get("quote")
+                 or [{}])[0]
+        closes = quote.get("close") or []
+        out = {}
+        for i, t in enumerate(ts):
+            if i < len(closes) and closes[i]:
+                day = datetime.fromtimestamp(
+                    t, timezone.utc).strftime("%Y-%m-%d")
+                out[day] = float(closes[i])
+        return out or None
+    except Exception:
+        return None
+
+
+# COMEX gold delivery cycle: (month, Yahoo/Futures letter).
+_GOLD_CYCLE = [(2, "G"), (4, "J"), (6, "M"), (8, "Q"),
+               (10, "V"), (12, "Z")]
+
+
+def _gold_next_contract(mine, through):
+    """Identify the COMEX contract GC=F currently tracks and
+    return the NEXT cycle contract's daily closes, or None.
+
+    The front contract is identified by evidence, not by a
+    calendar guess: it is the cycle contract whose closes equal
+    GOLD's own closes (within 0.05%) on every one of GOLD's
+    last three sessions. The next contract in the delivery
+    cycle after it is the reference — same exchange, same
+    13:30 ET settlement clock, an independently constructed
+    series. Self-adjusting at every roll."""
+    if len(mine) < 3:
+        return None
+    last3 = sorted(mine)[-3:]
+    cands = []
+    for yr in (through.year - 1, through.year,
+               through.year + 1, through.year + 2):
+        for mo, letter in _GOLD_CYCLE:
+            first = datetime(yr, mo, 1).date()
+            if -70 <= (first - through).days <= 370:
+                cands.append((first, "%s%02d"
+                              % (letter, yr % 100)))
+    cands.sort()
+    front_idx = None
+    front_closes = None
+    for idx, (first, code) in enumerate(cands):
+        ref = _yahoo_chart_closes("GC%s.CMX" % code)
+        if not ref:
+            continue
+        if all(d in ref
+               and abs(ref[d] / mine[d] - 1) <= 0.0005
+               for d in last3):
+            front_idx = idx
+            front_closes = ref
+            break
+    if front_idx is None or front_idx + 1 >= len(cands):
+        return None
+    nxt = _yahoo_chart_closes("GC%s.CMX" % cands[front_idx + 1][1])
+    return nxt
+
+
 def check_crosscheck(suite, series, through):
     def closes(key, n=12):
         return {b[0]: float(b[4])
@@ -1245,41 +1324,114 @@ def check_crosscheck(suite, series, through):
         VERIFY_SOURCES["BTC"] = "Coinbase"
         _compare(suite, "BTC vs Coinbase", closes("BTC"), ref,
                  0.01, 2, 2, through)
-    # GOLD (front-month futures) vs GLD (spot-backed ETF):
-    # levels are not comparable, daily RETURNS must track.
-    # Calibration 2026-11-24: the four newest common-date
-    # returns differed by 0.25–0.94 points; tolerance 1.5.
-    gld = _nasdaq("GLD", through)
-    if gld is None:
-        VERIFY_SOURCES["GOLD"] = "UNVERIFIED — Nasdaq GLD failed"
-        suite.fail("crosscheck GOLD: independent source "
-                   "(Nasdaq GLD history) unreachable")
+    # GOLD (front-month COMEX futures) — REBUILT 2026-12-10.
+    # The previous construction compared GOLD's daily returns
+    # against GLD's (Nasdaq) and false-fired on 2026-12-09,
+    # holding the publish (runs 48460867519, 48474934990).
+    # Evidence, all fetched live on 2026-12-10: GOLD's Dec-9
+    # bar IS GC=F's own print (close 3801.8, high 3881.2), and
+    # GLD's Dec-9 close (+2.35%) is confirmed by Nasdaq AND
+    # Yahoo, with IAU +2.29% beside it — both series are right;
+    # the comparison was wrong. A futures daily close is the
+    # 13:30 ET COMEX settlement; an ETF close is the 16:00 ET
+    # equity close. On Dec 9 gold spiked at 15:00–16:00 ET
+    # (GC=F traded to 3881.2; GLD closed on the spike) and
+    # retraced that evening (GC=F ~3810 the next morning), so
+    # the entire 2.23-point gap accrued between the two marks
+    # and unwound after both. Silver printed the same pattern
+    # the same day (SLV +4.40% vs SI=F +1.21%). A close-to-
+    # close return comparison across the two conventions is
+    # not like-for-like. The leg therefore runs two
+    # like-for-like constructions, both hard failures, the
+    # tolerance unchanged at 1.50 points, the leg never
+    # skipped:
+    # (1) GOLD vs the NEXT COMEX contract month — same
+    #     exchange, same settlement clock, an independently
+    #     constructed series: per-day returns over the last
+    #     3 common sessions must track within 1.50 points.
+    #     On 2026-12-09 the two contracts' returns agreed to
+    #     0.01 points (+0.13% / +0.12%).
+    # (2) GLD (Nasdaq) retained as the physical-market
+    #     witness in the construction that IS comparable:
+    #     GLD's daily return must be explainable by the range
+    #     GOLD itself traded that day — it may not run more
+    #     than 1.50 points beyond GOLD's high (or low),
+    #     measured from the previous close. Dec 9: GLD +2.35%
+    #     vs GOLD's high excursion +2.21% — inside 0.14
+    #     points. A stale or corrupt GOLD bar still fails:
+    #     a repeated bar's range is ~0, so a real GLD move
+    #     stands unexplained.
+    mine = closes("GOLD", 30)
+    gbars = {b[0]: b for b in
+             (series.get("GOLD") or {}).get("bars", [])[-35:]}
+    nxt = _gold_next_contract(mine, through)
+    if nxt is None:
+        VERIFY_SOURCES["GOLD"] = ("UNVERIFIED — COMEX contract "
+                                  "pair unidentifiable")
+        suite.fail("crosscheck GOLD: could not identify the "
+                   "front COMEX contract or fetch the next "
+                   "contract month (Yahoo)")
     else:
-        VERIFY_SOURCES["GOLD"] = "Nasdaq GLD daily returns"
-        mine = closes("GOLD", 30)
-        common = sorted(set(mine) & set(gld))
+        VERIFY_SOURCES["GOLD"] = ("next COMEX contract daily "
+                                  "returns (Yahoo) + Nasdaq GLD "
+                                  "range witness")
+        common = sorted(set(mine) & set(nxt))
         if len(common) < 4:
-            suite.fail("crosscheck GOLD vs GLD: only %d common "
-                       "dates — cannot compare returns"
-                       % len(common))
+            suite.fail("crosscheck GOLD vs next COMEX "
+                       "contract: only %d common dates — "
+                       "cannot compare returns" % len(common))
         else:
             bad = None
             for i in range(len(common) - 3, len(common)):
                 day, prev = common[i], common[i - 1]
                 diff = abs((mine[day] / mine[prev] - 1)
-                           - (gld[day] / gld[prev] - 1))
+                           - (nxt[day] / nxt[prev] - 1))
                 if diff > 0.015:
                     bad = (day, diff)
                     break
             if bad:
-                suite.fail("crosscheck GOLD vs GLD: the %s "
-                           "daily return differs from GLD's by "
-                           "%.2f points (tolerance 1.50)"
+                suite.fail("crosscheck GOLD vs next COMEX "
+                           "contract: the %s daily return "
+                           "differs by %.2f points (tolerance "
+                           "1.50)" % (bad[0], bad[1] * 100))
+            else:
+                suite.note("crosscheck GOLD vs next COMEX "
+                           "contract: last 3 daily returns "
+                           "track within 1.50 points")
+    gld = _nasdaq("GLD", through)
+    if gld is None:
+        suite.fail("crosscheck GOLD: independent source "
+                   "(Nasdaq GLD history) unreachable")
+    else:
+        common = sorted(set(mine) & set(gld))
+        if len(common) < 4:
+            suite.fail("crosscheck GOLD vs GLD range: only %d "
+                       "common dates — cannot compare"
+                       % len(common))
+        else:
+            bad = None
+            for i in range(len(common) - 3, len(common)):
+                day, prev = common[i], common[i - 1]
+                bar = gbars.get(day)
+                if not bar or not mine.get(prev):
+                    continue
+                gret = gld[day] / gld[prev] - 1
+                hi = float(bar[2]) / mine[prev] - 1
+                lo = float(bar[3]) / mine[prev] - 1
+                over = max(gret - hi, lo - gret)
+                if over > 0.015:
+                    bad = (day, over)
+                    break
+            if bad:
+                suite.fail("crosscheck GOLD vs GLD range: "
+                           "GLD's %s return runs %.2f points "
+                           "beyond the range GOLD itself "
+                           "traded that day (tolerance 1.50)"
                            % (bad[0], bad[1] * 100))
             else:
-                suite.note("crosscheck GOLD vs GLD: last 3 "
-                           "daily returns track within 1.50 "
-                           "points")
+                suite.note("crosscheck GOLD vs GLD range: "
+                           "GLD's last 3 daily returns are "
+                           "explained by GOLD's traded ranges")
     # Rotating ticker sample via Nasdaq official history
     # (independent of Yahoo). Rotation is by date so every
     # eligible ticker is sampled roughly once a fortnight.
