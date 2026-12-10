@@ -5,31 +5,13 @@ jobs:
   diag:
     runs-on: ubuntu-latest
     steps:
-      - name: Probe Yahoo chart API forms
+      - name: Probe Stooq futures forms
         run: |
-          UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-          echo "== naive GCG27.CMX (verify_market_data.py fetch_text form) =="
-          curl -s -o /tmp/a.json -w "http=%{http_code} bytes=%{size_download}\n" -A "$UA" -H "Accept: application/json, text/plain, */*" "https://query1.finance.yahoo.com/v8/finance/chart/GCG27.CMX?range=3mo&interval=1d"
-          head -c 300 /tmp/a.json; echo
-          echo "== naive GC=F =="
-          curl -s -o /tmp/b.json -w "http=%{http_code} bytes=%{size_download}\n" -A "$UA" -H "Accept: application/json, text/plain, */*" "https://query1.finance.yahoo.com/v8/finance/chart/GC%3DF?range=3mo&interval=1d"
-          head -c 300 /tmp/b.json; echo
-          echo "== primed (fc.yahoo.com cookie) GCG27.CMX =="
-          curl -s -c /tmp/cj.txt -A "$UA" "https://fc.yahoo.com" -o /dev/null
-          curl -s -b /tmp/cj.txt -o /tmp/c.json -w "http=%{http_code} bytes=%{size_download}\n" -A "$UA" -H "Accept: application/json, text/plain, */*" "https://query1.finance.yahoo.com/v8/finance/chart/GCG27.CMX?range=3mo&interval=1d"
-          head -c 300 /tmp/c.json; echo
-          echo "== query2 naive GCG27.CMX =="
-          curl -s -o /tmp/d.json -w "http=%{http_code} bytes=%{size_download}\n" -A "$UA" -H "Accept: application/json, text/plain, */*" "https://query2.finance.yahoo.com/v8/finance/chart/GCG27.CMX?range=3mo&interval=1d"
-          head -c 300 /tmp/d.json; echo
-          echo "== python urllib naive (exact verify form) =="
-          python3 - <<'PY'
-          import urllib.request, json
-          req = urllib.request.Request("https://query1.finance.yahoo.com/v8/finance/chart/GCG27.CMX?range=3mo&interval=1d", headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36", "Accept": "application/json, text/plain, */*"})
-          try:
-              with urllib.request.urlopen(req, timeout=30) as r:
-                  body = r.read()
-                  print("status", r.status, "bytes", len(body))
-                  print(body[:200])
-          except Exception as e:
-              print("ERROR", type(e).__name__, e)
-          PY
+          for s in gc.f gcg27.f gcj27.f gcm27.f gcz26.f gc.f; do
+            echo "== stooq $s =="
+            curl -s --max-time 30 "https://stooq.com/q/d/l/?s=$s&i=d" -o /tmp/s.csv -w "http=%{http_code} bytes=%{size_download}\n"
+            wc -l < /tmp/s.csv
+            tail -2 /tmp/s.csv
+          done
+          echo "== stooq symbol search page for gold futures =="
+          curl -s --max-time 30 "https://stooq.com/q/?s=gc.f" -o /dev/null -w "http=%{http_code}\n"
