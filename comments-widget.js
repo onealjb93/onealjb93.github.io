@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-65078b481563';
+    var BUILD_ID = 'wl2-69ec33b8a347';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -6023,6 +6023,7 @@
            satellites. The device key is NOT here on purpose: it is
            the device's own identity, not an account copy. */
         'jbo-grocery-v1', 'jbo-grocery-count-v1',
+        'jbo-health-feed-v1', 'jbo-health-guide-v1',
         'jbo-recipe-text-v1', 'jbo-recipe-text-v2',
         'jbo-recipe-owner', 'jbo-my-name-v1',
         'rg-loved-code-v1', 'rg-loved-outbox-v1',
@@ -10601,6 +10602,7 @@
         psrBtcLoad();
         psrQotdLoad();
         psrRefreshQuotes();
+        psrFeedMaybeLoad();
         if (subsState.phase === 'idle') subsLoad();
         if (psrEditorOpen) psrAttachEditor();
         psrRestoreLiveField();
@@ -10910,19 +10912,1057 @@
         if (p.habits.length < 60) h += '<div class="psr-cost-addrow"><input class="psr-input" data-psr-hx-habit-in placeholder="Add a habit \u2014 e.g. Sauna" aria-label="Add a habit" autocomplete="off"><button type="button" class="psr-btn" data-psr-hx-habit-add>Add</button></div>';
         return h + '</div>';
     }
+
+    /* ================================================================
+       The health Shortcut feed (2026-12-10): a member's iPhone
+       Shortcut sends a small daily summary to their account on
+       this site (POST /health/upload under a dedicated key — see
+       the comments Worker's health-feed block), and the Health
+       tab reads it here: the Sunlight section computes from its
+       spans with the proven computation (SunlightC, the sunlight
+       build's module inlined verbatim below), and its day
+       records feed the same facts summarizer the export feeds,
+       so the Health app rows and the committee review read the
+       fresher of the two sources, block by block. The guided
+       setup at the foot of the Health app section walks the
+       member through making the key, building the Shortcut, and
+       setting the daily automation — and its test step watches
+       for the first real upload and says so, with the numbers.
+       ================================================================ */
+
+    /* ---------- the sunlight computation, verbatim ----------
+       build/sunlight.js from the sunlight build, inlined: the
+       same pure functions the mock rendered and the harness
+       checks (68/68), so the live reading and the checked
+       reading are one computation. */
+var SunlightC = (function () {
+    'use strict';
+
+    var TZ = 'America/New_York';
+    var LAT = 35.7796, LNG = -78.6382; /* Raleigh, NC (longitude east-positive) */
+    var ANCHOR_DOSE = 10;              /* minutes that count as an anchor */
+    var FIXED_WAKE_MIN = 6 * 60 + 30;  /* the fixed fallback window opens 6:30 am */
+
+    /* ---------- timezone: wall clock <-> instant, via Intl ---------- */
+    var dtf = new Intl.DateTimeFormat('en-US', {
+        timeZone: TZ, hourCycle: 'h23',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+    function parts(ms) {
+        var o = {};
+        dtf.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+        return {
+            y: +o.year, mo: +o.month, d: +o.day,
+            h: +o.hour % 24, mi: +o.minute, s: +o.second
+        };
+    }
+    function offsetMs(ms) {
+        var p = parts(ms);
+        return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1000) * 1000;
+    }
+    /* A wall time in TZ -> its instant. Two passes settle the
+       offset; on the fall-back morning an ambiguous wall time
+       resolves to its first occurrence. */
+    function localMs(y, mo, d, h, mi) {
+        var guess = Date.UTC(y, mo - 1, d, h || 0, mi || 0, 0);
+        var ms = guess - offsetMs(guess);
+        return guess - offsetMs(ms);
+    }
+    function localMinMs(dateKey, minOfDay) {
+        var a = dateKey.split('-').map(Number);
+        return localMs(a[0], a[1], a[2], Math.floor(minOfDay / 60), minOfDay % 60);
+    }
+    function dateKeyOf(ms) {
+        var p = parts(ms);
+        return p.y + '-' + ('0' + p.mo).slice(-2) + '-' + ('0' + p.d).slice(-2);
+    }
+    function minutesOfDay(ms) {
+        var p = parts(ms);
+        return p.h * 60 + p.mi + p.s / 60;
+    }
+
+    /* ---------- sunset: the NOAA solar calculator ----------
+       Fractional-year series for the equation of time and the
+       sun's declination; hour angle at the 90.833° zenith.
+       Checked against sunrise-sunset.org for Raleigh on five
+       dates in the fixture week: a steady +72 seconds, inside
+       the harness's 90-second bound. */
+    function sunsetMs(y, mo, d) {
+        var n = Math.round((Date.UTC(y, mo - 1, d) - Date.UTC(y, 0, 0)) / 86400000);
+        var g = 2 * Math.PI / 365 * (n - 1);
+        var eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g)
+            - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+        var decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g)
+            - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g)
+            - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+        var lat = LAT * Math.PI / 180;
+        var cosHa = Math.cos(90.833 * Math.PI / 180) / (Math.cos(lat) * Math.cos(decl))
+            - Math.tan(lat) * Math.tan(decl);
+        var ha = Math.acos(cosHa) * 180 / Math.PI;
+        var utcMin = 720 - 4 * LNG + 4 * ha - eq;
+        return Date.UTC(y, mo - 1, d) + utcMin * 60000;
+    }
+
+    /* ---------- the usual sleep: median start across the record ---------- */
+    function typicalSleepMin(sleep) {
+        var starts = (sleep || []).map(function (s) { return minutesOfDay(s.start); })
+            .filter(function (m) { return m >= 17 * 60 || m < 4 * 60; })
+            .map(function (m) { return m < 4 * 60 ? m + 1440 : m; })
+            .sort(function (a, b) { return a - b; });
+        if (!starts.length) return null;
+        return starts[Math.floor(starts.length / 2)] % 1440;
+    }
+
+    function overlapMin(a0, a1, b0, b1) {
+        var s = Math.max(a0, b0), e = Math.min(a1, b1);
+        return e > s ? (e - s) / 60000 : 0;
+    }
+
+    /* ---------- one day ----------
+       input: { dateKey, samples: [{start, end}] (instants, ms),
+                sleep: [{start, end}], activity: [ms], typicalSleepMin } */
+    function computeDay(input) {
+        var a = input.dateKey.split('-').map(Number);
+        var y = a[0], mo = a[1], d = a[2];
+        var day0 = localMs(y, mo, d, 0, 0);
+        var day1 = localMs(y, mo, d + 1, 0, 0);
+        var clipped = [];
+        (input.samples || []).forEach(function (s) {
+            var lo = Math.max(s.start, day0), hi = Math.min(s.end, day1);
+            if (hi > lo) clipped.push([lo, hi]);
+        });
+        var total = clipped.reduce(function (t, c) { return t + (c[1] - c[0]) / 60000; }, 0);
+        var base = { dateKey: input.dateKey, daySpanHours: (day1 - day0) / 3600000 };
+        if (!(total > 0)) {
+            base.status = 'no-reading';
+            return base;
+        }
+        /* waking: the night's sleep first (two hours or more,
+           ending this morning; the latest such end is when he
+           got up), then the day's first movement, then 6:30. */
+        var wakeMs = null, wakeSource = null;
+        var ends = (input.sleep || []).filter(function (s) {
+            return dateKeyOf(s.end) === input.dateKey
+                && minutesOfDay(s.end) < 720
+                && (s.end - s.start) >= 120 * 60000;
+        }).map(function (s) { return s.end; });
+        if (ends.length) {
+            wakeMs = Math.max.apply(null, ends);
+            wakeSource = 'sleep';
+        } else {
+            var acts = (input.activity || []).filter(function (t) { return t >= day0 && t < day1; })
+                .sort(function (x, z) { return x - z; });
+            if (acts.length) {
+                wakeMs = acts[0];
+                wakeSource = 'activity';
+            } else {
+                wakeMs = localMinMs(input.dateKey, FIXED_WAKE_MIN);
+                wakeSource = 'fixed';
+            }
+        }
+        var ss = sunsetMs(y, mo, d);
+        var mid0 = localMs(y, mo, d, 11, 0), mid1 = localMs(y, mo, d, 14, 0);
+        function band(b0, b1) {
+            return clipped.reduce(function (t, c) { return t + overlapMin(c[0], c[1], b0, b1); }, 0);
+        }
+        var out = {
+            dateKey: input.dateKey, status: 'ok',
+            daySpanHours: base.daySpanHours,
+            total: total,
+            anchor: band(wakeMs, wakeMs + 120 * 60000),
+            midday: band(mid0, mid1),
+            afternoon: band(mid1, ss),
+            evening: band(ss, day1),
+            late: null,
+            wakeMs: wakeMs, wakeSource: wakeSource,
+            sunsetMs: ss,
+            typicalSleepMin: (input.typicalSleepMin == null ? null : input.typicalSleepMin)
+        };
+        if (out.typicalSleepMin != null) {
+            out.late = band(localMinMs(input.dateKey, out.typicalSleepMin - 120),
+                            localMinMs(input.dateKey, out.typicalSleepMin));
+        }
+        out.anchorHit = out.anchor >= ANCHOR_DOSE;
+        return out;
+    }
+
+    /* ---------- a week of days -> the pattern ---------- */
+    function computeWeek(dayInputs) {
+        var days = dayInputs.map(computeDay);
+        var w = { days: days, hits: 0, misses: 0, noReading: 0 };
+        days.forEach(function (r) {
+            if (r.status !== 'ok') w.noReading++;
+            else if (r.anchorHit) w.hits++;
+            else w.misses++;
+        });
+        return w;
+    }
+
+    /* ---------- plain-words formatting ---------- */
+    function fmtMin(m) {
+        var r = Math.round(m);
+        if (r < 60) return r + (r === 1 ? ' minute' : ' minutes');
+        var h = Math.floor(r / 60), rem = r % 60;
+        return h + (h === 1 ? ' hour' : ' hours') + (rem ? ' ' + rem + (rem === 1 ? ' minute' : ' minutes') : '');
+    }
+    function dose(m) { return Math.round(m) > 0 ? fmtMin(m) : 'no daylight'; }
+    function fmtClock(ms) {
+        var p = parts(ms);
+        var h12 = ((p.h + 11) % 12) + 1;
+        return h12 + ':' + ('0' + p.mi).slice(-2) + (p.h < 12 ? ' am' : ' pm');
+    }
+    var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    function dayLabel(dateKey) {
+        var a = dateKey.split('-').map(Number);
+        var dow = DOW[new Date(Date.UTC(a[0], a[1] - 1, a[2])).getUTCDay()];
+        return dow + ' ' + a[2] + ' ' + MON[a[1] - 1];
+    }
+
+    /* ---------- the reading's sentences ----------
+       The voice: the Health page's no-shame register. Minutes
+       are stated; verdicts the data can't carry are not. A
+       quiet band is information, never a failing grade. */
+    function dayLines(r) {
+        if (r.status !== 'ok') {
+            return {
+                lines: [],
+                notes: ['No reading for today — the watch may not have been worn. A day with no reading is not a day with no light.']
+            };
+        }
+        var lines = [];
+        var anchor = 'Morning anchor — ' + fmtMin(r.anchor) + ' of daylight in the two hours after you woke';
+        if (r.wakeSource === 'sleep') anchor += ' (up at ' + fmtClock(r.wakeMs) + ', from your sleep record).';
+        else if (r.wakeSource === 'activity') anchor += ' (up at ' + fmtClock(r.wakeMs) + ', from your first movement — no sleep record for last night).';
+        else anchor += ' (counted from 6:30 am — no sleep or movement record for today).';
+        lines.push(anchor);
+        lines.push('Daylight today — ' + fmtMin(r.total) + ' in all.');
+        lines.push('Midday brought ' + dose(r.midday) + '; the afternoon brought ' + dose(r.afternoon) + '.');
+        if (Math.round(r.evening) > 0) lines.push('After sunset — ' + fmtMin(r.evening) + ' of bright light.');
+        if (r.late != null && Math.round(r.late) > 0) {
+            lines.push(fmtMin(r.late) + ' fell inside the two hours before your usual sleep (about '
+                + fmtClock(localMinMs(r.dateKey, r.typicalSleepMin)) + ') — light that late works against the wind-down.');
+        }
+        return {
+            lines: lines,
+            notes: ['The anchor is the day’s most important light — about 10 minutes on a bright morning, nearer 30 under cloud. The watch counts minutes in daylight and can’t see the cloud, so this reading counts the minutes and leaves the sky to you.']
+        };
+    }
+
+    function weekLines(w) {
+        var lines = ['Morning anchors on ' + w.hits + ' of the last ' + w.days.length + ' days.'];
+        w.days.slice().reverse().forEach(function (r) {
+            if (r.status !== 'ok') lines.push(dayLabel(r.dateKey) + ' — no reading');
+            else lines.push(dayLabel(r.dateKey) + ' — anchor ' + fmtMin(r.anchor) + ' · ' + fmtMin(r.total) + ' of daylight');
+        });
+        var notes = [];
+        if (w.noReading) notes.push('A day with no reading is not a day with no light — it only says the watch wasn’t there to see it.');
+        notes.push('One limit, in plain words: the watch reads brightness, not ultraviolet. This reading judges the light your body clock runs on; vitamin D is a looser estimate, and it doesn’t pretend to make it.');
+        return { lines: lines, notes: notes };
+    }
+
+    var SL = {
+        TZ: TZ, LAT: LAT, LNG: LNG,
+        parts: parts, localMs: localMs, localMinMs: localMinMs,
+        dateKeyOf: dateKeyOf, minutesOfDay: minutesOfDay,
+        sunsetMs: sunsetMs, typicalSleepMin: typicalSleepMin,
+        computeDay: computeDay, computeWeek: computeWeek,
+        fmtMin: fmtMin, fmtClock: fmtClock, dayLabel: dayLabel,
+        dayLines: dayLines, weekLines: weekLines
+    };
+    return SL;
+})();
+
+    /* ---------- the feed: state, load, freshness ---------- */
+    var FEED_LS = 'jbo-health-feed-v1';
+    var GUIDE_LS = 'jbo-health-guide-v1';
+    var FEED_UPLOAD_URL = 'https://comments.johnbryantoneal.workers.dev/health/upload';
+    var psrFeed = null;         // the member's stored feed, or null
+    var psrFeedUid = null;      // the account that feed belongs to
+    var psrFeedStatus = null;   // the /health/status body
+    var psrFeedBusy = false;
+    var psrFeedStamp = 0;       // ms of the last successful load
+    function psrAuthUser() {
+        var A = window.__jboAuth;
+        return (A && A.user) || null;
+    }
+    /* The feed on screen is always the signed-in member's own:
+       the mirror is keyed by account, and a different account
+       on this device sees nothing until its own load lands. */
+    function psrFeedCurrent() {
+        var u = psrAuthUser();
+        if (!u) return null;
+        if (psrFeedUid === u.id) return psrFeed;
+        var m = lsGet(FEED_LS);
+        if (m && m.uid === u.id) {
+            psrFeed = m.feed || null;
+            psrFeedUid = u.id;
+            return psrFeed;
+        }
+        return null;
+    }
+    function psrFeedMaybeLoad(force) {
+        var u = psrAuthUser();
+        if (!u || psrFeedBusy) return;
+        if (!force && psrFeedStamp &&
+            Date.now() - psrFeedStamp < 60000) return;
+        psrFeedBusy = true;
+        var A = window.__jboAuth;
+        Promise.all([
+            A.call('/health/feed'),
+            A.call('/health/status'),
+        ]).then(function (rs) {
+            psrFeedBusy = false;
+            psrFeedStamp = Date.now();
+            var statusChanged = false;
+            if (rs[1].status === 200 && rs[1].body) {
+                statusChanged = JSON.stringify(rs[1].body)
+                    !== JSON.stringify(psrFeedStatus);
+                psrFeedStatus = rs[1].body;
+            }
+            var feedChanged = false;
+            if (rs[0].status === 200 && rs[0].body &&
+                'feed' in rs[0].body) {
+                var f = rs[0].body.feed || null;
+                feedChanged = JSON.stringify(f)
+                    !== JSON.stringify(psrFeedCurrent());
+                psrFeed = f;
+                psrFeedUid = u.id;
+                lsSet(FEED_LS, { uid: u.id, feed: f });
+            }
+            if ((feedChanged || statusChanged) && scrim &&
+                !scrim.hidden) {
+                psrGuideArriveCheck();
+                renderPsr();
+            }
+        }).catch(function () { psrFeedBusy = false; });
+    }
+
+    /* ---------- Sunlight, live on the feed ---------- */
+    function psrSunWeek() {
+        var feed = psrFeedCurrent();
+        if (!feed || !feed.daylight || !feed.daylight.length) {
+            return null;
+        }
+        var sleepAll = (feed.sleep || []).map(function (sg) {
+            return { start: sg.s, end: sg.e };
+        });
+        var typical = SunlightC.typicalSleepMin(sleepAll);
+        var samplesAll = feed.daylight.map(function (p) {
+            return { start: p[0], end: p[1] };
+        });
+        var days = [];
+        for (var off = -6; off <= 0; off++) {
+            var d = new Date();
+            d.setDate(d.getDate() + off);
+            var key = psrHxKey(d);
+            var rec = (feed.days || {})[key] || {};
+            days.push({
+                dateKey: key,
+                samples: samplesAll,
+                sleep: sleepAll,
+                activity: rec.firstStep ? [rec.firstStep] : [],
+                typicalSleepMin: typical,
+            });
+        }
+        return SunlightC.computeWeek(days);
+    }
+    function psrSunHTML() {
+        var feed = psrFeedCurrent();
+        var week = psrSunWeek();
+        var state = 'From your daylight record';
+        if (!week) state = '';
+        else if (feed && feed.lastUploadAt) {
+            var upKey = psrHxKey(new Date(feed.lastUploadAt));
+            var todayK = psrHxKey(new Date());
+            var ydayK = psrHxKey(new Date(Date.now() - 86400000));
+            if (upKey !== todayK && upKey !== ydayK) {
+                state = 'Last sent ' + psrHfFmtDay(upKey);
+            }
+        }
+        var h = '<div class="psr-sec"><div class="psr-card-head">'
+            + '<span class="psr-card-title">Sunlight</span>'
+            + (state ? '<span class="psr-card-state">' + esc(state)
+                + '</span>' : '')
+            + '</div>';
+        if (!week) {
+            h += '<div class="psr-dl-pat">No reading yet — once '
+                + 'your phone sends your first day (see Automatic '
+                + 'updates, in Health app below), your sunlight '
+                + 'will read here.</div>';
+        } else {
+            var today = week.days[week.days.length - 1];
+            var dl = SunlightC.dayLines(today);
+            var wl = SunlightC.weekLines(week);
+            if (dl.lines.length) {
+                h += '<div class="psr-dl-pat">' + esc(dl.lines[0])
+                    + '</div>';
+                h += '<div class="psr-dl-pat">' + esc(dl.lines[1])
+                    + '</div>';
+            } else {
+                h += '<div class="psr-dl-pat">' + esc(dl.notes[0])
+                    + '</div>';
+            }
+            h += '<div class="psr-dl-pat">' + esc(wl.lines[0])
+                + '</div>';
+        }
+        h += '<p class="psr-sub">This reading lives in your '
+            + 'account on this site — uploaded to your account '
+            + 'when you sign in, and visible only to you.</p>';
+        return h + '</div>';
+    }
+
+    /* ---------- the feed as facts: the export's own summarizer,
+       fed from the day records, so the Health app rows and the
+       committee review read one shape from either source ------ */
+    function psrFeedFacts() {
+        var feed = psrFeedCurrent();
+        if (!feed) return null;
+        var col = psrHfNewCollect();
+        (feed.workouts || []).forEach(function (p) {
+            var d = psrHxKey(new Date(p[0]));
+            col.workouts[d] = (col.workouts[d] || 0) + 1;
+            col.recognized++;
+        });
+        (feed.sleep || []).forEach(function (sg) {
+            // Asleep stages count toward the night; Awake and
+            // In Bed do not — the export parser's own rule.
+            if (/awake|in ?bed/i.test(String(sg.v || ''))) return;
+            var mins = (sg.e - sg.s) / 60000;
+            if (!(mins > 0)) return;
+            var st = new Date(sg.s);
+            var str = psrHxKey(st) + ' '
+                + ('0' + st.getHours()).slice(-2) + ':'
+                + ('0' + st.getMinutes()).slice(-2) + ':'
+                + ('0' + st.getSeconds()).slice(-2);
+            var night = psrHfNightKey(str);
+            if (night) {
+                col.sleepMin[night] =
+                    (col.sleepMin[night] || 0) + mins;
+                col.recognized++;
+            }
+        });
+        var days = feed.days || {};
+        Object.keys(days).forEach(function (k) {
+            var rec = days[k];
+            if (rec.steps !== null && rec.steps !== undefined) {
+                var sd = col.stepsDay[k] ||
+                    (col.stepsDay[k] = { w: 0, o: 0, hasW: false });
+                sd.o += rec.steps;
+                col.recognized++;
+            }
+            if (rec.restingHr !== null &&
+                rec.restingHr !== undefined) {
+                var rd = col.rhrDay[k] ||
+                    (col.rhrDay[k] = { sum: 0, n: 0 });
+                rd.sum += rec.restingHr;
+                rd.n += 1;
+                col.recognized++;
+            }
+            if (rec.weightKg !== null &&
+                rec.weightKg !== undefined) {
+                col.weights.push({ d: k, kg: rec.weightKg });
+                col.recognized++;
+            }
+        });
+        var facts = psrHfSummarize(col, 'shortcut');
+        if (facts && feed.lastUploadAt) {
+            facts.syncedAt =
+                psrHxKey(new Date(feed.lastUploadAt));
+        }
+        return facts;
+    }
+    /* The facts the surfaces read: the export's and the feed's,
+       merged block by block — each block is whichever source
+       describes the later date — with each block's origin kept
+       for the source line. Render-time only; never stored. */
+    function psrEffFacts(p) {
+        var ef = p.facts || null;
+        var ff = psrFeedFacts();
+        if (!ff) return ef;
+        if (!ef) {
+            ff._from = {
+                workouts: 'feed', sleep: 'feed', steps: 'feed',
+                restingHr: 'feed', weight: 'feed',
+            };
+            ff._ffSynced = ff.syncedAt;
+            return ff;
+        }
+        var out = {
+            source: ef.source, syncedAt: ef.syncedAt,
+            workouts: null, sleep: null, steps: null,
+            restingHr: null, weight: null,
+            _from: {}, _efSynced: ef.syncedAt,
+            _ffSynced: ff.syncedAt,
+        };
+        ['workouts', 'sleep', 'steps', 'restingHr', 'weight']
+            .forEach(function (k) {
+                var a = ef[k], b = ff[k];
+                if (a && b) {
+                    if (b.asOf >= a.asOf) {
+                        out[k] = b; out._from[k] = 'feed';
+                    } else {
+                        out[k] = a; out._from[k] = 'export';
+                    }
+                } else if (b) {
+                    out[k] = b; out._from[k] = 'feed';
+                } else if (a) {
+                    out[k] = a; out._from[k] = 'export';
+                }
+            });
+        if (ff.syncedAt > ef.syncedAt) {
+            out.syncedAt = ff.syncedAt;
+            out.source = 'shortcut';
+        }
+        return out;
+    }
+    function psrHfSrcLine(f) {
+        if (f._from) {
+            var anyFeed = false, anyExp = false;
+            Object.keys(f._from).forEach(function (k) {
+                if (f._from[k] === 'feed') anyFeed = true;
+                else anyExp = true;
+            });
+            if (anyFeed && anyExp) {
+                return 'From your health app export · last synced '
+                    + psrHfFmtDay(f._efSynced)
+                    + ' — and your Shortcut · last sent '
+                    + psrHfFmtDay(f._ffSynced);
+            }
+            if (anyFeed) {
+                return 'From your Shortcut · last sent '
+                    + psrHfFmtDay(f.syncedAt);
+            }
+        }
+        return (f.source === 'apple' ? 'From Apple Health'
+            : f.source === 'shortcut' ? 'From your Shortcut'
+            : 'From Health Connect')
+            + ' · last synced ' + psrHfFmtDay(f.syncedAt);
+    }
+
+    /* ---------- the guided setup ---------- */
+    var psrGuide = null;        // {open, step, done}, persisted
+    var psrGuideToken = null;   // a just-made key: memory only,
+                                // shown this once, never stored
+    var psrGuideNote = null;    // {kind:'err'|'ok', text}
+    var psrGuidePoll = null;    // the test step's watch timer
+    var psrGuideBase = false;   // lastUploadAt when the test began (false = not watching)
+    var psrGuideJustArrived = false; // arrival line shows once
+    function psrGuideState() {
+        if (psrGuide) return psrGuide;
+        var g = lsGet(GUIDE_LS);
+        psrGuide = {
+            open: !!(g && g.open),
+            step: (g && g.step) || 1,
+            done: !!(g && g.done),
+        };
+        return psrGuide;
+    }
+    function psrGuideSave() {
+        var g = psrGuideState();
+        lsSet(GUIDE_LS, {
+            open: g.open, step: g.step, done: g.done,
+        });
+    }
+    function psrGuideArriveCheck() {
+        var g = psrGuideState();
+        if (g.done || !g.open || psrGuideBase === false) return;
+        var st = psrFeedStatus;
+        if (st && st.lastUploadAt &&
+            st.lastUploadAt !== psrGuideBase) {
+            g.done = true;
+            g.step = 5;
+            psrGuideSave();
+            psrGuideNote = null;
+            psrGuideJustArrived = true;
+            psrGuidePollStop();
+        }
+    }
+    function psrGuidePollStart() {
+        if (psrGuidePoll) return;
+        psrGuideBase = psrFeedStatus
+            ? psrFeedStatus.lastUploadAt : null;
+        psrGuidePoll = setInterval(function () {
+            if (!scrim || scrim.hidden ||
+                !psrGuideState().open) {
+                psrGuidePollStop();
+                return;
+            }
+            psrFeedMaybeLoad(true);
+        }, 5000);
+    }
+    function psrGuidePollStop() {
+        if (psrGuidePoll) {
+            clearInterval(psrGuidePoll);
+            psrGuidePoll = null;
+        }
+    }
+    function psrGuideCopy(text, btn) {
+        function done() {
+            if (btn) {
+                var old = btn.textContent;
+                btn.textContent = 'Copied';
+                setTimeout(function () {
+                    btn.textContent = old;
+                }, 1600);
+            }
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text)
+                .then(done).catch(function () { done(); });
+        } else { done(); }
+    }
+    function psrGuideArrivalLine() {
+        var feed = psrFeedCurrent();
+        if (!feed) return '';
+        var keys = Object.keys(feed.days || {}).sort();
+        if (!keys.length) return '';
+        var key = keys[keys.length - 1];
+        var rec = feed.days[key];
+        var day = null;
+        var week = psrSunWeek();
+        if (week) {
+            week.days.forEach(function (d) {
+                if (d.dateKey === key) day = d;
+            });
+        }
+        var parts = [];
+        if (day && day.status === 'ok') {
+            parts.push(SunlightC.fmtMin(day.total)
+                + ' of daylight');
+        }
+        if (rec.steps !== null && rec.steps !== undefined) {
+            parts.push(rec.steps.toLocaleString('en-US')
+                + ' steps');
+        }
+        if (!parts.length) return '';
+        return 'Your first data just arrived — '
+            + SunlightC.dayLabel(key) + ': '
+            + parts.join(' · ') + '.';
+    }
+    function psrGuideStepsList() {
+        // The Shortcut, group by group — the full action list
+        // lives in the build report; this is the same list in
+        // the member's hands, one group per kind of data.
+        return '<ol class="psr-rv-steps">'
+            + '<li><b>Start.</b> In the Shortcuts app, tap + and '
+            + 'name it “Health to My Site”.</li>'
+            + '<li><b>The daylight spans.</b> Add “Find Health '
+            + 'Samples”: Type <i>Time in Daylight</i>, Start Date '
+            + '<i>is in the last 3 days</i>. Add “Repeat With '
+            + 'Each” and, inside it, a “Text” action holding '
+            + '[“”,“”] — tap the first gap and choose the repeat '
+            + 'item’s <i>Start Date</i>, set its format to ISO '
+            + '8601; the second gap takes its <i>End Date</i>, '
+            + 'same format. After the repeat, add “Combine Text” '
+            + '(the repeat results, separated by commas) and '
+            + '“Set Variable” — name it <i>DaylightList</i>.</li>'
+            + '<li><b>The sleep spans.</b> The same three actions '
+            + 'again, with Type <i>Sleep</i>: the Text inside the '
+            + 'repeat holds {“s”:“”,“e”:“”,“v”:“”} — Start Date, '
+            + 'End Date (both ISO 8601) and the item’s <i>Value</i> '
+            + '(the sleep stage). Combine and set <i>SleepList</i>.</li>'
+            + '<li><b>The workouts.</b> Add “Find Workouts” '
+            + '(Start Date in the last 3 days), repeat with a '
+            + 'Text of [“”,“”] holding each workout’s Start and '
+            + 'End Dates (ISO 8601, from “Get Details of '
+            + 'Workouts”), combine, and set <i>WorkoutList</i>.</li>'
+            + '<li><b>One day’s numbers.</b> Add a “Date” action '
+            + 'set to <i>Yesterday</i>. Then, for that day: “Find '
+            + 'Health Samples” (Type <i>Steps</i>, Start Date '
+            + '<i>is</i> that Date) → “Calculate Statistics” '
+            + '(Sum) → that is the day’s steps. The same pair '
+            + 'with Type <i>Active Energy</i> gives the day’s '
+            + 'active calories. “Find Health Samples” (Steps, '
+            + 'that day, sorted oldest first, limit 1) → “Get '
+            + 'Details of Health Sample” (Start Date) is the '
+            + 'day’s first step. (Resting Heart Rate, that day, '
+            + 'latest first, limit 1 → its Value is the day’s '
+            + 'resting heart rate; if the day has none, put 0 '
+            + 'in its place in the message below — 0 means '
+            + '“not sent”.) If you wear a watch and carry your '
+            + 'phone, add a filter to the Steps search — Source '
+            + 'is your watch — so the same steps are not '
+            + 'counted twice.</li>'
+            + '<li><b>Today’s numbers.</b> Duplicate those '
+            + 'actions (long-press → Duplicate) and change the '
+            + 'Date to <i>Today</i>.</li>'
+            + '<li><b>Your weight.</b> “Find Health Samples” '
+            + '(Type <i>Weight</i>, latest first, limit 1) → '
+            + '“Get Details” for its Value (kilograms, where '
+            + 'the action offers a unit) and its Start Date.</li>'
+            + '<li><b>The message.</b> Add a “Text” action and '
+            + 'build the message from the template under this '
+            + 'list — every bracketed gap is one of the values '
+            + 'above, tapped in as a variable. The site checks '
+            + 'the message’s shape and refuses anything else, '
+            + 'so a mistyped message can never write the '
+            + 'wrong thing. (If you never weigh in, leave '
+            + 'the whole “weight” part out — from ,“weight” '
+            + 'to just before the final } — and the message '
+            + 'still works.)</li>'
+            + '<li><b>Send it.</b> Add “Get Contents of URL”: '
+            + 'the address from step 1, Method <i>POST</i>, a '
+            + 'header named <i>Authorization</i> holding '
+            + '<i>Bearer</i> and your key, Request Body '
+            + '<i>File</i> holding the message text, and a '
+            + 'second header, <i>Content-Type</i>: '
+            + '<i>application/json</i>.</li>'
+            + '</ol>';
+    }
+    function psrGuideHTML() {
+        var st = psrFeedStatus;
+        var g = psrGuideState();
+        var live = !!(st && st.lastUploadAt && st.hasToken);
+        var h = '<div style="margin-top:12px;border-top:1px '
+            + 'solid var(--border-color);padding-top:10px">'
+            + '<div class="psr-card-head"><span '
+            + 'class="psr-card-title">Automatic updates</span>'
+            + (live ? '<span class="psr-card-state">On</span>'
+                : '') + '</div>';
+        if (!g.open) {
+            if (live) {
+                h += '<p class="psr-hx-plain">Your phone sends a '
+                    + 'small summary of each day on its own — '
+                    + 'last sent '
+                    + psrHfFmtDay(psrHxKey(
+                        new Date(st.lastUploadAt)))
+                    + '. This page reads from it, so it stays '
+                    + 'current by itself.</p>'
+                    + '<div class="psr-hx-editrow"><button '
+                    + 'type="button" class="psr-btn" '
+                    + 'data-psr-guide-open>How it works</button>'
+                    + '<button type="button" class="psr-btn" '
+                    + 'data-psr-guide-revoke>Turn off</button>'
+                    + '</div>';
+            } else {
+                h += '<p class="psr-hx-plain">Skip the export '
+                    + 'file. A free Shortcut on your phone can '
+                    + 'send a small summary of each day to your '
+                    + 'account here — on its own, every morning. '
+                    + 'You set it up once, with the steps '
+                    + 'below.</p>'
+                    + '<div class="psr-hx-editrow"><button '
+                    + 'type="button" class="psr-btn psr-btn-main" '
+                    + 'data-psr-guide-open>Set up automatic '
+                    + 'updates</button></div>';
+            }
+            return h + '</div>';
+        }
+        /* The open guide: one step at a time, each step a card. */
+        var step = g.done ? 5 : g.step;
+        h += '<p class="psr-sub">Five short steps, once. You can '
+            + 'stop anywhere and pick up where you left off — '
+            + 'this card remembers.</p>';
+        if (psrGuideNote) {
+            h += '<p class="psr-hx-plain'
+                + (psrGuideNote.kind === 'err'
+                    ? ' psr-rv-err' : '')
+                + '" style="margin-top:8px">'
+                + esc(psrGuideNote.text) + '</p>';
+        }
+        function stepHead(n, title) {
+            return '<div class="psr-rv-card" style="margin-top:'
+                + '10px"><p class="psr-line">Step ' + n
+                + ' of 4 — ' + title + '</p>';
+        }
+        if (step === 1) {
+            h += stepHead(1, 'Your personal key');
+            h += '<p class="psr-sub" style="margin-top:6px">The '
+                + 'Shortcut sends under a key that belongs to '
+                + 'you alone. It opens this one door — sending '
+                + 'your daily summary — and nothing else: not '
+                + 'your sign-in, not your profile, nothing.</p>';
+            if (psrGuideToken) {
+                h += '<p class="psr-sub" style="margin-top:8px">'
+                    + 'Your key — shown in full this one time '
+                    + 'only:</p>'
+                    + '<input class="psr-input" readonly '
+                    + 'value="' + escA(psrGuideToken) + '" '
+                    + 'data-psr-guide-keyin aria-label="Your '
+                    + 'health key">'
+                    + '<div class="psr-hx-editrow"><button '
+                    + 'type="button" class="psr-btn" '
+                    + 'data-psr-guide-copykey>Copy the '
+                    + 'key</button></div>'
+                    + '<p class="psr-sub" style="margin-top:6px">'
+                    + 'Keep it in the Shortcut (step 2). If it '
+                    + 'is ever lost, make a new one here — the '
+                    + 'old one stops working the moment you '
+                    + 'do.</p>';
+            } else if (st && st.hasToken) {
+                h += '<p class="psr-sub" style="margin-top:8px">'
+                    + 'Your key is made. It lives in your '
+                    + 'Shortcut — this page keeps only the '
+                    + 'fact that it exists.</p>';
+            } else {
+                h += '<div class="psr-hx-editrow"><button '
+                    + 'type="button" class="psr-btn psr-btn-main" '
+                    + 'data-psr-guide-makekey>Create my '
+                    + 'key</button></div>';
+            }
+            h += '<div class="psr-hx-editrow"><button '
+                + 'type="button" class="psr-btn" '
+                + 'data-psr-guide-next="2">Continue</button>'
+                + '<button type="button" class="psr-btn" '
+                + 'data-psr-guide-close>Not now</button></div>'
+                + '</div>';
+        } else if (step === 2) {
+            h += stepHead(2, 'Build the Shortcut');
+            h += '<p class="psr-sub" style="margin-top:6px">'
+                + 'About five minutes, once. Every value it '
+                + 'needs is here to copy:</p>'
+                + '<p class="psr-sub" style="margin-top:8px">'
+                + 'The address it sends to:</p>'
+                + '<input class="psr-input" readonly value="'
+                + FEED_UPLOAD_URL + '" aria-label="The address '
+                + 'the Shortcut sends to">'
+                + '<div class="psr-hx-editrow"><button '
+                + 'type="button" class="psr-btn" '
+                + 'data-psr-guide-copyurl>Copy the '
+                + 'address</button>'
+                + (psrGuideToken
+                    ? '<button type="button" class="psr-btn" '
+                        + 'data-psr-guide-copyhdr>Copy the '
+                        + 'key line</button>' : '')
+                + '</div>'
+                + '<p class="psr-sub" style="margin-top:6px">'
+                + 'Its header is named <i>Authorization</i> and '
+                + 'holds <i>Bearer</i>, a space, and your key '
+                + 'from step 1.</p>'
+                + psrGuideStepsList()
+                + '<p class="psr-sub" style="margin-top:8px">'
+                + 'The message template — the dates inside it '
+                + 'are the Date actions’ own outputs, formatted '
+                + 'as shown:</p>'
+                + '<p class="psr-sub" style="margin-top:6px;'
+                + 'white-space:pre-wrap;word-break:break-word">'
+                + '{"v":1,"source":"apple-shortcut",'
+                + '"sentAt":"(Current Date, ISO 8601)",'
+                + '"daylight":[(DaylightList)],'
+                + '"sleep":[(SleepList)],'
+                + '"workouts":[(WorkoutList)],'
+                + '"days":{'
+                + '"(Yesterday, yyyy-MM-dd)":{'
+                + '"steps":(Steps — Yesterday),'
+                + '"activeKcal":(Active — Yesterday),'
+                + '"firstStep":"(First step — Yesterday, '
+                + 'ISO 8601)",'
+                + '"restingHr":(Resting heart rate — '
+                + 'Yesterday)},'
+                + '"(Today, yyyy-MM-dd)":{'
+                + '"steps":(Steps — Today),'
+                + '"activeKcal":(Active — Today),'
+                + '"firstStep":"(First step — Today, '
+                + 'ISO 8601)",'
+                + '"restingHr":(Resting heart rate — Today)}},'
+                + '"weight":{"kg":(Weight),'
+                + '"date":"(Weight date, yyyy-MM-dd)"}}'
+                + '</p>'
+                + '<div class="psr-hx-editrow"><button '
+                + 'type="button" class="psr-btn" '
+                + 'data-psr-guide-next="1">Back</button>'
+                + '<button type="button" class="psr-btn '
+                + 'psr-btn-main" data-psr-guide-next="3">The '
+                + 'Shortcut is built</button></div></div>';
+        } else if (step === 3) {
+            h += stepHead(3, 'Make it daily');
+            h += '<ol class="psr-rv-steps">'
+                + '<li>In the Shortcuts app, tap '
+                + '<i>Automation</i> at the bottom, then +.</li>'
+                + '<li>Choose <i>Time of Day</i>: 6:00 am, '
+                + '<i>Daily</i>.</li>'
+                + '<li>Choose <i>Run Immediately</i> (on older '
+                + 'phones: turn off <i>Ask Before Running</i> '
+                + 'and tap <i>Don’t Ask</i>).</li>'
+                + '<li>Pick your “Health to My Site” shortcut '
+                + 'and tap Done.</li></ol>'
+                + '<p class="psr-sub" style="margin-top:8px">'
+                + 'One honest limit: if your phone restarts '
+                + 'overnight, iOS keeps your health record '
+                + 'sealed until you unlock the phone once — '
+                + 'that morning’s send happens after your '
+                + 'first unlock instead. Nothing is lost: '
+                + 'every send covers the last three days.</p>'
+                + '<div class="psr-hx-editrow"><button '
+                + 'type="button" class="psr-btn" '
+                + 'data-psr-guide-next="2">Back</button>'
+                + '<button type="button" class="psr-btn '
+                + 'psr-btn-main" data-psr-guide-next="4">It '
+                + 'runs every morning</button></div></div>';
+        } else if (step === 4) {
+            h += stepHead(4, 'Try it once');
+            h += '<p class="psr-sub" style="margin-top:6px">'
+                + 'Open your Shortcut and tap its play button '
+                + 'once. The first time, your phone asks '
+                + 'permission to read each kind of health data '
+                + '— allow them; it asks once. Then watch '
+                + 'here:</p>';
+            if (g.done || live) {
+                h += '<p class="psr-hx-plain" '
+                    + 'style="margin-top:8px">'
+                    + esc(psrGuideArrivalLine()
+                        || 'Your data has arrived.')
+                    + '</p>';
+            } else {
+                h += '<p class="psr-hx-plain" '
+                    + 'style="margin-top:8px" '
+                    + 'data-psr-guide-wait>Waiting for your '
+                    + 'first day to arrive…</p>'
+                    + '<div class="psr-hx-editrow"><button '
+                    + 'type="button" class="psr-btn" '
+                    + 'data-psr-guide-check>Check now</button>'
+                    + '</div>';
+            }
+            h += '<div class="psr-hx-editrow"><button '
+                + 'type="button" class="psr-btn" '
+                + 'data-psr-guide-next="3">Back</button>'
+                + '<button type="button" class="psr-btn" '
+                + 'data-psr-guide-close>Close</button></div>'
+                + '</div>';
+        } else {
+            /* Step 5: done — the management seat. */
+            h += '<div class="psr-rv-card" style="margin-top:'
+                + '10px"><p class="psr-line">It runs itself '
+                + 'now</p>'
+                + (psrGuideJustArrived && psrGuideArrivalLine()
+                    ? '<p class="psr-hx-plain" '
+                        + 'style="margin-top:6px">'
+                        + esc(psrGuideArrivalLine()) + '</p>'
+                    : '')
+                + '<p class="psr-sub" style="margin-top:6px">'
+                + (live
+                    ? 'Last sent '
+                        + psrHfFmtDay(psrHxKey(new Date(
+                            st.lastUploadAt)))
+                        + ' · ' + st.days
+                        + (st.days === 1 ? ' day' : ' days')
+                        + ' held. '
+                    : '')
+                + 'Your sunlight, your facts and the committee '
+                + 'review read from what your phone sends.</p>'
+                + '<div class="psr-hx-editrow"><button '
+                + 'type="button" class="psr-btn" '
+                + 'data-psr-guide-next="4">Run the test '
+                + 'again</button>'
+                + '<button type="button" class="psr-btn" '
+                + 'data-psr-guide-makekey>Make a new '
+                + 'key</button></div>'
+                + '<div class="psr-hx-editrow"><button '
+                + 'type="button" class="psr-btn" '
+                + 'data-psr-guide-revoke>Turn off automatic '
+                + 'updates</button>'
+                + '<button type="button" class="psr-btn" '
+                + 'data-psr-guide-rmfeed>Remove the data my '
+                + 'Shortcut sent</button>'
+                + '<button type="button" class="psr-btn" '
+                + 'data-psr-guide-close>Close</button></div>'
+                + '</div>';
+        }
+        return h + '</div>';
+    }
+    function psrGuideMakeKey() {
+        var A = window.__jboAuth;
+        if (!A || !A.user) return;
+        A.call('/health/token', {
+            method: 'POST', body: JSON.stringify({}),
+        }).then(function (res) {
+            if (res.status === 200 && res.body &&
+                res.body.token) {
+                psrGuideToken = res.body.token;
+                psrGuideNote = {
+                    kind: 'ok',
+                    text: 'Your key is made. Copy it into the '
+                        + 'Shortcut in step 2.',
+                };
+                var g = psrGuideState();
+                g.step = 1;
+                g.done = false;
+                psrGuideSave();
+                psrFeedMaybeLoad(true);
+            } else {
+                psrGuideNote = {
+                    kind: 'err',
+                    text: 'The key could not be made just '
+                        + 'now — try again in a moment.',
+                };
+            }
+            renderPsr();
+        }).catch(function () {
+            psrGuideNote = {
+                kind: 'err',
+                text: 'The key could not be made just now — '
+                    + 'try again in a moment.',
+            };
+            renderPsr();
+        });
+    }
+    function psrGuideRevoke() {
+        var A = window.__jboAuth;
+        if (!A || !A.user) return;
+        A.call('/health/token', {
+            method: 'DELETE', body: JSON.stringify({}),
+        }).then(function () {
+            psrGuideToken = null;
+            psrGuideBase = false;
+            psrGuideJustArrived = false;
+            var g = psrGuideState();
+            g.done = false;
+            g.step = 1;
+            psrGuideSave();
+            psrGuideNote = {
+                kind: 'ok',
+                text: 'Turned off — your Shortcut can no '
+                    + 'longer send. The data it already sent '
+                    + 'stays until you remove it.',
+            };
+            psrFeedMaybeLoad(true);
+            renderPsr();
+        }).catch(function () { renderPsr(); });
+    }
+    function psrGuideRemoveFeed() {
+        var A = window.__jboAuth;
+        if (!A || !A.user) return;
+        A.call('/health/feed/remove', {
+            method: 'POST', body: JSON.stringify({}),
+        }).then(function () {
+            psrFeed = null;
+            psrGuideBase = false;
+            lsSet(FEED_LS, { uid: psrFeedUid, feed: null });
+            psrGuideNote = {
+                kind: 'ok',
+                text: 'Removed — the data your Shortcut sent '
+                    + 'is gone from your account.',
+            };
+            psrFeedMaybeLoad(true);
+            renderPsr();
+        }).catch(function () { renderPsr(); });
+    }
+
     function psrHealthHTML() {
         var p = psrHxWorking();
         var f = psrHxFact(p);
+        /* The facts surfaces (Health app, committee review)
+           read the effective facts — the export's and the
+           Shortcut feed's, merged block by block — on a shallow
+           clone, so the stored record is never touched by a
+           render. Sunlight stands after Your patterns (the
+           settled order), live on the feed. */
+        var pF = {};
+        for (var k in p) pF[k] = p[k];
+        pF.facts = psrEffFacts(p);
         return '<section class="psr-groupcard"><header class="psr-group-head"><h3 class="psr-group-name">Health</h3>'
             + (f.m ? '<p class="psr-factline">' + f.n + ' of ' + f.m + ' today</p>' : '')
             + '</header>'
             + psrDlHTML(p)
             + psrPtHTML(p)
+            + psrSunHTML()
             + psrHxExerciseHTML(p)
             + psrHxLifestyleHTML(p)
             + psrHxSuppHTML(p)
-            + psrHfHTML(p)
-            + psrRvHTML(p)
+            + psrHfHTML(pF)
+            + psrRvHTML(pF)
             + '</section>';
     }
 
@@ -11004,7 +12044,8 @@
             h += '<p class="psr-hx-plain">Your health app holds the other half of the picture — sleep, daily movement, and workouts as they happened. Bring it in and the committee reads it too.</p>'
                 + (psrHfCard ? psrHfCardHTML()
                     : '<button type="button" class="psr-btn" data-psr-hf-connect>Connect your health app</button>')
-                + note;
+                + note
+                + psrGuideHTML();
             return h + '</div>';
         }
         var rows = '';
@@ -11023,9 +12064,10 @@
             rows += psrHfRow('Weight', wv + ' · as of ' + psrHfFmtDay(f.weight.asOf));
         }
         h += (rows || '<p class="psr-hx-plain">The last export carried no facts the committee reads.</p>')
-            + '<p class="psr-sub" style="margin-top:6px">' + (f.source === 'apple' ? 'From Apple Health' : 'From Health Connect') + ' · last synced ' + psrHfFmtDay(f.syncedAt) + '</p>'
+            + '<p class="psr-sub" style="margin-top:6px">' + psrHfSrcLine(f) + '</p>'
             + note
-            + '<div class="psr-hx-editrow"><button type="button" class="psr-btn" data-psr-hf-sync>Sync</button><button type="button" class="psr-btn" data-psr-hf-remove>Remove imported facts</button></div>';
+            + '<div class="psr-hx-editrow"><button type="button" class="psr-btn" data-psr-hf-sync>Sync</button><button type="button" class="psr-btn" data-psr-hf-remove>Remove imported facts</button></div>'
+            + psrGuideHTML();
         return h + '</div>';
     }
 
@@ -12689,6 +13731,49 @@
                 renderPsr();
                 return;
             }
+            /* The guided setup's controls (2026-12-10). */
+            var gOpen = e.target.closest('[data-psr-guide-open]');
+            if (gOpen) {
+                var g1 = psrGuideState();
+                g1.open = true;
+                if (g1.done) g1.step = 5;
+                else if (psrFeedStatus && psrFeedStatus.hasToken && g1.step === 1 && !psrGuideToken) g1.step = 2;
+                if (g1.step === 4) psrGuidePollStart();
+                psrGuideSave();
+                psrFeedMaybeLoad(true);
+                renderPsr();
+                return;
+            }
+            if (e.target.closest('[data-psr-guide-close]')) {
+                var g2 = psrGuideState();
+                g2.open = false;
+                psrGuideSave();
+                psrGuidePollStop();
+                psrGuideNote = null;
+                psrGuideJustArrived = false;
+                renderPsr();
+                return;
+            }
+            var gNext = e.target.closest('[data-psr-guide-next]');
+            if (gNext) {
+                var g3 = psrGuideState();
+                g3.step = parseInt(gNext.getAttribute('data-psr-guide-next'), 10) || 1;
+                if (g3.step === 4) psrGuidePollStart();
+                else psrGuidePollStop();
+                psrGuideSave();
+                renderPsr();
+                return;
+            }
+            if (e.target.closest('[data-psr-guide-makekey]')) { psrGuideMakeKey(); return; }
+            if (e.target.closest('[data-psr-guide-revoke]')) { psrGuideRevoke(); return; }
+            if (e.target.closest('[data-psr-guide-rmfeed]')) { psrGuideRemoveFeed(); return; }
+            if (e.target.closest('[data-psr-guide-check]')) { psrFeedMaybeLoad(true); return; }
+            var gCopyKey = e.target.closest('[data-psr-guide-copykey]');
+            if (gCopyKey) { if (psrGuideToken) psrGuideCopy(psrGuideToken, gCopyKey); return; }
+            var gCopyUrl = e.target.closest('[data-psr-guide-copyurl]');
+            if (gCopyUrl) { psrGuideCopy(FEED_UPLOAD_URL, gCopyUrl); return; }
+            var gCopyHdr = e.target.closest('[data-psr-guide-copyhdr]');
+            if (gCopyHdr) { if (psrGuideToken) psrGuideCopy('Bearer ' + psrGuideToken, gCopyHdr); return; }
         });
         scrim.addEventListener('change', function (e) {
             var el = e.target;
