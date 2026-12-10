@@ -4911,8 +4911,11 @@ body.light-mode .full-case { box-shadow: 0 14px 36px rgba(74,60,25,.16); }
      it asks the visitor to press): logo +
      title + two equal doors, no instructions at rest; Download app
      presents the liquid-glass stepper for the visitor's own browser.
-     Already installed = not rendered at all: the script returns
-     before rendering in standalone display mode. -->
+     Already installed (standalone display mode): the card still
+     renders, carrying the two doors that stay useful inside the
+     app — Get the widget and Share. Download app is not among
+     them, and its machinery never runs there (Johnny's ruling,
+     2026-12-10). -->
 <style>
           .pwa-guide{flex-basis:100%;width:100%;position:relative;display:flex;flex-direction:column;gap:12px;
             background:var(--glass-bg-solid);border:1px solid var(--border-color);border-radius:24px;
@@ -5105,6 +5108,12 @@ body.light-mode .full-case { box-shadow: 0 14px 36px rgba(74,60,25,.16); }
               </div>
               <div class="pwa-bubble" id="pwaGuideDesktopBubble" hidden></div>
             </div>
+            <div id="pwaGuideApp" hidden>
+              <div class="pwa-guide-actions">
+                <a class="pwa-install-btn pwa-widget-btn" href="widgets.html">Get the widget</a>
+                <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
+              </div>
+            </div>
             <div id="pwaGuideText" hidden>
               <div class="pwa-guide-step" id="pwaGuideTextLine"></div>
             </div>
@@ -5115,7 +5124,32 @@ body.light-mode .full-case { box-shadow: 0 14px 36px rgba(74,60,25,.16); }
 <script>
         (function(){try{
           var card=document.getElementById('pwaGuide'); if(!card) return;
-          if(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone===true) return;
+          if(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone===true){
+            // Installed app (Johnny's ruling, 2026-12-10): the card
+            // renders with the two doors that stay useful inside the
+            // app — Get the widget and Share. Download app is absent
+            // from this variant, and the script returns here so its
+            // machinery (the variant pickers, the install handlers,
+            // the bubbles) never runs in standalone. The Share press
+            // bound below is the card's own shared handler, bound to
+            // this variant's button: the usage tap, the system share
+            // sheet, and the clipboard fallback with its answer.
+            card.hidden=false;
+            document.getElementById('pwaGuideApp').hidden=false;
+            var b=card.querySelector('#pwaGuideApp .pwa-share-btn');
+            if(b) b.addEventListener('click',function(){
+              if (window.jboUsage) window.jboUsage('share_tapped');
+              if(navigator.share){
+                try{ var pr=navigator.share({title:document.title,url:window.location.href}); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){}
+              }else if(navigator.clipboard&&navigator.clipboard.writeText){
+                navigator.clipboard.writeText(window.location.href).then(function(){
+                  var old=b.innerHTML; b.textContent='Link copied';
+                  setTimeout(function(){ b.innerHTML=old; },1600);
+                }).catch(function(){});
+              }
+            });
+            return;
+          }
           var ua=navigator.userAgent||'';
           var isIOS=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
           // MOCK REDESIGN — iPad branch: a tablet split inside iOS, so an
