@@ -805,6 +805,26 @@
       '.jbo-acct-initial{font-size:11px;font-weight:600;' +
       'color:var(--text-color,#e8e4da);line-height:1}' +
       '.jbo-acct-btn.jbo-acct-pending{opacity:.55;cursor:default}' +
+      // The signed-out invitation (Johnny, 2026-12-10): in the
+      // SETTLED signed-out state only, the portrait breathes —
+      // a soft glow that swells and settles on a 2.4s cycle, so
+      // the account door reads as alive rather than as a dark
+      // picture that failed to load. Glow only: box-shadow
+      // never moves layout and nothing scales or resizes at
+      // any point in the cycle. The pending face never pulses
+      // (its state is not settled) and the signed-in face never
+      // carries the class. A visitor who asks for reduced
+      // motion gets the same invitation standing still — a
+      // softly lit ring, no animation.
+      '.jbo-acct-btn.jbo-acct-out{' +
+      'animation:jbo-acct-breathe 2.4s ease-in-out infinite}' +
+      '@keyframes jbo-acct-breathe{' +
+      '0%,100%{box-shadow:0 0 3px 0 rgba(96,165,250,.16)}' +
+      '50%{box-shadow:0 0 11px 2px rgba(96,165,250,.45)}}' +
+      '@media (prefers-reduced-motion:reduce){' +
+      '.jbo-acct-btn.jbo-acct-out{animation:none;' +
+      'border-color:var(--link-color,#7db4e8);' +
+      'box-shadow:0 0 8px 1px rgba(96,165,250,.35)}}' +
       // The label's type (Johnny, 2026-12-10 — treatment C of
       // the explore-type mock): the section-label voice —
       // 0.72rem, weight 700, letterspaced 0.16em, uppercase by
@@ -6222,6 +6242,7 @@
 
     function paint(u) {
       btn.classList.remove('jbo-acct-pending');
+      btn.classList.remove('jbo-acct-out');
       btn.textContent = '';
       if (u === undefined) {
         // The avatar's place inside the chip is reserved from
@@ -6244,6 +6265,11 @@
       }
       btn.disabled = false;
       if (!u) {
+        // The settled signed-out face carries the breathing
+        // glow (the CSS block above): the one state that earns
+        // it. It is added only here — never in the pending
+        // branch above, never on a signed-in face.
+        btn.classList.add('jbo-acct-out');
         btn.innerHTML = PORTRAIT_SVG; // a fixed asset string
         btn.setAttribute('aria-label', 'Sign in with Google');
         btn.removeAttribute('aria-haspopup');
