@@ -63,6 +63,24 @@
             });
         })();
     </script>
+    <script>
+        // Held-card embed stamp (2026-12-10): Admin's Recipes tab
+        // opens a held card in place, inside the Admin sheet, in a
+        // frame on this very page — ?embed=held#held-<id>. The
+        // deck's own machinery renders the card exactly as it does
+        // on a visit; the embed class, stamped here before first
+        // paint, skins the page down to the one card and its
+        // editor, and the live layer reports the card's height and
+        // its decisions up to the sheet. No second rendering of
+        // the card exists anywhere.
+        (function () {
+            try {
+                if (new URLSearchParams(location.search).get('embed') === 'held') {
+                    document.documentElement.classList.add('embed-held');
+                }
+            } catch (e) {}
+        })();
+    </script>
     <link rel="stylesheet" href="style.css">
     <script>
         // Recipe text size: apply the saved size before first paint, so a
@@ -1645,6 +1663,23 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 .live-held-flag-detail { font-size: 0.82rem; color: var(--subtext-color, #9aa7a0); margin-top: 0.3rem; line-height: 1.45; word-break: break-word; }
 .live-held-flag-detail[hidden] { display: none; }
 .live-held-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* The held-card embed skin (Admin's in-place approval view,
+   2026-12-10): the page shows the one held card and the editor,
+   nothing else — the nav, the heroes, the deck's other cards and
+   the page's furniture are chrome for a visit this frame is not
+   making. The card itself is untouched: same wrapper, same
+   machinery, same presentation as in the deck. Overlays the
+   card's own controls can raise (the scorecard, cook mode, the
+   share toast, the video overlay) stay reachable, and the
+   submit bubble's root (#gbRoot) stays — the editor lives
+   inside it at runtime. */
+html.embed-held, html.embed-held body { background: transparent !important; }
+html.embed-held body > *:not(:has(#recipe-grid)):not(#submitRecipePanel):not(#gbRoot):not(.sc-bubble):not(.sc-scrim):not(#cookView):not(#cookBar):not(#cookPinBar):not(#shareToast):not(#rvOverlay) { display: none !important; }
+html.embed-held .explainer-wrapper > *:not(#recipeCard) { display: none !important; }
+html.embed-held #recipeCard > *:not(#recipe-grid) { display: none !important; }
+html.embed-held #recipe-grid { grid-template-columns: minmax(0, 1fr) !important; }
+html.embed-held #recipe-grid > *:not([data-embed-target]) { display: none !important; }
 .submit-field.live-title-field { margin-bottom: 4px; }
 
 .live-resolving { color: var(--subtext-color, #9aa7a0); font-size: 0.9rem; font-style: italic; margin: 0 0 0.5rem; }
@@ -22469,6 +22504,46 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         var name = gate.replace(/[-_]+/g, ' ').trim();
         return { allergen: false, face: name ? name.charAt(0).toUpperCase() + name.slice(1) + ' \u2014 see the record' : 'Flagged \u2014 see the record' };
     }
+    /* The held-card embed (2026-12-10): this page standing
+       inside Admin's Recipes tab in a frame (the head stamp
+       reads ?embed=held). The frame's parent is the Admin
+       sheet: the card reports its height so the sheet grows
+       the frame to fit it exactly, and its decisions so the
+       sheet's list and counts stay the queues' own truth.
+       In the embed the approval bar carries the decision
+       alone — no flag lines: in Admin, flags are machinery,
+       never reading material. */
+    var EMBED_HELD = false;
+    try { EMBED_HELD = new URLSearchParams(location.search).get('embed') === 'held'; } catch (e) {}
+    function embedPost(msg) {
+        if (!EMBED_HELD || window.parent === window) return;
+        try {
+            msg.jboAdminCard = 1;
+            window.parent.postMessage(msg, location.origin);
+        } catch (e) {}
+    }
+    var embedLastH = 0;
+    function embedHeight() {
+        if (!EMBED_HELD) return;
+        var h = Math.max(
+            document.body ? document.body.scrollHeight : 0,
+            document.documentElement ? document.documentElement.scrollHeight : 0);
+        if (Math.abs(h - embedLastH) > 1) {
+            embedLastH = h;
+            embedPost({ type: 'height', h: h });
+        }
+    }
+    if (EMBED_HELD) {
+        window.addEventListener('load', function () {
+            setTimeout(embedHeight, 60);
+        });
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.ResizeObserver && document.body) {
+                new ResizeObserver(function () { embedHeight(); })
+                    .observe(document.body);
+            }
+        });
+    }
     function adminReturnInfo() {
         try {
             var o = JSON.parse(sessionStorage.getItem('jbo-admin-return-v1') || 'null');
@@ -22499,7 +22574,10 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         head.className = 'live-held-head';
         head.textContent = 'Waiting on your approval';
         bar.appendChild(head);
-        var flags = ((rec.review && rec.review.flags) || []).slice();
+        /* In Admin's embed the bar carries no flag lines at
+           all (see the embed note above); in the deck the
+           flags stand as they always have. */
+        var flags = EMBED_HELD ? [] : ((rec.review && rec.review.flags) || []).slice();
         flags.sort(function (a, b) {
             return (b.gate === 'allergen' ? 1 : 0) - (a.gate === 'allergen' ? 1 : 0);
         });
@@ -22534,7 +22612,15 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         del.type = 'button'; del.className = 'live-btn live-delete'; del.textContent = 'Delete';
         del.addEventListener('click', function () { heldDecide(records[rec.id] || rec, 'delete'); });
         row.appendChild(del);
-        if (adminReturnInfo() || (location.hash || '').indexOf('#held-') === 0) {
+        if (EMBED_HELD) {
+            /* The way back in the embed is a close, not a trip:
+               it folds the card away and leaves the owner in
+               Admin's list exactly where he stood. */
+            var close = document.createElement('button');
+            close.type = 'button'; close.className = 'live-btn live-held-back'; close.textContent = 'Close';
+            close.addEventListener('click', function () { embedPost({ type: 'close', id: rec.id }); });
+            row.appendChild(close);
+        } else if (adminReturnInfo() || (location.hash || '').indexOf('#held-') === 0) {
             var back = document.createElement('button');
             back.type = 'button'; back.className = 'live-btn live-held-back'; back.textContent = 'Back to Admin';
             back.addEventListener('click', backToAdmin);
@@ -22574,6 +22660,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 unrender(id);
                 forgetMine(id);
             }
+            embedPost({ type: 'decided', kind: kind, id: id });
         }).catch(function () {});
     }
 
@@ -24873,7 +24960,22 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         if (!m) return;
         var id = m[1];
         try { id = decodeURIComponent(id); } catch (e) {}
-        openHeldCard(id);
+        var opened = openHeldCard(id);
+        if (EMBED_HELD) {
+            /* The embed skin shows the one target card: mark
+               its wrapper (an attribute — fillCard rewrites the
+               wrapper's class but never its attributes), then
+               tell the sheet the card stands and how tall the
+               frame must be. */
+            var w = rendered[id];
+            if (w) {
+                w.setAttribute('data-embed-target', '1');
+                embedHeight();
+                setTimeout(embedHeight, 350);
+                setTimeout(embedHeight, 900);
+            }
+            if (opened) embedPost({ type: 'ready', id: id });
+        }
     }
     window.__jboReviewHeld = function (id) { return openHeldCard(id); };
     window.addEventListener('hashchange', heldFromHash);
@@ -33470,7 +33572,7 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
 </style>
 <!-- The profile sheet lives in the shared core now (comments-widget.js, 2026-12-05): Manage profile opens it in place on every page, this one included. -->
 
-<script src="comments-widget.js?v=use-6f73da8d8326" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script src="comments-widget.js?v=use-a0cde7f9b8a3" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
     <script src="usage.js" defer></script>
 <script>
 /* =====================================================================

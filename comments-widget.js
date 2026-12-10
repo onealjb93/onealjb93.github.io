@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-d20aa6dc85d1';
+    var BUILD_ID = 'wl2-69bf5ed2183d';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -14602,6 +14602,11 @@ var SunlightC = (function () {
     var ownerKnown = false; // a 200 from /owner/counts this view
     var rowEl = null, rowBadge = null, toggleBadge = null;
     var wireRowEl = null;   // the Wire Editor row (Slice F, below)
+    var recipesSecRef = null; // the open Admin's Recipes section
+    var adminCardOpen = null; // the in-place held card, when one
+                              // stands: {id, box, slot, iframe,
+                              // btn, savedScroll}
+    var adminCardMsgBound = false;
     var scrim = null, subEl = null, bubbleScrollY = 0, savedOverflow = '';
 
     function el(tag, cls, text) {
@@ -14676,9 +14681,6 @@ var SunlightC = (function () {
         '.jc-admin-item-body{font-size:.9rem;line-height:1.4;' +
         'margin-top:.3rem;white-space:pre-wrap;' +
         'word-break:break-word}' +
-        '.jc-admin-flag{font-size:.85rem;margin-top:.3rem;' +
-        'color:var(--text-color,#e8e4da)}' +
-        '.jc-admin-flag b{font-weight:700}' +
         '.jc-admin-btns{display:flex;gap:.5rem;margin-top:.6rem}' +
         '.jc-admin-btns button{font:inherit;font-weight:600;' +
         'cursor:pointer;border-radius:999px;padding:.42rem .95rem;' +
@@ -14810,14 +14812,19 @@ var SunlightC = (function () {
         '#9a958a);font-size:1rem}' +
         '.jc-admin-subby{font-size:.82rem;margin-top:.25rem;' +
         'color:var(--subtext-color,#9a958a)}' +
-        '.jc-admin-flag{cursor:pointer}' +
-        '.jc-admin-flag-al{border:1px solid #ff8a75;' +
-        'border-radius:10px;padding:.45rem .6rem;' +
-        'background:rgba(255,110,90,.08);font-weight:600}' +
-        '.jc-admin-flag-detail{font-size:.78rem;' +
-        'color:var(--subtext-color,#9a958a);margin-top:.3rem;' +
-        'line-height:1.45;word-break:break-word}' +
-        '.jc-admin-flag-detail[hidden]{display:none}';
+        // The in-place held card (2026-12-10): the slot under
+        // a Recipes row, holding the frame the deck's own page
+        // renders the card in. The frame is borderless and
+        // transparent — the card reads as part of the sheet —
+        // and its height is set from the card's own report, so
+        // the sheet's scroll stays the one scroll.
+        '.jc-admin-card-slot{margin-top:.6rem}' +
+        '.jc-admin-card-frame{display:block;width:100%;' +
+        'border:0;border-radius:12px;background:transparent;' +
+        'min-height:430px}' +
+        '.jc-admin-more{cursor:pointer}' +
+        '.jc-admin-more-hint{color:var(--link-color,#7db4e8);' +
+        'font-size:.8rem;font-weight:600;margin-left:.35rem}';
       var st = el('style');
       st.id = 'jbo-admin-style';
       st.textContent = css;
@@ -15148,6 +15155,8 @@ var SunlightC = (function () {
         clearInterval(subsTimer);
         subsTimer = null;
       }
+      adminCardOpen = null;
+      recipesSecRef = null;
       usageSec = null;
       tabBtns = null;
       tabPanels = null;
@@ -15457,9 +15466,40 @@ var SunlightC = (function () {
         var meta = [c.thread || '', when(c.created_at)]
           .filter(Boolean).join(' · ');
         var box = itemShell(c.name || 'A visitor', meta);
-        var body = String(c.body || '');
-        if (body.length > 220) body = body.slice(0, 220) + '…';
-        box.appendChild(el('div', 'jc-admin-item-body', body));
+        var full = String(c.body || '');
+        var bodyEl = el('div', 'jc-admin-item-body',
+          full.length > 220 ? full.slice(0, 220) + '…' : full);
+        if (full.length > 220) {
+          // A long comment is read whole HERE (2026-12-10):
+          // the press unfolds it in place — judging a comment
+          // never means going to the board to read its end.
+          var shortText = bodyEl.textContent;
+          var hint = el('span', 'jc-admin-more-hint',
+            'Read it all');
+          bodyEl.appendChild(hint);
+          bodyEl.classList.add('jc-admin-more');
+          bodyEl.setAttribute('role', 'button');
+          bodyEl.setAttribute('tabindex', '0');
+          bodyEl.setAttribute('aria-expanded', 'false');
+          var toggleBody = function () {
+            var open = bodyEl.getAttribute('aria-expanded') ===
+              'true';
+            bodyEl.textContent = open ? shortText : full;
+            if (open) {
+              bodyEl.appendChild(hint);
+            }
+            bodyEl.setAttribute('aria-expanded',
+              open ? 'false' : 'true');
+          };
+          bodyEl.addEventListener('click', toggleBody);
+          bodyEl.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              toggleBody();
+            }
+          });
+        }
+        box.appendChild(bodyEl);
         box.appendChild(btnRow([
           mkBtn('Approve', 'jc-admin-approve', function () {
             decide(box, sec, function () {
@@ -15507,81 +15547,15 @@ var SunlightC = (function () {
       });
     }
 
-    /* The Recipes workspace: the row carries the record’s
-       facts and its flags. View card renders no card here —
-       it takes Johnny to the held record’s real card in
-       the Cooking page’s own deck (goCard, below), where
-       the deck’s own machinery renders it and the approval
-       bar rides the card. Admin keeps no rendering of its
-       own, so the approval view cannot drift from the card
-       a member sees. */
-
-
-    // Flags in plain dashboard language on the face; the full
-    // technical record stays behind the flag, one press away.
-    // The allergen flag is a safety fact: first, and prominent.
-    function flagFace(f) {
-      var gate = String((f && f.gate) || '');
-      var detail = String((f && f.detail) || '');
-      if (gate === 'allergen') {
-        var m = /the tally's (.+?) carries (.+?), but the card's allergens do not list it/
-          .exec(detail);
-        return { allergen: true,
-          face: m ? 'Allergen: ' + m[2] + ' from ' + m[1] +
-            ' isn\u2019t listed on the card'
-          : 'Allergen: flagged \u2014 see the record' };
-      }
-      if (gate === 'key-validity') {
-        var tail = detail.slice(detail.lastIndexOf(':') + 1);
-        var keys = tail.split(',')
-          .map(function (k) { return k.trim(); })
-          .filter(Boolean);
-        if (keys.length) {
-          return { allergen: false,
-            face: keys.length + (keys.length === 1
-              ? ' ingredient' : ' ingredients') +
-              ' unmatched in the food tables' };
-        }
-        return { allergen: false,
-          face: 'Ingredients unmatched in the food tables' };
-      }
-      var name = gate.replace(/[-_]+/g, ' ').trim();
-      return { allergen: false,
-        face: name ? name.charAt(0).toUpperCase() +
-          name.slice(1) + ' \u2014 see the record'
-        : 'Flagged \u2014 see the record' };
-    }
-
-    function renderFlags(box, rec) {
-      var flags = ((rec.review && rec.review.flags) || [])
-        .slice();
-      flags.sort(function (a, b) {
-        return (b.gate === 'allergen' ? 1 : 0) -
-          (a.gate === 'allergen' ? 1 : 0);
-      });
-      flags.forEach(function (f) {
-        var ff = flagFace(f);
-        var line = el('div', 'jc-admin-flag' +
-          (ff.allergen ? ' jc-admin-flag-al' : ''));
-        line.setAttribute('role', 'button');
-        line.setAttribute('tabindex', '0');
-        line.appendChild(document.createTextNode(ff.face));
-        var det = el('div', 'jc-admin-flag-detail',
-          f.detail || '');
-        det.hidden = true;
-        var toggle = function () { det.hidden = !det.hidden; };
-        line.addEventListener('click', toggle);
-        line.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggle();
-          }
-        });
-        box.appendChild(line);
-        box.appendChild(det);
-      });
-    }
-
+    /* The Recipes workspace (2026-12-10): the row carries the
+       record's name and its submitter — nothing else. The
+       review's flags are machinery: they hold the record in
+       this queue, and they are never reading material here.
+       The approval itself is the record's real card, opened
+       in place under its row (toggleAdminCard, below): the
+       deck's own machinery renders it in the Cooking page's
+       held view, and Approve / Edit / Delete act from the
+       card itself, without the owner leaving Admin. */
 
     function fillRecipes(sec, items) {
       sec.count = items.length;
@@ -15597,8 +15571,13 @@ var SunlightC = (function () {
           box.appendChild(el('div', 'jc-admin-subby',
             'Submitted by ' + rec.name));
         }
-        renderFlags(box, rec);
+        var clearCard = function () {
+          if (adminCardOpen && adminCardOpen.box === box) {
+            adminCardOpen = null;
+          }
+        };
         var approve = function () {
+          clearCard();
           decide(box, sec, function () {
             return inboxCall('/owner/approve', {
               method: 'POST',
@@ -15612,6 +15591,7 @@ var SunlightC = (function () {
           if (!window.confirm('Delete this pending recipe?')) {
             return;
           }
+          clearCard();
           decide(box, sec, function () {
             return inboxCall('/owner/delete', {
               method: 'POST',
@@ -15621,10 +15601,14 @@ var SunlightC = (function () {
             }).catch(function () { return false; });
           });
         };
+        var viewBtn = mkBtn('View card', '', function (btn) {
+          toggleAdminCard(rec, box, btn);
+        });
+        viewBtn.setAttribute('aria-expanded', 'false');
         box.appendChild(btnRow([
           mkBtn('Approve', 'jc-admin-approve', approve),
           mkBtn('Delete', '', del),
-          mkBtn('View card', '', function () { goCard(rec); }),
+          viewBtn,
         ]));
         sec.list.appendChild(box);
       });
@@ -15644,26 +15628,87 @@ var SunlightC = (function () {
         fillRecipes(sec, r.body.recipes);
       }).catch(function () { fillFailed(sec); });
     }
-    // View card leaves Admin for the card itself: the held
-    // record's real card in the Cooking page's deck, reached by
-    // its deep link. The return marker remembers where he stood
-    // so coming back reopens Admin on this tab.
+    // The return marker: a held card reached in the deck by
+    // any other road (a shared #held- link, the deck's own
+    // standing card) can still offer its way back here; the
+    // landing below reads the marker the deck's bar leaves.
     var ADMIN_RETURN_KEY = 'jbo-admin-return-v1';
-    function goCard(rec) {
-      try {
-        sessionStorage.setItem(ADMIN_RETURN_KEY, JSON.stringify({
-          tab: 'recipes', from: location.href, ts: Date.now(),
-        }));
-      } catch (e) {}
-      closeAdmin();
-      if (location.pathname.split('/').pop() === 'recipes.html') {
-        location.hash = 'held-' + encodeURIComponent(rec.id);
-        if (window.__jboReviewHeld) {
-          window.__jboReviewHeld(rec.id);
+
+    // The in-place held card (2026-12-10): View card opens the
+    // card HERE, in a slot under its row — a frame on the
+    // Cooking page's own held view (recipes.html?embed=held),
+    // where the deck's own machinery renders the record's real
+    // card. Admin renders no card and copies no card code. The
+    // frame reports its height, so the sheet grows it to fit,
+    // and its decisions, so this list and the counts re-read
+    // the queues' own truth. Closing the card returns the list
+    // to the exact scroll it stood at. One card stands at a
+    // time; opening a second folds the first.
+    function bindAdminCardMsgs() {
+      if (adminCardMsgBound) return;
+      adminCardMsgBound = true;
+      window.addEventListener('message', function (ev) {
+        if (ev.origin !== location.origin) return;
+        var d = ev.data;
+        if (!d || !d.jboAdminCard) return;
+        var open = adminCardOpen;
+        if (!open || !open.iframe ||
+            ev.source !== open.iframe.contentWindow) return;
+        if (d.type === 'height') {
+          var h = Math.max(240, Math.min(6000, d.h | 0));
+          open.iframe.style.height = h + 'px';
+        } else if (d.type === 'decided') {
+          var saved = open.savedScroll;
+          closeAdminCard(false);
+          if (recipesSecRef) loadRecipes(recipesSecRef);
+          fetchCounts();
+          requestAnimationFrame(function () {
+            if (adminBody) adminBody.scrollTop = saved;
+          });
+        } else if (d.type === 'close') {
+          closeAdminCard(true);
+          // A close can follow an edit inside the card: the
+          // queue re-reads so the rows speak the records'
+          // current truth.
+          if (recipesSecRef) loadRecipes(recipesSecRef);
         }
-      } else {
-        location.href = 'recipes.html#held-' +
-          encodeURIComponent(rec.id);
+      });
+    }
+
+    function toggleAdminCard(rec, box, btn) {
+      bindAdminCardMsgs();
+      if (adminCardOpen && adminCardOpen.id === rec.id) {
+        closeAdminCard(true);
+        return;
+      }
+      if (adminCardOpen) closeAdminCard(false);
+      var saved = adminBody ? adminBody.scrollTop : 0;
+      var slot = el('div', 'jc-admin-card-slot');
+      var fr = document.createElement('iframe');
+      fr.className = 'jc-admin-card-frame';
+      fr.title = 'The recipe card — ' +
+        (rec.title || 'held recipe');
+      fr.src = 'recipes.html?embed=held#held-' +
+        encodeURIComponent(rec.id);
+      slot.appendChild(fr);
+      box.appendChild(slot);
+      adminCardOpen = { id: rec.id, box: box, slot: slot,
+        iframe: fr, btn: btn, savedScroll: saved };
+      btn.textContent = 'Close card';
+      btn.setAttribute('aria-expanded', 'true');
+    }
+
+    function closeAdminCard(restore) {
+      var open = adminCardOpen;
+      if (!open) return;
+      adminCardOpen = null;
+      if (open.slot) open.slot.remove();
+      if (open.btn) {
+        open.btn.textContent = 'View card';
+        open.btn.setAttribute('aria-expanded', 'false');
+      }
+      if (restore && adminBody) {
+        adminBody.scrollTop = open.savedScroll;
       }
     }
 
@@ -16318,6 +16363,7 @@ var SunlightC = (function () {
 
       var secR = section(tabPanels.recipes, 'Recipes held',
         'Submitted · awaiting approval');
+      recipesSecRef = secR;
       var secC = section(tabPanels.comments, 'Comments held',
         'Awaiting approval');
       var secV = section(tabPanels.covers, 'Cover photos held',
