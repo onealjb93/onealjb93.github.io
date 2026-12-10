@@ -458,6 +458,22 @@
       '.jbo-comments button[data-view="mentions"] ' +
       '.jc-fcount{opacity:1;color:var(--link-color);' +
       'font-weight:700}' +
+      // === CASHTAGS (2026-12-10) ==============================
+      // A cashtag in a post's words is a door in the same link
+      // language as a mention — the site's link blue, nothing
+      // louder — standing in the text where the author wrote
+      // it. Recognition is Johnny's consistency rule: the
+      // dollar sign is required ($GOOGL links; a bare GOOGL in
+      // prose stays prose), and only a symbol the site covers
+      // links at all.
+      '.jbo-comments .jc-cashtag{background:none;border:0;' +
+      'padding:0;font:inherit;color:var(--link-color);' +
+      'font-weight:600;cursor:pointer}' +
+      '.jbo-comments .jc-cashtag:hover{' +
+      'text-decoration:underline}' +
+      '.jbo-comments .jc-cashtag:focus-visible{outline:2px ' +
+      'solid var(--link-color,#7db4e8);outline-offset:2px;' +
+      'border-radius:6px}' +
       '.jbo-comments .jc-item.jc-out{transition:opacity .25s ease,' +
       'transform .25s ease;opacity:0;transform:translateY(-4px)}' +
       // === THE COMPOSER'S ONE SUGGESTION (2026-12-06) ============
@@ -648,6 +664,38 @@
       'margin:0 0 .85rem}' +
       '.jc-member-note{font-size:.9rem;' +
       'color:var(--subtext-color,#9a958a);margin:0 0 .85rem}' +
+      // The cashtag bubble (2026-12-10): the same glass as the
+      // member card — the glance inside the bubble, the depth
+      // one press further. The ticker line is itself the door
+      // to the Finance chart: it reads as what it is (the link
+      // colour, a pointer, underlined on hover) in the
+      // bubble's own grammar. The day's move wears the site's
+      // gain and loss colours, the quote's time stands quiet
+      // under the numbers, and an unreachable price says so —
+      // no number is ever invented for the space.
+      '.jc-bubble.jc-cashtag{position:relative;' +
+      'padding-top:1.35rem;max-width:320px}' +
+      '.jc-cash-door{display:inline-block;font-size:1.35rem;' +
+      'font-weight:700;line-height:1.2;cursor:pointer;' +
+      'color:var(--link-color,#7db4e8);text-decoration:none}' +
+      '.jc-cash-door:hover{text-decoration:underline}' +
+      '.jc-cash-door:focus-visible{outline:2px solid ' +
+      'var(--link-color,#7db4e8);outline-offset:3px;' +
+      'border-radius:6px}' +
+      '.jc-cash-name{font-size:.92rem;margin:.2rem 0 0;' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jc-cash-price{font-size:1.6rem;font-weight:700;' +
+      'line-height:1.15;margin:.55rem 0 0}' +
+      '.jc-cash-chg{font-size:1rem;font-weight:700;' +
+      'margin:.15rem 0 0}' +
+      '.jc-cash-up{color:#22c55e}' +
+      '.jc-cash-down{color:#ef4444}' +
+      'body.light-mode .jc-cash-up{color:#16a34a}' +
+      'body.light-mode .jc-cash-down{color:#dc2626}' +
+      '.jc-cash-time{font-size:.8rem;margin:.55rem 0 0;' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jc-cash-note{font-size:.9rem;margin:.55rem 0 0;' +
+      'color:var(--subtext-color,#9a958a)}' +
       // The member's recent posts (2026-12-07): a short list of
       // their own words under the bio; a press closes the card
       // and stands the reader at that post on the board.
@@ -824,6 +872,15 @@
       'color:var(--link-color,#7db4e8)}' +
       '.jbo-comments.jc-stream .jc-suggest button:hover{border:none;' +
       'text-decoration:underline}' +
+      // The composer's cashtag hint (2026-12-10): one quiet
+      // line in the label voice under the composer, teaching
+      // the one convention — a dollar sign makes a stock a
+      // door. It stands always; it is guidance, not chrome.
+      '.jbo-comments.jc-stream .jc-cashhint{' +
+      'margin:.5rem 0 0 calc(34px + .55rem);font-size:.72rem;' +
+      'font-weight:700;letter-spacing:.14em;' +
+      'text-transform:uppercase;' +
+      'color:var(--subtext-color,#9a958a)}' +
       // The one control row: the topic strip (capped, so it
       // never grows), then More — only when topics outnumber
       // the seats — then the Yours and Sort menus.
@@ -2119,15 +2176,23 @@
   // tag is located by the name snapshot the store kept and
   // reads with the account's current name. Plain text nodes
   // carry everything else — the words are never parsed as
-  // markup.
+  // markup. On the board, cashtags stand in the plain runs
+  // the same way (appendBodyText): recognition is a render
+  // layer over the stored words, never a rewrite of them.
   function bodyWithMentions(owner, c) {
     var div = el('div', 'jc-body');
     var text = String(c.body || '');
+    if (owner.stream && text.indexOf('$') !== -1) {
+      ensureCashtagUniverse(owner);
+    }
     var ms = (c.mentions || []).filter(function (m) {
       return m && m.name_snapshot &&
         text.indexOf('@' + m.name_snapshot) !== -1;
     });
-    if (!ms.length) { div.textContent = text; return div; }
+    if (!ms.length) {
+      appendBodyText(owner, div, text);
+      return div;
+    }
     // Longest names first, so a name containing another
     // matches whole.
     ms.sort(function (a, b) {
@@ -2143,12 +2208,11 @@
         }
       });
       if (!best) {
-        div.appendChild(document.createTextNode(rest));
+        appendBodyText(owner, div, rest);
         break;
       }
       if (bestAt > 0) {
-        div.appendChild(
-          document.createTextNode(rest.slice(0, bestAt)));
+        appendBodyText(owner, div, rest.slice(0, bestAt));
       }
       var btn = el('button', 'jc-mention',
         '@' + (best.name || best.name_snapshot));
@@ -2165,6 +2229,309 @@
     }
     return div;
   }
+
+  // --- cashtags (2026-12-10) ----------------------------------
+  // A cashtag is a dollar sign before a covered symbol:
+  // $GOOGL. Johnny's consistency rule (2026-12-10): the
+  // dollar sign is required — a bare ticker in prose never
+  // links, which also keeps ordinary words that happen to
+  // be symbols (COST, LOW, CAT) as prose until their author
+  // spends the $. Matching is case-insensitive; the link
+  // shows the symbol in its official uppercase form. A
+  // symbol the site does not cover stays plain text — the
+  // bubble must always be able to price what it links.
+  //
+  // The covered universe is the site's own: the published
+  // series manifest (the same file the live-quote Worker's
+  // allowlist derives from, so every linked symbol is
+  // quotable, by the manifest's own Yahoo symbol) union the
+  // comments Worker's approved-symbols feed (the finance
+  // build's other half — submissions Johnny approved). Read
+  // lazily, once, and only when a board post actually
+  // carries a $; until it settles, posts render exactly as
+  // they always have, and the settle repaints only the body
+  // nodes of the posts that carry one — the stream key, the
+  // poll, and every other paint are untouched by the layer.
+  var cashtagMap = null; // UPPERCASE -> {disp, yahoo, name}
+  var cashtagState = 0; // 0 unread, 1 reading, 2 settled
+  var cashtagWaiters = []; // stream owners painted pre-settle
+
+  function ensureCashtagUniverse(owner) {
+    if (cashtagState === 2) return;
+    if (owner) {
+      var seen = false;
+      cashtagWaiters.forEach(function (w) {
+        if (w === owner) seen = true;
+      });
+      if (!seen) cashtagWaiters.push(owner);
+    }
+    if (cashtagState !== 0) return;
+    cashtagState = 1;
+    var fromManifest = fetch('/finance-chart-daily-manifest.json')
+      .then(function (r) {
+        if (!r.ok) throw new Error('manifest ' + r.status);
+        return r.json();
+      })
+      .catch(function () { return null; });
+    var fromApproved = owner && owner.call
+      ? owner.call('/tickers/approved-symbols', {
+          headers: { 'X-Comments-Request': '1' },
+        }).catch(function () { return null; })
+      : Promise.resolve(null);
+    Promise.all([fromManifest, fromApproved]).then(function (res) {
+      var map = {};
+      var man = res[0];
+      if (man && man.symbols) {
+        Object.keys(man.symbols).forEach(function (k) {
+          var e = man.symbols[k] || {};
+          var disp = String(k).toUpperCase();
+          map[disp] = {
+            disp: disp, yahoo: e.symbol || disp,
+            name: e.name || '',
+          };
+        });
+      }
+      var ap = res[1] && res[1].body && res[1].body.symbols;
+      if (ap && ap.length) {
+        ap.forEach(function (s) {
+          if (!s || !s.symbol) return;
+          var disp = String(s.symbol).toUpperCase();
+          if (!map[disp]) {
+            map[disp] = {
+              disp: disp, yahoo: disp, name: s.name || '',
+            };
+          }
+        });
+      }
+      cashtagMap = map;
+      cashtagState = 2;
+      var ws = cashtagWaiters;
+      cashtagWaiters = [];
+      ws.forEach(repaintCashtagBodies);
+    });
+  }
+
+  // The settle's repaint: swap only the .jc-body node of each
+  // standing post whose words carry a $ — the menu, an open
+  // answer box, the scroll, and the poll's bookkeeping all
+  // stand exactly where they were.
+  function repaintCashtagBodies(owner) {
+    if (!owner || !owner.list || !owner._allComments) return;
+    (owner._allComments || []).forEach(function (c) {
+      if (!c.body || c.body.indexOf('$') === -1) return;
+      var li = owner.list.querySelector(
+        'li[data-post-id="' + c.id + '"]');
+      if (!li) return;
+      var main = li.querySelector(':scope > .jc-main');
+      if (!main) return;
+      var old = main.querySelector(':scope > .jc-body');
+      if (!old || !old.parentNode) return;
+      main.replaceChild(bodyWithMentions(owner, c), old);
+    });
+  }
+
+  // One run of a post's plain words, with its cashtags
+  // standing in it. A $ glued to a letter or digit before it
+  // (a price, a word) is not a cashtag; a symbol run longer
+  // than a covered symbol, or one the site does not cover,
+  // stays plain — the scan steps past the $ and the words
+  // stand as written.
+  function appendBodyText(owner, div, text) {
+    if (!owner.stream || cashtagState !== 2 || !cashtagMap ||
+        text.indexOf('$') === -1) {
+      div.appendChild(document.createTextNode(text));
+      return;
+    }
+    var rest = text;
+    while (rest) {
+      var at = rest.indexOf('$');
+      if (at === -1) {
+        div.appendChild(document.createTextNode(rest));
+        break;
+      }
+      var glued = at > 0 && /[A-Za-z0-9]/.test(rest.charAt(at - 1));
+      var m = glued ? null : /^\$([A-Za-z]{1,5}(?:\.[A-Za-z]{1,2})?)(?![A-Za-z0-9])/
+        .exec(rest.slice(at));
+      var entry = m ? cashtagMap[m[1].toUpperCase()] : null;
+      if (!entry) {
+        div.appendChild(
+          document.createTextNode(rest.slice(0, at + 1)));
+        rest = rest.slice(at + 1);
+        continue;
+      }
+      if (at > 0) {
+        div.appendChild(
+          document.createTextNode(rest.slice(0, at)));
+      }
+      var btn = el('button', 'jc-cashtag', '$' + entry.disp);
+      btn.type = 'button';
+      btn.setAttribute('aria-label',
+        entry.disp + ' — price and chart');
+      (function (e2, b) {
+        b.addEventListener('click', function () {
+          raiseCashtagBubble(owner, e2, b);
+        });
+      })(entry, btn);
+      div.appendChild(btn);
+      rest = rest.slice(at + m[0].length);
+    }
+  }
+
+  // The cashtag bubble: the glance — the ticker, the live
+  // price, the day's move, the quote's time standing quiet
+  // under them — in the member card's glass, with the same
+  // exits (the ×, Esc, a press on the scrim) returning the
+  // reader to the exact place they were reading (S180). The
+  // ticker line is a door, not a label: pressing it goes to
+  // the Finance chart standing on that symbol, through the
+  // page's own #chart= address — a navigation, so the
+  // close-returns law does not apply to it. A price the
+  // quote Worker cannot give is never invented and never
+  // borrowed stale: the bubble says it is unavailable.
+  var cashtagScrim = null;
+  var cashtagReturn = null;
+
+  function closeCashtagBubble() {
+    if (!cashtagScrim) return;
+    var scrim = cashtagScrim;
+    cashtagScrim = null;
+    if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
+    var r = cashtagReturn;
+    cashtagReturn = null;
+    if (r) {
+      if (typeof r.y === 'number' &&
+          (window.scrollY || window.pageYOffset || 0) !== r.y) {
+        window.scrollTo(0, r.y);
+      }
+      if (r.el && document.contains(r.el) && r.el.focus) {
+        try { r.el.focus({ preventScroll: true }); }
+        catch (e) { try { r.el.focus(); } catch (e2) {} }
+      }
+    }
+  }
+
+  var cashtagQuotes = {}; // yahoo symbol -> {price, chg, qt, t}
+
+  function fetchCashtagQuote(entry) {
+    var hit = cashtagQuotes[entry.yahoo];
+    if (hit && (Date.now() - hit.t) < 30000) {
+      return Promise.resolve(hit);
+    }
+    var ctl = (typeof AbortController !== 'undefined')
+      ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () {
+      try { ctl.abort(); } catch (e) {}
+    }, 6000) : null;
+    return fetch('https://live-quote.johnbryantoneal.workers.dev' +
+        '/quote?symbol=' + encodeURIComponent(entry.yahoo), {
+        cache: 'no-store',
+        signal: ctl ? ctl.signal : undefined,
+      })
+      .then(function (r) {
+        if (timer) clearTimeout(timer);
+        if (!r.ok) throw new Error('quote ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j || typeof j.price !== 'number' ||
+            typeof j.change_pct !== 'number') {
+          throw new Error('quote shape');
+        }
+        var q = {
+          price: j.price, chg: j.change_pct,
+          qt: (typeof j.quote_time === 'number'
+            ? j.quote_time : null),
+          t: Date.now(),
+        };
+        cashtagQuotes[entry.yahoo] = q;
+        return q;
+      });
+  }
+
+  function paintCashtagQuote(bubble, q) {
+    var note = bubble.querySelector('.jc-cash-note');
+    if (note && note.parentNode) {
+      note.parentNode.removeChild(note);
+    }
+    bubble.appendChild(el('div', 'jc-cash-price',
+      '$' + q.price.toFixed(2)));
+    bubble.appendChild(el('div',
+      'jc-cash-chg ' + (q.chg >= 0 ? 'jc-cash-up' : 'jc-cash-down'),
+      (q.chg < 0 ? '\u2212' : '+') +
+        Math.abs(q.chg).toFixed(1) + '% today'));
+    if (q.qt) {
+      var when = new Date(q.qt * 1000);
+      var label = when.toLocaleTimeString('en-US', {
+        hour: 'numeric', minute: '2-digit',
+        timeZone: 'America/New_York',
+      });
+      bubble.appendChild(el('p', 'jc-cash-time',
+        'As of ' + label + ' ET'));
+    }
+  }
+
+  function raiseCashtagBubble(owner, entry, trigger) {
+    closeCashtagBubble();
+    injectStyle();
+    cashtagReturn = {
+      el: trigger || null,
+      y: window.scrollY || window.pageYOffset || 0,
+    };
+    var scrim = el('div', 'jc-bubble-scrim');
+    var bubble = el('div', 'jc-bubble jc-cashtag');
+    bubble.setAttribute('role', 'dialog');
+    bubble.setAttribute('aria-modal', 'true');
+    bubble.setAttribute('aria-label', entry.disp + ' stock price');
+    var x = el('button', 'jc-member-x', '\u2715');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', closeCashtagBubble);
+    bubble.appendChild(x);
+    var door = el('a', 'jc-cash-door', '$' + entry.disp);
+    // The door's address is the Finance page's own share-link
+    // form — the one its Share button writes: #chart=KEY:daily
+    // makes the page click that stock in its own picker, so
+    // the settled on-select behaviour runs (the chart stands
+    // on the stock and Johnny's Stock Checklist follows), for
+    // every visitor, whatever their remembered place was —
+    // the address they just chose wins. Bitcoin is the one
+    // exception: it left the Finance picker (2026-12-06), so
+    // its door is the Bitcoin page, where Bitcoin lives.
+    door.href = entry.disp === 'BTC'
+      ? '/bitcoin.html'
+      : '/finance.html#chart=' +
+        encodeURIComponent(entry.disp) + ':daily';
+    door.setAttribute('aria-label',
+      entry.disp + ' on the Finance chart');
+    bubble.appendChild(door);
+    if (entry.name) {
+      bubble.appendChild(el('p', 'jc-cash-name', entry.name));
+    }
+    var note = el('p', 'jc-cash-note', 'One moment\u2026');
+    bubble.appendChild(note);
+    scrim.appendChild(bubble);
+    scrim.addEventListener('pointerdown', function (ev) {
+      if (ev.target === scrim) closeCashtagBubble();
+    });
+    document.body.appendChild(scrim);
+    cashtagScrim = scrim;
+    if (x.focus) {
+      try { x.focus({ preventScroll: true }); } catch (e) {}
+    }
+    fetchCashtagQuote(entry).then(function (q) {
+      if (!cashtagScrim || cashtagScrim !== scrim) return;
+      paintCashtagQuote(bubble, q);
+    }).catch(function () {
+      if (!cashtagScrim || cashtagScrim !== scrim) return;
+      note.textContent = 'Price unavailable right now.';
+    });
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' || ev.keyCode === 27) {
+      closeCashtagBubble();
+    }
+  });
 
   // The member card by account — a mention's door. The same
   // settled card as an author's press raises, fed by
@@ -3373,15 +3740,15 @@
 
   // An interaction the poll must not paint under: words being
   // written anywhere in the board (the composer, an answer
-  // box), a post's open menu, a member card standing open, or
-  // the sign-in bubble. A repaint retires the menu and the
+  // box), a post's open menu, a member card or a cashtag
+  // bubble standing open, or the sign-in bubble. A repaint retires the menu and the
   // answer box by construction and rebuilds the posts under
   // the card, so a change that arrives mid-interaction is
   // held, never dropped: _liveHeld stands, and the next tick
   // offers the change again once the reader's hands are free.
   Widget.prototype.interactionBusy = function () {
-    if (memberScrim || bubbleScrim || postMenu || replyBox ||
-        editBox) {
+    if (memberScrim || bubbleScrim || cashtagScrim || postMenu ||
+        replyBox || editBox) {
       return true;
     }
     var ae = document.activeElement;
@@ -4912,6 +5279,13 @@
       this.discardBtn = dis;
       this.postBtn = post;
       this.paintFileline();
+      // The cashtag hint (2026-12-10): one quiet line in the
+      // label voice under the composer, teaching the one
+      // convention — type $GOOGL and the stock becomes a door
+      // in your post. It stands always and asks for nothing.
+      this.cashHint = el('div', 'jc-cashhint',
+        'Type $GOOGL to link a stock');
+      box.appendChild(this.cashHint);
     }
     return box;
   };
