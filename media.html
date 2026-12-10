@@ -3024,6 +3024,16 @@
     var PAGE = 'media';
     var KEY = 'jbo-place-v1:' + PAGE;
     var ADAPTER = {
+    fpOf: function (id) {
+        var e = document.getElementById(id);
+        if (!e) { return null; }
+        var cls = (typeof e.className === 'string') ? e.className.split(/\s+/).filter(function (t) {
+            return t && ['active', 'on', 'open', 'sorted', 'searching', 'expanded', 'visible'].indexOf(t) === -1;
+        }).join(' ') : '';
+        var host = '';
+        try { var hp = e.parentElement; var h = hp && hp.closest ? hp.closest('[id]') : null; if (h) { host = h.id; } } catch (err) {}
+        return [e.tagName, e.id || '', cls, e.getAttribute('aria-label') || '', host].join('|');
+    },
     collect: function () {
         function v(id) { var e = document.getElementById(id); return e ? e.value : null; }
         function exp(id) { var e = document.getElementById(id); return e ? e.getAttribute('aria-expanded') === 'true' : false; }
@@ -3039,6 +3049,7 @@
             gf: v('genre-filter'), so: v('sort-order'),
             pf: v('podcast-show-filter'), ps: v('podcast-sort'),
             bx: exp('books-toggle'), px: exp('podcasts-toggle'),
+            bxf: ADAPTER.fpOf('books-toggle'), pxf: ADAPTER.fpOf('podcasts-toggle'),
             bw: bw ? bw.scrollTop : 0, pw: pw ? pw.scrollTop : 0,
             q: si ? si.value : ''
         };
@@ -3055,11 +3066,20 @@
         }
         setSel('genre-filter', s.gf); setSel('sort-order', s.so);
         setSel('podcast-show-filter', s.pf); setSel('podcast-sort', s.ps);
-        function setExp(id, want) {
+        function setExp(id, want, wantFp) {
             var e = document.getElementById(id);
-            if (e && (e.getAttribute('aria-expanded') === 'true') !== !!want) { e.click(); }
+            if (!e) { return; }
+            /* Identity re-checked at restore (2026-12-10, the
+               place-guard sweep): the id finds the element, the
+               fingerprint proves it is the control that was
+               collected, and nothing inside a dialog is clicked.
+               A snapshot from an older build carries no
+               fingerprint and restores by id as before. */
+            if (wantFp && ADAPTER.fpOf(id) !== wantFp) { return; }
+            if (e.closest && e.closest('[role="dialog"]')) { return; }
+            if ((e.getAttribute('aria-expanded') === 'true') !== !!want) { e.click(); }
         }
-        setExp('books-toggle', s.bx); setExp('podcasts-toggle', s.px);
+        setExp('books-toggle', s.bx, s.bxf); setExp('podcasts-toggle', s.px, s.pxf);
         var bw = document.querySelector('.book-list-container .media-window');
         if (bw && typeof s.bw === 'number') { bw.scrollTop = s.bw; }
         var pw = document.querySelector('.podcast-list-container .media-window');

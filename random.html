@@ -10685,12 +10685,22 @@ html.jv-framed body { padding-top: 0 !important; }
     var PAGE = 'random';
     var KEY = 'jbo-place-v1:' + PAGE;
     var ADAPTER = {
+    fpOf: function (el) {
+        if (!el || !el.tagName) { return ''; }
+        var cls = (typeof el.className === 'string') ? el.className.split(/\s+/).filter(function (t) {
+            return t && ['active', 'on', 'open', 'sorted', 'searching', 'expanded', 'visible'].indexOf(t) === -1;
+        }).join(' ') : '';
+        var host = '';
+        try { var hp = el.parentElement; var h = hp && hp.closest ? hp.closest('[id]') : null; if (h) { host = h.id; } } catch (err) {}
+        return [el.tagName, el.id || '', cls, el.getAttribute('aria-label') || '', host].join('|');
+    },
     collect: function () {
         var out = { sel: null, loved: false, pool: null, entry: null };
         var row = document.querySelector('#gen-cat-menu .gen-cat-row[aria-checked="true"]');
         out.sel = row ? row.getAttribute('data-sel') : null;
         var lt = document.getElementById('loved-toggle');
         out.loved = lt ? lt.getAttribute('aria-pressed') === 'true' : false;
+        out.ltfp = lt ? ADAPTER.fpOf(lt) : null;
         var sec = document.querySelector('.gen-section:not([hidden])');
         out.pool = sec ? sec.id.replace(/^gen-/, '') : null;
         try {
@@ -10717,6 +10727,12 @@ html.jv-framed body { padding-top: 0 !important; }
             }
         }
         var lt = document.getElementById('loved-toggle');
+        /* Identity re-checked at restore (2026-12-10, the
+           place-guard sweep): the fingerprint proves the element
+           the id found is the control that was collected. A
+           snapshot from an older build carries none and restores
+           by id as before. */
+        if (lt && s.ltfp && ADAPTER.fpOf(lt) !== s.ltfp) { lt = null; }
         if (lt && (lt.getAttribute('aria-pressed') === 'true') !== !!s.loved) { lt.click(); }
         var self = this;
         function entryOk() {

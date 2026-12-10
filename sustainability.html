@@ -7707,27 +7707,84 @@ body.light-mode .gtype-face{background:
       return false;
     }
 
+
+    /* Identity, not just address (2026-12-10, the scorecard-pop
+       repair, swept to this page): a collected entry names its
+       control by a structural path, but the page rebuilds itself
+       around the snapshot — live cards land, layers insert rows —
+       so by restore time a path can resolve to a DIFFERENT control
+       than the one that was collected, and a restore click on the
+       wrong control opens things nobody asked for. Every entry
+       therefore also carries a fingerprint of the control it was
+       collected from, and restore re-checks both the fingerprint
+       and the chrome-door rule against the element the path
+       resolves to NOW. A mismatch is skipped, never clicked. */
+    function fpOf(el) {
+      if (!el || !el.tagName) return '';
+      var cls = (typeof el.className === 'string') ? el.className.split(/\s+/).filter(function (t) {
+        return t && ['active', 'on', 'open', 'sorted', 'searching', 'expanded', 'visible'].indexOf(t) === -1;
+      }).join(' ') : '';
+      var data = [];
+      try {
+        for (var i = 0; i < el.attributes.length; i++) {
+          var a = el.attributes[i];
+          if (a.name.indexOf('data-') === 0) data.push(a.name + '=' + a.value);
+        }
+        data.sort();
+      } catch (e) {}
+      var host = '';
+      try { var hp = el.parentElement; var h = hp && hp.closest ? hp.closest('[id]') : null; if (h) host = h.id; } catch (e) {}
+      return [el.tagName, el.id || '', data.join(','), el.getAttribute('aria-label') || '', cls, host,
+        (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60)].join('|');
+    }
+    function hostOf(el) {
+      try { var hp = el ? el.parentElement : null; var h = hp && hp.closest ? hp.closest('[id]') : null; return h ? h.id : ''; } catch (e) { return ''; }
+    }
+    function restoreOk(el, fp) {
+      if (!el) return false;
+      if (isChromeDoor(el)) return false;
+      if (el.closest && el.closest('#vennPop, #photoViewer')) return false;
+      if (fp && fpOf(el) !== fp) return false;
+      return true;
+    }
+
     var ADAPTER = {
       collect: function () {
         var c = { exp: [], prs: [], selT: [], det: [], sel: [], srch: [] };
         try {
           document.querySelectorAll('button[aria-expanded],[role="button"][aria-expanded],[onclick][aria-expanded]').forEach(function (el) {
             if (isChromeDoor(el)) return;
-            c.exp.push([path(el), el.getAttribute('aria-expanded')]);
+            if (el.closest && el.closest('#vennPop, #photoViewer')) return;
+            c.exp.push([path(el), el.getAttribute('aria-expanded'), fpOf(el)]);
           });
           document.querySelectorAll('[aria-pressed]').forEach(function (el) {
             if (el.closest && el.closest('[role="dialog"]')) return;
-            c.prs.push([path(el), el.getAttribute('aria-pressed')]);
+            if (el.closest && el.closest('#vennPop, #photoViewer')) return;
+            c.prs.push([path(el), el.getAttribute('aria-pressed'), fpOf(el)]);
           });
           document.querySelectorAll('[aria-selected="true"]').forEach(function (el) {
             if (el.closest && el.closest('[role="dialog"]')) return;
-            c.selT.push(path(el));
+            c.selT.push([path(el), fpOf(el)]);
           });
           document.querySelectorAll('[aria-checked="true"]').forEach(function (el) {
             if (el.closest && el.closest('[role="dialog"]')) return;
-            c.selT.push(path(el));
+            c.selT.push([path(el), fpOf(el)]);
           });
-          document.querySelectorAll('details').forEach(function (d, i) { if (d.open) c.det.push(i); });
+          var detSeen = {};
+          document.querySelectorAll('details').forEach(function (d, i) {
+            if (!d.open) return;
+            if (d.closest && d.closest('#vennPop, #photoViewer, [role="dialog"]')) return;
+            var sm = d.querySelector('summary');
+            var dtxt = sm ? (sm.textContent || '').trim() : '';
+            var dsig = '';
+            try {
+              var full = (d.textContent || '').trim().replace(/\s+/g, ' ');
+              dsig = full.replace(dtxt, '').trim().slice(0, 48);
+            } catch (e) {}
+            var dkey = dtxt + '|' + hostOf(d) + '|' + dsig;
+            var docc = detSeen[dkey] || 0; detSeen[dkey] = docc + 1;
+            c.det.push([i, dtxt, hostOf(d), docc, dsig]);
+          });
           document.querySelectorAll('select').forEach(function (s) { c.sel.push([path(s), s.value]); });
           document.querySelectorAll('input[type="search"]').forEach(function (s) { if (s.value) c.srch.push([path(s), s.value]); });
         } catch (e) {}
@@ -7748,21 +7805,56 @@ body.light-mode .gtype-face{background:
           var applyExp = function () {
             (c.exp || []).forEach(function (pair) {
               var el = byPath(pair[0]);
-              if (el && el.getAttribute('aria-expanded') !== pair[1]) { try { el.click(); } catch (e) {} }
+              if (el && el.getAttribute('aria-expanded') !== pair[1] && restoreOk(el, pair[2])) { try { el.click(); } catch (e) {} }
             });
           };
           applyExp();
           (c.prs || []).forEach(function (pair) {
             var el = byPath(pair[0]);
-            if (el && el.getAttribute('aria-pressed') !== pair[1]) { try { el.click(); } catch (e) {} }
+            if (el && el.getAttribute('aria-pressed') !== pair[1] && restoreOk(el, pair[2])) { try { el.click(); } catch (e) {} }
           });
           (c.selT || []).forEach(function (p) {
-            var el = byPath(p);
-            if (el && el.getAttribute('aria-selected') !== 'true' && el.getAttribute('aria-checked') !== 'true') { try { el.click(); } catch (e) {} }
+            var pth = (typeof p === 'string') ? p : p[0];
+            var pfp = (typeof p === 'string') ? null : p[1];
+            var el = byPath(pth);
+            if (el && el.getAttribute('aria-selected') !== 'true' && el.getAttribute('aria-checked') !== 'true' && restoreOk(el, pfp)) { try { el.click(); } catch (e) {} }
           });
           var dets = document.querySelectorAll('details');
-          (c.det || []).forEach(function (i) {
-            var d = dets[i];
+          (c.det || []).forEach(function (entry) {
+            /* Entries are [index, summary text, host id, occurrence];
+               a bare index from an older snapshot is honoured only
+               outside any bubble or dialog. With words, the details
+               is found by its summary and its host — not its
+               position, which is exactly what drifts. */
+            var idx = (entry && entry.length !== undefined) ? entry[0] : entry;
+            var want = (entry && entry.length !== undefined) ? entry[1] : null;
+            var whost = (entry && entry.length !== undefined) ? entry[2] : null;
+            var wocc = (entry && entry.length !== undefined && entry[3] != null) ? entry[3] : 0;
+            var wsig = (entry && entry.length !== undefined) ? entry[4] : null;
+            var d = null;
+            if (want != null) {
+              var findDet = function (useSig) {
+                var seen = 0;
+                for (var k = 0; k < dets.length; k++) {
+                  if (dets[k].closest && dets[k].closest('#vennPop, #photoViewer, [role="dialog"]')) continue;
+                  var smk = dets[k].querySelector('summary');
+                  if (!smk || (smk.textContent || '').trim() !== want) continue;
+                  if (hostOf(dets[k]) !== (whost || '')) continue;
+                  if (useSig) {
+                    var ksig = '';
+                    try {
+                      var kfull = (dets[k].textContent || '').trim().replace(/\s+/g, ' ');
+                      ksig = kfull.replace(want, '').trim().slice(0, 48);
+                    } catch (e) {}
+                    if (ksig !== wsig) continue;
+                  }
+                  if (seen++ === wocc) return dets[k];
+                }
+                return null;
+              };
+              d = wsig ? (findDet(true) || findDet(false)) : findDet(false);
+            } else { d = dets[idx]; }
+            if (d && d.closest && d.closest('#vennPop, #photoViewer, [role="dialog"]')) d = null;
             if (d && !d.open) { var sm = d.querySelector('summary'); if (sm) { try { sm.click(); } catch (e) {} } if (!d.open) d.open = true; }
           });
           // close details that default open but were saved closed is impossible:

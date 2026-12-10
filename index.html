@@ -16068,7 +16068,26 @@ window.BTC_FINE = (function () {
       var chip = document.querySelector(".ta-chip.sel");
       c.taChip = chip ? chip.getAttribute("data-tac") : null;
       c.details = [];
-      document.querySelectorAll("details").forEach(function (d) { c.details.push(!!d.open); });
+      var detSeen = {};
+      document.querySelectorAll("details").forEach(function (d) {
+        /* Named, not numbered (2026-12-10, the place-guard sweep):
+           a details is recorded by its summary words, its host
+           section and its place among twins — never by document
+           position alone, which is exactly what drifts when the
+           page rebuilds itself around the snapshot. */
+        var sm = d.querySelector("summary");
+        var dtxt = sm ? (sm.textContent || "").trim() : "";
+        var dhost = "";
+        try { var hp = d.parentElement; var hh = hp && hp.closest ? hp.closest("[id]") : null; if (hh) dhost = hh.id; } catch (e) {}
+        var dsig = "";
+        try {
+          var full = (d.textContent || "").trim().replace(/\s+/g, " ");
+          dsig = full.replace(dtxt, "").trim().slice(0, 48);
+        } catch (e) {}
+        var dkey = dtxt + "|" + dhost + "|" + dsig;
+        var docc = detSeen[dkey] || 0; detSeen[dkey] = docc + 1;
+        c.details.push([dtxt, dhost, docc, !!d.open, dsig]);
+      });
       /* The Explore menu is chrome: never collected (2026-12-06). */
     } catch (e) {}
     return c;
@@ -16141,7 +16160,43 @@ window.BTC_FINE = (function () {
     try {
       if (Array.isArray(s.details)) {
         var ds = document.querySelectorAll("details");
-        s.details.forEach(function (open, i) { if (ds[i] && ds[i].open !== !!open) ds[i].open = !!open; });
+        s.details.forEach(function (entry, i) {
+          var d = null;
+          if (entry === true || entry === false) {
+            /* A legacy snapshot holds bare booleans by position;
+               it is honoured by position as before — a session
+               snapshot cannot outlive its tab — but never inside
+               a dialog. */
+            d = ds[i];
+            if (d && d.closest && d.closest('[role="dialog"]')) d = null;
+            if (d && d.open !== entry) d.open = entry;
+            return;
+          }
+          var want = entry[0], whost = entry[1], wocc = entry[2], wopen = entry[3], wsig = entry[4];
+          var findDet = function (useSig) {
+            var seen = 0;
+            for (var k = 0; k < ds.length; k++) {
+              if (ds[k].closest && ds[k].closest('[role="dialog"]')) continue;
+              var smk = ds[k].querySelector("summary");
+              if (!smk || (smk.textContent || "").trim() !== want) continue;
+              var hk = "";
+              try { var hp2 = ds[k].parentElement; var hx = hp2 && hp2.closest ? hp2.closest("[id]") : null; if (hx) hk = hx.id; } catch (e) {}
+              if (hk !== (whost || "")) continue;
+              if (useSig) {
+                var ksig = "";
+                try {
+                  var kfull = (ds[k].textContent || "").trim().replace(/\s+/g, " ");
+                  ksig = kfull.replace(want, "").trim().slice(0, 48);
+                } catch (e) {}
+                if (ksig !== wsig) continue;
+              }
+              if (seen++ === wocc) return ds[k];
+            }
+            return null;
+          };
+          d = wsig ? (findDet(true) || findDet(false)) : findDet(false);
+          if (d && d.open !== !!wopen) d.open = !!wopen;
+        });
       }
     } catch (e) {}
     /* Steps 5-7 — the Explore menu, the picker panel and the
