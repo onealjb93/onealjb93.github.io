@@ -1,0 +1,51 @@
+name: Recipe Count
+
+# Backstop healer for recipes-count.json (2026-12-09).
+#
+# The homepage's Cooking card reads its recipe count live from
+# recipes-count.json, which build_recipe_count.py derives from the
+# deck in recipes.html. Landings that change the deck regenerate it
+# in the same commit, so the served count is never wrong. This
+# workflow exists for the one failure that discipline can't see:
+# a deck change that lands WITHOUT the regeneration. It recomputes
+# the count on any push that touches recipes.html and commits the
+# correction, so the count heals on the next push instead of
+# silently falsifying — the exact failure the static "104" had.
+
+on:
+  push:
+    paths:
+      - recipes.html
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  recipe-count:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Recompute the deck count
+        run: python build_recipe_count.py
+
+      - name: Commit and push changes
+        run: |
+          git config --global user.name "GitHub Actions Bot"
+          git config --global user.email "actions@github.com"
+          git add recipes-count.json
+          git commit -m "Automated recipe count refresh [skip ci]" || exit 0
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push; then exit 0; fi
+            sleep 20
+          done
+          echo "push failed after 3 attempts" >&2
+          exit 1
