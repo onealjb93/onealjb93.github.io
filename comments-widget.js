@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-6ecffb00e75e';
+    var BUILD_ID = 'wl2-54bd74649838';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -12492,7 +12492,12 @@
   //     GET /owner/usage?range=today|7d|30d — verdict sentence
   //     first, four KPI cards, top pages, and the filter-health
   //     footer. It re-reads on open and on the same one-minute
-  //     poll as Subscribers while the bubble stays open.
+  //     poll as Subscribers while the bubble stays open. Below
+  //     the cards sits the audience funnel (2026-12-09):
+  //     Visitors (split new/returning by first sighting) →
+  //     Signed in (real accounts, all time, owner never
+  //     counted) → Subscribed (the Subscribers section's own
+  //     total, shared state — never a second read).
   // A decision re-reads the counts, so the badges move with the
   // queues and disappear at zero without a reload. Closing the
   // bubble returns the page to exactly where it was (the
@@ -13349,6 +13354,12 @@
           ' · ' + subDelta(e) + ' · first seen ' +
           when(e.first_seen_at)));
       });
+
+      // The Usage funnel's third level is THIS section's total:
+      // when the counts land (or move), repaint the funnel from
+      // its last good read so the two sections can never show
+      // different subscriber numbers at the same moment.
+      if (usageSec && usageGood) renderUsage(usageSec, usageGood);
     }
 
     function subsRefreshFailed(sec) {
@@ -13583,6 +13594,51 @@
         'jc-use-big-split', prevSplit, periodLabel,
         series('page_views')));
       sec.list.appendChild(kpis);
+
+      // The audience funnel (2026-12-09, Johnny's approval):
+      // the section's three levels as one story. Level 1 is
+      // the period's visitors — the Visitors card's own number
+      // — split new / returning by first sighting (the route
+      // computes it; nothing is derived here). Level 2 is the
+      // people who have signed in: an all-time count of real
+      // accounts, the owner never counted, with the period's
+      // new sign-ins beneath it. Level 3 is the Subscribers
+      // section's own total, read from the same counts that
+      // section displays — the two can never disagree.
+      sec.list.appendChild(el('div', 'jc-sub-label', 'The funnel'));
+      var fn = b.funnel || null;
+      var funnelRow = function (name, countText, lineText) {
+        var row = el('div', 'jc-sub-row');
+        row.appendChild(el('span', 'jc-sub-name', name));
+        row.appendChild(el('span', 'jc-sub-count', countText));
+        sec.list.appendChild(row);
+        if (lineText) {
+          sec.list.appendChild(el('div', 'jc-sub-line', lineText));
+        }
+      };
+      if (fn) {
+        var splitLine = fn.visitors_new + ' new · ' +
+          fn.visitors_returning + ' returning';
+        if (fn.visitors_unsplit > 0) {
+          splitLine += ' · ' + fn.visitors_unsplit +
+            ' from days whose records were folded';
+        }
+        funnelRow('Visitors', String(fn.visitors), splitLine);
+        funnelRow('Signed in', String(fn.members_total),
+          'All time · ' + fn.members_new + ' new ' +
+          (b.range === 'today' ? 'today'
+            : b.range === '7d' ? 'in the last 7 days'
+            : 'in the last 30 days'));
+      } else {
+        sec.list.appendChild(el('p', 'jc-admin-empty',
+          'The funnel counts couldn’t be read.'));
+      }
+      var subTotal = subsShown ? subsShown.total
+        : (subsGood ? subsGood.counts.total : null);
+      funnelRow('Subscribed',
+        subTotal == null ? '—' : String(subTotal),
+        'The Subscribers section’s own total — distinct ' +
+        'people across all four picks.');
 
       sec.list.appendChild(el('div', 'jc-sub-label', 'Top pages'));
       var totalViews = b.current.page_views;
