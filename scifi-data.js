@@ -24,8 +24,9 @@
 // two pool-growth scenes he approved on 2026-11-26, The Civic
 // Terraces and The River Pavilion, and by three pool-growth
 // scenes he approved on 2026-12-03, The Golden Arcade, The
-// Coastal Commons and The Gorge Village.
-// Twenty-three entries. Entries carry no credit field: the page
+// Coastal Commons and The Gorge Village, and by one pool-growth
+// scene he approved on 2026-12-10, The Snow Port.
+// Twenty-four entries. Entries carry no credit field: the page
 // shows no credit line for this pool.
 window.SCIFI_DATA = [
   {
@@ -349,5 +350,19 @@ window.SCIFI_DATA = [
     "img": "https://johnny-oneal.com/scifi-gorge-village.webp",
     "source": "https://johnny-oneal.com/scifi-gorge-village.webp",
     "deep": "<p>Plenty of settlements have a main street; this one's is a bridge. Everything the village shares — the fire deck, the long tables, the pool at the cliff's edge — sits on the near bank, and everything it sleeps in is split between the two, so the day ends with the whole population crossing the lamplit span toward supper, silhouetted over the river. The architecture is not trying to conquer the gorge. The halls perch where the cliffs allow, the pool borrows the river and hands it back as a waterfall, and the mist comes up on schedule whether anyone watches or not. What the building adds is the oldest civic arrangement of all: one fire, long tables, and room at them for everyone in the valley.</p>"
+  },
+  {
+    "id": "snow-port",
+    "name": "The Snow Port",
+    "sub": "A glass spaceport on a snowy plain at dawn — a towered assembly hall, a train of lit habitat tubes, and crews walking out across the snow",
+    "overview": "The port stands on an empty white plain and works like a harbour town whose ships go up. Behind, a glass assembly hall rises in a steel truss taller than a cathedral, big enough to stack a rocket under a roof; in front, a train of glass habitat tubes runs out across the snow on short legs, every window lit and warm, people at breakfast inside. The sun is just clearing the hills, mist hangs over the field, and seven crew in white suits walk the beaten path from the tubes toward the hall, leaving the morning's first footprints.",
+    "details": [
+      "Ports at the top of the world are real. Esrange, near Kiruna in Sweden, has launched sounding rockets from above the Arctic Circle since 1966, and Norway's Andøya spaceport was built for orbital launches — a high-latitude site can send a rocket north over the pole, so its whole flight path crosses empty ocean and ice instead of towns.",
+      "The habitat tubes borrow their logic from Antarctica. The Halley VI research station is a chain of linked modules standing on hydraulic legs tipped with skis: the legs are jacked up as each year's snow accumulates, and the whole station can be towed to fresh ground — a building designed to be buried slowly and never surrender.",
+      "The great hall's scale is honest even if its glass is generous. Rockets are assembled indoors and rolled out whole — the Vehicle Assembly Building at Kennedy Space Center stands 160 metres tall and ranks among the largest buildings on Earth by volume — because a machine that must survive launch cannot be stacked, checked and kept clean in the weather."
+    ],
+    "img": "https://johnny-oneal.com/scifi-snow-port.webp",
+    "source": "https://johnny-oneal.com/scifi-snow-port.webp",
+    "deep": "<p>Every port has the same hour: first light, the shift changing, the day's work walking toward the big doors. Here the walk crosses a snowfield and the walkers wear pressure suits, but the scene is a commute — footprints and tyre tracks beaten into a path, windows lit with breakfast, mist burning off a plain that could be a harbour flat at low tide. That ordinariness is the picture's real speculation. A spaceport worth the name is not a launch pad with a flag on it; it is a town, with housing warm enough to live in through an arctic winter and a hall big enough to build in, whose whole population has organised its life around the few minutes a year when something leaves. The sky above this plain is the harbour. The town simply faces it the way coastal towns face the sea — working, lit, and entirely at home.</p>"
   }
 ];
