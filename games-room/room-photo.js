@@ -945,6 +945,13 @@ function flightPath(id, craft) {
       group: craft === 'starman' ? starGroup : discGroup,
       shadow: craft === 'starman' ? starShadow : discShadow,
       out: new THREE.Vector3(14, 8.5, -1.0), chase: new THREE.Vector3(-4.6, 2.1, 3.4),
+      /* the departure's second leg (Johnny, 2026-12-09): past the
+         house the flight keeps going — out over the valley and the
+         river in his photograph, climbing all the while — until the
+         craft is a small shape high in the sky, where the Universe's
+         own climb takes over. The longer duration is the
+         departure's: one flown motion, porch to sky. */
+      out2: new THREE.Vector3(13, 9.5, -0.8), dur: 8200,
       spin: craft === 'starman' ? 0 : 0.6,
     };
   }
@@ -975,8 +982,11 @@ function applyFlightPose() {
   const lift = sstep(0.02, 0.30, t);
   const outK = sstep(0.10, 0.97, t);
   const pos = F.base.clone()
-    .addScaledVector(F.out, outK)
-    .add(new THREE.Vector3(0, lift * 0.55 + Math.sin(t * Math.PI) * 0.35, 0));
+    .addScaledVector(F.out, outK);
+  /* departure leg 2 (universe only — the kart carries no out2 and
+     flies exactly as before): the climb out over the valley */
+  if (F.out2) pos.addScaledVector(F.out2, sstep(0.52, 1.0, t));
+  pos.add(new THREE.Vector3(0, lift * 0.55 + Math.sin(t * Math.PI) * 0.35, 0));
   F.group.position.copy(pos);
   F.group.rotation.y = F.spin * outK;
   if (F.shadow) F.shadow.material.opacity = 0.42 * (1 - lift * 0.9);
@@ -1007,17 +1017,33 @@ function applyFlightPose() {
        chase framing exactly. */
     const bump = sstep(0.30, 0.50, t) * (1 - sstep(0.70, 0.90, t));
     chaseOff.x = F.chase.x + 1.9 * bump;
+    /* late in the departure the camera settles below and behind the
+       craft, so the last of the climb is watched from underneath:
+       the valley drops away beneath it and the craft pulls up into
+       the sky. The return flight runs the same pose backwards, so
+       the descent is met by the same camera rising to greet it. */
+    const watch = sstep(0.58, 0.96, t);
+    chaseOff.y -= 2.6 * watch;
+    chaseOff.x -= 1.9 * watch;
   }
   const chasePos = pos.clone().add(chaseOff);
   view.pos.lerpVectors(chasePos, F.id === 'universe' && F.camFrom ? F.camFrom : HOME.pos, camHome);
   if (F.id === 'universe' && view.pos.x < 12.2 && view.pos.y > 3.0) view.pos.y = 3.0;
   view.focus.lerpVectors(pos.clone().add(new THREE.Vector3(1.5, 0.2, 0)), F.id === 'universe' && F.camFrom ? stFocus(F.id) : HOME.focus, camHome);
-  if (fadeEl) fadeEl.style.opacity = String(F.id === 'universe' ? sstep(0.74, 0.97, t) : sstep(0.55, 0.85, t));
+  /* the universe fade used to span t 0.74–0.97: the last quarter of
+     the flight dissolved into white before the game even opened,
+     and the game then opened already in orbit — the "fade straight
+     to orbit" of Johnny's 2026-12-09 recording. The flight now stays
+     visible to its end; only the final climb into the sky's glare
+     brightens (t 0.93–1.0), where the host's same-coloured frame
+     fade carries the context switch and lifts on the Universe's
+     own climb, already moving. */
+  if (fadeEl) fadeEl.style.opacity = String(F.id === 'universe' ? sstep(0.93, 1.0, t) : sstep(0.55, 0.85, t));
 }
 function stepFlight(dt) {
   const F = flight;
   if (!F) return;
-  F.t += dt / FLIGHT_DUR;
+  F.t += dt / (F.dur || FLIGHT_DUR);
   if (F.t >= 1) {
     if (F.dir > 0) {
       const id = F.id;

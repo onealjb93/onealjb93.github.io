@@ -135,6 +135,14 @@ function fmtDist(pc) {
 }
 function fmtSpeed(pcPerSec) {
     var xc = pcPerSec * C_PER_PC_S;
+    /* Sub-light speeds — the proximity regime near a planet's surface
+       lives down here (a stately 0.2-altitudes-per-second descent at
+       Earth is ~0.002 x light speed): two significant digits, so a
+       moving craft never reads as a rounded 0 (Johnny's recording,
+       2026-12-09: "Speed: 0 x light speed" all through a flown low
+       pass over Earth). At and above 1 x light speed the established
+       format is byte-for-byte what it was. */
+    if (xc > 0 && xc < 1) return String(parseFloat(xc.toPrecision(2))) + ' × light speed';
     if (xc < 10000) return Math.round(xc).toLocaleString('en-US') + ' × light speed';
     if (xc < 1e6) return Math.round(xc).toLocaleString('en-US') + ' × light speed';
     if (xc < 1e9) return (Math.round(xc / 1e5) / 10) + ' million × light speed';
@@ -939,6 +947,7 @@ export function initUniverse(stage) {
     var labelsOn = true;
     var nearestName = '', nearestDist = Infinity, nearestBi = -1;
     var flyAnim = null;        /* jump-to flight */
+    var takeoffArmed = false;  /* the room's boarding arms the flown arrival (see startTakeoff) */
     /* ROLL + LEVEL (Johnny, 2026-11-28): the third attitude axis.
        His flight recording showed the craft banked ~45 degrees
        against Earth's surface on close passes with no way to
@@ -4381,6 +4390,17 @@ export function initUniverse(stage) {
         var ang = da.angleTo(db);
         var dir;
         if (ang < 1e-6) dir = da;
+        else if (Math.sin(ang) < 1e-4) {
+            /* Near-antipodal leg (a flight home from the far side of
+               the Sun): sin(ang) is too small to divide by — the
+               slerp coefficients explode and cancel, and the path's
+               radius collapses mid-flight. Swing da toward db about
+               a fixed axis perpendicular to da instead: the same
+               great-circle family, exact radius, no division. */
+            var ref = Math.abs(da.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+            var axis = new THREE.Vector3().crossVectors(da, ref).normalize();
+            dir = da.clone().applyAxisAngle(axis, ang * t);
+        }
         else {
             var s = Math.sin(ang);
             dir = da.multiplyScalar(Math.sin((1 - t) * ang) / s)
@@ -5039,13 +5059,52 @@ export function initUniverse(stage) {
         markedName = b.n; captionClaim = null;
         setCaption('Flying to ' + b.n + '\u2026 grab the view to take over.');
     }
+    /* The flown arrival (Johnny, 2026-12-09): boarding the Disc on
+       the porch must arrive in orbit by flying, not by appearing
+       there. The room's departure ends high in the sky; this climb
+       is its other half — the game opens low over Earth, mid-climb,
+       and rides the jump flight's own rails (same easing, same
+       log-radius path, same grab-to-take-over) up to the opening
+       start, where it lands exactly on the opening state. Boarding
+       is the only path that arms it: the host sets
+       window.__uvTakeoffArm in the room's handoff, and frame()
+       consumes the arm here. A direct opening from the page keeps
+       the settled static start. */
+    function startTakeoff() {
+        if (!tour.keys || !tour.keys.length || !solarBodies) return;
+        var eb = null;
+        for (var ti = 0; ti < solarBodies.length; ti++) if (solarBodies[ti].n === 'Earth') eb = solarBodies[ti];
+        if (!eb) return;
+        cancelLevel();   /* a fresh start flies un-banked, like the tour and Back to Earth */
+        roll = 0; rollVel = 0; rollHold = 0;
+        lockSet(false);   /* an arrival releases the lock rather than fighting it */
+        var dest = tour.keys[0].pos, earth = tour.keys[0].tgt;
+        var dir = dest.clone().sub(earth);
+        var full = dir.length();
+        if (!(full > eb.r * 1.5)) return;
+        var low = earth.clone().add(dir.multiplyScalar(eb.r * 1.3 / full));
+        camPos.copy(low);
+        flyAnim = { from: low, to: dest.clone(), target: earth.clone(), t: 0, dur: 5.5, arrival: true };
+        ctrl.mode = 'jump';
+        markedName = 'Earth'; captionClaim = null;
+        setCaption('Climbing to orbit\u2026 grab the view to take over.');
+    }
     function flyAnimFrame(dt) {
         flyAnim.t += dt / flyAnim.dur;
         if (flyAnim.t >= 1) {
             camPos.copy(flyAnim.to);
             setViewFromTarget(flyAnim.target);
             var arrDist = camPos.distanceTo(flyAnim.target);
+            var wasArrival = !!flyAnim.arrival;
             flyAnim = null; ctrl.mode = 'free';
+            if (wasArrival) {
+                /* the climb lands on the game's opening state: the
+                   boot card and its Earth claim, exactly as a direct
+                   opening presents them */
+                captionClaim = { kind: 'earth' };
+                setCaption(EARTH_CAP);
+                return;
+            }
             setCaption('You are looking at the marked object. Drag to look around; hold Fly \u2014 or press W \u2014 to move.');
             /* the marked-object card claims the jump's target (the
                solar list calls the Sun 'Sun', the named list 'The
@@ -5306,6 +5365,11 @@ export function initUniverse(stage) {
             else if (avg < 0.012 && dprLevel > 0) { dprLevel--; applyDpr(); }
             frameAcc = 0; frameN = 0;
         }
+        /* TAKEOFF ARRIVAL: the host's room boarding leaves
+           window.__uvTakeoffArm set; the opening's first frames
+           consume it and start the climb (see startTakeoff). */
+        if (window.__uvTakeoffArm) { window.__uvTakeoffArm = false; takeoffArmed = true; }
+        if (takeoffArmed && !flyAnim && !tour.on) { takeoffArmed = false; startTakeoff(); }
         var mSteps = Math.max(1, Math.ceil(dt / (1 / 30)));
         var mDt = dt / mSteps;
         for (var mStep = 0; mStep < mSteps; mStep++) {
