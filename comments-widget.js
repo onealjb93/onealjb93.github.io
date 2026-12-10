@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-2f5207a46354';
+    var BUILD_ID = 'wl2-ed20ddcdcf66';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -6163,12 +6163,106 @@
     }
     function coveredOnly(list) {
         if (!coveredSet) return list || [];
-        return (list || []).filter(function (k) { return !!coveredSet[k]; });
+        /* The member's own submissions stand beside the covered
+           universe (see the block below): while that set is
+           unknown this filter stands down whole, exactly as it
+           does while the universe itself is unknown — the merge
+           runs again when the set lands. */
+        if (!mineSet) { mineRefresh(); return list || []; }
+        return (list || []).filter(function (k) { return !!coveredSet[k] || !!mineSet[k]; });
     }
     window.__jboCovered = {
         has: coveredHas,
         ready: function () { return coveredReady; },
         keys: function () { return coveredSet ? Object.keys(coveredSet) : []; },
+    };
+    /* ---------- the member's own ticker submissions (2026-12-10) ----------
+       A submitted ticker is uncovered by definition until its
+       add publishes — the submission door refuses symbols the
+       site already carries — yet the site's promise is that it
+       stands in the submitter's watch list from submit to
+       publish ("when he approves it, the ticker is added with
+       its full history"). So both prune paths — the merge filter
+       above and the profile sheet's prune — also spare any
+       symbol backed by the member's own submission in pending
+       or approved-not-yet-published state, read from
+       GET /tickers/mine. The set is cached on the device per
+       member (the covered cache's own pattern); while it is
+       unknown the prunes stand down rather than guess — a prune
+       deferred still runs on the next cycle, a submission
+       stripped is the promise broken. A rejected submission
+       spares nothing, and a published one no longer needs to:
+       publication makes it covered. */
+    var MINE_LS = 'jbo-my-tickers-v1';
+    var mineSet = null;      // {KEY: 1} once known for the signed-in member
+    var mineUid = null;      // the member id mineSet belongs to
+    var minePromise = null;  // the in-flight /tickers/mine read
+    var mineFailedAt = 0;    // the last failed read (30 s backoff)
+    function mineBuildSet(subs) {
+        var set = {};
+        (subs || []).forEach(function (s) {
+            if (!s || !s.symbol) return;
+            if (s.status === 'pending' ||
+                (s.status === 'approved' && s.add_state !== 'published')) {
+                set[s.symbol] = 1;
+            }
+        });
+        return set;
+    }
+    function mineSeed(uid) {
+        try {
+            var c = lsGet(MINE_LS);
+            if (c && String(c.uid) === String(uid) && Array.isArray(c.keys)) {
+                var set = {};
+                c.keys.forEach(function (k) { set[k] = 1; });
+                mineSet = set; mineUid = uid;
+            }
+        } catch (e) {}
+    }
+    function mineRefresh(force) {
+        var A = Auth();
+        if (!A || !A.user) return Promise.resolve(false);
+        var uid = A.user.id;
+        if (minePromise) return minePromise;
+        if (!force && mineSet && mineUid === uid) return Promise.resolve(true);
+        if (!force && mineFailedAt && Date.now() - mineFailedAt < 30000) return Promise.resolve(false);
+        if (mineUid !== uid) { mineSet = null; mineUid = null; mineSeed(uid); }
+        var wasKnown = !!mineSet;
+        var before = mineSet ? Object.keys(mineSet).sort().join(',') : null;
+        minePromise = A.call('/tickers/mine').then(function (res) {
+            minePromise = null;
+            if (res.status === 200 && res.body && Array.isArray(res.body.submissions)) {
+                var set = mineBuildSet(res.body.submissions);
+                mineSet = set; mineUid = uid; mineFailedAt = 0;
+                try { lsSet(MINE_LS, { uid: uid, t: Date.now(), keys: Object.keys(set) }); } catch (e) {}
+                /* A set that lands — or changes — after a merge
+                   ran blind re-runs the finance cycle, so the
+                   deferred prune and the sparing both take
+                   effect instead of waiting on some later edit. */
+                if (!wasKnown || before !== Object.keys(set).sort().join(',')) changed('finance');
+                return true;
+            }
+            mineFailedAt = Date.now();
+            return false;
+        }).catch(function () {
+            minePromise = null;
+            mineFailedAt = Date.now();
+            return false;
+        });
+        return minePromise;
+    }
+    /* Sign-out: the departed member's set judges nothing more.
+       The set reads as known-empty, so the prunes behave exactly
+       as they did before submissions existed. */
+    function mineReset() {
+        mineSet = {}; mineUid = null;
+        try { lsSet(MINE_LS, { uid: null, t: Date.now(), keys: [] }); } catch (e) {}
+    }
+    window.__jboMine = {
+        has: function (k) { return !!(mineSet && mineSet[k]); },
+        known: function () { return !!mineSet; },
+        ready: function () { return mineRefresh(false); },
+        refresh: function () { return mineRefresh(true); },
     };
     function entryName(e) { return ((e && e.name) || '').trim(); }
     function entrySig(e) { return [e && e.age, e && e.sex, e && e.weightLb, e && e.heightFt, e && e.heightIn, e && e.activity].join('|'); }
@@ -6512,11 +6606,13 @@
                 if (u) {
                     reconcileOwner(u, was);
                     prevUser = u;
+                    mineRefresh();
                     kickPulls().then(function () {
                         document.dispatchEvent(new CustomEvent('jbo-identity'));
                     });
                 } else if (was || ownerId()) {
                     prevUser = u;
+                    mineReset();
                     /* A real sign-out (a settled user became no
                        user), or a signed-out settle on a device
                        still holding a stamped account copy (its
@@ -6530,7 +6626,7 @@
                     setOwnerId(null);
                 }
             });
-            if (A.user) { prevUser = A.user; reconcileOwner(A.user); kickPulls(); }
+            if (A.user) { prevUser = A.user; reconcileOwner(A.user); mineRefresh(); kickPulls(); }
             return;
         }
         if (tries < 50) setTimeout(function () { watchAuth(tries + 1); }, 200);
@@ -7741,13 +7837,23 @@
     /* The prune: a symbol the site does not cover leaves the list
        wherever it stands — the self-heal for anything added before
        this check existed. Runs when the sheet opens, once the
-       universe is known; a list already clean is untouched. */
+       universe is known; a list already clean is untouched. One
+       exception (2026-12-10): a symbol backed by the member's own
+       ticker submission — pending, or approved and not yet
+       published — stands, because the site promised it would;
+       while that set is still being read the prune stands down
+       whole and runs again when the set lands. */
     function psrPruneWatch() {
         if (!finVisible()) return;
         var C = window.__jboCovered;
         if (!C || !C.keys().length) return;
+        var M = window.__jboMine;
+        if (M && !M.known()) {
+            M.ready().then(function () { if (M.known()) psrPruneWatch(); });
+            return;
+        }
         var st = finMirror();
-        var clean = (st.watch || []).filter(function (t) { return C.has(t) === true; });
+        var clean = (st.watch || []).filter(function (t) { return C.has(t) === true || (M && M.has(t)); });
         if (clean.length === (st.watch || []).length) return;
         st.watch = clean;
         st.wu = Date.now();
@@ -13079,6 +13185,7 @@
         if (window.__jboAccountSync) window.__jboAccountSync.kick();
         finFetch().then(function () { psrPruneWatch(); if (scrim && !scrim.hidden) renderPsr(); });
         if (window.__jboCovered) window.__jboCovered.ready().then(function () { psrPruneWatch(); });
+        if (window.__jboMine) window.__jboMine.refresh();
         psrQuoteBeatStart();
         psrQotdLoad();
     }
