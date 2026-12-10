@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-8cd10455572e';
+    var BUILD_ID = 'wl2-6ecffb00e75e';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -7322,7 +7322,7 @@
                 + (hs.advice ? '<div class="psr-vseg-sub">' + esc(hs.advice) + '</div>' : '') + '</div>');
         }
         var g = psrGroceryToBuy();
-        if (g !== null) segs.push('<div class="psr-vseg"><span class="psr-vseg-main">' + (g === 0 ? 'Grocery list clear' : (g + (g === 1 ? ' grocery' : ' groceries') + ' to buy')) + '</span></div>');
+        if (g) segs.push('<div class="psr-vseg"><span class="psr-vseg-main">' + (g + (g === 1 ? ' grocery' : ' groceries') + ' to buy') + '</span></div>');
         var vEl = scrim.querySelector('[data-psr-verdict]');
         if (vEl) { vEl.innerHTML = segs.join(''); vEl.hidden = !segs.length; }
         /* The Finance group fact: the My Stocks count in the
