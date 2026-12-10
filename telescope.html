@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="darkreader-lock">
+<title>Telescope - Johnny O'Neal</title>
+<meta name="description" content="A telescope for the real sky: hold your phone up or drag to look around, pinch to zoom deep, and tap a name to fly to a real photograph of it — Andromeda, Orion, the Pillars of Creation and more, each at its true place in tonight's sky.">
+<link rel="canonical" href="https://johnny-oneal.com/telescope.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Johnny O'Neal">
+<meta property="og:title" content="Telescope - Johnny O'Neal">
+<meta property="og:description" content="The real sky, tonight — zoom all the way into real photographs of the deep sky, each pinned at its true coordinates.">
+<meta property="og:url" content="https://johnny-oneal.com/telescope.html">
+<meta property="og:image" content="https://johnny-oneal.com/og-telescope.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A field of real stars from NASA's Deep Star Maps">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Telescope - Johnny O'Neal">
+<meta name="twitter:description" content="The real sky, tonight — zoom all the way into real photographs of the deep sky.">
+<meta name="twitter:image" content="https://johnny-oneal.com/og-telescope.jpg">
+<link rel="icon" type="image/png" href="JBO%20Logo.%20green%20background.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F1E3">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07090e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="JBO">
+<script>
+        // Theme stamp — decided here in the head, before first paint
+        // (2026-11-30; canvas colour stamped 2026-12-03). The stored
+        // choice is read once and stamped on <html> — the class, the
+        // colour scheme, and the canvas background colour itself as an
+        // inline style — so every surface, including the bare canvas
+        // before the stylesheet arrives, paints in the stored theme
+        // from the very first frame; the first body script still
+        // applies body.light-mode for the component rules. A small
+        // observer keeps this stamp in step with the body class
+        // whenever the toggle flips it, so it can never go stale.
+        // Dark is the default; the OS setting is never followed;
+        // storage failure falls back to dark.
+        (function () {
+            var root = document.documentElement;
+            function stamp(light) {
+                root.classList.toggle('light-mode', light);
+                root.style.colorScheme = light ? 'light' : 'dark';
+                root.style.backgroundColor = light ? '#F7F1E3' : '#07090e';
+            }
+            var stored = null;
+            try { stored = localStorage.getItem('theme'); } catch (e) { /* storage blocked: stay on the dark default */ }
+            stamp(stored === 'light');
+            document.addEventListener('DOMContentLoaded', function () {
+                if (!window.MutationObserver || !document.body) return;
+                new MutationObserver(function () {
+                    stamp(document.body.classList.contains('light-mode'));
+                }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            });
+        })();
+    </script>
+<link rel="stylesheet" href="style.css">
+<style>
+    /* ===== Telescope (2026-12-10) =====
+       A one-screen tool in the site's frame: the stage carries the
+       whole operating surface — sky, labels, controls, sheets — and
+       fits under the frozen nav at phone size. The sky itself is
+       night in both themes; the chrome around it follows the site's
+       theme through the shared tokens. */
+    .tk-head { padding-bottom: 10px; }
+    .tk-head h1 { margin-bottom: 2px; }
+    .tk-head p { margin: 0; color: var(--subtext-color); font-size: 0.95rem; }
+    .tk-stage {
+        position: relative;
+        height: calc(100dvh - 218px);
+        min-height: 430px;
+        border-radius: 24px;
+        overflow: hidden;
+        background: #010204;
+        border: 1px solid var(--border-color);
+        box-shadow: 0 18px 44px rgba(0,0,0,.35);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    #gl, #gl canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    .tk-ring {
+        position: absolute; left: 0; top: 0; border: 1.5px solid rgba(168,199,238,.55);
+        border-radius: 50%; transform: translate(-50%,-50%); pointer-events: none;
+    }
+    .tk-label {
+        position: absolute; left: 0; top: 0; transform: translate(-50%, 0);
+        pointer-events: auto; cursor: pointer; touch-action: manipulation;
+        background: rgba(8,12,20,.55); border: 1px solid rgba(255,255,255,.16);
+        -webkit-backdrop-filter: blur(10px) saturate(1.4); backdrop-filter: blur(10px) saturate(1.4);
+        color: #e6eefb; font: inherit; font-size: 11.5px; font-weight: 600; letter-spacing: .01em;
+        padding: 4px 9px; border-radius: 999px; white-space: nowrap;
+    }
+    .tk-label:active { transform: translate(-50%, 0) scale(.96); }
+    .tk-label.dim { opacity: .38; }
+    .tk-readout {
+        position: absolute; top: 12px; left: 12px; z-index: 5;
+        display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px);
+        background: rgba(8,12,20,.55); border: 1px solid rgba(255,255,255,.14);
+        -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4);
+        color: #cfdcf0; font-size: 12.5px; padding: 8px 12px; border-radius: 999px; pointer-events: none; white-space: nowrap;
+    }
+    .tk-readout button {
+        pointer-events: auto; font: inherit; font-size: 12.5px; font-weight: 700; color: #9fc2ff;
+        background: none; border: none; padding: 2px 0; cursor: pointer; touch-action: manipulation; white-space: nowrap;
+    }
+    .tk-hint {
+        position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 5;
+        color: rgba(230,238,251,.85); font-size: 12.5px; text-align: center; pointer-events: none;
+        text-shadow: 0 1px 8px rgba(0,0,0,.8); transition: opacity .8s ease; white-space: nowrap;
+    }
+    .tk-bar {
+        position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6;
+        display: flex; gap: 8px; align-items: center;
+        background: rgba(8,12,20,.55); border: 1px solid rgba(255,255,255,.14);
+        -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+        padding: 8px; border-radius: 999px; max-width: calc(100% - 20px);
+    }
+    .tk-btn {
+        font: inherit; font-size: 14px; font-weight: 650; color: #eef3fc; cursor: pointer;
+        background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10);
+        min-height: 44px; padding: 0 16px; border-radius: 999px; touch-action: manipulation; white-space: nowrap;
+    }
+    .tk-btn:active { transform: scale(.96); }
+    .tk-btn[aria-pressed="true"] { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+    .tk-btn.earth { background: #f0f3f6; color: #0b1220; border-color: #f0f3f6; }
+    .tk-btn[hidden] { display: none; }
+    .tk-sheet {
+        position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 8;
+        max-height: 62%; overflow-y: auto; overscroll-behavior: contain;
+        background: linear-gradient(155deg, rgba(30,40,60,.82), rgba(10,14,24,.88));
+        -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
+        border: 1px solid rgba(255,255,255,.18); border-radius: 22px; color: #eef3fc;
+        box-shadow: 0 18px 44px rgba(0,0,0,.5); padding: 14px;
+    }
+    .tk-sheet[hidden] { display: none; }
+    .tk-sheet h2 { margin: 2px 4px 10px; font-size: 1.05rem; }
+    .tk-find-row {
+        display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left;
+        font: inherit; color: inherit; background: none; border: none; border-top: 1px solid rgba(255,255,255,.08);
+        padding: 11px 4px; cursor: pointer; touch-action: manipulation; min-height: 48px;
+    }
+    .tk-find-row:active { transform: scale(.99); }
+    .tk-find-name { font-weight: 650; font-size: 0.98rem; }
+    .tk-find-sub { color: #a9bcd8; font-size: 0.82rem; margin-left: auto; text-align: right; }
+    .tk-find-state { font-size: 0.72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8fd0a0; white-space: nowrap; }
+    .tk-find-state.below { color: #93a5c0; }
+    #photoView {
+        position: absolute; inset: 0; z-index: 4; background: #000; opacity: 0;
+        pointer-events: none; transition: opacity .35s ease; display: flex; align-items: center; justify-content: center;
+    }
+    #photoView img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .tk-card-name { font-size: 1.3rem; font-weight: 700; margin: 0 4px 2px; }
+    .tk-card-sub { color: #c3d2e8; font-size: 0.92rem; margin: 0 4px; }
+    .tk-card-credit { color: #8496b3; font-size: 0.78rem; margin: 6px 4px 0; }
+    .tk-card-actions { display: flex; gap: 8px; margin-top: 12px; }
+    .tk-card-actions .tk-btn { flex: 1; }
+    .tk-fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #cfdcf0; padding: 24px; text-align: center; font-size: 0.95rem; }
+    @media (max-width: 480px) {
+        .tk-stage { height: calc(100dvh - 205px); border-radius: 20px; }
+        .tk-btn { padding: 0 12px; font-size: 13.5px; }
+        .tk-hint { font-size: 11.5px; }
+    }
+</style>
+</head>
+<body>
+<script>
+        // Theme before first paint: stored choice wins, dark is the default.
+        // Never follows the OS setting. Storage failure falls back to dark.
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                if (t === 'light') { document.body.classList.add('light-mode'); }
+                document.documentElement.style.colorScheme = (t === 'light') ? 'light' : 'dark';
+            } catch (e) { /* storage blocked: stay on the dark default */ }
+        })();
+    </script>
+
+    <nav class="site-nav" aria-label="Site pages">
+        <a class="site-brand" href="/" aria-label="Johnny O'Neal — home">
+            <img class="site-brand-logo" src="jbo-logo-128.webp" alt="Johnny O'Neal logo" width="32" height="32">
+        </a>
+        <div class="site-nav-right">
+            <a class="golden-star" href="bitcoin.html#btc-value" title="Rare buy — Johnny's ₿ Indicator is in its buy band" aria-label="Rare buy — Johnny's ₿ Indicator is in its buy band" hidden><span class="golden-star-stars" aria-hidden="true">●</span></a> <a class="golden-star top-star" href="bitcoin.html#btc-value" title="Rare sell — Johnny's ₿ Indicator is in its sell band" aria-label="Rare sell — Johnny's ₿ Indicator is in its sell band" hidden><span class="golden-star-stars" aria-hidden="true">●</span></a> <a class="golden-star hold-star" href="bitcoin.html#btc-value" title="Hold — Johnny's ₿ Indicator is between its buy band and its sell band" aria-label="Hold — Johnny's ₿ Indicator is between its buy band and its sell band" hidden><span class="golden-star-stars" aria-hidden="true">●</span></a>
+            <div class="site-nav-menu">
+                <button class="site-nav-toggle" id="nav-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="nav-menu">Explore pages ▾</button>
+                <div class="site-nav-dropdown" id="nav-menu" role="menu">
+                    <a href="/" role="menuitem">Home</a>
+                    <a href="health.html" role="menuitem">Healthy Living</a>
+                    <a href="recipes.html" role="menuitem">Cooking</a>
+                    <a href="finance.html" role="menuitem">Investing</a>
+                    <a href="bitcoin.html" role="menuitem">Bitcoin</a>
+                    <a href="sustainability.html" role="menuitem">Sustainable Abundance</a>
+                    <a href="media.html" role="menuitem">Books and Podcasts</a>
+                    <a href="games.html" role="menuitem">Game House</a>
+                    <a href="random.html" role="menuitem">View the World</a>
+                    <a href="messages.html" role="menuitem">Messages</a>
+                </div>
+            </div>
+            <div class="theme-switch-wrapper">
+                <label class="switch">
+                    <input type="checkbox" id="theme-toggle" aria-label="Toggle light and dark mode" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+        </div>
+    </nav>
+    <header class="tk-head">
+        <h1>Telescope</h1>
+        <p>The real sky for where you stand, right now. Tap a name to fly to it.</p>
+    </header>
+
+    <main>
+    <div class="tk-stage" id="stage">
+        <div id="gl"></div>
+        <div id="photoView"><img id="photoImg" alt=""></div>
+        <div id="labels"></div>
+        <div class="tk-readout" id="readout"><span id="readoutText">Finding the sky…</span><button type="button" id="locateBtn">Use my location</button></div>
+        <div class="tk-hint" id="hint">Drag to look around · pinch to zoom · tap a name to fly there</div>
+        <div class="tk-bar" role="toolbar" aria-label="Telescope controls">
+            <button type="button" class="tk-btn" id="findBtn">Find</button>
+            <button type="button" class="tk-btn" id="sensorBtn" aria-pressed="false">Hold up</button>
+            <button type="button" class="tk-btn" id="zoomOutBtn" aria-label="Zoom out">−</button>
+            <button type="button" class="tk-btn" id="zoomInBtn" aria-label="Zoom in">+</button>
+            <button type="button" class="tk-btn earth" id="earthBtn" hidden>Back to Earth</button>
+        </div>
+        <div class="tk-sheet" id="findSheet" hidden>
+            <h2>Fly to…</h2>
+            <div id="findList"></div>
+        </div>
+        <div class="tk-sheet" id="objCard" hidden>
+            <p class="tk-card-name" id="cardName"></p>
+            <p class="tk-card-sub" id="cardSub"></p>
+            <p class="tk-card-credit" id="cardCredit"></p>
+            <div class="tk-card-actions">
+                <button type="button" class="tk-btn" id="cardKeep">Keep looking</button>
+                <button type="button" class="tk-btn earth" id="cardEarth">Back to Earth</button>
+            </div>
+        </div>
+    </div>
+    </main>
+
+    <script src="three.min.js"></script>
+    <script>
+    (function () {
+        'use strict';
+        var OBJECTS = [
+ {
+  "id": "andromeda",
+  "name": "Andromeda Galaxy",
+  "sub": "Spiral galaxy — ~2.5 million light-years away",
+  "credit": "Adam Evans (CC BY 2.0)",
+  "ra": 10.685,
+  "dec": 41.269,
+  "size": 2.6,
+  "img": "telescope-andromeda.webp",
+  "ar": 0.657
+ },
+ {
+  "id": "triangulum",
+  "name": "The Triangulum Galaxy",
+  "sub": "Spiral galaxy — ~2.7 million light-years away",
+  "credit": "NASA, ESA, Hubble (PHAT, 2019)",
+  "ra": 23.462,
+  "dec": 30.66,
+  "size": 1.1,
+  "img": "telescope-triangulum.webp",
+  "ar": 1.2826
+ },
+ {
+  "id": "pleiades",
+  "name": "Pleiades",
+  "sub": "Open star cluster — ~440 light-years away",
+  "credit": "",
+  "ra": 56.85,
+  "dec": 24.117,
+  "size": 1.7,
+  "img": "telescope-pleiades.webp",
+  "ar": 0.7211
+ },
+ {
+  "id": "crab",
+  "name": "Crab Nebula",
+  "sub": "Supernova remnant, Taurus — ~6,500 light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2023)",
+  "ra": 83.633,
+  "dec": 22.014,
+  "size": 0.5,
+  "img": "telescope-crab.webp",
+  "ar": 0.8711
+ },
+ {
+  "id": "orion",
+  "name": "Orion Nebula",
+  "sub": "Emission nebula — ~1,344 light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2022)",
+  "ra": 83.822,
+  "dec": -5.391,
+  "size": 1.4,
+  "img": "telescope-orion.webp",
+  "ar": 0.6836
+ },
+ {
+  "id": "tarantula",
+  "name": "Tarantula Nebula",
+  "sub": "Emission nebula, Large Magellanic Cloud — ~160,000 light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2022)",
+  "ra": 84.658,
+  "dec": -69.1,
+  "size": 0.8,
+  "img": "telescope-tarantula.webp",
+  "ar": 0.5781
+ },
+ {
+  "id": "horsehead",
+  "name": "Horsehead Nebula",
+  "sub": "Dark nebula, Orion — ~1,500 light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2024)",
+  "ra": 85.246,
+  "dec": -2.458,
+  "size": 0.5,
+  "img": "telescope-horsehead.webp",
+  "ar": 1.0071
+ },
+ {
+  "id": "rosette",
+  "name": "Rosette Nebula",
+  "sub": "Emission nebula — ~5,000 light-years away",
+  "credit": "NOAO",
+  "ra": 97.975,
+  "dec": 4.95,
+  "size": 1.1,
+  "img": "telescope-rosette.webp",
+  "ar": 1.0
+ },
+ {
+  "id": "southern-ring",
+  "name": "Southern Ring Nebula",
+  "sub": "Planetary nebula — ~2,000 light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2022)",
+  "ra": 151.757,
+  "dec": -40.436,
+  "size": 0.45,
+  "img": "telescope-southern-ring.webp",
+  "ar": 0.9313
+ },
+ {
+  "id": "carina",
+  "name": "Cosmic Cliffs, Carina Nebula",
+  "sub": "Star-forming region — ~7,600 light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2022)",
+  "ra": 161.267,
+  "dec": -59.867,
+  "size": 1.5,
+  "img": "telescope-carina.webp",
+  "ar": 0.5789
+ },
+ {
+  "id": "sombrero",
+  "name": "Sombrero Galaxy",
+  "sub": "Spiral galaxy, Virgo — ~29 million light-years away",
+  "credit": "NASA, ESA, Hubble",
+  "ra": 189.998,
+  "dec": -11.623,
+  "size": 0.55,
+  "img": "telescope-sombrero.webp",
+  "ar": 0.5602
+ },
+ {
+  "id": "omega-centauri",
+  "name": "Omega Centauri",
+  "sub": "Globular cluster — ~17,000 light-years away",
+  "credit": "NASA, ESA, Hubble",
+  "ra": 201.696,
+  "dec": -47.477,
+  "size": 0.7,
+  "img": "telescope-omega-centauri.webp",
+  "ar": 0.5109
+ },
+ {
+  "id": "whirlpool",
+  "name": "Whirlpool Galaxy",
+  "sub": "Spiral galaxy — ~23 million light-years away",
+  "credit": "NASA, ESA, Hubble",
+  "ra": 202.47,
+  "dec": 47.195,
+  "size": 0.6,
+  "img": "telescope-whirlpool.webp",
+  "ar": 0.6937
+ },
+ {
+  "id": "m101",
+  "name": "Pinwheel Galaxy",
+  "sub": "Spiral galaxy — ~21 million light-years away",
+  "credit": "NASA, ESA, Hubble",
+  "ra": 210.802,
+  "dec": 54.349,
+  "size": 0.7,
+  "img": "telescope-m101.webp",
+  "ar": 0.782
+ },
+ {
+  "id": "m13",
+  "name": "Great Hercules Cluster",
+  "sub": "Globular cluster — ~22,000 light-years away",
+  "credit": "",
+  "ra": 250.422,
+  "dec": 36.46,
+  "size": 0.55,
+  "img": "telescope-m13.webp",
+  "ar": 0.8688
+ },
+ {
+  "id": "cats-eye",
+  "name": "Cat's Eye Nebula",
+  "sub": "Planetary nebula, Draco — ~3,300 light-years away",
+  "credit": "NASA, ESA, Hubble",
+  "ra": 269.639,
+  "dec": 66.633,
+  "size": 0.45,
+  "img": "telescope-cats-eye.webp",
+  "ar": 0.4797
+ },
+ {
+  "id": "lagoon",
+  "name": "Lagoon Nebula",
+  "sub": "Emission nebula — ~4,100 light-years away",
+  "credit": "NASA, ESA, Hubble (2018)",
+  "ra": 270.904,
+  "dec": -24.383,
+  "size": 1.3,
+  "img": "telescope-lagoon.webp",
+  "ar": 1.3306
+ },
+ {
+  "id": "pillars",
+  "name": "Pillars of Creation",
+  "sub": "Emission nebula, Serpens — ~6,500 light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2022)",
+  "ra": 274.7,
+  "dec": -13.817,
+  "size": 0.5,
+  "img": "telescope-pillars.webp",
+  "ar": 1.7321
+ },
+ {
+  "id": "ring",
+  "name": "Ring Nebula",
+  "sub": "Planetary nebula, Lyra — ~2,300 light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2023)",
+  "ra": 283.396,
+  "dec": 33.029,
+  "size": 0.45,
+  "img": "telescope-ring.webp",
+  "ar": 1.0373
+ },
+ {
+  "id": "dumbbell",
+  "name": "The Dumbbell Nebula",
+  "sub": "Planetary nebula — ~1,360 light-years away",
+  "credit": "NOIRLab/NSF/AURA",
+  "ra": 299.901,
+  "dec": 22.721,
+  "size": 0.5,
+  "img": "telescope-dumbbell.webp",
+  "ar": 1.2476
+ },
+ {
+  "id": "veil",
+  "name": "Veil Nebula",
+  "sub": "Supernova remnant, Cygnus — ~2,400 light-years away",
+  "credit": "NASA, ESA, Hubble (2015)",
+  "ra": 314.1,
+  "dec": 31.72,
+  "size": 1.6,
+  "img": "telescope-veil.webp",
+  "ar": 0.7008
+ },
+ {
+  "id": "helix",
+  "name": "Helix Nebula",
+  "sub": "Planetary nebula — ~650 light-years away",
+  "credit": "NASA, ESA, Hubble (2004)",
+  "ra": 337.41,
+  "dec": -20.837,
+  "size": 0.6,
+  "img": "telescope-helix.webp",
+  "ar": 1.0783
+ },
+ {
+  "id": "stephans",
+  "name": "Stephan's Quintet",
+  "sub": "Compact galaxy group, Pegasus — ~290 million light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2022)",
+  "ra": 338.988,
+  "dec": 33.96,
+  "size": 0.5,
+  "img": "telescope-stephans.webp",
+  "ar": 0.9586
+ },
+ {
+  "id": "cas-a",
+  "name": "Cassiopeia A",
+  "sub": "Supernova remnant — ~11,000 light-years away",
+  "credit": "NASA, ESA, CSA, STScI (JWST, 2023)",
+  "ra": 350.85,
+  "dec": 58.815,
+  "size": 0.45,
+  "img": "telescope-cas-a.webp",
+  "ar": 1.1449
+ }
+];
+        var D = Math.PI / 180;
+        var stage = document.getElementById('stage');
+        var readoutText = document.getElementById('readoutText');
+        var locateBtn = document.getElementById('locateBtn');
+        var hint = document.getElementById('hint');
+        var photoView = document.getElementById('photoView');
+        var photoImg = document.getElementById('photoImg');
+        var labelsEl = document.getElementById('labels');
+        var findSheet = document.getElementById('findSheet');
+        var findList = document.getElementById('findList');
+        var objCard = document.getElementById('objCard');
+        var earthBtn = document.getElementById('earthBtn');
+        var sensorBtn = document.getElementById('sensorBtn');
+
+        /* ---- where and when: Raleigh, NC until the visitor shares a location ---- */
+        var loc = { lat: 35.7796, lon: -78.6382, name: 'Raleigh, NC', mine: false };
+        function lstDeg(date) {
+            var d = date.getTime() / 86400000 - 10957.5; // days since J2000.0
+            var g = 280.46061837 + 360.98564736629 * d;
+            return ((g + loc.lon) % 360 + 360) % 360;
+        }
+        function eqDir(ra, dec) {
+            var a = ra * D, d = dec * D;
+            return new THREE.Vector3(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d));
+        }
+        function altAzOf(ra, dec, date) {
+            var H = (lstDeg(date) - ra) * D, d = dec * D, p = loc.lat * D;
+            var alt = Math.asin(Math.sin(d) * Math.sin(p) + Math.cos(d) * Math.cos(p) * Math.cos(H));
+            var az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(p) - Math.tan(d) * Math.cos(p)) + Math.PI;
+            return { alt: alt / D, az: ((az / D) % 360 + 360) % 360 };
+        }
+
+        /* ---- view state ---- */
+        var view = { az: 180, alt: 42, fov: 70 };
+        var home = null;             // the wide view a flight returns from
+        var anim = null;             // active flight
+        var sensorOn = false;
+        var focused = null;          // object whose photograph fills the view
+        var cardObj = null;
+
+        var renderer;
+        try {
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        } catch (e) {
+            document.getElementById('gl').innerHTML = '<div class="tk-fallback">This telescope needs WebGL, which this browser has off. The sky is still up there — try a browser with WebGL on.</div>';
+            return;
+        }
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+        document.getElementById('gl').appendChild(renderer.domElement);
+
+        var scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x010204);
+        var camera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
+
+        /* The celestial sphere, hung the way the page's transform test
+           proved: spin about the pole by the local sidereal time, tilt
+           by the latitude, then swap axes into the camera's world
+           (x east, y up, z south). */
+        var swap = new THREE.Group();
+        swap.matrixAutoUpdate = false;
+        swap.matrix.makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));
+        swap.matrix.decompose(swap.position, swap.quaternion, swap.scale);
+        scene.add(swap);
+        var tilt = new THREE.Group(); swap.add(tilt);
+        var spin = new THREE.Group(); tilt.add(spin);
+        var R = 100;
+
+        /* ---- the deep background: NASA's Deep Star Maps 2020 (SVS 4851),
+           celestial plate carrée — 1.7 billion stars plotted from the
+           Hipparcos-2, Tycho-2 and Gaia DR2 catalogues. ---- */
+        var panoTex = new THREE.TextureLoader().load('telescope-sky.jpg');
+        if (THREE.sRGBEncoding) panoTex.encoding = THREE.sRGBEncoding;
+        var pano = new THREE.Mesh(
+            new THREE.SphereGeometry(R - 1, 64, 48),
+            new THREE.MeshBasicMaterial({ map: panoTex, side: THREE.BackSide, depthWrite: false })
+        );
+        pano.renderOrder = -10;
+        /* Orientation, derived from three's sphere UVs and the map's
+           plate carrée (u = RA/360, v from the north pole): the basis
+           below maps the sphere's own axes onto the equatorial frame.
+           Verified against the catalogue stars at Orion in the gate. */
+        pano.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+            new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)));
+        spin.add(pano);
+
+        /* ---- the bright stars: Yale Bright Star Catalog (via the
+           d3-celestial data set), every star to magnitude 6 — the
+           naked-eye sky, each at its published position. ---- */
+        function bvColor(bv) {
+            var stops = [[-0.4, [0.62, 0.74, 1.0]], [0.0, [0.95, 0.97, 1.0]], [0.5, [1.0, 0.95, 0.85]], [1.0, [1.0, 0.85, 0.65]], [1.5, [1.0, 0.70, 0.45]], [2.0, [1.0, 0.55, 0.35]]];
+            for (var i = 1; i < stops.length; i++) {
+                if (bv <= stops[i][0]) {
+                    var t = (bv - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0]);
+                    var a = stops[i - 1][1], b = stops[i][1];
+                    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+                }
+            }
+            return stops[stops.length - 1][1];
+        }
+        fetch('telescope-stars.json').then(function (r) { return r.json(); }).then(function (stars) {
+            var n = stars.length;
+            var pos = new Float32Array(n * 3), col = new Float32Array(n * 3), siz = new Float32Array(n), alp = new Float32Array(n);
+            for (var i = 0; i < n; i++) {
+                var v = eqDir(stars[i][0], stars[i][1]).multiplyScalar(R - 2);
+                pos.set([v.x, v.y, v.z], i * 3);
+                var c = bvColor(stars[i][3]);
+                col.set(c, i * 3);
+                var mag = stars[i][2];
+                siz[i] = Math.max(1.1, 7.4 - mag * 1.05);
+                alp[i] = Math.min(1, Math.max(0.22, 1.18 - mag * 0.135));
+            }
+            var g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+            g.setAttribute('aSize', new THREE.BufferAttribute(siz, 1));
+            g.setAttribute('aAlpha', new THREE.BufferAttribute(alp, 1));
+            var m = new THREE.ShaderMaterial({
+                uniforms: { uPR: { value: Math.min(window.devicePixelRatio || 1, 2) }, uZoom: { value: 1 } },
+                vertexShader: 'attribute vec3 aColor; attribute float aSize; attribute float aAlpha; uniform float uPR; uniform float uZoom; varying vec3 vC; varying float vA;' +
+                    'void main(){ vC = aColor; vA = aAlpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uPR * uZoom; gl_Position = projectionMatrix * mv; }',
+                fragmentShader: 'varying vec3 vC; varying float vA;' +
+                    'void main(){ vec2 q = gl_PointCoord - 0.5; float d = length(q); float a = smoothstep(0.5, 0.06, d) * vA; if (a < 0.01) discard; gl_FragColor = vec4(vC, a); }',
+                transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+            });
+            var points = new THREE.Points(g, m);
+            points.renderOrder = -5;
+            spin.add(points);
+            starMat = m;
+        }).catch(function () { /* the panorama still carries the sky */ });
+        var starMat = null;
+
+        /* ---- the pinned photographs: the Cosmos pool's own pictures,
+           each at its object's published coordinates. ---- */
+        var texLoader = new THREE.TextureLoader();
+        OBJECTS.forEach(function (o) {
+            o.dir = eqDir(o.ra, o.dec);
+            var wWorld = 2 * (R - 3) * Math.tan(o.size * D / 2);
+            var tex = texLoader.load(o.img);
+            if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+            var quad = new THREE.Mesh(
+                new THREE.PlaneGeometry(wWorld, wWorld * o.ar),
+                new THREE.MeshBasicMaterial({ map: tex, depthWrite: false })
+            );
+            quad.position.copy(o.dir).multiplyScalar(R - 3);
+            var zq = o.dir.clone().negate();
+            var yq = new THREE.Vector3(0, 0, 1).addScaledVector(zq, -zq.z).normalize();
+            var xq = new THREE.Vector3().crossVectors(yq, zq);
+            quad.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xq, yq, zq));
+            quad.renderOrder = -4;
+            spin.add(quad);
+            o.quad = quad;
+            var ring = document.createElement('div');
+            ring.className = 'tk-ring';
+            labelsEl.appendChild(ring);
+            o.ringEl = ring;
+            var lab = document.createElement('button');
+            lab.type = 'button';
+            lab.className = 'tk-label';
+            lab.textContent = o.name;
+            lab.setAttribute('aria-label', 'Fly to ' + o.name);
+            lab.addEventListener('click', function () { flyTo(o); });
+            labelsEl.appendChild(lab);
+            o.labelEl = lab;
+        });
+
+        /* ---- camera orientation from az/alt ---- */
+        function quatFor(az, alt) {
+            var e = new THREE.Euler(alt * D, -az * D, 0, 'YXZ');
+            return new THREE.Quaternion().setFromEuler(e);
+        }
+        function azAltFromQuat(q) {
+            var dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+            var alt = Math.asin(Math.max(-1, Math.min(1, dir.y))) / D;
+            var az = ((Math.atan2(dir.x, -dir.z) / D) % 360 + 360) % 360;
+            return { az: az, alt: alt };
+        }
+        camera.quaternion.copy(quatFor(view.az, view.alt));
+
+        /* ---- flights ---- */
+        function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+        function flyTo(o) {
+            setSensor(false);
+            if (!home) home = { az: view.az, alt: view.alt, fov: view.fov };
+            var aa = altAzOf(o.ra, o.dec, new Date());
+            var targetFov = Math.min(9, Math.max(0.65, o.size * 1.12));
+            anim = {
+                t0: performance.now(), dur: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 900 : 3000,
+                fromQ: camera.quaternion.clone(), toQ: quatFor(aa.az, aa.alt),
+                fromFov: view.fov, toFov: targetFov, obj: o
+            };
+            hideSheets();
+            hintGone();
+        }
+        function backToEarth() {
+            var target = home || { az: 180, alt: 42, fov: 70 };
+            anim = {
+                t0: performance.now(), dur: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 900 : 2400,
+                fromQ: camera.quaternion.clone(), toQ: quatFor(target.az, target.alt),
+                fromFov: view.fov, toFov: 70, obj: null
+            };
+            home = null;
+            hideSheets();
+        }
+        earthBtn.addEventListener('click', backToEarth);
+        document.getElementById('cardEarth').addEventListener('click', backToEarth);
+        document.getElementById('cardKeep').addEventListener('click', function () { objCard.hidden = true; });
+
+        /* ---- sheets ---- */
+        function hideSheets() { findSheet.hidden = true; objCard.hidden = true; }
+        document.getElementById('findBtn').addEventListener('click', function () {
+            if (!findSheet.hidden) { findSheet.hidden = true; return; }
+            objCard.hidden = true;
+            buildFindList();
+            findSheet.hidden = false;
+        });
+        function buildFindList() {
+            findList.innerHTML = '';
+            var now = new Date();
+            var rows = OBJECTS.map(function (o) {
+                var aa = altAzOf(o.ra, o.dec, now);
+                return { o: o, alt: aa.alt };
+            }).sort(function (a, b) { return b.alt - a.alt; });
+            rows.forEach(function (r) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'tk-find-row';
+                var state = r.alt >= 0 ? 'Up now' : 'Below the horizon';
+                b.innerHTML = '<span class="tk-find-name"></span><span class="tk-find-state' + (r.alt >= 0 ? '' : ' below') + '">' + state + '</span><span class="tk-find-sub"></span>';
+                b.querySelector('.tk-find-name').textContent = r.o.name;
+                b.querySelector('.tk-find-sub').textContent = r.o.sub;
+                b.addEventListener('click', function () { flyTo(r.o); });
+                findList.appendChild(b);
+            });
+        }
+
+        /* ---- pan, pinch, wheel ---- */
+        var pointers = new Map();
+        var pinchDist = 0, tapStart = null, dragged = false;
+        var el = renderer.domElement;
+        el.style.touchAction = 'none';
+        el.addEventListener('pointerdown', function (e) {
+            el.setPointerCapture(e.pointerId);
+            pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pointers.size === 2) {
+                var p = Array.from(pointers.values());
+                pinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+            }
+            tapStart = { x: e.clientX, y: e.clientY, t: performance.now() };
+            dragged = false;
+            if (sensorOn) setSensor(false);
+            anim = null;
+            hintGone();
+        });
+        el.addEventListener('pointermove', function (e) {
+            if (!pointers.has(e.pointerId)) return;
+            var prev = pointers.get(e.pointerId);
+            var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+            pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pointers.size === 2) {
+                var p = Array.from(pointers.values());
+                var nd = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+                if (pinchDist > 0) setFov(view.fov * pinchDist / nd);
+                pinchDist = nd;
+                dragged = true;
+                return;
+            }
+            if (Math.abs(e.clientX - tapStart.x) + Math.abs(e.clientY - tapStart.y) > 7) dragged = true;
+            var scale = view.fov / stage.clientHeight;
+            view.az -= dx * scale;
+            view.alt = Math.max(-16, Math.min(92, view.alt + dy * scale));
+            camera.quaternion.copy(quatFor(view.az, view.alt));
+        });
+        function endPointer(e) {
+            pointers.delete(e.pointerId);
+            if (pointers.size < 2) pinchDist = 0;
+            if (!dragged && tapStart && performance.now() - tapStart.t < 350) handleTap(e);
+            if (pointers.size === 0) tapStart = null;
+        }
+        el.addEventListener('pointerup', endPointer);
+        el.addEventListener('pointercancel', endPointer);
+        el.addEventListener('wheel', function (e) {
+            e.preventDefault();
+            anim = null;
+            setFov(view.fov * Math.exp(e.deltaY * 0.0012));
+            hintGone();
+        }, { passive: false });
+        function setFov(f) {
+            view.fov = Math.max(0.5, Math.min(70, f));
+            camera.fov = view.fov;
+            camera.updateProjectionMatrix();
+            if (starMat) starMat.uniforms.uZoom.value = Math.min(4, Math.sqrt(70 / view.fov));
+        }
+        document.getElementById('zoomInBtn').addEventListener('click', function () { anim = null; setFov(view.fov / 1.7); });
+        document.getElementById('zoomOutBtn').addEventListener('click', function () { anim = null; setFov(view.fov * 1.7); });
+        function handleTap(e) {
+            var rect = el.getBoundingClientRect();
+            var nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            var ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+            var dir = new THREE.Vector3(nx, ny, -0.5).unproject(camera).sub(camera.position).normalize();
+            var best = null, bestAng = 1e9;
+            OBJECTS.forEach(function (o) {
+                var wp = new THREE.Vector3();
+                o.quad.getWorldPosition(wp);
+                var ang = dir.angleTo(wp.normalize()) / D;
+                if (ang < bestAng) { bestAng = ang; best = o; }
+            });
+            if (best && bestAng < Math.max(2.2, best.size * 0.95)) flyTo(best);
+        }
+
+        /* ---- hold-up mode: the phone's own compass and gyroscope ---- */
+        var lastOrient = null;
+        var zee = new THREE.Vector3(0, 0, 1);
+        var q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+        function onOrient(e) { lastOrient = e; }
+        function setSensor(on) {
+            if (on === sensorOn) return;
+            if (!on) {
+                sensorOn = false;
+                sensorBtn.setAttribute('aria-pressed', 'false');
+                window.removeEventListener('deviceorientation', onOrient);
+                var aa = azAltFromQuat(camera.quaternion);
+                view.az = aa.az; view.alt = aa.alt;
+                return;
+            }
+            var start = function () {
+                sensorOn = true;
+                sensorBtn.setAttribute('aria-pressed', 'true');
+                window.addEventListener('deviceorientation', onOrient);
+                anim = null;
+                hintGone();
+            };
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                /* Attach at once: orientation events only ever flow after
+                   the system grants permission, so listening early is
+                   harmless — and if the answer comes back denied, the
+                   mode switches itself back off. */
+                start();
+                DeviceOrientationEvent.requestPermission().then(function (res) { if (res === 'denied') setSensor(false); }).catch(function () {});
+            } else if (typeof DeviceOrientationEvent !== 'undefined') {
+                start();
+            }
+        }
+        sensorBtn.addEventListener('click', function () { setSensor(!sensorOn); });
+        var sensorQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpQ = new THREE.Quaternion();
+        function applySensor() {
+            if (!lastOrient || lastOrient.alpha === null) return;
+            var alpha = lastOrient.alpha * D, beta = lastOrient.beta * D, gamma = lastOrient.gamma * D;
+            var orient = (window.orientation || 0) * D;
+            tmpE.set(beta, alpha, -gamma, 'YXZ');
+            sensorQ.setFromEuler(tmpE);
+            sensorQ.multiply(q1);
+            sensorQ.multiply(tmpQ.setFromAxisAngle(zee, -orient));
+            camera.quaternion.slerp(sensorQ, 0.4);
+            var aa = azAltFromQuat(camera.quaternion);
+            view.az = aa.az; view.alt = aa.alt;
+        }
+        if (typeof DeviceOrientationEvent === 'undefined') sensorBtn.hidden = true;
+
+        /* ---- location, on request, in place ---- */
+        locateBtn.addEventListener('click', function () {
+            if (!navigator.geolocation) { locateBtn.textContent = 'Not available here'; return; }
+            locateBtn.textContent = 'Locating…';
+            navigator.geolocation.getCurrentPosition(function (p) {
+                loc = { lat: p.coords.latitude, lon: p.coords.longitude, name: 'Your sky', mine: true };
+                locateBtn.hidden = true;
+            }, function () {
+                locateBtn.textContent = 'Use my location';
+            }, { timeout: 9000, maximumAge: 600000 });
+        });
+
+        /* ---- hint ---- */
+        var hintHidden = false;
+        function hintGone() {
+            if (hintHidden) return;
+            hintHidden = true;
+            hint.style.opacity = '0';
+            setTimeout(function () { hint.hidden = true; }, 900);
+        }
+        setTimeout(hintGone, 14000);
+
+        /* ---- readout ---- */
+        var winds = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+        var lastReadout = 0;
+        function updateReadout(now) {
+            if (now - lastReadout < 250) return;
+            lastReadout = now;
+            var t = new Date();
+            var time = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            var w = winds[Math.round(view.az / 22.5) % 16];
+            readoutText.textContent = loc.name + ' · ' + time + ' · ' + w + ', ' + Math.round(view.alt) + '° up' + (view.alt < 0 ? ' · below the horizon' : '');
+        }
+
+        /* ---- labels, focus, photo ---- */
+        var projV = new THREE.Vector3();
+        function updateLabels() {
+            var w = stage.clientWidth, h = stage.clientHeight;
+            var camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            OBJECTS.forEach(function (o) {
+                o.quad.getWorldPosition(projV);
+                var worldDir = projV.clone().normalize();
+                var angToCam = worldDir.angleTo(camDir) / D;
+                projV.project(camera);
+                var onScreen = projV.z < 1 && Math.abs(projV.x) < 1.02 && Math.abs(projV.y) < 1.02;
+                var sx = (projV.x * 0.5 + 0.5) * w, sy = (-projV.y * 0.5 + 0.5) * h;
+                var pxSize = (o.size / view.fov) * h;
+                var show = onScreen && (pxSize > 15 || view.fov < 26);
+                o.labelEl.style.display = show ? '' : 'none';
+                o.ringEl.style.display = show ? '' : 'none';
+                if (show) {
+                    var rPx = Math.max(9, pxSize * 0.36);
+                    o.ringEl.style.width = o.ringEl.style.height = (rPx * 2) + 'px';
+                    o.ringEl.style.transform = 'translate(' + (sx - rPx) + 'px,' + (sy - rPx) + 'px)';
+                    o.labelEl.style.transform = 'translate(' + sx + 'px,' + (sy + rPx + 5) + 'px) translateX(-50%)';
+                    var aa = altAzOf(o.ra, o.dec, new Date());
+                    o.labelEl.classList.toggle('dim', aa.alt < 0);
+                    o.ringEl.style.opacity = aa.alt < 0 ? '0.35' : '1';
+                }
+                o._ang = angToCam;
+            });
+            /* focus: the object nearest the centre, when deep enough */
+            var best = null;
+            OBJECTS.forEach(function (o) {
+                if (o._ang < Math.max(1.4, o.size * 0.8) && view.fov < o.size * 3.4) {
+                    if (!best || o._ang < best._ang) best = o;
+                }
+            });
+            var target = 0;
+            if (best) {
+                target = Math.max(0, Math.min(1, (best.size * 3.4 - view.fov) / (best.size * 1.7)));
+                if (focused !== best) {
+                    focused = best;
+                    photoImg.src = best.img;
+                    photoImg.alt = best.name + ' — photograph';
+                }
+            } else if (view.fov > 12) {
+                focused = null;
+            }
+            photoView.style.opacity = target.toFixed(3);
+            var arrived = best && target > 0.85;
+            if (arrived && cardObj !== best) {
+                cardObj = best;
+                document.getElementById('cardName').textContent = best.name;
+                document.getElementById('cardSub').textContent = best.sub;
+                document.getElementById('cardCredit').textContent = best.credit ? 'Photograph: ' + best.credit : '';
+                objCard.hidden = false;
+            } else if (!arrived && cardObj) {
+                cardObj = null;
+                objCard.hidden = true;
+            }
+            earthBtn.hidden = !(view.fov < 20 || home);
+        }
+
+        /* ---- main loop ---- */
+        function resize() {
+            var w = stage.clientWidth, h = stage.clientHeight;
+            renderer.setSize(w, h);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+        }
+        window.addEventListener('resize', resize);
+        resize();
+        setFov(70);
+
+        function frame(now) {
+            requestAnimationFrame(frame);
+            tilt.rotation.y = (loc.lat - 90) * D;
+            spin.rotation.z = -lstDeg(new Date()) * D;
+            if (anim) {
+                var t = Math.min(1, (now - anim.t0) / anim.dur);
+                var e = easeInOut(t);
+                camera.quaternion.slerpQuaternions(anim.fromQ, anim.toQ, e);
+                setFov(anim.fromFov + (anim.toFov - anim.fromFov) * e);
+                if (t >= 1) {
+                    var aa = azAltFromQuat(camera.quaternion);
+                    view.az = aa.az; view.alt = aa.alt;
+                    anim = null;
+                }
+            } else if (sensorOn) {
+                applySensor();
+            }
+            updateLabels();
+            updateReadout(now);
+            renderer.render(scene, camera);
+        }
+        requestAnimationFrame(frame);
+
+        /* gate handle: the same controls the filmstrip drives */
+        window.__telescope = {
+            flyTo: function (id) { var o = OBJECTS.filter(function (x) { return x.id === id; })[0]; if (o) flyTo(o); },
+            backToEarth: backToEarth,
+            setView: function (az, alt, fov) { anim = null; view.az = az; view.alt = alt; camera.quaternion.copy(quatFor(az, alt)); setFov(fov); },
+            setLocation: function (lat, lon) { loc = { lat: lat, lon: lon, name: 'Test sky', mine: true }; },
+            altAzOf: altAzOf,
+            state: function () { return { az: view.az, alt: view.alt, fov: view.fov, focused: focused ? focused.id : null, sensor: sensorOn }; },
+            objects: OBJECTS.map(function (o) { return { id: o.id, ra: o.ra, dec: o.dec }; })
+        };
+    })();
+    </script>
+    <script src="usage.js"></script>
+    <script src="script.js"></script>
+    <script defer src="https://cloud.umami.is/script.js" data-website-id="5062ac5a-8e7c-4aa2-a942-6c7f4ce40108"></script>
+</body>
+</html>
