@@ -22,10 +22,15 @@ goes to the official sources itself:
   loudly rather than publishing a guess.
 - Senate: the eFD search enumerates every PTR. Paper filings (the
   mirror's other blind spot) are fetched as page images from the
-  Senate media host and parsed with the same geometry parser. A
-  missing electronic filing raises DocFail too (the mirror's e-filed
-  coverage was complete at the 2026-11-29 census; if that changes,
-  the run must fail, never silently shrink).
+  Senate media host and parsed with the same geometry parser.
+  Electronic filings the mirror lacks are read from the eFD viewer
+  itself: the viewer page is the born-digital document, parsed
+  deterministically (no OCR) under the same closed sets — added
+  2026-12-10, after the mirror's Senate feed fell ~10 days behind
+  and one missing electronic PTR (Rick Scott's, filed 2026-12-09)
+  held the whole file for a night. An electronic filing that
+  cannot be fetched or parsed raises DocFail: the run fails,
+  never silently shrinks.
 
 Parsed documents are cached (politicians_doc_cache.json, committed
 with the data file) keyed by document with a hash of the official
@@ -887,6 +892,248 @@ def senate_paper_images(uuid, session=None):
     return pages
 
 
+def _efd_session():
+    """An eFD session that has accepted the prohibition agreement —
+    the bootstrap senate_paper_images performs inline."""
+    base = "https://efdsearch.senate.gov"
+    s = requests.Session()
+    s.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"})
+    try:
+        r = s.get(base + "/search/", timeout=60)
+        r.raise_for_status()
+    except requests.RequestException as ex:
+        raise DocFail("eFD: search page fetch failed (%s)" % ex)
+    m = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', r.text)
+    if not m:
+        raise DocFail("eFD: no csrf token on the search page")
+    s.post(base + "/search/home/", data={"csrfmiddlewaretoken": m.group(1),
+                                         "prohibition_agreement": "1"},
+           headers={"Referer": base + "/search/"}, timeout=60)
+    return s
+
+
+def senate_ptr_html(uuid, session=None):
+    """The official viewer page for a Senate electronic PTR, as
+    bytes. The viewer renders the born-digital filing as one HTML
+    table — that page IS the official document. Any fetch failure
+    is a DocFail: an electronic filing the supplement cannot read
+    fails the run (see supplement_senate)."""
+    base = "https://efdsearch.senate.gov"
+    s = session or _efd_session()
+    try:
+        v = s.get(base + "/search/view/ptr/%s/" % uuid, timeout=60)
+        v.raise_for_status()
+    except requests.RequestException as ex:
+        raise DocFail("senate electronic PTR %s: viewer fetch failed (%s)" % (uuid, ex))
+    return v.content
+
+
+# ---------------------------------------------------------------- eFD electronic PTRs
+
+_PTR_OWNER_LABELS = {"self": 0, "spouse": 1, "joint": 2, "child": 3,
+                     "dependent child": 3}
+_PTR_AMOUNT_RE = re.compile(r"^\$\s*([\d,]+)\s*-\s*\$\s*([\d,]+)$")
+_PTR_AMOUNT_OPEN_RE = re.compile(r"^\$\s*([\d,]+)\s*\+$")
+_PTR_TICKER_CELL_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,9}$")
+_PTR_EMBEDDED_RE = re.compile(r"^([A-Z][A-Z0-9.\-]{0,5})\s+-\s+(.+)$")
+# Asset-type labels on the eFD form that are never a listed stock
+# or option; a transaction so labelled (and carrying no ticker the
+# book can verify) is a non-stock transaction, exactly as the
+# feed's asset_category rule accounts it.
+_PTR_NONSTOCK_TYPE_RE = re.compile(
+    r"(MUNICIPAL|BOND|TREASURY|NON-PUBLIC|REAL ESTATE|DEPOSIT|ANNUITY|"
+    r"AGENCY|CRYPTO|FUTURES|PARTNERSHIP|\bNOTE\b)", re.I)
+
+
+def _ptr_cell_text(cell_html):
+    """Visible text of one viewer table cell: the muted detail block
+    (the rate/maturity lines printed under an asset name) is not
+    part of the value; markup and entities collapse to plain text."""
+    import html as _html
+    c = re.sub(r"<div class=\"text-muted\">.*?</div>", " ", cell_html, flags=re.S)
+    c = re.sub(r"<[^>]+>", " ", c)
+    return re.sub(r"\s+", " ", _html.unescape(c)).strip()
+
+
+def parse_senate_ptr_html(raw, meta, book):
+    """Deterministic parse of a Senate electronic PTR's official
+    viewer page. meta carries {name, bioguide, party, state,
+    last_name, filed, doc_url}. Returns (rows, outcomes) under the
+    same standing rules the feed applies: purchases and sales of
+    listed stocks/options become rows; exchanges are accounted
+    not_buy_sell; non-stock transactions are accounted not_stock.
+    Strict throughout: the page must name the index entry's filer
+    and filing date; its stated transaction total and owner tallies
+    must match its table; and any transaction that cannot be read
+    to the closed sets raises DocFail — never a guess, never a
+    silent skip."""
+    try:
+        page = raw.decode("utf-8")
+    except Exception as ex:  # noqa: BLE001
+        raise DocFail("senate ptr parse: viewer page is not utf-8 (%s)" % ex)
+    m = re.search(r"<h2 class=\"filedReport\">(.*?)</h2>", page, re.S)
+    if not m:
+        raise DocFail("senate ptr parse: no filedReport header (not a report page)")
+    filer_text = re.sub(r"[^a-z]", "", re.sub(r"<[^>]+>", " ", m.group(1)).lower())
+    last_letters = re.sub(r"[^a-z]", "", (meta.get("last_name") or "").lower())
+    if not last_letters or last_letters not in filer_text:
+        raise DocFail("senate ptr parse: viewer names a different filer (%r)"
+                      % _ptr_cell_text(m.group(1))[:60])
+    mf = re.search(r"Filed\s+(\d{1,2})/(\d{1,2})/(\d{4})", page)
+    if not mf:
+        raise DocFail("senate ptr parse: no Filed date on the viewer page")
+    filed = date(int(mf.group(3)), int(mf.group(1)), int(mf.group(2)))
+    if filed != meta["filed"]:
+        raise DocFail("senate ptr parse: viewer filed date %s != index %s"
+                      % (filed, meta["filed"]))
+    ms = re.search(r"\((\d+) transactions total\)", page)
+    if not ms:
+        raise DocFail("senate ptr parse: no transaction total on the viewer page")
+    stated_total = int(ms.group(1))
+    tallies = {}
+    for label, code in (("Self", 0), ("Joint", 2), ("Spouse", 1), ("Dependent Child", 3)):
+        mt = re.search(r"(\d+)\s+" + label + r"\b", page)
+        if not mt:
+            raise DocFail("senate ptr parse: no %s tally on the viewer page" % label)
+        tallies[code] = tallies.get(code, 0) + int(mt.group(1))
+    # The transactions table: the one whose header names the columns.
+    table = None
+    for cand in re.findall(r"<table[^>]*>(.*?)</table>", page, re.S):
+        if "Transaction Date" in cand:
+            table = cand
+            break
+    if table is None:
+        raise DocFail("senate ptr parse: no transactions table on the viewer page")
+    headers = [_ptr_cell_text(c) for c in
+               re.findall(r"<th[^>]*>(.*?)</th>", table, re.S)]
+    colmap = {}
+    for i, h in enumerate(headers):
+        colmap.setdefault(h, i)
+    for need in ("Transaction Date", "Owner", "Ticker", "Asset Name",
+                 "Asset Type", "Type", "Amount"):
+        if need not in colmap:
+            raise DocFail("senate ptr parse: transactions table lacks the %s column" % need)
+    tbody_m = re.search(r"<tbody[^>]*>(.*?)</tbody>", table, re.S)
+    body = tbody_m.group(1) if tbody_m else table
+
+    rows, outcomes = [], Counter()
+    owner_seen = Counter()
+    n_txn = 0
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S):
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+        if not cells:
+            continue
+        if len(cells) != len(headers):
+            raise DocFail("senate ptr parse: transaction row has %d cells, header has %d"
+                          % (len(cells), len(headers)))
+        vals = {h: _ptr_cell_text(cells[i]) for h, i in colmap.items()}
+        n_txn += 1
+        md = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", vals["Transaction Date"])
+        if not md:
+            raise DocFail("senate ptr parse: unreadable transaction date %r"
+                          % vals["Transaction Date"])
+        txn = date(int(md.group(3)), int(md.group(1)), int(md.group(2)))
+        if txn > meta["filed"]:
+            raise DocFail("senate ptr parse: transaction dated %s, after the filing date %s"
+                          % (txn, meta["filed"]))
+        owner = _PTR_OWNER_LABELS.get(vals["Owner"].strip().lower())
+        if owner is None:
+            raise DocFail("senate ptr parse: unknown owner label %r" % vals["Owner"])
+        owner_seen[owner] += 1
+        ttype_raw = vals["Type"].strip().lower()
+        if ttype_raw == "exchange":
+            outcomes["not_buy_sell"] += 1
+            continue
+        if ttype_raw == "purchase":
+            side, partial = 0, 0
+        elif ttype_raw == "sale (full)":
+            side, partial = 1, 0
+        elif ttype_raw == "sale (partial)":
+            side, partial = 1, 1
+        else:
+            raise DocFail("senate ptr parse: unknown transaction type %r" % vals["Type"])
+        amount = vals["Amount"].strip()
+        ma = _PTR_AMOUNT_RE.match(amount)
+        if ma:
+            lo = int(ma.group(1).replace(",", ""))
+            hi = int(ma.group(2).replace(",", ""))
+        else:
+            mo = _PTR_AMOUNT_OPEN_RE.match(amount)
+            if not mo:
+                raise DocFail("senate ptr parse: unreadable amount %r" % amount)
+            lo, hi = int(mo.group(1).replace(",", "")), None
+        if (lo, hi) not in BRACKET_SET:
+            raise DocFail("senate ptr parse: amount %r outside the statutory brackets" % amount)
+        asset = vals["Asset Name"].strip()
+        atype = vals.get("Asset Type", "")
+        comment = vals.get("Comment", "")
+        # The stated ticker: the Ticker cell, else the filer's own
+        # "TICKER - Company - ..." asset-name prefix (the eFD form
+        # generates that prefix from the same entry). The rest of
+        # the name is what the dictionary must agree with.
+        stated = None
+        name_for_res = asset
+        me = _PTR_EMBEDDED_RE.match(asset)
+        if me:
+            stated = me.group(1).upper()
+            name_for_res = me.group(2).strip()
+        cell_t = vals["Ticker"].strip().upper()
+        if cell_t and cell_t not in ("--", "—", "-", "–"):
+            if not _PTR_TICKER_CELL_RE.match(cell_t):
+                raise DocFail("senate ptr parse: unreadable ticker cell %r" % vals["Ticker"])
+            if stated is not None and cell_t != stated:
+                raise DocFail("senate ptr parse: ticker cell %s contradicts name prefix %s"
+                              % (cell_t, stated))
+            stated = cell_t
+        resolved = book.resolve(name_for_res)
+        if stated is not None:
+            if resolved is not None and resolved != stated:
+                raise DocFail("senate ptr parse: ticker %s contradicts dictionary %s for %r"
+                              % (stated, resolved, name_for_res))
+            ticker = stated
+        elif resolved is not None:
+            ticker = resolved
+        elif NONSTOCK_PATTERNS.search(norm_name(asset)) or MUNI_PATTERNS.search(norm_name(asset)) \
+                or NONSTOCK_PATTERNS.search(norm_name(name_for_res)) \
+                or MUNI_PATTERNS.search(norm_name(name_for_res)) \
+                or NONSTOCK_PATTERNS.search(asset.upper()) \
+                or _PTR_NONSTOCK_TYPE_RE.search(atype):
+            outcomes["not_stock"] += 1
+            log("senate ptr: not_stock — %s | %s | %s | owner %d | $%s-%s | txn %s"
+                % (asset[:70], atype, vals["Type"], owner, lo, hi, txn))
+            continue
+        else:
+            raise DocFail("senate ptr parse: unresolved asset %r (type %r)"
+                          % (asset[:60], atype))
+        opt = ""
+        if re.search(r"\bCALL\b", asset + " " + comment):
+            opt = "C"
+        elif re.search(r"\bPUT\b", asset + " " + comment):
+            opt = "P"
+        rows.append({
+            "name": meta["name"], "bioguide": meta["bioguide"], "party": meta["party"],
+            "state": meta["state"], "chamber": "Senate", "ticker": ticker,
+            "side": side, "partial": partial, "opt": opt,
+            "lo": lo, "hi": hi, "txn": txn, "filed": meta["filed"],
+            "owner": owner, "doc": meta["doc_url"],
+        })
+        outcomes["passed"] += 1
+        log("senate ptr: passed — %s %s | %s | owner %d | $%s-%s | txn %s"
+            % (ticker, asset[:60], vals["Type"], owner, lo, hi, txn))
+    if n_txn != stated_total:
+        raise DocFail("senate ptr parse: table holds %d transactions, page states %d"
+                      % (n_txn, stated_total))
+    for code, want in tallies.items():
+        if owner_seen.get(code, 0) != want:
+            raise DocFail("senate ptr parse: owner tally mismatch (code %d: %d parsed, %d stated)"
+                          % (code, owner_seen.get(code, 0), want))
+    if outcomes["passed"] == 0 and outcomes["not_stock"] == 0 and outcomes["not_buy_sell"] == 0:
+        outcomes["no_transactions"] += 1
+    log("senate ptr parse: %s" % dict(outcomes))
+    return rows, outcomes
+
+
 # ---------------------------------------------------------------- supplement
 
 def _member_meta(legis_all, entry, chamber):
@@ -1633,17 +1880,65 @@ def supplement_house(index_entries, feed_doc_ids, legis_all, book, cache,
     return rows, accounting
 
 
+def _supplement_senate_electronic(e, legis_all, book, cache, cache_saver,
+                                  feed_member_names):
+    """One electronic Senate PTR the feed lacks, read from the
+    official eFD viewer page. Member contract mirrors
+    supplement_house: an entry matching no legislator and no feed
+    member is a non-member filing (candidates file PTRs too; the
+    site covers members) — but if the feed knows the member, a
+    match failure is fatal. Fetch and parse failures are DocFail —
+    fatal: the viewer page is deterministic text, so a failure
+    there is a breakage, and the run must fail rather than publish
+    past a document it could not read."""
+    try:
+        meta = _member_meta(legis_all, e, "Senate")
+    except DocFail:
+        last = e["last"].strip().lower()
+        if not any(last in n for n in feed_member_names):
+            log("senate ptr %s: %s %s matches no legislator and no feed member — "
+                "accounted as a non-member filing" % (e["uuid"], e["first"], e["last"]))
+            return [], Counter({"non_member": 1})
+        raise
+    meta["filed"] = e["filed"]
+    meta["doc_url"] = "https://efdsearch.senate.gov/search/view/ptr/%s/" % e["uuid"]
+    key = "E:" + e["uuid"]
+    raw = senate_ptr_html(e["uuid"])
+    hit = cache_get(cache, key, raw)
+    if hit:
+        drows, outcomes = hit
+        log("senate ptr %s: cache hit (%d rows)" % (e["uuid"], len(drows)))
+        return drows, outcomes
+    drows, outcomes = parse_senate_ptr_html(raw, meta, book)
+    cache_put(cache, key, raw, drows, outcomes, "efd-html-v1")
+    if cache_saver:
+        cache_saver()
+    log("senate ptr %s: parsed from eFD (%d rows, %s)"
+        % (e["uuid"], len(drows), dict(outcomes)))
+    return drows, outcomes
+
+
 def supplement_senate(index_entries, feed_doc_uuids, legis_all, book, cache,
-                      cache_saver=None):
-    """Parse every paper Senate PTR the feed lacks; fail on a missing
-    electronic one. Returns (rows, accounting {uuid: Counter})."""
+                      cache_saver=None, feed_member_names=frozenset()):
+    """Parse every Senate PTR the feed lacks: paper filings from
+    their official page images, electronic filings from the eFD
+    viewer's born-digital page. Returns (rows, accounting
+    {uuid: Counter}). The two kinds carry opposite failure
+    contracts, by the nature of the documents: a paper document
+    that cannot be read is accounted "unparseable — named"
+    (scan3's contract — retried and re-alarmed every run), while
+    an electronic document that cannot be fetched or parsed
+    raises DocFail and fails the run."""
     rows, accounting = [], {}
     for e in index_entries:
         if e["uuid"] in feed_doc_uuids:
             continue
-        if e["kind"] != "paper":
-            raise DocFail("senate electronic PTR %s (filed %s) missing from the feed"
-                          % (e["uuid"], e["filed"]))
+        if e["kind"] == "ptr":
+            drows, outcomes = _supplement_senate_electronic(
+                e, legis_all, book, cache, cache_saver, feed_member_names)
+            rows.extend(drows)
+            accounting[e["uuid"]] = outcomes
+            continue
         meta = _member_meta(legis_all, e, "Senate")
         meta["filed"] = e["filed"]
         meta["doc_url"] = "https://efdsearch.senate.gov/search/view/paper/%s/" % e["uuid"]
@@ -1667,9 +1962,9 @@ def supplement_senate(index_entries, feed_doc_uuids, legis_all, book, cache,
         except DocFail as ex:
             # Same contract as the House supplement: accounted
             # "unparseable — named", never guessed, never cached,
-            # alarmed on every run until it parses. (The missing-
-            # electronic raise above stays fatal: it is outside
-            # this try by design.)
+            # alarmed on every run until it parses. (Electronic
+            # filings, handled above, carry the opposite contract:
+            # a fetch or parse failure there is fatal.)
             outcomes = Counter({"unparseable": 1})
             drows = []
             log("senate paper %s: UNPARSEABLE — %s %s (filed %s): %s"

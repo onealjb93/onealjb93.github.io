@@ -584,7 +584,8 @@ def main():
                 cache_saver=lambda: direct.save_cache(cache, cache_path))
             ds_rows, direct_senate_acct = direct.supplement_senate(
                 senate_index_entries, feed_senate_docs, legis_all, book, cache,
-                cache_saver=lambda: direct.save_cache(cache, cache_path))
+                cache_saver=lambda: direct.save_cache(cache, cache_path),
+                feed_member_names={r["name"].lower() for r in senate_rows})
         except direct.DocFail as e:
             fail("official-source supplement failed: %s" % e)
         if dh_rows or ds_rows:
@@ -1028,7 +1029,7 @@ def main():
         "priceThrough": price_through,
         "sources": {
             "house": "House Clerk PTRs via ZipLime/congress-trading (primary); House Stock Watcher mirror cross-check; any document the mirror lacks is parsed from the House Clerk's own PDF (politicians_direct), and every indexed document is reconciled before publishing",
-            "senate": "Senate eFD PTRs via ZipLime/congress-trading (primary); paper filings the mirror lacks are parsed from the Senate's own filing images (politicians_direct), and every indexed document is reconciled before publishing",
+            "senate": "Senate eFD PTRs via ZipLime/congress-trading (primary); any filing the mirror lacks is read from the Senate's own eFD record — paper filings from their filing images, electronic filings from the viewer page (politicians_direct) — and every indexed document is reconciled before publishing",
             "committees": "unitedstates/congress-legislators (current members)",
             "prices": "finance-chart-daily.json — this page's own price file",
         },
