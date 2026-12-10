@@ -1631,7 +1631,6 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 .live-btn { appearance: none; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.45)); background: var(--card-bg, rgba(127, 127, 127, 0.10)); color: inherit; border-radius: 999px; padding: 8px 16px; font-size: 0.88rem; font-weight: 600; cursor: pointer; touch-action: manipulation; }
 .live-btn:active { transform: scale(0.96); }
 .live-btn.live-approve { background: #2f7d46; border-color: #2f7d46; color: #fff; }
-.live-btn.live-finalize { background: #2f7d46; border-color: #2f7d46; color: #fff; }
 .live-btn.live-delete { color: #d66; }
 
 .live-draft-offer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 0.6rem; }
@@ -1782,7 +1781,6 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 .build-row.in { opacity: 1; transform: none; }
 .live-born .recipe-toggle { animation: liveBorn .55s ease; }
 @keyframes liveBorn { from { opacity: .25; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.live-finalize-waiting { opacity: .82; }
 .live-score-count { margin-top: .45rem; font-size: .86rem; color: var(--subtext-color); }
 
 .live-stage { position: relative; z-index: 5; margin: 0 0 .6rem;
@@ -20444,25 +20442,13 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             draftOfferId = id;
             draftOffer = document.createElement('div');
             draftOffer.className = 'live-draft-offer';
-            draftOffer.innerHTML = '<button type="button" class="submit-alt-btn live-review">Review your card</button>' +
-                '<button type="button" class="submit-send-btn live-sendasis">Send as-is</button>';
+            draftOffer.innerHTML = '<button type="button" class="submit-alt-btn live-review">Review your card</button>';
             draftOffer.querySelector('.live-review').addEventListener('click', function () {
                 if (panel && !panel.hidden && toggle) toggle.click();
                 if (window.__jboReviewDraft) window.__jboReviewDraft(id);
             });
-            draftOffer.querySelector('.live-sendasis').addEventListener('click', function () {
-                if (window.__jboFinalizeDraft) window.__jboFinalizeDraft(id, function (ok) {
-                    if (!ok) status.textContent = 'Couldn’t send just now — your draft is saved on the card below; tap Final submit there to try again.';
-                });
-            });
             status.parentNode.insertBefore(draftOffer, status.nextSibling);
         }
-        window.__jboDraftFinalized = function (rec) {
-            if (rec && draftOfferId && rec.id === draftOfferId) {
-                clearDraftOffer();
-                status.textContent = 'Sent ✓ — it is in the recipes below under Mine, marked Pending until Johnny approves it.';
-            }
-        };
         window.__jboDraftGone = function (id) {
             if (draftOfferId && id === draftOfferId) clearDraftOffer();
         };
@@ -22603,76 +22589,17 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         var photoWorked = rec.sourceMode === 'photo' && !!rec.photoWorkup;
         var noteHtml = '';
         if (photoWorked && rec.photoWorkup.confidence !== 'unknown' && rec.status === 'draft') {
-            noteHtml = '<span class="live-review-note">Your recipe is ready — open it, change anything, then Final submit.</span>';
+            noteHtml = '<span class="live-review-note">Your recipe is ready — open it and change anything you like.</span>';
         } else if (photoWorked && rec.photoWorkup.confidence === 'unknown') {
             noteHtml = '<span class="live-review-note">Muse couldn\u2019t name this dish yet — tap Edit and add a few words about it, and it will try again.</span>';
         }
         bar.innerHTML = noteHtml +
             '<button type="button" class="live-btn live-edit">' + (photoWorked && rec.photoWorkup.confidence !== 'unknown' ? 'Review the recipe' : 'Edit') + '</button>' +
-            '<button type="button" class="live-btn live-delete">Delete</button>' +
-            (rec.status === 'draft' ? '<button type="button" class="live-btn live-finalize">Final submit</button>' : '');
+            '<button type="button" class="live-btn live-delete">Delete</button>';
         bar.querySelector('.live-edit').addEventListener('click', function () { editMine(rec.id); });
         bar.querySelector('.live-delete').addEventListener('click', function () { removeMine(rec.id); });
-        if (rec.status === 'draft') bar.querySelector('.live-finalize').addEventListener('click', function () { finalizeMine(rec.id); });
         return bar;
     }
-    
-    var finalizeGateOk = false;
-    function finalizeMine(id, done) {
-        /* A Final submit is a personal action (Johnny,
-           2026-12-09): signed out it sends nothing — it opens
-           Google sign-in right there, and the linking block's
-           pending resume lands this exact final submit once
-           sign-in lands (the page's own save-type pattern, the
-           deck save's door). The 'gated' done signal lets a
-           caller tell the door apart from a failed send.
-           Signed in, the press runs exactly as before. */
-        if (!finalizeGateOk) {
-            var A = window.__jboAuth;
-            if (!(A && A.user)) {
-                var openFinalizeDoor = function () {
-                    if (window.__jboGoogleDoor) window.__jboGoogleDoor('recipe-finalize', { id: id });
-                    if (done) done('gated');
-                };
-                if (A && typeof A.verify === 'function') {
-                    A.verify().then(function (u) {
-                        if (u) { finalizeGateOk = true; finalizeMine(id, done); }
-                        else openFinalizeDoor();
-                    });
-                } else openFinalizeDoor();
-                return;
-            }
-        }
-        finalizeGateOk = false;
-        
-        var rec0 = records[id] || {};
-        var confirmDup = false;
-        if (rec0.similarTo && rec0.similarTo.kind === 'duplicate' && !rec0.dupConfirmed) {
-            var named = rec0.similarTo.title ? '\u201C' + rec0.similarTo.title + '\u201D, which is already here' : 'a recipe already in the queue';
-            if (!window.confirm('This looks a lot like ' + named + '.\n\nSend yours anyway because it is different?')) { if (done) done(false); return; }
-            confirmDup = true;
-        }
-        withMineToken(id, function (tok) {
-        apiStatus('/finalize', { id: id, token: tok, confirmDup: confirmDup }).then(function (res) {
-            if (res.data && res.data.ok) {
-                var rec = Object.assign({}, records[id] || {}, res.data.recipe || {}, { status: 'pending' });
-                render(rec);
-                rememberMine(rec);
-                if (window.__jboDraftFinalized) window.__jboDraftFinalized(rec);
-                if (done) done(true);
-            } else if (done) done(false);
-        }).catch(function () { if (done) done(false); });
-        });
-    }
-    window.__jboFinalizeDraft = finalizeMine;
-    /* True only once the record itself stands submitted
-       (status 'pending') — the linking block's confirm for a
-       resumed final submit asks this, so the pending (and its
-       reload retry) survives until the send truly lands. */
-    window.__jboFinalizeSettled = function (id) {
-        var rec = records[id];
-        return !!rec && rec.status === 'pending';
-    };
     
     window.__jboReviewDraft = function (id) {
         var w = rendered[id];
@@ -23454,19 +23381,11 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                a percentage ring is a building claim, and nothing
                is building. The same law covers a declared handoff
                (2026-12-10): the automatic build has ended, so the
-               ring and its percent leave with it. The finalize
-               button leaves its cell exactly as the completion
-               path leaves it. */
-            if (dial) dial.remove();
+               ring and its percent leave with it. */
+            if (dial) { var cellX = dial.parentElement; if (cellX && cellX.classList.contains('live-fin-cell')) cellX.remove(); else dial.remove(); }
             delete dialShown[id];
             if (dialTween[id]) { clearInterval(dialTween[id]); delete dialTween[id]; }
             delete dialTarget[id];
-            var finX = bar ? bar.querySelector('.live-finalize') : null;
-            if (finX && finX.parentElement && finX.parentElement.classList.contains('live-fin-cell')) {
-                var cellX = finX.parentElement;
-                cellX.parentNode.insertBefore(finX, cellX);
-                cellX.remove();
-            }
             return;
         }
         if (complete || !bar) {
@@ -23483,28 +23402,18 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                     return;
                 }
             }
-            if (dial) dial.remove();
+            if (dial) { var cellD = dial.parentElement; if (cellD && cellD.classList.contains('live-fin-cell')) cellD.remove(); else dial.remove(); }
             delete dialShown[id];
             if (dialTween[id]) { clearInterval(dialTween[id]); delete dialTween[id]; }
             delete dialTarget[id];
-            
-            var finD = bar ? bar.querySelector('.live-finalize') : null;
-            if (finD && finD.parentElement && finD.parentElement.classList.contains('live-fin-cell')) {
-                var cellD = finD.parentElement;
-                cellD.parentNode.insertBefore(finD, cellD);
-                cellD.remove();
-            }
             return;
         }
-        var fin = bar.querySelector('.live-finalize');
-        if (!fin) { if (dial) dial.remove(); return; }
-        
-        var cell = fin.parentElement;
+        var cell = dial ? dial.parentElement : null;
         if (!cell || !cell.classList.contains('live-fin-cell')) {
             cell = document.createElement('span');
             cell.className = 'live-fin-cell';
-            fin.parentNode.insertBefore(cell, fin);
-            cell.appendChild(fin);
+            bar.appendChild(cell);
+            if (dial) cell.appendChild(dial);
         }
         if (!dial) {
             dial = document.createElement('span');
@@ -24251,31 +24160,15 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
            performs the same emptying here. */
         var svBtn = w.querySelector(':scope > .pl-save');
         if (svBtn && svBtn.querySelector('svg')) { svBtn.textContent = ''; svBtn.setAttribute('aria-label', 'Save'); }
-        /* Submit stands in the Cook button's exact slot on a draft
-           the visitor owns (Johnny, 2026-12-06): the ring and the
-           cook chip step aside (the live-draft-face rules), the
-           pill carries the Final submit handler, and it stays
-           disabled — with the strip explaining why — until the
-           build completes. Its label never carries a stage name:
-           one status, one place, and that place is the strip. */
-        var subPill = w.querySelector(':scope > .live-submit-pill');
-        var draftFace = rec.status === 'draft' && !rec.unsent && controlsOwned(rec);
-        if (draftFace) {
-            w.classList.add('live-draft-face');
-            if (!subPill) {
-                subPill = document.createElement('button');
-                subPill.type = 'button';
-                subPill.className = 'live-submit-pill';
-                subPill.textContent = 'Submit';
-                subPill.setAttribute('aria-label', 'Submit recipe for review');
-                subPill.addEventListener('click', function (ev) { ev.stopPropagation(); finalizeMine(id); });
-                w.appendChild(subPill);
-            }
-            subPill.disabled = !complete;
-        } else {
-            w.classList.remove('live-draft-face');
-            if (subPill) subPill.remove();
-        }
+        /* One submit is the whole submission (2026-12-09): a
+           finished build sends itself, so the card face carries
+           no Submit control — the pill that stood in the Cook
+           button's slot rode the abolished two-stage path and
+           left with it (2026-12-10). A stale pill or face class
+           from an older cached page is still swept on sight. */
+        var stalePill = w.querySelector(':scope > .live-submit-pill');
+        if (stalePill) stalePill.remove();
+        w.classList.remove('live-draft-face');
         var panel = content.querySelector('.nutrition-panel');
         var frame = content.querySelector('.live-score-frame');
         if (!buildHasNutrition(rec) && !panel && !orphaned) {
@@ -24305,24 +24198,13 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 }
             } else if (count) count.remove();
         } else if (frame) frame.remove();
-        w.querySelectorAll('.live-finalize').forEach(function (fin) {
-            if (!complete) {
-                fin.disabled = true;
-                fin.textContent = buildStageName(rec, id);
-                fin.classList.add('live-finalize-waiting');
-            } else if (fin.classList.contains('live-finalize-waiting')) {
-                fin.disabled = false;
-                fin.textContent = 'Final submit';
-                fin.classList.remove('live-finalize-waiting');
-            }
-        });
         buildStrip(id);
         /* The face carries its own actions (Johnny, 2026-12-04;
            construction revised 2026-12-06): a draft's Edit · Delete
            sit on the card face as their own pills, in the mock's
            construction — reaching them never requires opening the
-           card. Final submit no longer rides this row: it stands in
-           the Cook button's slot (the .live-submit-pill above). The
+           card. No submit control rides this row or the face —
+           one submit is the whole submission. The
            row mirrors the review strip's Edit/Delete handlers; it
            shows only while the card is collapsed (the strip serves
            the opened card, and the stylesheet hides the face row
@@ -24535,23 +24417,11 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         if (heldW) heldW.querySelectorAll('.build-row').forEach(function (el) { el.classList.remove('build-row', 'in'); });
         if (release) {
             var w = rendered[id];
-            var fin = w ? w.querySelector('.live-finalize') : null;
-            if (fin && fin.classList.contains('live-finalize-waiting')) {
-                fin.disabled = false;
-                fin.textContent = 'Final submit';
-                fin.classList.remove('live-finalize-waiting');
-            }
             var ed = w ? w.querySelector('.live-edit') : null;
             if (ed) ed.disabled = false;
-            
             var dl = w ? w.querySelector('.live-dial') : null;
-            if (dl) dl.remove();
+            if (dl) { var cellR = dl.parentElement; if (cellR && cellR.classList.contains('live-fin-cell')) cellR.remove(); else dl.remove(); }
             delete dialShown[id];
-            if (fin && fin.parentElement && fin.parentElement.classList.contains('live-fin-cell')) {
-                var cellR = fin.parentElement;
-                cellR.parentNode.insertBefore(fin, cellR);
-                cellR.remove();
-            }
         }
     }
     function buildTick(id) {
@@ -24814,29 +24684,6 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         });
     }
     
-    try {
-        var finBase = finalizeMine;
-        if (typeof finBase === 'function') {
-            /* The question box retires when the send reports —
-               and not when the press was gated to the sign-in
-               door ('gated'): a signed-out press changes
-               nothing, so the visitor's questions (and any
-               answer typed in them) stand until the send
-               itself lands or fails. The export is re-pointed
-               at this wrapper so a resumed finalize — which
-               enters through __jboFinalizeDraft — retires the
-               box on its report too; callers' own done
-               callbacks are forwarded untouched (audit
-               repair, 2026-12-09). */
-            finalizeMine = function (id, done) {
-                return finBase(id, function (ok) {
-                    if (ok !== 'gated') qRetire(id);
-                    if (done) done(ok);
-                });
-            };
-            window.__jboFinalizeDraft = finalizeMine;
-        }
-    } catch (e) {}
     try {
         var delBase = deleteMine;
         if (typeof delBase === 'function') {
@@ -28427,8 +28274,10 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
    polls the inbox Worker's /mine for the record's workup, and the
    build continues server-side whether or not anyone is watching.
    Leaving mid-build (Take over, or Esc) just closes the surface.
-   On landing, Final submit rides script39's own finalize path;
-   Edit/Delete hand off to the deck card's own buttons.
+   On landing there is no Final submit (one submit is the whole
+   submission; the retired two-stage control was removed from
+   this surface 2026-12-10); Edit/Delete hand off to the deck
+   card's own buttons.
    ============================================================ */
 (function () {
     'use strict';
@@ -29625,26 +29474,24 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         if (scEl && !S.landed) scEl.hidden = handedOff(rec);
     }    /* The review strip / controls bar, mirrored from script39's
        myControlsBar + buildStrip. The buttons cannot reuse script39's
-       closures, so they ride its exported paths: Final submit calls
-       __jboFinalizeDraft; Edit/Delete hand off to the deck card's own
-       buttons, which carry the real editors and confirms. */
+       closures, so Edit/Delete hand off to the deck card's own
+       buttons, which carry the real editors and confirms. There is
+       no Final submit here: one submit is the whole submission
+       (2026-12-09), /finalize answers 410, and a finished card
+       submits itself — the button and its handler were removed
+       2026-12-10 as dead controls riding the retired path. */
     function controlsInnerHtml(rec) {
         var photoWorked = rec.sourceMode === 'photo' && !!rec.photoWorkup;
         var noteHtml = '';
-        if (photoWorked && rec.photoWorkup.confidence !== 'unknown' && rec.status === 'draft') {
-            noteHtml = '<span class="live-review-note">Your recipe is ready — open it, change anything, then Final submit.</span>';
-        } else if (photoWorked && rec.photoWorkup.confidence === 'unknown') {
+        if (photoWorked && rec.photoWorkup.confidence === 'unknown') {
             noteHtml = '<span class="live-review-note">Muse couldn’t name this dish yet — tap Edit and add a few words about it, and it will try again.</span>';
         }
         return noteHtml +
             '<button type="button" class="live-btn live-edit">' + (photoWorked && rec.photoWorkup.confidence !== 'unknown' ? 'Review the recipe' : 'Edit') + '</button>' +
-            '<button type="button" class="live-btn live-delete">Delete</button>' +
-            (rec.status === 'draft' ? '<button type="button" class="live-btn live-finalize">Final submit</button>' : '');
+            '<button type="button" class="live-btn live-delete">Delete</button>';
     }
     function wireBar(bar) {
         if (!bar) return;
-        var fin = bar.querySelector('.live-finalize');
-        if (fin) fin.addEventListener('click', finalizeFromShow);
         var ed = bar.querySelector('.live-edit');
         if (ed) ed.addEventListener('click', function () { handoff('edit'); });
         var del = bar.querySelector('.live-delete');
@@ -29882,18 +29729,6 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             return;
         }
         renderShow(rec);
-    }
-    function finalizeFromShow() {
-        var id = S.id;
-        if (window.__jboFinalizeDraft) {
-            window.__jboFinalizeDraft(id, function () {
-                closeShow(true);
-                safe(window.__jboReviewDraft, id);
-            });
-        } else {
-            closeShow(true);
-            safe(window.__jboReviewDraft, id);
-        }
     }
     function handoff(action) {
         var id = S.id;
@@ -33635,7 +33470,7 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
 </style>
 <!-- The profile sheet lives in the shared core now (comments-widget.js, 2026-12-05): Manage profile opens it in place on every page, this one included. -->
 
-<script src="comments-widget.js?v=use-587f8a3d6e7f" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script src="comments-widget.js?v=use-6f73da8d8326" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
     <script src="usage.js" defer></script>
 <script>
 /* =====================================================================
@@ -33874,18 +33709,6 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
             confirmPending(p, function () {
                 return typeof window.__jboRecipeSubmitSettled === 'function'
                     && window.__jboRecipeSubmitSettled(p);
-            });
-        } else if (p.kind === 'recipe-finalize') {
-            /* A Final submit pressed signed out: the live
-               block lands the exact final submit, and the
-               pending clears only once the record itself
-               stands submitted (status 'pending'). */
-            if (typeof p.id === 'string' && typeof window.__jboFinalizeDraft === 'function') {
-                window.__jboFinalizeDraft(p.id, function () {});
-            }
-            confirmPending(p, function () {
-                return typeof window.__jboFinalizeSettled === 'function'
-                    && window.__jboFinalizeSettled(p.id);
             });
         } else if (p.kind === 'pantry-submit') {
             /* A pantry send pressed signed out: the pantry
@@ -35912,11 +35735,6 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
 .live-face-btn:disabled { opacity: 0.55; cursor: default; }
 .live-face-btn:not(:disabled):active { transform: scale(0.96); }
 .live-face-btn.live-face-del { color: #e5534b; }
-.recipe-grid .recipe-wrapper > .live-submit-pill { position: absolute; z-index: 5; display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; width: 29%; height: 32px; left: 35.75%; bottom: 11px; font: inherit; font-size: 0.8rem; font-weight: 600; line-height: 1.15; padding: 0.34rem 0.45rem; border-radius: 999px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); cursor: pointer; touch-action: manipulation; }
-.recipe-grid .recipe-wrapper > .live-submit-pill:disabled { opacity: 0.55; cursor: default; }
-.recipe-grid .recipe-wrapper > .live-submit-pill:not(:disabled):active { transform: scale(0.96); }
-.recipe-grid .recipe-wrapper.expanded > .live-submit-pill { display: none; }
-.recipe-grid .recipe-wrapper.live-draft-face > .sc-ring, .recipe-grid .recipe-wrapper.live-draft-face > .cook-toggle { display: none !important; }
 .recipe-grid .recipe-wrapper > .live-build-strip { position: absolute; left: -1px; right: -1px; top: calc(100% + 1px); z-index: 4; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 12px; box-sizing: border-box; background: var(--card-bg); border: 1px solid var(--border-color); border-top: none; border-radius: 0 0 18px 18px; color: var(--text-color); cursor: pointer; }
 .recipe-grid .recipe-wrapper:has(> .live-build-strip) { margin-bottom: 32px; }
 .recipe-grid .recipe-wrapper.expanded > .live-build-strip { display: none; }
@@ -35949,12 +35767,12 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
    carrying that system's translate(0 50%) (an 18px drop out of
    the row) and the Submit pill hidden — as the independent
    checker's veto measured. All three members take the collapsed
-   row's size, slots and placement, and the mine bar's own Final
-   submit stands down while the row's Submit is on the face, so
-   an expanded draft carries exactly one Submit. */
+   row's size, slots and placement. (The Submit pill that once
+   stood between them, and the mine bar's second-stage submit,
+   left with the two-stage submission: one submit is the whole
+   submission, 2026-12-10.) */
 @media (max-width: 699px) {
     .recipe-grid .recipe-wrapper.expanded.live-recipe .recipe-share,
-    .recipe-grid .recipe-wrapper.expanded.live-recipe > .live-submit-pill,
     .recipe-grid .recipe-wrapper.expanded.live-recipe > .pl-save {
         width: 29%;
         height: 32px;
@@ -35969,15 +35787,8 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
     .recipe-grid .recipe-wrapper.expanded.live-recipe .recipe-share {
         left: 3.5%; right: auto;
     }
-    .recipe-grid .recipe-wrapper.expanded.live-recipe > .live-submit-pill {
-        display: inline-flex;
-        left: 35.75%; right: auto;
-    }
     .recipe-grid .recipe-wrapper.expanded.live-recipe > .pl-save {
         right: 3.5%; left: auto;
-    }
-    .recipe-grid .recipe-wrapper.expanded.live-recipe .live-mine-controls .live-finalize {
-        display: none;
     }
     .recipe-grid .recipe-wrapper.expanded.live-recipe .recipe-content { margin-top: 56px; }
 }
