@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-ec7b06189b5b';
+    var BUILD_ID = 'wl2-fe2a9fb56199';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -12955,7 +12955,7 @@
         }
         btns.forEach(function (b) { b.disabled = false; });
         box.appendChild(el('div', 'jc-admin-err',
-          'That didn’t go through — try again.'));
+          'Didn’t go through.'));
         return null;
       });
     }
@@ -12993,7 +12993,7 @@
       sec.head.textContent = sec.name;
       sec.list.textContent = '';
       sec.list.appendChild(el('p', 'jc-admin-empty',
-        'Couldn’t load this queue — close and try again.'));
+        'Couldn’t load.'));
     }
 
     function fillUsageToggle(sec) {
@@ -13010,8 +13010,8 @@
       var acct = UC ? UC.account() : null;
       var on = device || acct === true;
       sec.list.appendChild(el('p', 'jc-admin-empty', on
-        ? 'This device is not counted in Usage.'
-        : 'This device is counted in Usage, like any visitor.'));
+        ? 'This device: not counted'
+        : 'This device: counted'));
       var btns = el('div', 'jc-admin-btns');
       btns.appendChild(mkBtn(
         on ? 'Count this device again' : 'Don’t count this device',
@@ -13332,12 +13332,12 @@
               } else {
                 btn.disabled = false;
                 banner.appendChild(el('div', 'jc-admin-err',
-                  'That didn’t go through — try again.'));
+                  'Didn’t go through.'));
               }
             }).catch(function () {
               btn.disabled = false;
               banner.appendChild(el('div', 'jc-admin-err',
-                'That didn’t go through — try again.'));
+                'Didn’t go through.'));
             });
           }),
         ]));
@@ -13347,7 +13347,7 @@
       sec.list.appendChild(el('div', 'jc-sub-label', 'Changes'));
       if (!events.length) {
         sec.list.appendChild(el('p', 'jc-admin-empty',
-          'No changes recorded yet.'));
+          'No changes yet.'));
       }
       events.forEach(function (e) {
         sec.list.appendChild(el('div', 'jc-sub-line',
@@ -13367,14 +13367,14 @@
       if (subsGood) {
         renderSubscribers(sec, subsGood.counts, subsGood.body);
         sec.list.appendChild(el('p', 'jc-admin-empty',
-          'Couldn’t refresh — showing the last counts I could read.'));
+          'Couldn’t refresh · showing last counts'));
         return;
       }
       sec.count = 0;
       sec.head.textContent = sec.name;
       sec.list.textContent = '';
       sec.list.appendChild(el('p', 'jc-admin-empty',
-        'Couldn’t load subscriber counts — close and try again.'));
+        'Couldn’t load subscriber counts.'));
     }
 
     function refreshSubscribers(sec) {
@@ -13528,8 +13528,7 @@
       sec.head.textContent = sec.name;
       sec.list.textContent = '';
       sec.list.appendChild(el('p', 'jc-use-stand',
-        'Real visitors only — you and Muse are never counted. ' +
-        'Every number here is an exact count, never an estimate.'));
+        'You + Muse: not counted · Exact counts'));
       var fh = b.filter_health || {};
       if (fh.counting_since) {
         var ageDays = Math.round(
@@ -13537,8 +13536,8 @@
            new Date(fh.counting_since + 'T12:00:00')) / 86400000);
         if (ageDays < 14) {
           sec.list.appendChild(el('p', 'jc-use-prefix',
-            'Counting since ' + usageDayLabel(fh.counting_since) +
-            ' — the first days are the baseline, not a trend.'));
+            'Since ' + usageDayLabel(fh.counting_since) +
+            ' · Baseline period'));
         }
       }
       sec.list.appendChild(el('p', 'jc-use-verdict', usageVerdict(b)));
@@ -13571,7 +13570,7 @@
         String(b.current.visitors), '',
         usageDelta(b.current.visitors, b.previous.visitors, b.range),
         (b.range === 'today' ? periodLabel
-          : 'visitor-days — the same person counts once per day'),
+          : 'visitor-days'),
         series('visitors')));
       kpis.appendChild(usageKpi('Visits',
         String(b.current.visits), '',
@@ -13622,7 +13621,7 @@
           fn.visitors_returning + ' returning';
         if (fn.visitors_unsplit > 0) {
           splitLine += ' · ' + fn.visitors_unsplit +
-            ' from days whose records were folded';
+            ' from folded days';
         }
         funnelRow('Visitors', String(fn.visitors), splitLine);
         funnelRow('Signed in', String(fn.members_total),
@@ -13632,20 +13631,19 @@
             : 'in the last 30 days'));
       } else {
         sec.list.appendChild(el('p', 'jc-admin-empty',
-          'The funnel counts couldn’t be read.'));
+          'Couldn’t read funnel counts.'));
       }
       var subTotal = subsShown ? subsShown.total
         : (subsGood ? subsGood.counts.total : null);
       funnelRow('Subscribed',
         subTotal == null ? '—' : String(subTotal),
-        'The Subscribers section’s own total — distinct ' +
-        'people across all four picks.');
+        'All four picks');
 
       sec.list.appendChild(el('div', 'jc-sub-label', 'Top pages'));
       var totalViews = b.current.page_views;
       if (!b.top_pages || !b.top_pages.length) {
         sec.list.appendChild(el('p', 'jc-admin-empty',
-          'No page views counted in this range yet.'));
+          'No page views in this range.'));
       }
       (b.top_pages || []).forEach(function (tp) {
         var row = el('div', 'jc-sub-row');
@@ -13665,14 +13663,12 @@
 
       sec.list.appendChild(el('div', 'jc-sub-label', 'What they used'));
       sec.list.appendChild(el('p', 'jc-admin-empty',
-        'Feature use isn’t counted yet — page views are what’s ' +
-        'counted for now.'));
+        'Feature use: not counted yet'));
 
       var foot = el('div', 'jc-use-foot');
       foot.appendChild(el('div', null,
-        'Today: ' + (fh.dropped_automation || 0) +
-        ' automated visits and ' + (fh.dropped_bot || 0) +
-        ' bot hits were filtered out and never counted.'));
+        'Filtered today: ' + (fh.dropped_automation || 0) +
+        ' automated · ' + (fh.dropped_bot || 0) + ' bots'));
       if (fh.counting_since) {
         foot.appendChild(el('div', null,
           'Counting since ' + usageDayLabel(fh.counting_since) +
@@ -13685,14 +13681,14 @@
       if (usageGood) {
         renderUsage(sec, usageGood);
         sec.list.appendChild(el('p', 'jc-admin-empty',
-          'Couldn’t refresh — showing the last numbers I could read.'));
+          'Couldn’t refresh · showing last numbers'));
         return;
       }
       sec.count = 0;
       sec.head.textContent = sec.name;
       sec.list.textContent = '';
       sec.list.appendChild(el('p', 'jc-admin-empty',
-        'Couldn’t load usage numbers — close and try again.'));
+        'Couldn’t load usage numbers.'));
     }
 
     function refreshUsage(sec) {
@@ -13743,19 +13739,18 @@
       scrim = scr;
 
       var secT = section(body, 'Stock tickers',
-        'Stock symbols people asked Finance to add.');
+        'Requested for Finance');
       var secR = section(body, 'Recipes held',
-        'Submitted recipes waiting for your approval.');
+        'Submitted · awaiting approval');
       var secC = section(body, 'Comments held',
-        'Comments waiting for your approval.');
+        'Awaiting approval');
       var secV = section(body, 'Cover photos held',
-        'Photos sent in for a recipe’s cover.');
+        'Photos for recipe covers');
       var secS = section(body, 'Subscribers',
-        'How many people get each Wire alert email.');
+        'Subscribers per Wire alert');
       var secG = section(body, 'Usage',
-        'Real visitors and the pages they opened.');
-      var secU = section(body, 'Usage counting',
-        'Whether this device counts in Usage.');
+        'Visitors and page views');
+      var secU = section(body, 'Usage counting');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
       // fetchCounts writes the subline the moment it lands.
