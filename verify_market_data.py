@@ -1185,7 +1185,7 @@ def _yahoo_chart_closes(sym):
     try:
         raw = fetch_text(
             "https://query1.finance.yahoo.com/v8/finance/chart/%s"
-            "?range=3mo&interval=1d"
+            "?range=6mo&interval=1d"
             % urllib.parse.quote(sym))
         result = (json.loads(raw).get("chart") or {}) \
             .get("result") or []
@@ -1231,35 +1231,26 @@ def _gold_next_contract(mine, through):
                through.year + 1, through.year + 2):
         for mo, letter in _GOLD_CYCLE:
             first = datetime(yr, mo, 1).date()
-            if -50 <= (first - through).days <= 190:
+            if -70 <= (first - through).days <= 370:
                 cands.append((first, "%s%02d"
                               % (letter, yr % 100)))
     cands.sort()
-    # Two identification attempts: a transient fetch failure on
-    # the front contract's own chart must not fail the leg (the
-    # 2026-12-10 morning run's verify failed exactly there —
-    # the front could not be fetched, while the range witness
-    # passed; the leg's evidence standard is unchanged).
-    for _attempt in range(2):
-        front_idx = None
-        for idx, (first, code) in enumerate(cands):
-            ref = _yahoo_chart_closes("GC%s.CMX" % code)
-            if not ref:
-                continue
-            if all(d in ref
-                   and abs(ref[d] / mine[d] - 1) <= 0.0005
-                   for d in last3):
-                front_idx = idx
-                break
-        if front_idx is None:
+    front_idx = None
+    front_closes = None
+    for idx, (first, code) in enumerate(cands):
+        ref = _yahoo_chart_closes("GC%s.CMX" % code)
+        if not ref:
             continue
-        if front_idx + 1 >= len(cands):
-            return None
-        nxt = _yahoo_chart_closes(
-            "GC%s.CMX" % cands[front_idx + 1][1])
-        if nxt:
-            return nxt
-    return None
+        if all(d in ref
+               and abs(ref[d] / mine[d] - 1) <= 0.0005
+               for d in last3):
+            front_idx = idx
+            front_closes = ref
+            break
+    if front_idx is None or front_idx + 1 >= len(cands):
+        return None
+    nxt = _yahoo_chart_closes("GC%s.CMX" % cands[front_idx + 1][1])
+    return nxt
 
 
 def check_crosscheck(suite, series, through):

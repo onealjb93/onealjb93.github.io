@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-69ec33b8a347';
+    var BUILD_ID = 'wl2-d20aa6dc85d1';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -11541,74 +11541,138 @@ var SunlightC = (function () {
             + SunlightC.dayLabel(key) + ': '
             + parts.join(' · ') + '.';
     }
+    // The message template, one source for the words on the
+    // card and the words the Copy button hands over.
+    var PSR_MSG_TEMPLATE = '{"v":1,"source":"apple-shortcut",'
+        + '"sentAt":"(Current Date, ISO 8601)",'
+        + '"daylight":[(DaylightList)],'
+        + '"sleep":[(SleepList)],'
+        + '"workouts":[(WorkoutList)],'
+        + '"days":{'
+        + '"(Yesterday, yyyy-MM-dd)":{'
+        + '"steps":(Steps — Yesterday),'
+        + '"activeKcal":(Active — Yesterday),'
+        + '"firstStep":"(First step — Yesterday, '
+        + 'ISO 8601)",'
+        + '"restingHr":(Resting heart rate — '
+        + 'Yesterday)},'
+        + '"(Today, yyyy-MM-dd)":{'
+        + '"steps":(Steps — Today),'
+        + '"activeKcal":(Active — Today),'
+        + '"firstStep":"(First step — Today, '
+        + 'ISO 8601)",'
+        + '"restingHr":(Resting heart rate — Today)}},'
+        + '"weight":{"kg":(Weight),'
+        + '"date":"(Weight date, yyyy-MM-dd)"}}';
+    var PSR_PAIR = '["",""]';
+    var PSR_SLEEP = '{"s":"","e":"","v":""}';
     function psrGuideStepsList() {
-        // The Shortcut, group by group — the full action list
-        // lives in the build report; this is the same list in
-        // the member's hands, one group per kind of data.
+        // The Shortcut, cut to the bone (2026-12-10): one line
+        // per action, no prose between steps, and every value
+        // the member would have to type is a Copy button. The
+        // full spec stays in the build report.
+        function cp(attr) {
+            return ' <button type="button" class="psr-btn" '
+                + attr + '>Copy</button>';
+        }
         return '<ol class="psr-rv-steps">'
-            + '<li><b>Start.</b> In the Shortcuts app, tap + and '
-            + 'name it “Health to My Site”.</li>'
-            + '<li><b>The daylight spans.</b> Add “Find Health '
-            + 'Samples”: Type <i>Time in Daylight</i>, Start Date '
-            + '<i>is in the last 3 days</i>. Add “Repeat With '
-            + 'Each” and, inside it, a “Text” action holding '
-            + '[“”,“”] — tap the first gap and choose the repeat '
-            + 'item’s <i>Start Date</i>, set its format to ISO '
-            + '8601; the second gap takes its <i>End Date</i>, '
-            + 'same format. After the repeat, add “Combine Text” '
-            + '(the repeat results, separated by commas) and '
-            + '“Set Variable” — name it <i>DaylightList</i>.</li>'
-            + '<li><b>The sleep spans.</b> The same three actions '
-            + 'again, with Type <i>Sleep</i>: the Text inside the '
-            + 'repeat holds {“s”:“”,“e”:“”,“v”:“”} — Start Date, '
-            + 'End Date (both ISO 8601) and the item’s <i>Value</i> '
-            + '(the sleep stage). Combine and set <i>SleepList</i>.</li>'
-            + '<li><b>The workouts.</b> Add “Find Workouts” '
-            + '(Start Date in the last 3 days), repeat with a '
-            + 'Text of [“”,“”] holding each workout’s Start and '
-            + 'End Dates (ISO 8601, from “Get Details of '
-            + 'Workouts”), combine, and set <i>WorkoutList</i>.</li>'
-            + '<li><b>One day’s numbers.</b> Add a “Date” action '
-            + 'set to <i>Yesterday</i>. Then, for that day: “Find '
-            + 'Health Samples” (Type <i>Steps</i>, Start Date '
-            + '<i>is</i> that Date) → “Calculate Statistics” '
-            + '(Sum) → that is the day’s steps. The same pair '
-            + 'with Type <i>Active Energy</i> gives the day’s '
-            + 'active calories. “Find Health Samples” (Steps, '
-            + 'that day, sorted oldest first, limit 1) → “Get '
-            + 'Details of Health Sample” (Start Date) is the '
-            + 'day’s first step. (Resting Heart Rate, that day, '
-            + 'latest first, limit 1 → its Value is the day’s '
-            + 'resting heart rate; if the day has none, put 0 '
-            + 'in its place in the message below — 0 means '
-            + '“not sent”.) If you wear a watch and carry your '
-            + 'phone, add a filter to the Steps search — Source '
-            + 'is your watch — so the same steps are not '
-            + 'counted twice.</li>'
-            + '<li><b>Today’s numbers.</b> Duplicate those '
-            + 'actions (long-press → Duplicate) and change the '
-            + 'Date to <i>Today</i>.</li>'
-            + '<li><b>Your weight.</b> “Find Health Samples” '
-            + '(Type <i>Weight</i>, latest first, limit 1) → '
-            + '“Get Details” for its Value (kilograms, where '
-            + 'the action offers a unit) and its Start Date.</li>'
-            + '<li><b>The message.</b> Add a “Text” action and '
-            + 'build the message from the template under this '
-            + 'list — every bracketed gap is one of the values '
-            + 'above, tapped in as a variable. The site checks '
-            + 'the message’s shape and refuses anything else, '
-            + 'so a mistyped message can never write the '
-            + 'wrong thing. (If you never weigh in, leave '
-            + 'the whole “weight” part out — from ,“weight” '
-            + 'to just before the final } — and the message '
-            + 'still works.)</li>'
-            + '<li><b>Send it.</b> Add “Get Contents of URL”: '
-            + 'the address from step 1, Method <i>POST</i>, a '
-            + 'header named <i>Authorization</i> holding '
-            + '<i>Bearer</i> and your key, Request Body '
-            + '<i>File</i> holding the message text, and a '
-            + 'second header, <i>Content-Type</i>: '
+            + '<li>Open Shortcuts. Tap +. Name it '
+            + '“Health to My Site”.</li>'
+            + '<li>Add “Find Health Samples” — Type: '
+            + '<i>Time in Daylight</i> · Start Date: <i>is in '
+            + 'the last 3 days</i>.</li>'
+            + '<li>Add “Repeat With Each” — it runs the '
+            + 'actions inside it once per result of the '
+            + 'search above. Inside, add “Text” and paste '
+            + 'this: ' + PSR_PAIR
+            + cp('data-psr-guide-copypair') + '</li>'
+            + '<li>Tap the first empty space, between the '
+            + 'quotes: the <i>Repeat Item</i>’s <i>Start '
+            + 'Date</i>. Tap it again: format '
+            + '<i>ISO 8601</i>.</li>'
+            + '<li>Second space: the Repeat Item’s '
+            + '<i>End Date</i>, format <i>ISO 8601</i>.</li>'
+            + '<li>After the “End Repeat” line, add '
+            + '“Combine Text” — separator: commas.</li>'
+            + '<li>Add “Set Variable” — name: '
+            + '<i>DaylightList</i>. It stores the combined '
+            + 'text.</li>'
+            + '<li>Again: “Find Health Samples” — Type: '
+            + '<i>Sleep</i> · Start Date: <i>is in the last '
+            + '3 days</i>.</li>'
+            + '<li>“Repeat With Each”, with a “Text” inside '
+            + 'holding this: ' + PSR_SLEEP
+            + cp('data-psr-guide-copysleep') + '</li>'
+            + '<li>Its spaces: the Repeat Item’s <i>Start '
+            + 'Date</i> (ISO 8601), <i>End Date</i> '
+            + '(ISO 8601), <i>Value</i> (no format).</li>'
+            + '<li>After it: “Combine Text” (commas), then '
+            + '“Set Variable” — name: <i>SleepList</i>.</li>'
+            + '<li>Add “Find Workouts” — Start Date: <i>is '
+            + 'in the last 3 days</i>.</li>'
+            + '<li>“Repeat With Each”, with a “Text” inside '
+            + 'holding this: '
+            + PSR_PAIR + cp('data-psr-guide-copypair') + '</li>'
+            + '<li>Its spaces: the Repeat Item’s <i>Start '
+            + 'Date</i> and <i>End Date</i>, format '
+            + '<i>ISO 8601</i>.</li>'
+            + '<li>After it: “Combine Text” (commas), then '
+            + '“Set Variable” — name: <i>WorkoutList</i>.</li>'
+            + '<li>Add “Date” — leave it on '
+            + '<i>Current Date</i>.</li>'
+            + '<li>Add “Adjust Date” — subtract 1 day. That '
+            + 'Adjusted Date is yesterday.</li>'
+            + '<li>“Find Health Samples” — Type: <i>Steps</i> '
+            + '· Start Date: <i>is</i> that Adjusted Date.</li>'
+            + '<li>“Calculate Statistics” — <i>Sum</i>: '
+            + 'yesterday’s steps.</li>'
+            + '<li>“Find Health Samples” — Type: '
+            + '<i>Active Calories</i> · Start Date: <i>is</i> '
+            + 'that Adjusted Date.</li>'
+            + '<li>“Calculate Statistics” — <i>Sum</i>: '
+            + 'yesterday’s active calories.</li>'
+            + '<li>“Find Health Samples” — <i>Steps</i>, '
+            + 'that day, oldest first, limit 1.</li>'
+            + '<li>“Get Details of Health Sample” — '
+            + '<i>Start Date</i>: yesterday’s first step.</li>'
+            + '<li>“Find Health Samples” — <i>Resting Heart '
+            + 'Rate</i>, that day.</li>'
+            + '<li>“Calculate Statistics” — <i>Average</i>: '
+            + 'yesterday’s resting heart rate. A day with '
+            + 'no samples sends 0 — read by the site as '
+            + '“not sent”.</li>'
+            + '<li>Watch and phone both counting steps? Add '
+            + 'a filter to each Steps search: <i>Source</i> '
+            + 'is your watch.</li>'
+            + '<li>Duplicate the actions from “Date” to the '
+            + 'resting heart rate (long-press each → '
+            + 'Duplicate). In the copies, delete “Adjust '
+            + 'Date”; each search points at the Date '
+            + 'itself — today.</li>'
+            + '<li>“Find Health Samples” — Type: <i>Weight</i> '
+            + '· latest first · limit 1.</li>'
+            + '<li>“Get Details” — its <i>Value</i> (pick '
+            + 'kilograms if it asks) and its '
+            + '<i>Start Date</i>.</li>'
+            + '<li>Add “Text”. Paste the template below.</li>'
+            + '<li>Tap each gap and pick the output it '
+            + 'names — the picker lists your actions in '
+            + 'order. “(Current Date, ISO 8601)” is the '
+            + 'first “Date” with its format set to '
+            + 'ISO 8601; “(Steps — Yesterday)” is the '
+            + 'first <i>Sum</i>; the lists are the three '
+            + 'variables.</li>'
+            + '<li>Never weigh in? Delete the part '
+            + 'starting ,"weight", just before the '
+            + 'final }.</li>'
+            + '<li>Add “Get Contents of URL”. URL: paste '
+            + 'the address above. Method: '
+            + '<i>POST</i>.</li>'
+            + '<li>Its Headers: <i>Authorization</i> — paste '
+            + 'the key line. <i>Content-Type</i> — '
             + '<i>application/json</i>.</li>'
+            + '<li>Request Body: <i>File</i> — tap its '
+            + 'field and pick the message Text.</li>'
             + '</ol>';
     }
     function psrGuideHTML() {
@@ -11665,15 +11729,15 @@ var SunlightC = (function () {
         function stepHead(n, title) {
             return '<div class="psr-rv-card" style="margin-top:'
                 + '10px"><p class="psr-line">Step ' + n
-                + ' of 4 — ' + title + '</p>';
+                + ' of 5 — ' + title + '</p>';
         }
         if (step === 1) {
             h += stepHead(1, 'Your personal key');
-            h += '<p class="psr-sub" style="margin-top:6px">The '
-                + 'Shortcut sends under a key that belongs to '
-                + 'you alone. It opens this one door — sending '
-                + 'your daily summary — and nothing else: not '
-                + 'your sign-in, not your profile, nothing.</p>';
+            h += '<p class="psr-sub" style="margin-top:6px">Your '
+                + 'Shortcut sends with a key made only for you. '
+                + 'The key opens one door only: sending your '
+                + 'daily summary. It is not your sign-in, and '
+                + 'it reads nothing.</p>';
             if (psrGuideToken) {
                 h += '<p class="psr-sub" style="margin-top:8px">'
                     + 'Your key — shown in full this one time '
@@ -11687,10 +11751,10 @@ var SunlightC = (function () {
                     + 'data-psr-guide-copykey>Copy the '
                     + 'key</button></div>'
                     + '<p class="psr-sub" style="margin-top:6px">'
-                    + 'Keep it in the Shortcut (step 2). If it '
-                    + 'is ever lost, make a new one here — the '
-                    + 'old one stops working the moment you '
-                    + 'do.</p>';
+                    + 'You paste this into the Shortcut in '
+                    + 'step 2. If you lose it, make a new one '
+                    + 'here — the old one stops working at '
+                    + 'once.</p>';
             } else if (st && st.hasToken) {
                 h += '<p class="psr-sub" style="margin-top:8px">'
                     + 'Your key is made. It lives in your '
@@ -11711,8 +11775,8 @@ var SunlightC = (function () {
         } else if (step === 2) {
             h += stepHead(2, 'Build the Shortcut');
             h += '<p class="psr-sub" style="margin-top:6px">'
-                + 'About five minutes, once. Every value it '
-                + 'needs is here to copy:</p>'
+                + 'One line per action. Where a Copy button '
+                + 'sits, paste — never type.</p>'
                 + '<p class="psr-sub" style="margin-top:8px">'
                 + 'The address it sends to:</p>'
                 + '<input class="psr-input" readonly value="'
@@ -11728,38 +11792,20 @@ var SunlightC = (function () {
                         + 'key line</button>' : '')
                 + '</div>'
                 + '<p class="psr-sub" style="margin-top:6px">'
-                + 'Its header is named <i>Authorization</i> and '
-                + 'holds <i>Bearer</i>, a space, and your key '
-                + 'from step 1.</p>'
+                + 'One header, named <i>Authorization</i>, '
+                + 'holds the key line: <i>Bearer</i>, a space, '
+                + 'and your key.</p>'
                 + psrGuideStepsList()
                 + '<p class="psr-sub" style="margin-top:8px">'
-                + 'The message template — the dates inside it '
-                + 'are the Date actions’ own outputs, formatted '
-                + 'as shown:</p>'
+                + 'The message template:</p>'
                 + '<p class="psr-sub" style="margin-top:6px;'
                 + 'white-space:pre-wrap;word-break:break-word">'
-                + '{"v":1,"source":"apple-shortcut",'
-                + '"sentAt":"(Current Date, ISO 8601)",'
-                + '"daylight":[(DaylightList)],'
-                + '"sleep":[(SleepList)],'
-                + '"workouts":[(WorkoutList)],'
-                + '"days":{'
-                + '"(Yesterday, yyyy-MM-dd)":{'
-                + '"steps":(Steps — Yesterday),'
-                + '"activeKcal":(Active — Yesterday),'
-                + '"firstStep":"(First step — Yesterday, '
-                + 'ISO 8601)",'
-                + '"restingHr":(Resting heart rate — '
-                + 'Yesterday)},'
-                + '"(Today, yyyy-MM-dd)":{'
-                + '"steps":(Steps — Today),'
-                + '"activeKcal":(Active — Today),'
-                + '"firstStep":"(First step — Today, '
-                + 'ISO 8601)",'
-                + '"restingHr":(Resting heart rate — Today)}},'
-                + '"weight":{"kg":(Weight),'
-                + '"date":"(Weight date, yyyy-MM-dd)"}}'
+                + esc(PSR_MSG_TEMPLATE)
                 + '</p>'
+                + '<div class="psr-hx-editrow"><button '
+                + 'type="button" class="psr-btn" '
+                + 'data-psr-guide-copytmpl>Copy the '
+                + 'template</button></div>'
                 + '<div class="psr-hx-editrow"><button '
                 + 'type="button" class="psr-btn" '
                 + 'data-psr-guide-next="1">Back</button>'
@@ -11797,8 +11843,10 @@ var SunlightC = (function () {
                 + 'Open your Shortcut and tap its play button '
                 + 'once. The first time, your phone asks '
                 + 'permission to read each kind of health data '
-                + '— allow them; it asks once. Then watch '
-                + 'here:</p>';
+                + '— allow them; it asks once. If it stops '
+                + 'with an error, the error names the action '
+                + 'that failed — recheck that line in step 2. '
+                + 'Then watch here:</p>';
             if (g.done || live) {
                 h += '<p class="psr-hx-plain" '
                     + 'style="margin-top:8px">'
@@ -13774,6 +13822,12 @@ var SunlightC = (function () {
             if (gCopyUrl) { psrGuideCopy(FEED_UPLOAD_URL, gCopyUrl); return; }
             var gCopyHdr = e.target.closest('[data-psr-guide-copyhdr]');
             if (gCopyHdr) { if (psrGuideToken) psrGuideCopy('Bearer ' + psrGuideToken, gCopyHdr); return; }
+            var gCopyPair = e.target.closest('[data-psr-guide-copypair]');
+            if (gCopyPair) { psrGuideCopy(PSR_PAIR, gCopyPair); return; }
+            var gCopySleep = e.target.closest('[data-psr-guide-copysleep]');
+            if (gCopySleep) { psrGuideCopy(PSR_SLEEP, gCopySleep); return; }
+            var gCopyTmpl = e.target.closest('[data-psr-guide-copytmpl]');
+            if (gCopyTmpl) { psrGuideCopy(PSR_MSG_TEMPLATE, gCopyTmpl); return; }
         });
         scrim.addEventListener('change', function (e) {
             var el = e.target;
