@@ -1,6 +1,10 @@
-/* usage.js — first-party usage counter (analytics Slice 1:
-   page views + visits). Aggregates only; gates run first, in
-   the design's order (site-analytics/DESIGN.md §3). */
+/* usage.js — first-party usage counter (analytics Slices 1 + 2:
+   page views + visits, and the design's hand-picked feature
+   events — site-analytics/DESIGN.md §2). Aggregates only; gates
+   run first, in the design's order (DESIGN.md §3). Server-sourced
+   events (board posts, comments, recipe submissions, hearts,
+   Wire subscriptions) are never fired here: their own records
+   are the count, read by the dashboard directly. */
 (function () {
   'use strict';
   if (location.hostname !== 'johnny-oneal.com') return;
@@ -44,5 +48,6 @@
   flush();
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); });
   window.addEventListener('pagehide', flush);
-  window.jboUsage = function (key, dim) { if (key === 'page_view' || key === 'visit_start') push(key, dim); };
+  var FEATURE_KEYS = { checklist_run: 1, guided_review_opened: 1, guided_review_completed: 1, chart_fullscreen_opened: 1, people_bubble_opened: 1, indicator_explainer_opened: 1, recipe_opened: 1, recipe_submit_opened: 1, grocery_list_opened: 1, photo_fullscreen_opened: 1, health_review_opened: 1, health_tracker_used: 1, game_started: 1, search_run: 1, share_tapped: 1, app_download_tapped: 1 };
+  window.jboUsage = function (key, dim) { if (key === 'page_view' || key === 'visit_start' || FEATURE_KEYS[key]) push(key, dim); };
 })();

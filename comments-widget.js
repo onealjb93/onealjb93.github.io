@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-69bf5ed2183d';
+    var BUILD_ID = 'wl2-fede75602c5b';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -7003,6 +7003,7 @@
        starts on Daily Quote (Johnny, 2026-12-09). */
     var psrCat = 'qotd';
     function psrSetCat(c) {
+        var psrPrevCat = psrCat;
         psrCat = c;
         if (!scrim) return;
         scrim.querySelectorAll('[data-psr-cat]').forEach(function (b) {
@@ -7011,6 +7012,16 @@
         scrim.querySelectorAll('[data-psr-catpanel]').forEach(function (p) {
             p.hidden = p.getAttribute('data-psr-catpanel') !== c;
         });
+        /* Usage Slice 2 (2026-12-10): the Health tab IS the
+           committee review's door — the review has no separate
+           open control, so showing the Health panel is the
+           review opening. Counted on the CHANGE into Health
+           only: renderPsr() re-applies the standing category on
+           every repaint, and a repaint is not an opening. */
+        if (c === 'health' && psrPrevCat !== 'health' &&
+            window.jboUsage) {
+            window.jboUsage('health_review_opened');
+        }
         /* The privacy line lives inside the Dashboard panel
            (2026-12-09), so the panel show/hide above governs it;
            no per-tab handling of the line remains. */
@@ -10692,6 +10703,11 @@
         lsSet(HX_LS, p);
         var S = window.__jboAccountSync;
         if (S && S.flush) S.flush('health');
+        /* Usage Slice 2 (2026-12-10): every tracker write
+           funnels through this one save (psrHxMutate), so one
+           count here is one saved tracker entry — a habit tick,
+           a logged day, a plan edit. */
+        if (window.jboUsage) window.jboUsage('health_tracker_used');
     }
     /* Every write goes through here: the rotation is re-anchored
        on the variant standing today, so no edit — to a habit, a
@@ -14771,6 +14787,23 @@ var SunlightC = (function () {
         'background:var(--link-color,#7db4e8)}' +
         '.jc-use-foot{color:var(--subtext-color,#9a958a);' +
         'font-size:.82rem;line-height:1.5;margin-top:.6rem}' +
+        '.jc-use-group{font-size:.78rem;font-weight:700;' +
+        'letter-spacing:.05em;text-transform:uppercase;' +
+        'color:var(--subtext-color,#9a958a);margin:.55rem 0 .1rem}' +
+        '.jc-use-group-note{text-transform:none;letter-spacing:0;' +
+        'font-weight:400}' +
+        '.jc-use-feat{display:flex;align-items:center;gap:.6rem;' +
+        'padding:.16rem 0}' +
+        '.jc-use-feat-name{flex:1;font-size:.92rem;' +
+        'color:var(--text-color,#e8e4da)}' +
+        '.jc-use-feat-count{font-weight:700;' +
+        'font-variant-numeric:tabular-nums;' +
+        'color:var(--text-color,#e8e4da)}' +
+        '.jc-use-feat .jc-use-spark{margin-top:0;flex:none}' +
+        '.jc-use-dims{font-size:.8rem;' +
+        'color:var(--subtext-color,#9a958a);margin:-.02rem 0 .22rem}' +
+        '.jc-use-journey{font-size:.92rem;line-height:1.55;' +
+        'color:var(--text-color,#e8e4da);margin:.05rem 0 .3rem}' +
         // The dashboard shell (2026-12-09): the tab row in the
         // profile sheet's .psr-cat language, one panel per
         // destination, a status line that renders only when
@@ -16028,6 +16061,39 @@ var SunlightC = (function () {
       } catch (e) { return dayStr; }
     }
 
+    // The verdict's feature clause (DESIGN §4.1): the most-used
+    // feature in range, named as a thing, never a raw event key.
+    var USAGE_FEATURE_NOUN = {
+      checklist_run: "Johnny's Stock Checklist",
+      guided_review_opened: 'the Guided Review',
+      guided_review_completed: 'the Guided Review',
+      chart_fullscreen_opened: 'full-screen charts',
+      people_bubble_opened: 'the Politicians / Insiders bubbles',
+      indicator_explainer_opened: '"How the indicator works"',
+      recipe_opened: 'recipes',
+      recipe_submit_opened: 'Submit a recipe',
+      recipe_submitted: 'recipe submissions',
+      grocery_list_opened: 'the Grocery List',
+      board_post_created: 'board posts',
+      board_comment_created: 'comments',
+      photo_fullscreen_opened: 'full-screen photos',
+      health_review_opened: 'the Health Committee review',
+      health_tracker_used: 'the Health tracker',
+      game_started: 'games',
+      search_run: 'Books / Podcasts search',
+      share_tapped: 'sharing',
+      app_download_tapped: 'the Download app door',
+    };
+
+    function usageTopFeature(b) {
+      var best = null;
+      (b.features || []).forEach(function (f) {
+        if (f.total > 0 && (!best || f.total > best.total)) best = f;
+      });
+      return best
+        ? (USAGE_FEATURE_NOUN[best.event] || best.event) : null;
+    }
+
     function usageVerdict(b) {
       var n = b.current.visitors;
       var when = b.range === 'today' ? 'today'
@@ -16039,9 +16105,14 @@ var SunlightC = (function () {
       }
       var s = n + (n === 1 ? ' visitor ' : ' visitors ') + when;
       var top = b.top_pages && b.top_pages[0];
+      var feat = usageTopFeature(b);
       if (top) {
         s += ' — ' + usagePageLabel(top.page) + ' is where they ' +
-          (b.range === 'today' ? 'go' : 'went') + '.';
+          (b.range === 'today' ? 'go' : 'went');
+        if (feat) s += ', and ' + feat + ' is what they used most.';
+        else s += '.';
+      } else if (feat) {
+        s += ' — ' + feat + ' is what they used most.';
       } else s += '.';
       return s;
     }
@@ -16102,6 +16173,55 @@ var SunlightC = (function () {
       return (d > 0 ? '+' : '') + d + ' (' +
         (pct > 0 ? '+' : '') + pct + '%) vs the period before';
     }
+
+    // The feature taxonomy on the dashboard's face (DESIGN §2's
+    // labels verbatim), grouped by area per §4.4. wire_subscribed
+    // and photo_hearted render from the route's unwired list
+    // until their home systems can be read — they are in the
+    // groups so their absence is visible, never silent.
+    var USAGE_FEATURE_LABELS = {
+      checklist_run: "Ran Johnny's Stock Checklist",
+      guided_review_opened: 'Opened the Guided Review',
+      guided_review_completed: 'Finished the Guided Review',
+      chart_fullscreen_opened: 'Opened a chart full screen',
+      people_bubble_opened: 'Opened Politicians / Insiders',
+      wire_subscribed: 'Subscribed to The Wire',
+      indicator_explainer_opened: 'Opened "How the indicator works"',
+      recipe_opened: 'Opened a recipe',
+      recipe_submit_opened: 'Opened Submit a recipe',
+      recipe_submitted: 'Submitted a recipe',
+      grocery_list_opened: 'Opened the Grocery List',
+      board_post_created: 'Posted on the board',
+      board_comment_created: 'Commented',
+      photo_hearted: 'Hearted a photo',
+      photo_fullscreen_opened: 'Viewed a photo full screen',
+      health_review_opened: 'Opened the Committee review',
+      health_tracker_used: 'Used the Health tracker',
+      game_started: 'Started a game',
+      search_run: 'Searched Books / Podcasts',
+      share_tapped: 'Shared the site or a page',
+      app_download_tapped: 'Tapped Download app',
+    };
+    var USAGE_FEATURE_GROUPS = [
+      { name: 'Finance', events: [
+        'checklist_run', 'guided_review_opened',
+        'guided_review_completed', 'chart_fullscreen_opened',
+        'people_bubble_opened', 'indicator_explainer_opened',
+        'wire_subscribed'] },
+      { name: 'Cooking', events: [
+        'recipe_opened', 'recipe_submit_opened', 'recipe_submitted',
+        'grocery_list_opened'] },
+      { name: 'Board', events: [
+        'board_post_created', 'board_comment_created'] },
+      { name: 'View the World', events: [
+        'photo_hearted', 'photo_fullscreen_opened'] },
+      { name: 'Health', events: [
+        'health_review_opened', 'health_tracker_used'] },
+      { name: 'Games', events: ['game_started'] },
+      { name: 'Search', events: ['search_run'] },
+      { name: 'Site-wide', events: [
+        'share_tapped', 'app_download_tapped'] },
+    ];
 
     function renderUsage(sec, b) {
       usageGood = b;
@@ -16242,9 +16362,111 @@ var SunlightC = (function () {
         sec.list.appendChild(bar);
       });
 
+      // What they used (DESIGN §4.4): the §2 feature events,
+      // grouped by area, each row its label, its exact count in
+      // range, and its 30-day sparkline. Server-sourced rows are
+      // counted by the feature itself — the group header says
+      // so. A feature nobody used shows 0: that is information,
+      // not a gap. An event whose home records this dashboard
+      // cannot read yet (the route's unwired list) shows '—'
+      // and joins the honest footnote — never a dressed-up 0.
       sec.list.appendChild(el('div', 'jc-sub-label', 'What they used'));
-      sec.list.appendChild(el('p', 'jc-admin-empty',
-        'Feature use: not counted yet'));
+      var featByEvent = {};
+      (b.features || []).forEach(function (f) {
+        featByEvent[f.event] = f;
+      });
+      var unwiredSet = {};
+      (b.unwired || []).forEach(function (e) { unwiredSet[e] = 1; });
+      var unwiredLabels = [];
+      USAGE_FEATURE_GROUPS.forEach(function (g) {
+        var head = el('div', 'jc-use-group', g.name);
+        var hasServer = g.events.some(function (e) {
+          return featByEvent[e] && featByEvent[e].source === 'server';
+        });
+        if (hasServer) {
+          head.appendChild(el('span', 'jc-use-group-note',
+            ' · counted by the feature itself'));
+        }
+        sec.list.appendChild(head);
+        g.events.forEach(function (e) {
+          var f = featByEvent[e];
+          var row = el('div', 'jc-use-feat');
+          row.appendChild(el('span', 'jc-use-feat-name',
+            USAGE_FEATURE_LABELS[e] || e));
+          if (f) {
+            row.appendChild(usageSpark(f.daily || [], 84, 16));
+            row.appendChild(el('span', 'jc-use-feat-count',
+              String(f.total)));
+            sec.list.appendChild(row);
+            if (f.dims && f.dims.length) {
+              sec.list.appendChild(el('div', 'jc-use-dims',
+                f.dims.map(function (d) {
+                  return d.d + ' ' + d.n;
+                }).join(' · ')));
+            }
+          } else {
+            row.appendChild(el('span', 'jc-use-feat-count', '—'));
+            sec.list.appendChild(row);
+            if (unwiredSet[e]) {
+              unwiredLabels.push(USAGE_FEATURE_LABELS[e] || e);
+            }
+          }
+        });
+      });
+      if (unwiredLabels.length) {
+        sec.list.appendChild(el('p', 'jc-admin-empty',
+          'Not counted yet: ' + unwiredLabels.join(' · ') +
+          ' — their records live in their own systems.'));
+      }
+
+      // The two journeys (DESIGN §4.5): step counts in words,
+      // no funnel graphic. Percentages only once a journey's
+      // first step reaches 20 in range; below that, counts
+      // alone under the standing note. Steps are counted
+      // independently, so a later step can stand higher than
+      // an earlier one — shown as-is, with its note.
+      sec.list.appendChild(el('div', 'jc-sub-label', 'Journeys'));
+      var jn = b.funnels || {};
+      var journey = function (name, steps, phrases) {
+        sec.list.appendChild(el('div', 'jc-use-group', name));
+        var parts = [], inverted = false;
+        steps.forEach(function (n, i) {
+          if (n == null) {
+            parts.push('not counted yet');
+            return;
+          }
+          parts.push(n + ' ' + phrases[i]);
+          if (i > 0 && steps[i - 1] != null && n > steps[i - 1]) {
+            inverted = true;
+          }
+        });
+        var line = parts.join(' · ');
+        if (steps[0] >= 20) {
+          line += ' (' + steps.map(function (n) {
+            return n == null ? '—'
+              : Math.round((n / steps[0]) * 100) + '%';
+          }).join(' · ') + ')';
+        }
+        sec.list.appendChild(el('div', 'jc-use-journey', line));
+        if (inverted) {
+          sec.list.appendChild(el('div', 'jc-use-dims',
+            'Each step counts everyone who reached it in this ' +
+            'range, so a later step can stand higher.'));
+        }
+        return steps[0];
+      };
+      var jFirst = [
+        journey('Finance', jn.finance || [],
+          ['visited Finance', 'ran the checklist',
+           'opened the Guided Review', 'finished it']),
+        journey('Cooking', jn.cooking || [],
+          ['visited Cooking', 'opened a recipe',
+           'opened Submit', 'submitted']),
+      ];
+      if (jFirst.some(function (n) { return n != null && n < 20; })) {
+        sec.list.appendChild(el('div', 'jc-use-dims',
+          'Counts only — too few people yet for honest percentages.'));
+      }
 
       var foot = el('div', 'jc-use-foot');
       foot.appendChild(el('div', null,
