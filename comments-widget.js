@@ -768,7 +768,219 @@
       '@media (max-width:380px){' +
       '.jbo-chip3{padding:0 9px 0 3px}' +
       '.jbo-acct-wrap{margin-right:5px}' +
-      '.jbo-acct-btn{width:22px;height:22px}}';
+      '.jbo-acct-btn{width:22px;height:22px}}' +
+      // === THE BOARD, REDESIGNED (2026-12-09, the approved
+      // mock landed): no card, one control row, the composer an
+      // invitation, posts at hairline weight. Stream surfaces
+      // only — every rule is scoped to .jc-stream, so thread
+      // surfaces keep their standing forms exactly.
+      '.jbo-comments.jc-stream .jc-compose{margin-bottom:.9rem}' +
+      '.jbo-comments.jc-stream .jc-composerow{' +
+      'align-items:flex-start}' +
+      '.jbo-comments.jc-stream .jc-composerow textarea{' +
+      'background:var(--card-bg,#2a2925);' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'border-radius:22px;padding:.55rem .95rem;min-height:44px;' +
+      'line-height:1.45}' +
+      '.jbo-comments.jc-stream .jc-composerow textarea:focus{' +
+      'outline:none;border-color:var(--link-color,#7db4e8);' +
+      'box-shadow:0 0 0 3px var(--glow-color,rgba(125,180,232,.25))}' +
+      '.jbo-comments.jc-stream .jc-cavatar{margin-top:5px;' +
+      'margin-bottom:0}' +
+      '.jbo-comments.jc-stream .jc-cactions{display:flex;' +
+      'align-items:center;gap:.9rem;' +
+      'margin:.55rem 0 0 calc(34px + .55rem)}' +
+      '.jbo-comments.jc-stream .jc-cactions[hidden]{display:none}' +
+      '.jbo-comments.jc-stream .jc-cactions .jc-discard{' +
+      'font-size:.9rem;padding:.35rem 0}' +
+      '.jbo-comments.jc-stream .jc-postbtn{' +
+      'background:var(--accent-color,#7db4e8);color:#fff;' +
+      'border:0;border-radius:999px;padding:.5rem 1.25rem;' +
+      'font-size:.95rem;margin:0;transition:transform .12s ease}' +
+      '.jbo-comments.jc-stream .jc-postbtn:hover{border:0;' +
+      'color:#fff}' +
+      '.jbo-comments.jc-stream .jc-postbtn:active{' +
+      'transform:scale(.96)}' +
+      '.jbo-comments.jc-stream .jc-cactions .jc-postbtn{' +
+      'margin-left:auto}' +
+      '.jbo-comments.jc-stream .jc-replyrow .jc-postbtn,' +
+      '.jbo-comments.jc-stream .jc-editrow .jc-postbtn{' +
+      'padding:.42rem 1.05rem;font-size:.9rem}' +
+      '.jbo-comments.jc-stream .jc-replyrow>button:not(.jc-postbtn),' +
+      '.jbo-comments.jc-stream .jc-editrow>button:not(.jc-postbtn){' +
+      'border:none;background:none;' +
+      'color:var(--subtext-color,#9a958a);font-size:.9rem;' +
+      'padding:6px 0}' +
+      '.jbo-comments.jc-stream .jc-replyrow>button:not(.jc-postbtn):hover,' +
+      '.jbo-comments.jc-stream .jc-editrow>button:not(.jc-postbtn):hover{' +
+      'color:var(--text-color,#e8e4da)}' +
+      '.jbo-comments.jc-stream .jc-replybox textarea,' +
+      '.jbo-comments.jc-stream .jc-editbox textarea{' +
+      'border-radius:16px;background:var(--card-bg,#2a2925)}' +
+      '.jbo-comments.jc-stream .jc-suggest{' +
+      'margin:.5rem 0 0 calc(34px + .55rem);font-size:.88rem}' +
+      '.jbo-comments.jc-stream .jc-suggest button{border:none;' +
+      'background:none;padding:2px 0;font-size:.88rem;' +
+      'color:var(--link-color,#7db4e8)}' +
+      '.jbo-comments.jc-stream .jc-suggest button:hover{border:none;' +
+      'text-decoration:underline}' +
+      // The one control row: the topic strip (capped, so it
+      // never grows), then More — only when topics outnumber
+      // the seats — then the Yours and Sort menus.
+      '.jbo-comments.jc-stream .jc-views{display:flex;' +
+      'align-items:center;gap:.45rem;margin:0 0 .4rem;' +
+      'flex-wrap:nowrap}' +
+      '.jbo-comments.jc-stream .jc-topics{display:flex;gap:.3rem;' +
+      'overflow-x:auto;flex:1 1 auto;min-width:0;' +
+      'scrollbar-width:none;-webkit-overflow-scrolling:touch;' +
+      '-webkit-mask-image:linear-gradient(to right,#000 90%,' +
+      'transparent 100%);mask-image:linear-gradient(to right,' +
+      '#000 90%,transparent 100%)}' +
+      '.jbo-comments.jc-stream .jc-topics::-webkit-scrollbar{' +
+      'display:none}' +
+      '.jbo-comments.jc-stream .jc-topics>button,' +
+      '.jbo-comments.jc-stream .jc-mwrap>button{border:0;' +
+      'background:none;border-radius:999px;padding:.4rem .66rem;' +
+      'font-size:.92rem;color:var(--subtext-color,#9a958a);' +
+      'white-space:nowrap;flex:none;touch-action:manipulation;' +
+      'transition:transform .12s ease,background .15s ease,' +
+      'color .15s ease}' +
+      '.jbo-comments.jc-stream .jc-topics>button:hover,' +
+      '.jbo-comments.jc-stream .jc-mwrap>button:hover{border:0;' +
+      'background:var(--hover-bg,rgba(140,135,120,.14));' +
+      'color:var(--text-color,#e8e4da)}' +
+      '.jbo-comments.jc-stream .jc-topics>button:active,' +
+      '.jbo-comments.jc-stream .jc-mwrap>button:active{' +
+      'transform:scale(.96)}' +
+      '.jbo-comments.jc-stream .jc-views button[aria-pressed="true"]{' +
+      'background:var(--badge-bg,rgba(140,135,120,.22));' +
+      'color:var(--text-color,#e8e4da);font-weight:600}' +
+      '.jbo-comments.jc-stream .jc-menubtn{display:inline-flex;' +
+      'align-items:center;gap:.3rem;position:relative}' +
+      '.jbo-comments.jc-stream .jc-chev{font-size:.7rem;' +
+      'opacity:.75}' +
+      '.jbo-comments.jc-stream .jc-badge{position:absolute;' +
+      'top:-5px;right:-5px;min-width:18px;height:18px;' +
+      'border-radius:999px;background:var(--accent-color,#7db4e8);' +
+      'color:#fff;font-size:.7rem;font-weight:700;line-height:18px;' +
+      'text-align:center;padding:0 5px;box-sizing:border-box}' +
+      '.jbo-comments.jc-stream .jc-badge[hidden]{display:none}' +
+      '.jbo-comments.jc-stream .jc-mwrap{position:relative;' +
+      'flex:none}' +
+      '.jbo-comments.jc-stream .jc-mwrap[hidden]{display:none}' +
+      '.jbo-comments.jc-stream .jc-menu{position:absolute;' +
+      'top:calc(100% + 6px);right:0;z-index:70;min-width:196px;' +
+      'background:var(--card-bg,#2a2925);' +
+      'backdrop-filter:blur(20px);' +
+      '-webkit-backdrop-filter:blur(20px);' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.22);' +
+      'padding:6px}' +
+      '.jbo-comments.jc-stream .jc-menu[hidden]{display:none}' +
+      '.jbo-comments.jc-stream .jc-menu button{display:flex;' +
+      'align-items:center;gap:.5rem;width:100%;border:0;' +
+      'background:none;border-radius:8px;padding:.52rem .65rem;' +
+      'font-size:.94rem;color:var(--text-color,#e8e4da);' +
+      'text-align:left}' +
+      '.jbo-comments.jc-stream .jc-menu button:hover{border:0;' +
+      'background:var(--hover-bg,rgba(140,135,120,.14))}' +
+      '.jbo-comments.jc-stream .jc-menu .jc-check{width:1em;' +
+      'flex:none;color:var(--accent-color,#7db4e8);' +
+      'font-weight:700}' +
+      '.jbo-comments.jc-stream .jc-menu .jc-mcount{' +
+      'margin-left:auto;color:var(--subtext-color,#9a958a);' +
+      'font-size:.86rem;padding-left:.8rem}' +
+      '.jbo-comments.jc-stream .jc-menu .jc-mbadge{' +
+      'margin-left:auto;min-width:18px;height:18px;' +
+      'border-radius:999px;background:var(--accent-color,#7db4e8);' +
+      'color:#fff;font-size:.7rem;font-weight:700;line-height:18px;' +
+      'text-align:center;padding:0 5px;box-sizing:border-box}' +
+      '.jbo-comments.jc-stream .jc-menu .jc-mbadge[hidden]{' +
+      'display:none}' +
+      '.jbo-comments.jc-stream .jc-menu .jc-sep{height:1px;' +
+      'background:var(--border-color,rgba(140,135,120,.4));' +
+      'margin:5px 8px}' +
+      '.jbo-comments.jc-stream .jc-moremenu{min-width:232px}' +
+      // On a phone the More button stands mid-row, and a
+      // right-anchored panel would run off the left edge:
+      // there the panel drops from the button's left edge
+      // instead, and fits.
+      '@media (max-width:720px){' +
+      '.jbo-comments.jc-stream .jc-moremenu{left:0;right:auto}}' +
+      '.jbo-comments.jc-stream .jc-search{display:block;' +
+      'width:100%;box-sizing:border-box;font:inherit;' +
+      'font-size:16px;padding:.45rem .6rem;margin:2px 0 4px;' +
+      'border-radius:8px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:transparent;color:var(--text-color,#e8e4da)}' +
+      '.jbo-comments.jc-stream .jc-search:focus{outline:none;' +
+      'border-color:var(--link-color,#7db4e8)}' +
+      // Posts at the mock weight: hairlines, a quiet head, the
+      // tag on its own row, the icon row the widget already had
+      // at the mock metrics.
+      '.jbo-comments.jc-stream .jc-item{padding:.85rem 0 .8rem;' +
+      'gap:.65rem}' +
+      '.jbo-comments.jc-stream .jc-list>.jc-item:first-child{' +
+      'border-top:0}' +
+      '.jbo-comments.jc-stream .jc-head{gap:.2rem .5rem}' +
+      '.jbo-comments.jc-stream .jc-name{font-size:.98rem}' +
+      '.jbo-comments.jc-stream .jc-when{font-size:.84rem;' +
+      'margin-left:0}' +
+      '.jbo-comments.jc-stream .jc-tagrow{margin-top:.32rem}' +
+      '.jbo-comments.jc-stream .jc-tagchip{font-size:.8rem;' +
+      'font-weight:400;letter-spacing:0;padding:.14rem .6rem;' +
+      'margin-left:0;vertical-align:baseline;border:0;' +
+      'background:var(--badge-bg,rgba(140,135,120,.22));' +
+      'color:var(--badge-text,var(--text-color,#e8e4da))}' +
+      '.jbo-comments.jc-stream a.jc-tagchip:hover{' +
+      'text-decoration:underline}' +
+      '.jbo-comments.jc-stream .jc-menu-btn{width:32px;' +
+      'height:26px;padding:0;border:0;background:none;' +
+      'border-radius:999px;font-size:.95rem;line-height:1;' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jbo-comments.jc-stream .jc-menu-btn:hover{border:0;' +
+      'background:var(--hover-bg,rgba(140,135,120,.14));' +
+      'color:var(--text-color,#e8e4da)}' +
+      '.jbo-comments.jc-stream .jc-body{font-size:1rem;' +
+      'line-height:1.5;margin-top:.12rem}' +
+      '.jbo-comments.jc-stream .jc-actions{gap:.2rem;' +
+      'margin-top:.3rem;margin-left:-8px}' +
+      '.jbo-comments.jc-stream .jc-act{min-width:36px;' +
+      'height:36px;padding:0 8px;border-radius:999px;gap:2px;' +
+      'font-size:.86rem;justify-content:center}' +
+      '.jbo-comments.jc-stream .jc-act svg{width:20px;' +
+      'height:20px}' +
+      '.jbo-comments.jc-stream .jc-act:hover{' +
+      'background:var(--hover-bg,rgba(140,135,120,.14))}' +
+      '.jbo-comments.jc-stream .jc-act-heart.on{color:#e5534b}' +
+      '.jbo-comments.jc-stream .jc-act-heart.on svg{' +
+      'fill:currentColor}' +
+      '.jbo-comments.jc-stream .jc-act-save.on{' +
+      'color:var(--accent-color,#7db4e8)}' +
+      '.jbo-comments.jc-stream .jc-act-save.on svg{' +
+      'fill:currentColor}' +
+      '.jbo-comments.jc-stream a.jc-itemphoto{gap:.7rem;' +
+      'margin-top:.55rem}' +
+      '.jbo-comments.jc-stream .jc-item img.jc-itemphoto-img{' +
+      'width:76px;height:76px;border-radius:10px}' +
+      '.jbo-comments.jc-stream .jc-itemphoto-name{' +
+      'font-size:1.02rem}' +
+      '.jbo-comments.jc-stream .jc-replies{' +
+      'margin:.35rem 0 .1rem 15px;padding-left:.7rem}' +
+      '.jbo-comments.jc-stream .jc-replies .jc-item{' +
+      'padding:.45rem 0 .3rem}' +
+      '.jbo-comments.jc-stream .jc-replybox{margin-left:0}' +
+      '.jbo-comments.jc-stream .jc-viewempty{' +
+      'padding:1.3rem 0 .7rem;font-size:.95rem;line-height:1.5}' +
+      '.jbo-comments.jc-stream .jc-note{font-size:.88rem;' +
+      'margin:.35rem 0 0;line-height:1.45}' +
+      '.jbo-comments.jc-stream .jc-viewline button{border:none;' +
+      'background:none;padding:0;font:inherit;font-size:.86rem;' +
+      'color:var(--link-color,#7db4e8);cursor:pointer}' +
+      '@media (prefers-reduced-motion: reduce){' +
+      '.jbo-comments.jc-stream .jc-item.jc-out{transition:none}' +
+      '.jbo-comments.jc-stream .jc-postbtn{transition:none}}' +
+      '';
       // === END HEADER ACCOUNT CHIP BLOCK =======================
     var el = document.createElement('style');
     el.textContent = css;
@@ -2623,6 +2835,74 @@
     'Message Board': 'board/general',
   };
 
+  // --- the board's topics, and the row that never grows -------
+  // (2026-12-09, the scaling ruling): the topic row is capped
+  // at TOPIC_CAP seats beside All, forever. A topic is in the
+  // universe when it is one of the board's settled cuts
+  // (General · Finance · Cooking · View the World — the row
+  // Johnny approved) or when the record itself holds a thread
+  // under its tag (a Health thread arriving makes Health a
+  // topic the day it lands, with no code change). Seats are
+  // earned by life: the topics with the most conversation in
+  // the recent window — the trailing thirty days ending at
+  // the newest post in the record, so the window is the
+  // board's own, never the calendar's accident — ranked
+  // pinned first (View the World is a signature section and
+  // keeps its seat regardless), then window activity, then
+  // all-time threads, then this list's order. A topic that
+  // loses its seat is never gone: it stands in the More menu,
+  // one tap further, with its count, and the More menu's
+  // search finds any topic and any post by its words.
+  var TOPIC_CAP = 4;
+  var BOARD_TOPICS = [
+    { view: 'general', tag: 'Message Board', label: 'General',
+      settled: true },
+    { view: 'finance', tag: 'Finance', label: 'Finance',
+      settled: true },
+    { view: 'health', tag: 'Health', label: 'Health' },
+    { view: 'sustainability', tag: 'Sustainability',
+      label: 'Sustainability' },
+    { view: 'cooking', tag: 'Cooking', label: 'Cooking',
+      settled: true },
+    { view: 'vtw', tag: 'View the World',
+      label: 'View the World', settled: true, pinned: true },
+  ];
+  var TOPIC_BY_VIEW = {};
+  BOARD_TOPICS.forEach(function (t) { TOPIC_BY_VIEW[t.view] = t; });
+
+  // The mock's clock for the board (2026-12-09): a post says
+  // how long ago it was, in the shortest true words — 'now',
+  // '12m', '3h' — and beyond a day it names the day ('Dec 7',
+  // with the year when it is not this one). The exact moment
+  // stays in the head's hover title, as it always has.
+  function relWhen(ts) {
+    var diff = Date.now() - ts;
+    if (diff < 45 * 1000) return 'now';
+    if (diff < 60 * 60 * 1000) {
+      return Math.max(1, Math.floor(diff / 60000)) + 'm';
+    }
+    if (diff < 24 * 60 * 60 * 1000) {
+      return Math.floor(diff / 3600000) + 'h';
+    }
+    var d = new Date(ts), now = new Date();
+    var s = d.toLocaleDateString(undefined,
+      { month: 'short', day: 'numeric' });
+    if (d.getFullYear() !== now.getFullYear()) {
+      s += ', ' + d.getFullYear();
+    }
+    return s;
+  }
+
+  // A row's moment, read the way the record writes it:
+  // epoch milliseconds as a number (the store's own form),
+  // or a date string a source may carry instead. A moment
+  // that cannot be read counts as the epoch, never as now.
+  function tsOf(c) {
+    var t = c && c.created_at;
+    var n = typeof t === 'number' ? t : Date.parse(t);
+    return isNaN(n) ? 0 : n;
+  }
+
   // --- recognising a post's page from its own words -------------
   // (2026-12-06) Transparent signals only: each page's rule is a
   // list of words and phrases that mean that page on this site —
@@ -2754,6 +3034,20 @@
     this.view = 'all';
     this.views = null;
     this.viewEmpty = null;
+    // The board redesign's standing state (2026-12-09): the
+    // standing search's words, the seat set the row last
+    // painted (the row rebuilds only when the seats move),
+    // which of the row's menus stands open, and — on the
+    // homepage — the section line the page asked this
+    // surface to keep (data-line names its element).
+    this.searchQuery = '';
+    this._seatsKey = '';
+    this._openMenu = null;
+    this.lineEl = null;
+    if (this.stream) {
+      var lid = root.getAttribute('data-line');
+      if (lid) this.lineEl = document.getElementById(lid);
+    }
     this._allComments = null;
     this._viewScrollY = null;
     // The filter row's standing state (stream only): ONE
@@ -3164,60 +3458,198 @@
       // signed-in readers alone — their wrapper hides whole
       // when signed out — and the sort (Newest · Most
       // active) stands apart at the row's end.
-      this.views = el('div', 'jc-views jc-filters');
-      this.views.setAttribute('role', 'group');
-      this.views.setAttribute('aria-label', 'Filter the board');
-      var vself = this;
-      function filterChip(value, label) {
-        var b = el('button');
-        b.type = 'button';
-        b.setAttribute('data-view', value);
-        b.appendChild(document.createTextNode(label));
-        var n = el('span', 'jc-fcount');
-        b.appendChild(n);
-        b.addEventListener('click', function () {
-          vself.setFilterView(value);
-        });
-        return b;
+      // The one control row (2026-12-09, the approved mock):
+      // the topic strip — All plus the seated topics, never
+      // more, however many topics the board grows — then,
+      // only when topics outnumber the seats, More (the full
+      // list, each topic with its count, and the search that
+      // reaches any topic and any post by its words); then
+      // Yours, one button for the four personal cuts, wearing
+      // the mentions count while anything is unseen; then the
+      // sort. No counts ride the row itself: they live in the
+      // menus, where a reader goes looking for them.
+      this.views = el('div', 'jc-views');
+      var wself = this;
+      var topicsEl = el('div', 'jc-topics');
+      this.topicsEl = topicsEl;
+      var allBtn = el('button', null, 'All');
+      allBtn.type = 'button';
+      allBtn.setAttribute('data-view', 'all');
+      allBtn.setAttribute('data-label', 'All');
+      allBtn.setAttribute('aria-pressed', 'true');
+      allBtn.addEventListener('click', function () {
+        wself.setFilterView('all');
+      });
+      topicsEl.appendChild(allBtn);
+      this.topicBtns = { all: allBtn };
+      this.views.appendChild(topicsEl);
+      // A row menu in the board's one menu language: a quiet
+      // button wearing the standing choice's name, a glass
+      // panel, a check on the standing row.
+      function menuWrap(btnText) {
+        var wrap = el('div', 'jc-mwrap');
+        var btn = el('button', 'jc-menubtn');
+        btn.type = 'button';
+        var lab = el('span', null, btnText);
+        btn.appendChild(lab);
+        var chev = el('span', 'jc-chev', '▾');
+        chev.setAttribute('aria-hidden', 'true');
+        btn.appendChild(chev);
+        var menu = el('div', 'jc-menu');
+        menu.hidden = true;
+        wrap.appendChild(btn);
+        wrap.appendChild(menu);
+        return { wrap: wrap, btn: btn, lab: lab, menu: menu };
       }
-      function sortChip(value, label) {
-        var b = el('button');
-        b.type = 'button';
-        b.setAttribute('data-sort', value);
-        b.appendChild(document.createTextNode(label));
-        b.addEventListener('click', function () {
-          vself.setSort(value);
+      function menuItem(menu, view, label) {
+        var it = el('button');
+        it.type = 'button';
+        it.setAttribute('data-view', view);
+        it.setAttribute('data-label', label);
+        var chk = el('span', 'jc-check', '');
+        it.appendChild(chk);
+        it.appendChild(document.createTextNode(label));
+        it.addEventListener('click', function () {
+          wself.setFilterView(view);
+          wself.closeMenus(true);
         });
-        return b;
+        menu.appendChild(it);
+        return { btn: it, chk: chk };
       }
-      var cutsGroup = el('span', 'jc-fgroup');
-      cutsGroup.setAttribute('role', 'group');
-      cutsGroup.setAttribute('aria-label',
-        'Show one view of the board');
-      cutsGroup.appendChild(filterChip('all', 'All'));
-      cutsGroup.appendChild(filterChip('general', 'General'));
-      cutsGroup.appendChild(filterChip('finance', 'Finance'));
-      cutsGroup.appendChild(filterChip('cooking',
-        'Cooking'));
-      cutsGroup.appendChild(filterChip('vtw',
-        'View the World'));
-      this.views.appendChild(cutsGroup);
-      this.yoursGroup = el('span', 'jc-fgroup jc-fyours');
-      this.yoursGroup.appendChild(filterChip('liked',
-        'Liked'));
-      this.yoursGroup.appendChild(filterChip('saved',
-        'Saved'));
-      this.yoursGroup.appendChild(filterChip('commented',
-        'Commented on'));
-      this.yoursGroup.appendChild(filterChip('mentions',
-        'Mentions'));
-      this.views.appendChild(this.yoursGroup);
-      var sortGroup = el('span', 'jc-fgroup jc-fsort');
-      sortGroup.setAttribute('role', 'group');
-      sortGroup.setAttribute('aria-label', 'Sort the board');
-      sortGroup.appendChild(sortChip('new', 'Newest'));
-      sortGroup.appendChild(sortChip('active', 'Most active'));
-      this.views.appendChild(sortGroup);
+      // More — built now, shown only when topics outnumber
+      // the seats (paintFilterRow settles it; at today's
+      // count it never renders).
+      var mm = menuWrap('More');
+      mm.menu.classList.add('jc-moremenu');
+      mm.btn.setAttribute('aria-haspopup', 'true');
+      mm.btn.setAttribute('aria-expanded', 'false');
+      mm.btn.addEventListener('click', function () {
+        wself.toggleMenu('more');
+      });
+      var searchIn = document.createElement('input');
+      searchIn.className = 'jc-search';
+      searchIn.type = 'search';
+      searchIn.placeholder = 'Search posts…';
+      searchIn.setAttribute('aria-label', 'Search posts');
+      searchIn.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          wself.setSearchView(searchIn.value);
+          wself.closeMenus(true);
+        }
+        e.stopPropagation();
+      });
+      searchIn.addEventListener('click', function (e) {
+        e.stopPropagation();
+      });
+      mm.menu.appendChild(searchIn);
+      var searchGo = el('button');
+      searchGo.type = 'button';
+      var sgChk = el('span', 'jc-check', '');
+      searchGo.appendChild(sgChk);
+      searchGo.appendChild(
+        document.createTextNode('Posts matching'));
+      searchGo.addEventListener('click', function () {
+        wself.setSearchView(searchIn.value);
+        wself.closeMenus(true);
+      });
+      mm.menu.appendChild(searchGo);
+      this.moreSearch = searchIn;
+      this.moreSearchChk = sgChk;
+      var moreList = el('div');
+      mm.menu.appendChild(moreList);
+      this.moreList = moreList;
+      this.moreWrap = mm.wrap;
+      this.moreBtn = mm.btn;
+      this.moreLab = mm.lab;
+      this.moreMenu = mm.menu;
+      this.moreItems = {};
+      this.views.appendChild(mm.wrap);
+      // Yours — the personal cuts behind one button that
+      // takes the standing cut's name (the Finance-bar
+      // pattern), with the unseen-mentions count riding it.
+      var ym = menuWrap('Yours');
+      ym.btn.setAttribute('aria-haspopup', 'true');
+      ym.btn.setAttribute('aria-expanded', 'false');
+      ym.btn.addEventListener('click', function () {
+        wself.toggleMenu('yours');
+      });
+      var yBadge = el('span', 'jc-badge', '');
+      yBadge.hidden = true;
+      ym.btn.appendChild(yBadge);
+      this.yoursBadge = yBadge;
+      this.yoursItems = {};
+      [['liked', 'Liked'], ['saved', 'Saved'],
+       ['commented', 'Commented on']].forEach(function (pair) {
+        wself.yoursItems[pair[0]] =
+          menuItem(ym.menu, pair[0], pair[1]);
+      });
+      var menIt = menuItem(ym.menu, 'mentions', 'Mentions');
+      var menBadge = el('span', 'jc-mbadge', '');
+      menBadge.hidden = true;
+      menIt.btn.appendChild(menBadge);
+      this.yoursItems.mentions = menIt;
+      this.mentionsBadge = menBadge;
+      var ySep = el('div', 'jc-sep');
+      ySep.setAttribute('aria-hidden', 'true');
+      ym.menu.appendChild(ySep);
+      this.yoursItems.all = menuItem(ym.menu, 'all', 'All');
+      this.yoursWrap = ym.wrap;
+      this.yoursBtn = ym.btn;
+      this.yoursLab = ym.lab;
+      this.yoursMenu = ym.menu;
+      this.views.appendChild(ym.wrap);
+      // The sort — one quiet button, two rows.
+      var sm = menuWrap('Newest');
+      sm.btn.setAttribute('aria-haspopup', 'true');
+      sm.btn.setAttribute('aria-expanded', 'false');
+      sm.btn.addEventListener('click', function () {
+        wself.toggleMenu('sort');
+      });
+      function sortItem(view, label) {
+        var it = el('button');
+        it.type = 'button';
+        it.setAttribute('data-sort', view);
+        var chk = el('span', 'jc-check', '');
+        it.appendChild(chk);
+        it.appendChild(document.createTextNode(label));
+        it.addEventListener('click', function () {
+          wself.setSort(view);
+          wself.closeMenus(true);
+        });
+        sm.menu.appendChild(it);
+        return { btn: it, chk: chk };
+      }
+      this.sortItems = {
+        new: sortItem('new', 'Newest'),
+        active: sortItem('active', 'Most active'),
+      };
+      this.sortWrap = sm.wrap;
+      this.sortBtn = sm.btn;
+      this.sortLab = sm.lab;
+      this.sortMenu = sm.menu;
+      this.views.appendChild(sm.wrap);
+      // One menu open at a time; a press anywhere else, or
+      // Escape, closes it — Escape hands focus back to the
+      // button that opened it.
+      this._menuDoc = function (e) {
+        if (!wself._openMenu) return;
+        if (wself.views.contains(e.target)) return;
+        wself.closeMenus(false);
+      };
+      document.addEventListener('pointerdown', this._menuDoc);
+      this._menuKey = function (e) {
+        if (e.key === 'Escape' && wself._openMenu) {
+          // Capture phase, and the event goes no further:
+          // the page's own Escape handlers (the nav's, above
+          // all) would otherwise move the focus this close
+          // just restored. With no menu open the event is
+          // not this handler's business and passes untouched.
+          e.stopPropagation();
+          wself.closeMenus(true);
+        }
+      };
+      document.addEventListener('keydown', this._menuKey, true);
       this.views.hidden = true; // renderViewSwitch settles it
       this.viewEmpty = el('div', 'jc-viewempty');
       this.viewEmpty.hidden = true;
@@ -3391,38 +3823,285 @@
       if (this._allComments) this.paintStream();
     }
     this.views.hidden = false;
-    if (this.yoursGroup) this.yoursGroup.hidden = !signed;
+    if (this.yoursWrap) this.yoursWrap.hidden = !signed;
     this.paintFilterRow();
   };
 
-  // The row's pressed states and live counts, read off the
-  // record the board holds: All, General and View the World
-  // count threads (the conversations that would stand);
-  // Liked and Saved count this reader's own flagged posts;
-  // Commented on counts the threads this reader has replied
-  // in. Exactly one chip of the six stands pressed — the
-  // pressed map is the reader's answer to "which view am I
-  // in?" at all times. Before the first read lands there is
-  // nothing to count, and the chips stand without numbers
-  // rather than with invented ones.
+  // The row's pressed states and menu counts, read off the
+  // record the board holds (2026-12-09, the approved mock's
+  // row): the topic strip carries no counts at all — counts
+  // live in the More menu, one per overflow topic, counting
+  // threads (the conversations that would stand); the one
+  // number on the row is the unseen-mentions count, riding
+  // the Yours button. Exactly one view stands at a time —
+  // a pressed pill, a named Yours or More button, or the
+  // search's check — the row is the reader's answer to
+  // "which view am I in?" at all times.
   Widget.prototype.paintFilterRow = function () {
-    if (!this.views) return;
-    var counts = this.filterCounts();
-    var view = this.fView, sort = this.fSort;
-    Array.prototype.forEach.call(
-      this.views.querySelectorAll('button'), function (b) {
-        var on = false, n = null;
-        if (b.hasAttribute('data-view')) {
-          var v = b.getAttribute('data-view');
-          on = v === view;
-          n = counts ? counts[v] : null;
-        } else if (b.hasAttribute('data-sort')) {
-          on = b.getAttribute('data-sort') === sort;
-        }
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        var span = b.querySelector('.jc-fcount');
-        if (span) span.textContent = n == null ? '' : String(n);
+    if (!this.stream || !this.views) return;
+    // Before the first read lands there is nothing to count:
+    // every count reads as zero, the settled topics hold the
+    // seats in their standing order, and no number is
+    // invented (the row's old discipline, kept).
+    var counts = this.filterCounts() || { all: 0, general: 0,
+      finance: 0, health: 0, sustainability: 0, vtw: 0,
+      cooking: 0, liked: 0, saved: 0, commented: 0,
+      mentions: 0 };
+    var seats = this.topicSeats(counts);
+    // The strip and the More list rebuild only when the seat
+    // set itself moves — a topic arriving, a seat changing
+    // hands. An ordinary repaint touches pressed states,
+    // checks, counts and labels in place, so the row never
+    // churns under a reader's finger.
+    var key = seats.seated.map(function (t) {
+      return t.view;
+    }).join(',') + '|' + seats.overflow.map(function (t) {
+      return t.view;
+    }).join(',');
+    if (key !== this._seatsKey) {
+      this._seatsKey = key;
+      var self = this;
+      Object.keys(this.topicBtns).forEach(function (v) {
+        if (v !== 'all') self.topicBtns[v].remove();
       });
+      var allB = this.topicBtns.all;
+      this.topicBtns = { all: allB };
+      seats.seated.forEach(function (t) {
+        var b = el('button', null, t.label);
+        b.type = 'button';
+        b.setAttribute('data-view', t.view);
+        b.setAttribute('data-label', t.label);
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', function () {
+          self.setFilterView(t.view);
+        });
+        self.topicsEl.appendChild(b);
+        self.topicBtns[t.view] = b;
+      });
+      Object.keys(this.moreItems).forEach(function (v) {
+        self.moreItems[v].btn.remove();
+      });
+      this.moreItems = {};
+      seats.overflow.forEach(function (t) {
+        var it = el('button');
+        it.type = 'button';
+        it.setAttribute('data-view', t.view);
+        it.setAttribute('data-label', t.label);
+        var chk = el('span', 'jc-check', '');
+        it.appendChild(chk);
+        it.appendChild(document.createTextNode(t.label));
+        var cnt = el('span', 'jc-mcount', '');
+        it.appendChild(cnt);
+        it.addEventListener('click', function () {
+          self.setFilterView(t.view);
+          self.closeMenus(true);
+        });
+        self.moreList.appendChild(it);
+        self.moreItems[t.view] = { btn: it, chk: chk, cnt: cnt };
+      });
+    }
+    var view = this.fView;
+    var self = this;
+    Object.keys(this.topicBtns).forEach(function (v) {
+      self.topicBtns[v].setAttribute('aria-pressed',
+        v === view ? 'true' : 'false');
+    });
+    Object.keys(this.moreItems).forEach(function (v) {
+      var it = self.moreItems[v];
+      it.chk.textContent = v === view ? '✓' : '';
+      it.cnt.textContent = counts[v] || '';
+    });
+    // More renders only while topics outnumber the seats;
+    // while an overflow topic stands, the button wears its
+    // name and the pressed weight (the pattern the Finance
+    // bar set: the control names what stands).
+    var over = TOPIC_BY_VIEW[view];
+    var overStands = !!over &&
+      seats.overflow.indexOf(over) !== -1;
+    this.moreWrap.hidden = seats.overflow.length === 0;
+    this.moreLab.textContent = overStands ? over.label : 'More';
+    this.moreBtn.setAttribute('aria-pressed',
+      overStands ? 'true' : 'false');
+    if (this.moreSearchChk) {
+      this.moreSearchChk.textContent =
+        view === 'search' ? '✓' : '';
+    }
+    // Yours: the button wears the standing personal cut's
+    // name, plain 'Yours' at rest. The unseen-mentions count
+    // rides the button and the Mentions row while anything
+    // is unseen, and stands nowhere at zero.
+    var yoursNames = { liked: 'Liked', saved: 'Saved',
+      commented: 'Commented on', mentions: 'Mentions' };
+    var yStands = !!yoursNames[view];
+    this.yoursLab.textContent = yStands ? yoursNames[view]
+      : 'Yours';
+    this.yoursBtn.setAttribute('aria-pressed',
+      yStands ? 'true' : 'false');
+    Object.keys(this.yoursItems).forEach(function (v) {
+      self.yoursItems[v].chk.textContent =
+        v === view ? '✓' : '';
+    });
+    var unseen = counts.mentions || 0;
+    [this.yoursBadge, this.mentionsBadge].forEach(function (b) {
+      if (!b) return;
+      b.hidden = unseen === 0;
+      b.textContent = unseen ? String(unseen) : '';
+    });
+    // The sort button wears the standing order's name, and
+    // the standing row carries the check.
+    this.sortLab.textContent =
+      this.fSort === 'active' ? 'Most active' : 'Newest';
+    this.sortItems.new.chk.textContent =
+      this.fSort === 'new' ? '✓' : '';
+    this.sortItems.active.chk.textContent =
+      this.fSort === 'active' ? '✓' : '';
+    // A standing topic view keeps its tag lens, as the cuts
+    // always have; every other view clears it.
+    var topic = TOPIC_BY_VIEW[view];
+    this.tagFilter = topic ? topic.tag : null;
+    this.renderLens();
+  };
+
+  // topicSeats (2026-12-09): which topics hold the row's
+  // seats, computed from the record itself. The universe is
+  // the settled cuts plus any topic the record holds a
+  // thread under. Seats go pinned first, then by the recent
+  // window's conversation — the trailing thirty days ending
+  // at the newest post in the record, replies carrying their
+  // thread's tag so a busy thread counts whole — then by
+  // all-time threads, then by the list's order. The row
+  // shows the seated topics in the list's order; the rest
+  // stand in More, one tap further, never gone.
+  Widget.prototype.topicSeats = function (counts) {
+    var comments = this._allComments || [];
+    var byTag = {};
+    BOARD_TOPICS.forEach(function (t) {
+      byTag[t.tag] = { threads: counts[t.view] || 0, window: 0 };
+    });
+    var newest = 0;
+    comments.forEach(function (c) {
+      var ts = tsOf(c);
+      if (ts > newest) newest = ts;
+    });
+    var floor = newest - 30 * 24 * 60 * 60 * 1000;
+    comments.forEach(function (c) {
+      var slot = byTag[c.tag];
+      if (!slot) return;
+      var ts = tsOf(c);
+      if (ts >= floor) slot.window++;
+    });
+    var universe = BOARD_TOPICS.filter(function (t) {
+      return t.settled || (counts[t.view] || 0) > 0;
+    });
+    var ranked = universe.slice().sort(function (a, b) {
+      var sa = byTag[a.tag], sb = byTag[b.tag];
+      if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+      if (sb.window !== sa.window) return sb.window - sa.window;
+      if (sb.threads !== sa.threads) {
+        return sb.threads - sa.threads;
+      }
+      return BOARD_TOPICS.indexOf(a) - BOARD_TOPICS.indexOf(b);
+    });
+    var inOrder = function (list) {
+      return list.slice().sort(function (a, b) {
+        return BOARD_TOPICS.indexOf(a) - BOARD_TOPICS.indexOf(b);
+      });
+    };
+    return { seated: inOrder(ranked.slice(0, TOPIC_CAP)),
+      overflow: inOrder(ranked.slice(TOPIC_CAP)) };
+  };
+
+  // toggleMenu / closeMenus (2026-12-09): the row's three
+  // menus share one discipline — one open at a time; opening
+  // one closes the others; Escape or a press outside closes;
+  // a dismissal hands focus back to the button that opened
+  // it, so no reader is ever trapped in a menu.
+  Widget.prototype.toggleMenu = function (which) {
+    var menu = which === 'more' ? this.moreMenu
+      : which === 'yours' ? this.yoursMenu : this.sortMenu;
+    var btn = which === 'more' ? this.moreBtn
+      : which === 'yours' ? this.yoursBtn : this.sortBtn;
+    var wasOpen = this._openMenu === which;
+    this.closeMenus(false);
+    if (wasOpen) return;
+    this._openMenu = which;
+    menu.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+  };
+
+  Widget.prototype.closeMenus = function (refocus) {
+    var btn = this._openMenu === 'more' ? this.moreBtn
+      : this._openMenu === 'yours' ? this.yoursBtn
+      : this._openMenu === 'sort' ? this.sortBtn : null;
+    var self = this;
+    [this.moreMenu, this.yoursMenu, this.sortMenu].forEach(
+      function (m) { if (m) m.hidden = true; });
+    [this.moreBtn, this.yoursBtn, this.sortBtn].forEach(
+      function (b) {
+        if (b) b.setAttribute('aria-expanded', 'false');
+      });
+    this._openMenu = null;
+    if (refocus && btn) btn.focus();
+  };
+
+  // The board's search (2026-12-09, the site's deep-search
+  // standard): every word in the search must stand in a
+  // post — in its words, its author's name, or its topic —
+  // and a thread stands whole when any post in it matches,
+  // so a found conversation reads as a conversation.
+  Widget.prototype.rowMatches = function (c, words) {
+    var hay = ((c.body || '') + ' ' + (c.name || '') +
+      ' ' + (c.tag || '')).toLowerCase();
+    return words.every(function (w) {
+      return hay.indexOf(w) !== -1;
+    });
+  };
+
+  Widget.prototype.searchRoots = function () {
+    var words = (this.searchQuery || '').toLowerCase()
+      .split(/\s+/).filter(Boolean);
+    var roots = {};
+    if (!words.length) return roots;
+    var maps = this.threadMaps();
+    var self = this;
+    (this._allComments || []).forEach(function (c) {
+      if (self.rowMatches(c, words)) {
+        roots[maps.rootOf[c.id]] = true;
+      }
+    });
+    return roots;
+  };
+
+  Widget.prototype.setSearchView = function (q) {
+    q = (q || '').trim();
+    if (!q) return;
+    this.searchQuery = q;
+    this.fView = 'search';
+    this.tagFilter = null;
+    this.tickerFilter = null;
+    this.applyFilters(true);
+  };
+
+  // The homepage's board line (2026-12-09): the section's
+  // freshest fact, computed from the record on every paint —
+  // how many posts stand, and when the newest landed. The
+  // board page carries no line; its own furniture stands.
+  Widget.prototype.paintBoardLine = function () {
+    if (!this.lineEl) return;
+    var tops = (this._allComments || []).filter(
+      function (c) { return !c.board_parent; });
+    if (!tops.length) {
+      this.lineEl.textContent = 'No posts yet';
+      return;
+    }
+    var newest = 0;
+    tops.forEach(function (c) {
+      var ts = tsOf(c);
+      if (ts > newest) newest = ts;
+    });
+    this.lineEl.textContent = tops.length +
+      (tops.length === 1 ? ' post' : ' posts') +
+      ' · latest ' + relWhen(newest);
   };
 
   Widget.prototype._syncViewMirror = function () {
@@ -3463,7 +4142,8 @@
   Widget.prototype.filterCounts = function () {
     if (!this._allComments) return null;
     var maps = this.threadMaps();
-    var counts = { all: 0, general: 0, finance: 0, vtw: 0, cooking: 0,
+    var counts = { all: 0, general: 0, finance: 0, health: 0,
+      sustainability: 0, vtw: 0, cooking: 0,
       liked: 0, saved: 0, commented: 0, mentions: 0 };
     var commentedRoots = {};
     this._allComments.forEach(function (c) {
@@ -3473,6 +4153,10 @@
         else if (c.tag === 'Finance') counts.finance++;
         else if (c.tag === 'View the World') counts.vtw++;
         else if (c.tag === 'Cooking') counts.cooking++;
+        else if (c.tag === 'Health') counts.health++;
+        else if (c.tag === 'Sustainability') {
+          counts.sustainability++;
+        }
       }
       if (c.hearted) counts.liked++;
       if (c.saved) counts.saved++;
@@ -3511,6 +4195,14 @@
     if (view === 'finance') return c.tag === 'Finance';
     if (view === 'vtw') return c.tag === 'View the World';
     if (view === 'cooking') return c.tag === 'Cooking';
+    if (view === 'health') return c.tag === 'Health';
+    if (view === 'sustainability') {
+      return c.tag === 'Sustainability';
+    }
+    if (view === 'search') {
+      var smaps = this.threadMaps();
+      return !!this.searchRoots()[smaps.rootOf[c.id]];
+    }
     if (view === 'liked') return !!c.hearted;
     if (view === 'saved') return !!c.saved;
     if (view === 'mentions') return !!c.mentioned_at;
@@ -3643,8 +4335,10 @@
   // the newest first on a tie. The record itself is never
   // rearranged.
   Widget.prototype.paintStream = function () {
+    var self = this;
     var comments = this._allComments || [];
     this.paintFilterRow();
+    this.paintBoardLine();
     if (!this.filtersActive()) {
       if (this.viewEmpty) this.viewEmpty.hidden = true;
       if (this.viewLine) this.viewLine.hidden = true;
@@ -3662,7 +4356,19 @@
     // post of their own, with no answer of theirs in it, does
     // not stand here.
     if (this.viewLine) {
-      if (view === 'commented') {
+      if (view === 'search') {
+        this.viewLine.textContent = '';
+        this.viewLine.appendChild(document.createTextNode(
+          'Showing posts matching "' + this.searchQuery +
+          '". '));
+        var showAll = el('button', null, 'Show everything');
+        showAll.type = 'button';
+        showAll.addEventListener('click', function () {
+          self.setFilterView('all');
+        });
+        this.viewLine.appendChild(showAll);
+        this.viewLine.hidden = false;
+      } else if (view === 'commented') {
         this.viewLine.textContent =
           'Threads you have replied in.';
         this.viewLine.hidden = false;
@@ -3685,6 +4391,14 @@
       rows = rows.filter(function (c) {
         return c.tag === 'Finance';
       });
+    } else if (view === 'health') {
+      rows = rows.filter(function (c) {
+        return c.tag === 'Health';
+      });
+    } else if (view === 'sustainability') {
+      rows = rows.filter(function (c) {
+        return c.tag === 'Sustainability';
+      });
     } else if (view === 'vtw') {
       rows = rows.filter(function (c) {
         return c.tag === 'View the World';
@@ -3697,7 +4411,41 @@
     var list;
     var detached = [];
     var emptyText = null;
-    if (view === 'liked' || view === 'saved' ||
+    if (view === 'search') {
+      var sRoots = this.searchRoots();
+      var sWords = (this.searchQuery || '').toLowerCase()
+        .split(/\s+/).filter(Boolean);
+      var newestMatch = {};
+      (this._allComments || []).forEach(function (c) {
+        var r = maps.rootOf[c.id];
+        if (r === undefined || !sRoots[r]) return;
+        if (!self.rowMatches(c, sWords)) return;
+        var ts = tsOf(c);
+        if (!newestMatch[r] || ts > newestMatch[r]) {
+          newestMatch[r] = ts;
+        }
+      });
+      var sroots = Object.keys(sRoots).map(Number);
+      if (this.fSort === 'active') {
+        sroots.sort(function (a, b) {
+          return (activity[b] || 0) - (activity[a] || 0) ||
+            (newestMatch[b] || 0) - (newestMatch[a] || 0);
+        });
+      } else {
+        sroots.sort(function (a, b) {
+          return (newestMatch[b] || 0) -
+            (newestMatch[a] || 0);
+        });
+      }
+      list = [];
+      sroots.forEach(function (r) {
+        rows.forEach(function (c) {
+          if (maps.rootOf[c.id] === r) list.push(c);
+        });
+      });
+      emptyText = 'Nothing matches "' + this.searchQuery +
+        '" yet.';
+    } else if (view === 'liked' || view === 'saved' ||
         view === 'mentions') {
       var flag = view === 'saved' ? 'saved'
         : view === 'mentions' ? 'mentioned_at' : 'hearted';
@@ -3797,6 +4545,12 @@
           : view === 'cooking'
             ? 'Nothing from Cooking yet — comments on its ' +
               'recipes will stand here.'
+          : view === 'health'
+            ? 'Nothing from Health yet — comments on ' +
+              'health will stand here.'
+          : view === 'sustainability'
+            ? 'Nothing from Sustainability yet — comments ' +
+              'on sustainability will stand here.'
             : 'No posts yet — yours could be the first voice ' +
               'here.';
     } else {
@@ -3813,6 +4567,12 @@
           : view === 'cooking'
             ? 'Nothing from Cooking yet — comments on its ' +
               'recipes will stand here.'
+          : view === 'health'
+            ? 'Nothing from Health yet — comments on ' +
+              'health will stand here.'
+          : view === 'sustainability'
+            ? 'Nothing from Sustainability yet — comments ' +
+              'on sustainability will stand here.'
             : 'No posts yet — yours could be the first voice ' +
               'here.';
     }
@@ -4047,7 +4807,8 @@
     var ta = document.createElement('textarea');
     ta.rows = 1;
     ta.maxLength = 2000;
-    ta.placeholder = 'Join the conversation…';
+    ta.placeholder = this.stream ? 'Say something…'
+      : 'Join the conversation…';
     ta.setAttribute('aria-label', 'Write a comment');
     var grow = function () {
       ta.style.height = 'auto';
@@ -4086,7 +4847,7 @@
         raiseSignInBubble(self);
       });
     });
-    row.appendChild(post);
+    if (!this.stream) row.appendChild(post);
     box.appendChild(row);
     if (this.stream) {
       // The one suggestion line lives under the composer row,
@@ -4098,18 +4859,15 @@
       this.suggest.hidden = true;
       box.appendChild(this.suggest);
       this.paintSuggest();
-      // The filing line (2026-12-07, the next tier): one quiet
-      // standing line under the composer that says where a
-      // post made here will stand — the Message Board itself,
-      // unless an accepted suggestion above says its page —
-      // and, while a draft stands, the Discard that clears it
-      // with one press: the field, the stored draft, and any
-      // accepted suggestion, all in the one press. The audit's
-      // composer offered no way to throw a draft away but
-      // selecting every word by hand.
-      var fl = el('div', 'jc-fileline');
-      this.fileAs = el('span', 'jc-fileas');
-      fl.appendChild(this.fileAs);
+      // The action row (2026-12-09, the approved mock): one
+      // line under the field, indented to the text — Discard
+      // at the left while a draft stands, the accent Post at
+      // the right — standing only while something stands to
+      // post or discard (paintFileline settles it). The
+      // standing statement the filing line carried under the
+      // field is gone: the design Johnny approved lets the
+      // board speak for itself.
+      var acts = el('div', 'jc-cactions');
       var dis = el('button', 'jc-discard', 'Discard');
       dis.type = 'button';
       dis.hidden = true;
@@ -4125,10 +4883,14 @@
         self.paintFileline();
         if (t) t.focus();
       });
+      acts.appendChild(dis);
+      acts.appendChild(post);
+      acts.hidden = true;
+      box.appendChild(acts);
+      this.fileline = acts;
+      this.fileAs = null;
       this.discardBtn = dis;
-      fl.appendChild(dis);
-      box.appendChild(fl);
-      this.fileline = fl;
+      this.postBtn = post;
       this.paintFileline();
     }
     return box;
@@ -4215,23 +4977,36 @@
     this.paintFileline();
   };
 
-  // The filing line's paint (2026-12-07): the statement names
-  // where the next post will stand. While a suggestion is
-  // accepted, the suggestion line above carries that naming
-  // with its Undo, so this line's statement stands down rather
-  // than say the same thing twice; the Discard stands whenever
-  // a draft or an accepted suggestion is there to clear.
+  // paintFileline (2026-12-07; the row's shape redesigned
+  // 2026-12-09 with the approved mock): the composer's
+  // action row — Discard at the left, the accent Post at
+  // the right — stands only while something stands to post
+  // or discard: text in the field, or a topic suggestion
+  // accepted (the filed-under case, where Post must stand
+  // even with an empty field — the suggestion's own line
+  // above the row says what the post files under). Thread
+  // surfaces keep their standing composer exactly: their
+  // Post rides the field's own row, no action row stands
+  // there, and this function never runs on them. Called by
+  // every path
+  // that can change the draft: typing, a suggestion landing
+  // or being dismissed, a post landing.
   Widget.prototype.paintFileline = function () {
     if (!this.fileline) return;
-    var ta = this.compose.querySelector('textarea');
+    // The field is read from the action row's own box, not
+    // from the compose container: while a box is being built
+    // the container still holds the box it replaces (or
+    // nothing), and a restored draft must stand the row up
+    // on the build itself, not on the reader's next
+    // keystroke.
+    var box = this.fileline.parentNode;
+    var ta = (box && box.querySelector('textarea')) ||
+      this.compose.querySelector('textarea');
     var hasDraft = !!(ta && ta.value.trim()) ||
       !!this._sugAccepted;
     if (this.discardBtn) this.discardBtn.hidden = !hasDraft;
-    if (this.fileAs) {
-      this.fileAs.textContent = this._sugAccepted
-        ? ''
-        : 'Posts here stand on the Message Board.';
-    }
+    if (this.postBtn) this.postBtn.hidden = !hasDraft;
+    this.fileline.hidden = !hasDraft;
   };
 
   Widget.prototype.renderCompose = function () {
@@ -4687,7 +5462,7 @@
     if (self.stream) wireAuthor(nameEl, self, c);
     head.appendChild(nameEl);
     var whenEl = el('span', 'jc-when',
-      self.stream ? whenFull(c.created_at) : when(c.created_at));
+      self.stream ? relWhen(c.created_at) : when(c.created_at));
     whenEl.title = whenExact(c.created_at);
     head.appendChild(whenEl);
     if (c.edited_at) {
@@ -4696,6 +5471,7 @@
       head.appendChild(edEl);
     }
     if (withTags && c.tag && c.tag !== 'Message Board' && !opts.isReply) {
+      var tagChip = null;
       // On a post made on a View the World entry, the tag chip is
       // the doorway back to that entry (2026-12-07): the chip is a
       // label everywhere else and stays one — the lens that filters
@@ -4707,9 +5483,9 @@
         tagLink.href = itemLink || recipeLink;
         tagLink.title = itemLink
           ? 'See it in View the World' : 'See the recipe';
-        head.appendChild(tagLink);
+        tagChip = tagLink;
       } else {
-        head.appendChild(el('span', 'jc-tagchip', c.tag));
+        tagChip = el('span', 'jc-tagchip', c.tag);
       }
     }
     if (self.stream || c.canDelete) {
@@ -4725,6 +5501,19 @@
       head.appendChild(menuBtn);
     }
     main.appendChild(head);
+    if (tagChip) {
+      if (self.stream) {
+        // The board's shape (2026-12-09): the tag stands on
+        // its own row under the head, never crowding the
+        // name and the time.
+        var tagRow = el('div', 'jc-tagrow');
+        tagRow.appendChild(tagChip);
+        main.appendChild(tagRow);
+      } else {
+        head.insertBefore(tagChip,
+          head.querySelector('.jc-menu-btn'));
+      }
+    }
     main.appendChild(bodyWithMentions(self, c));
     // A post made on a stock names its stock here (2026-12-07):
     // one pressable chip under the words — the ticker, and the

@@ -82,10 +82,13 @@
 .hero-header h1 { font-size: 2.4rem; margin: 0 0 0.35rem; }
 .hero-header p { color: var(--subtext-color); font-weight: 400; }
 
-/* The conversation itself, framed as one card. */
+/* The conversation itself (2026-12-09, the approved
+   redesign): no card — the board stands on the page, its
+   composer the front door. The wrap keeps only the anchor's
+   scroll margin the deep links land by. */
 
-.thread-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 16px; padding: 1.1rem 1.25rem 1.25rem; scroll-margin-top: 113px; }
-@media (max-width: 720px) { .thread-card { scroll-margin-top: 163px; } }
+.board-wrap { scroll-margin-top: 113px; }
+@media (max-width: 720px) { .board-wrap { scroll-margin-top: 163px; } }
 /* Live header price (2026-11-23, site-wide format unification):
    the header is the Bitcoin page's header on every page — logo,
    indicator dot and live Bitcoin price grouped, then Explore
@@ -203,7 +206,7 @@ body.light-mode .btc-header-price { color: #a35c06; }
          there only on a tap, and otherwise stands on the board
          itself. Each post carries one "···" menu with the
          actions that post truly offers the reader. -->
-    <section class="thread-card" id="thread-card">
+    <section class="board-wrap" id="thread-card">
         <div class="jbo-comments" id="board-comments" data-stream="all"></div>
     </section>
 
@@ -1435,18 +1438,44 @@ body.light-mode .btc-header-price { color: #a35c06; }
     var KEY = 'jbo-place-v1:' + PAGE;
     var ADAPTER = {
     collect: function () {
-        var on = document.querySelector('.jc-fchip.on');
-        return { tag: on ? (on.textContent || '').trim() : 'All' };
-    },
-    restore: function (s) {
-        if (!s || !s.tag) { return; }
-        var chips = document.querySelectorAll('.jc-fchip');
-        for (var i = 0; i < chips.length; i++) {
-            if ((chips[i].textContent || '').trim() === s.tag) {
-                if (!chips[i].classList.contains('on')) { chips[i].click(); }
-                return;
+        var root = document.getElementById('board-comments');
+        if (!root) { return { tag: 'All' }; }
+        var pill = root.querySelector(
+            '.jc-topics button[aria-pressed="true"]');
+        if (pill) {
+            return { tag: pill.getAttribute('data-label') || 'All' };
+        }
+        var items = root.querySelectorAll(
+            '.jc-menu button[data-view]');
+        for (var i = 0; i < items.length; i++) {
+            var chk = items[i].querySelector('.jc-check');
+            if (chk && chk.textContent === '✓') {
+                return { tag: items[i].getAttribute('data-label') ||
+                    'All' };
             }
         }
+        return { tag: 'All' };
+    },
+    restore: function (s) {
+        if (!s || !s.tag || s.tag === 'All') { return; }
+        var tries = 0;
+        var go = function () {
+            var root = document.getElementById('board-comments');
+            if (root) {
+                var ctrls = root.querySelectorAll(
+                    '.jc-topics button[data-view], ' +
+                    '.jc-menu button[data-view]');
+                for (var i = 0; i < ctrls.length; i++) {
+                    if ((ctrls[i].getAttribute('data-label') ||
+                        '') === s.tag) {
+                        ctrls[i].click();
+                        return;
+                    }
+                }
+            }
+            if (++tries < 5) { setTimeout(go, 700); }
+        };
+        go();
     }
 };
     var stored = null;
