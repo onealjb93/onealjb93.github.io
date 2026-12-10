@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="darkreader-lock">
+<title>Messages — end-to-end encrypted</title>
+<meta name="description" content="Messages: end-to-end encrypted direct messages between members of Johnny O'Neal's site. Only the two of you can read what's here.">
+<link rel="icon" type="image/png" href="JBO%20Logo.%20green%20background.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F1E3">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07090e">
+<script>
+    // Theme stamp — the live pages' own mechanism, copied in behaviour:
+    // stored choice read once, dark the default, never follows the OS.
+    (function () {
+        var root = document.documentElement;
+        function stamp(light) {
+            root.classList.toggle('light-mode', light);
+            root.style.colorScheme = light ? 'light' : 'dark';
+            root.style.backgroundColor = light ? '#F7F1E3' : '#07090e';
+        }
+        var stored = null;
+        try { stored = localStorage.getItem('theme'); } catch (e) {}
+        stamp(stored === 'light');
+        document.addEventListener('DOMContentLoaded', function () {
+            if (!window.MutationObserver || !document.body) return;
+            new MutationObserver(function () {
+                stamp(document.body.classList.contains('light-mode'));
+            }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        });
+    })();
+</script>
+<link rel="stylesheet" href="style.css">
+<style>
+/* Messages (mock) — the surface in the site's settled language: one card,
+   hairline rows, names-and-photos people rows, counts-only badges, liquid
+   glass sheets on the site's glass tokens. Page chrome (nav, hero,
+   footer) is the Message Board page's own, copied unchanged. */
+
+.hero-header { background: none; border: none; border-radius: 0; box-shadow: none; padding: 0.25rem 0 0; margin-bottom: 1rem; }
+.hero-header h1 { font-size: 2.4rem; margin: 0 0 0.35rem; }
+.hero-header p { color: var(--subtext-color); font-weight: 400; }
+.thread-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 16px; padding: 1.1rem 1.25rem 1.25rem; scroll-margin-top: 113px; }
+@media (max-width: 720px) { .thread-card { scroll-margin-top: 163px; } }
+.btc-header-price { display: inline-block; flex-shrink: 0; width: 9.4ch; padding: 6px 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; font-size: 0.85rem; font-weight: 600; font-variant-numeric: tabular-nums; color: #f7931a; text-decoration: none; white-space: nowrap; line-height: 1; }
+body.light-mode .btc-header-price { color: #a35c06; }
+.btc-header-price:hover { text-decoration: none; opacity: 1; }
+@media (max-width: 480px) { .btc-header-price { font-size: 0.82rem; } }
+@media (max-width: 380px) {
+    .site-nav { gap: 6px; } .site-nav-right { gap: 4px; }
+    .site-nav-toggle { padding: 0 8px; font-size: 0.79rem; }
+    .site-brand-logo { width: 25px; height: 25px; }
+    .btc-header-price { font-size: 0.78rem; width: 9.2ch; }
+}
+@media (max-width: 360px) { body { padding: 0 11px; } }
+
+
+/* ===== The Messages surface ===== */
+[hidden] { display: none !important; } /* the mock's own surfaces set display per class; hidden must always win */
+.msg-shell { padding: 0; overflow: hidden; }
+.msg-panes { display: grid; grid-template-columns: 320px 1fr; min-height: 560px; }
+.msg-list-pane { border-right: 1px solid var(--border-color); display: flex; flex-direction: column; min-width: 0; }
+.msg-pane-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
+.msg-pane-head h2 { font-size: 1.05rem; margin: 0; flex: 1; display: flex; align-items: center; gap: 8px; }
+.msg-count { background: var(--accent-color); color: #fff; font-size: 0.72rem; font-weight: 700; min-width: 20px; height: 20px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.msg-icon-btn { width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--border-color); background: transparent; color: var(--text-color); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; touch-action: manipulation; }
+.msg-icon-btn:hover { background: var(--hover-bg); }
+.msg-icon-btn svg { width: 17px; height: 17px; }
+#msg-list-scroll { overflow-y: auto; flex: 1; }
+.msg-row { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: none; border: none; border-top: 1px solid var(--border-color); padding: 12px 16px; cursor: pointer; color: var(--text-color); font: inherit; touch-action: manipulation; }
+.msg-row:first-child { border-top: none; }
+.msg-row:hover { background: var(--hover-bg); }
+.msg-row.open { background: var(--hover-bg); }
+.msg-avatar { border-radius: 999px; background: var(--ah, #58a6ff); color: #0b0f14; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-size: 0.82rem; flex: none; letter-spacing: 0.02em; }
+.msg-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.msg-row-top { display: flex; align-items: baseline; gap: 8px; }
+.msg-row-name { font-weight: 600; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-row-time { margin-left: auto; font-size: 0.75rem; color: var(--subtext-color); flex: none; font-variant-numeric: tabular-nums; }
+.msg-row-line { font-size: 0.83rem; color: var(--subtext-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-verified { color: var(--accent-color); font-weight: 700; }
+.msg-list-foot { border-top: 1px solid var(--border-color); padding: 10px 16px; }
+.msg-devices-btn { width: 100%; background: none; border: none; color: var(--text-color); font: inherit; font-size: 0.9rem; display: flex; align-items: center; gap: 10px; padding: 8px 2px; cursor: pointer; text-align: left; touch-action: manipulation; }
+.msg-devices-btn:hover { color: var(--link-color); }
+
+.msg-conv-pane { display: flex; flex-direction: column; min-width: 0; }
+#pane-conv { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#pane-conv[hidden] { display: none; }
+.msg-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--subtext-color); padding: 2rem; text-align: center; }
+.msg-empty b { color: var(--text-color); font-size: 1.05rem; }
+.msg-title-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border-color); }
+.msg-title-name { font-weight: 600; font-size: 1rem; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-back { display: none; }
+.btn-verify { border: 1px solid var(--border-color); background: transparent; color: var(--text-color); border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 0.83rem; font-weight: 600; cursor: pointer; flex: none; touch-action: manipulation; }
+.btn-verify:hover { background: var(--hover-bg); }
+.btn-verify.done { color: var(--accent-color); border-color: var(--accent-color); }
+#btn-timer { position: relative; }
+#timer-label { font-size: 0.68rem; font-weight: 700; color: var(--accent-color); position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; }
+.msg-searchbar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border-color); }
+.msg-searchbar input { flex: 1; font: inherit; font-size: 16px; background: var(--bg-color); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 10px; padding: 8px 12px; min-width: 0; }
+.msg-searchbar .cnt { font-size: 0.8rem; color: var(--subtext-color); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.msg-searchbar button { background: none; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-color); width: 34px; height: 34px; cursor: pointer; flex: none; touch-action: manipulation; }
+#thread { flex: 1; overflow-y: auto; padding: 14px 16px 8px; }
+.msg-day { text-align: center; font-size: 0.75rem; color: var(--subtext-color); margin: 10px 0 12px; font-weight: 600; }
+.msg-sys { text-align: center; font-size: 0.78rem; color: var(--subtext-color); margin: 8px auto 12px; max-width: 420px; line-height: 1.45; }
+.msg-line { display: flex; flex-direction: column; margin-bottom: 10px; }
+.msg-line.mine { align-items: flex-end; }
+.msg-line.theirs { align-items: flex-start; }
+.msg-bubble { max-width: 72%; padding: 9px 13px; border-radius: 18px; font-size: 0.95rem; line-height: 1.45; position: relative; overflow-wrap: anywhere; cursor: default; }
+.msg-line.theirs .msg-bubble { background: var(--hover-bg); border: 1px solid var(--border-color); border-bottom-left-radius: 6px; }
+.msg-line.mine .msg-bubble { background: var(--accent-color); color: #fff; border-bottom-right-radius: 6px; }
+body.light-mode .msg-line.mine .msg-bubble { color: #fff; }
+.msg-bubble mark { background: var(--star-color); color: #111; border-radius: 3px; padding: 0 1px; }
+.msg-meta { font-size: 0.7rem; color: var(--subtext-color); margin-top: 3px; display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.msg-state { display: inline-flex; color: var(--subtext-color); }
+.msg-state .tick { width: 15px; height: 10px; }
+.msg-state.read { color: var(--accent-color); }
+.msg-rx { display: flex; gap: 4px; margin-top: 5px; }
+.msg-rx-pill { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 999px; font-size: 0.75rem; padding: 1px 7px; display: inline-flex; gap: 4px; align-items: center; color: var(--text-color); }
+.msg-reactbar { position: fixed; z-index: 90; display: flex; gap: 2px; background: var(--glass-bg-solid); border: 1px solid var(--border-color); border-radius: 999px; padding: 5px 8px; box-shadow: var(--glass-shadow); }
+.msg-reactbar button { background: none; border: none; font-size: 1.15rem; cursor: pointer; padding: 4px 6px; border-radius: 999px; touch-action: manipulation; }
+.msg-reactbar button:hover { background: var(--hover-bg); }
+.msg-composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border-color); }
+.msg-composer textarea { flex: 1; font: inherit; font-size: 16px; line-height: 1.4; background: var(--bg-color); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 20px; padding: 10px 14px; resize: none; max-height: 120px; min-width: 0; }
+.msg-send { width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--border-color); background: transparent; color: var(--subtext-color); cursor: pointer; flex: none; display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation; transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.msg-send.ready { background: var(--accent-color); border-color: var(--accent-color); color: #fff; }
+.msg-send svg { width: 18px; height: 18px; }
+#composer-timer-note { font-size: 0.7rem; color: var(--accent-color); font-weight: 600; text-align: center; }
+
+/* ===== Sheets (liquid glass, the site's glass tokens) ===== */
+.msg-scrim { position: fixed; inset: 0; background: var(--scrim-bg); backdrop-filter: blur(var(--scrim-blur)); z-index: 80; }
+.msg-sheet { position: fixed; z-index: 81; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 20px)); max-height: min(82vh, 760px); overflow-y: auto; background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur)); border: 1px solid var(--border-color); border-radius: var(--glass-radius); box-shadow: var(--glass-shadow); padding: 20px 20px 22px; }
+@media (min-width: 761px) { .msg-sheet { bottom: auto; top: 50%; transform: translate(-50%, -50%); } }
+.sheet-h { margin: 0 36px 6px 0; font-size: 1.15rem; }
+.sheet-h4 { margin: 18px 0 4px; font-size: 0.98rem; }
+.sheet-sub { color: var(--subtext-color); font-size: 0.88rem; line-height: 1.55; margin: 4px 0 10px; }
+.sheet-sub b { color: var(--text-color); }
+.sheet-close { position: absolute; top: 12px; right: 12px; }
+.msg-person { display: flex; align-items: center; gap: 12px; width: 100%; background: none; border: none; border-top: 1px solid var(--border-color); padding: 11px 2px; color: var(--text-color); font: inherit; font-size: 0.95rem; cursor: pointer; text-align: left; touch-action: manipulation; }
+.msg-person.static { cursor: default; }
+.msg-person:hover { background: var(--hover-bg); }
+.msg-person.static:hover { background: none; }
+.msg-timer-name { flex: 1; }
+.msg-timer-check, .msg-device-state { color: var(--accent-color); font-weight: 700; font-size: 0.85rem; }
+.msg-device-state { color: var(--subtext-color); font-weight: 400; margin-left: auto; }
+.msg-safety { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 10px; background: var(--bg-color); border: 1px solid var(--border-color); border-radius: 14px; padding: 14px; font-variant-numeric: tabular-nums; font-size: 1.02rem; font-weight: 600; letter-spacing: 0.08em; text-align: center; margin: 10px 0; }
+.msg-safety.small { grid-template-columns: repeat(4, 1fr); font-size: 0.8rem; letter-spacing: 0.04em; }
+.sheet-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.btn-accent { background: var(--accent-color); color: #fff; border: 1px solid var(--accent-color); border-radius: 999px; padding: 10px 18px; font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.btn-quiet { background: transparent; color: var(--text-color); border: 1px solid var(--border-color); border-radius: 999px; padding: 10px 18px; font: inherit; font-size: 0.9rem; cursor: pointer; touch-action: manipulation; }
+.btn-accent:disabled { opacity: 0.55; cursor: default; }
+.sheet-warn { color: var(--fail-text); font-size: 0.88rem; line-height: 1.5; }
+.sheet-ok { color: var(--pass-text); font-size: 0.88rem; line-height: 1.5; }
+.msg-newdevice { border: 1px solid var(--border-color); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; background: var(--bg-color); margin: 10px 0; }
+.msg-newdevice-label { font-size: 0.8rem; color: var(--subtext-color); align-self: flex-start; }
+.msg-newdevice canvas { background: #fff; border-radius: 8px; }
+.msg-newdevice-status { font-size: 0.88rem; color: var(--text-color); }
+.msg-joinrow { display: flex; gap: 8px; }
+.msg-joinrow input { flex: 1; font: inherit; font-size: 16px; background: var(--bg-color); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+
+/* ===== The push, as it will arrive ===== */
+.msg-push { position: fixed; z-index: 2000; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(430px, calc(100vw - 16px)); background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur)); border: 1px solid var(--border-color); border-radius: 22px; box-shadow: var(--glass-shadow); padding: 12px 14px; display: flex; gap: 11px; align-items: flex-start; }
+.msg-push-icon { width: 38px; height: 38px; border-radius: 9px; flex: none; }
+.msg-push-main { flex: 1; min-width: 0; }
+.msg-push-top { display: flex; font-size: 0.78rem; color: var(--subtext-color); }
+.msg-push-top b { color: var(--text-color); font-size: 0.85rem; }
+.msg-push-top span { margin-left: auto; }
+.msg-push-body { font-size: 0.92rem; margin-top: 1px; }
+.msg-push-count { font-size: 0.8rem; color: var(--subtext-color); }
+.msg-push button { background: none; border: none; color: var(--subtext-color); font-size: 1rem; cursor: pointer; padding: 2px 4px; }
+
+/* ===== Trust card ===== */
+.trust-card { margin-top: 1.25rem; }
+.trust-card h2 { font-size: 1.25rem; margin: 0 0 0.6rem; }
+.trust-card p { line-height: 1.6; color: var(--subtext-color); margin: 0 0 0.7rem; }
+.trust-card p b { color: var(--text-color); }
+
+</style>
+</head>
+<body>
+    <script>
+        // Theme before first paint: stored choice wins, dark is the default.
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                if (t === 'light') { document.body.classList.add('light-mode'); }
+                document.documentElement.style.colorScheme = (t === 'light') ? 'light' : 'dark';
+            } catch (e) { /* storage blocked: stay on the dark default */ }
+        })();
+    </script>
+    <nav class="site-nav" aria-label="Site pages">
+        <a class="site-brand" href="/" aria-label="Johnny O'Neal — home">
+            <img class="site-brand-logo" src="jbo-logo.svg" alt="Johnny O'Neal logo" width="32" height="32">
+        </a>
+        <div class="site-nav-right">
+            <a class="btc-header-price" id="btc-header-price" href="bitcoin.html#btc-value" aria-label="Bitcoin price — go to the valuation section"></a>
+            <div class="site-nav-menu">
+                <button class="site-nav-toggle" id="nav-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="nav-menu">Explore pages ▾</button>
+                <div class="site-nav-dropdown" id="nav-menu" role="menu">
+                    <a href="/" role="menuitem">Home</a>
+                    <a href="health.html" role="menuitem">Health</a>
+                    <a href="recipes.html" role="menuitem">Cooking</a>
+                    <a href="finance.html" role="menuitem">Finance</a>
+                    <a href="bitcoin.html" role="menuitem">Bitcoin</a>
+                    <a href="sustainability.html" role="menuitem">Sustainability</a>
+                    <a href="media.html" role="menuitem">Books and Podcasts</a>
+                    <a href="games.html" role="menuitem">Games</a>
+                    <a href="random.html" role="menuitem">View the World</a>
+                    <a href="messageboard.html" role="menuitem">Message Board</a>
+                    <a href="messages.html" role="menuitem">Messages</a>
+                </div>
+            </div>
+            <div class="theme-switch-wrapper">
+                <label class="switch">
+                    <input type="checkbox" id="theme-toggle" aria-label="Toggle light and dark mode" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+        </div>
+    </nav>
+
+    <header class="hero-header">
+        <h1>Messages</h1>
+        <p>End-to-end encrypted. Only the two of you can read what's here.</p>
+    </header>
+
+    <p class="sheet-warn" id="msg-boot-error" hidden></p>
+
+    <section class="thread-card msg-shell" id="messages" aria-label="Messages" hidden>
+        <div class="msg-panes">
+            <aside class="msg-list-pane" aria-label="Conversations">
+                <div class="msg-pane-head">
+                    <h2>Messages <span class="msg-count" id="list-unread-badge" hidden>0</span></h2>
+                    <button class="msg-icon-btn" id="btn-new" aria-label="New message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+                </div>
+                <div id="msg-list-scroll"><div id="conv-list"></div></div>
+                <div class="msg-list-foot">
+                    <button class="msg-devices-btn" id="btn-devices"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 5h3"/></svg> Your devices</button>
+                </div>
+            </aside>
+            <div class="msg-conv-pane" id="pane-empty-wrap">
+                <div class="msg-empty" id="pane-empty">
+                    <b>Your conversations</b>
+                    <span>Choose one on the left — it opens where you left it.<br>Every message is sealed on your device before it leaves it.</span>
+                </div>
+                <div id="pane-conv" hidden>
+                    <div class="msg-title-row">
+                        <button class="msg-icon-btn msg-back" id="btn-back" aria-label="Back to conversations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.5 5 8 12l6.5 7"/></svg></button>
+                        <span id="conv-title-avatar"></span>
+                        <span class="msg-title-name" id="conv-title-name"></span>
+                        <button class="btn-verify" id="btn-verify">Verify</button>
+                        <button class="msg-icon-btn" id="btn-search" aria-label="Search in this conversation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></button>
+                        <button class="msg-icon-btn" id="btn-timer" aria-label="Disappearing messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/></svg><span id="timer-label"></span></button>
+                    </div>
+                    <div class="msg-searchbar" id="search-bar" hidden>
+                        <input id="search-input" type="search" placeholder="Search in this conversation" aria-label="Search in this conversation" spellcheck="false">
+                        <span class="cnt" id="search-count"></span>
+                        <button id="search-prev" aria-label="Previous match">↑</button>
+                        <button id="search-next" aria-label="Next match">↓</button>
+                        <button id="search-close" aria-label="Close search">✕</button>
+                    </div>
+                    <div id="thread" tabindex="-1"><div id="thread-inner"></div></div>
+                    <form class="msg-composer" id="composer">
+                        <span id="composer-timer-note"></span>
+                        <textarea id="composer-input" rows="1" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea>
+                        <button class="msg-send" id="btn-send" type="button" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </section>
+
+
+    <section class="thread-card" id="msg-signedout" aria-label="Sign in for Messages" hidden>
+        <h2 style="margin:0 0 0.5rem;font-size:1.25rem;">Sign in to use Messages</h2>
+        <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 1rem;">Messages belongs to members. Sign in with the site's account — the same sign-in as the Message Board — and this page opens your conversations. No new account, no new password.</p>
+        <a class="btn-accent" href="messageboard.html" style="text-decoration:none;display:inline-block;">Go to the Message Board to sign in</a>
+    </section>
+
+    <section class="thread-card" id="msg-setup" aria-label="Join Messages on this device" hidden>
+        <h2 style="margin:0 0 0.5rem;font-size:1.25rem;">Join Messages on this device</h2>
+        <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 1rem;">You already have Messages on another device. Bring your identity here one of two ways — your identity key itself never travels in the open either way.</p>
+        <h3 style="margin:1rem 0 0.35rem;font-size:1rem;">Use my recovery key</h3>
+        <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 0.6rem;">Type the recovery key from your other device. A wrong key opens nothing — the lock simply refuses.</p>
+        <div class="msg-joinrow"><input id="setup-recovery-input" type="text" autocomplete="off" spellcheck="false" placeholder="Recovery key" aria-label="Recovery key"><button class="btn-accent" id="setup-recovery-join">Join</button></div>
+        <p class="sheet-warn" id="setup-error" hidden>That key doesn't open your identity. Nothing was changed.</p>
+        <h3 style="margin:1.4rem 0 0.35rem;font-size:1rem;">Link to my account</h3>
+        <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 0.6rem;">This device makes its own keys and shows a code. On your signed-in device, open Messages → Your devices → Link a new device, and paste the code there to sign this device in.</p>
+        <div class="sheet-actions"><button class="btn-accent" id="setup-link-start">Show this device's code</button></div>
+        <div class="msg-newdevice" id="setup-link-box" hidden>
+            <div class="msg-newdevice-label">This device's code:</div>
+            <canvas id="setup-link-qr" width="220" height="220"></canvas>
+            <pre id="setup-link-code" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.68rem;max-width:100%;"></pre>
+            <div class="msg-newdevice-status">Waiting to be signed in…</div>
+        </div>
+    </section>
+
+    <section class="thread-card trust-card" aria-label="How Messages protects you">
+        <h2>How Messages protects you</h2>
+        <p>Only the two of you can read your messages — the server holds them only as scrambled text it cannot open, every message sealed with a fresh key — end-to-end encrypted with the Signal protocol.</p>
+    </section>
+
+<footer class="site-footer">
+        <div class="footer-links">
+            <span style="font-size: 1rem;">Get in Touch:</span>
+            <a href="https://x.com/JohnnyONeal93" target="_blank">X</a>
+            <span style="opacity: 0.3;">•</span>
+            <a href="https://www.goodreads.com/user/show/55201896-johnny-o-neal" target="_blank">Goodreads</a>
+        </div>
+        <div class="footer-quote">"Humanity needs a vision of an expanding and unending future. This spiritual craving cannot be satisfied by the colonization of space. The true frontier for humanity is life on Earth, its exploration and the transport of knowledge about it into science, art and practical affairs." <span class="footer-quote-attrib">— E. O. Wilson</span></div>
+    </footer>
+
+    <div class="msg-push" id="push-card" hidden role="status">
+        <img class="msg-push-icon" src="jbo-logo.svg" alt="">
+        <div class="msg-push-main">
+            <div class="msg-push-top"><b>Messages</b><span>now</span></div>
+            <div class="msg-push-body">New message</div>
+            <div class="msg-push-count" id="push-count"></div>
+        </div>
+        <button id="push-close" aria-label="Dismiss notification">✕</button>
+    </div>
+
+    <div class="msg-scrim" id="scrim" hidden></div>
+    <div class="msg-sheet" id="sheet" hidden role="dialog" aria-modal="true">
+        <button class="msg-icon-btn sheet-close" id="sheet-close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        <div id="sheet-body"></div>
+    </div>
+
+    <script>
+        // Nav toggle + theme switch — the site chrome's own small behaviours.
+        (function () {
+            var t = document.getElementById('nav-toggle'), m = document.getElementById('nav-menu');
+            if (t && m) t.addEventListener('click', function () {
+                var open = m.classList.toggle('open');
+                t.setAttribute('aria-expanded', open);
+            });
+            var th = document.getElementById('theme-toggle');
+            if (th) {
+                th.checked = !document.documentElement.classList.contains('light-mode');
+                th.addEventListener('change', function () {
+                    var light = !th.checked;
+                    try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch (e) {}
+                    document.body.classList.toggle('light-mode', light);
+                    document.documentElement.classList.toggle('light-mode', light);
+                });
+            }
+        })();
+    </script>
+    <script src="messages-live-core.js"></script>
+</body>
+</html>
