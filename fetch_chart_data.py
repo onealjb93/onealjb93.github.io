@@ -624,6 +624,78 @@ BAND_KEYS = {key for key, _symbol, _name in BAND_INSTRUMENTS}
 ALL_INSTRUMENTS = INSTRUMENTS + NDX_INSTRUMENTS \
     + CONGRESS_INSTRUMENTS + BAND_INSTRUMENTS
 
+# --- Member-submitted tickers (2026-12-10, the hands-free ruling) --
+# A member submits a ticker on the Finance page; Johnny approves
+# it in the Admin tab; from there NO hand touches it again. The
+# submission part of this builder's universe is therefore never a
+# hand-edited list: it derives, at the top of every run, from two
+# automatic sources, unioned —
+#   1. the comments Worker's approved-symbols feed, which reads
+#      the ticker_submissions table itself (every status =
+#      'approved' row: the table is the record of what Johnny
+#      approved), and
+#   2. this builder's own previous output: a series flagged
+#      "sub" there stays in the universe even if the feed is
+#      unreachable tonight, so a published submission can never
+#      fall out of the file because a read failed.
+# A feed failure logs loudly and only delays a BRAND-NEW approval
+# to the next run; it never fails the run and never drops a
+# series. A derived instrument joins the chart universe only —
+# never the Scoreboard, Johnny's membership list, the backtest
+# set, or the alert watch list, the same rule every covered
+# addition follows. Its output series carries the "sub" flag
+# (bookkeeping only; the page reads it as a plain covered stock).
+SUBMISSIONS_FEED_URL = ("https://comments.johnbryantoneal.workers.dev"
+                        "/tickers/approved-symbols")
+SUB_ONLY_KEYS = set()
+_KEY_ALPHABET = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
+
+
+def yahoo_symbol_for_key(key):
+    # The site's own convention, inverted: the comments Worker's
+    # tickerSiteKey maps Yahoo's BRK-B to the site's BRK.B, and a
+    # submission's stored symbol is the site key — so Yahoo's
+    # form restores the dash.
+    return key.replace(".", "-")
+
+
+def submission_instruments(previous):
+    """[(key, yahoo_symbol, name)] for approved member tickers,
+    derived as described above. `previous` is the previous weekly
+    file's series dict (already loaded by main)."""
+    found = {}
+    try:
+        resp = requests.get(
+            SUBMISSIONS_FEED_URL,
+            headers={"X-Comments-Request": "1",
+                     "User-Agent": HEADERS["User-Agent"]},
+            timeout=20)
+        resp.raise_for_status()
+        rows = (resp.json() or {}).get("symbols") or []
+        for row in rows:
+            key = str((row or {}).get("symbol") or "").strip().upper()
+            if not (1 <= len(key) <= 12) or \
+                    any(c not in _KEY_ALPHABET for c in key) or \
+                    not key[0].isalnum():
+                log("  submissions feed: skipping malformed "
+                    "row %r" % (row,))
+                continue
+            name = str((row or {}).get("name") or "").strip() or key
+            found[key] = (key, yahoo_symbol_for_key(key), name)
+    except Exception as exc:
+        log("SUBMISSIONS FEED FAILED (%s) — a brand-new approval "
+            "waits for the next run; every published submission "
+            "series carries on from the previous file." % exc)
+    for key, series in (previous or {}).items():
+        if isinstance(series, dict) and series.get("sub") \
+                and key not in found:
+            found[key] = (key,
+                          series.get("symbol") or
+                          yahoo_symbol_for_key(key),
+                          series.get("name") or key)
+    known = {k for k, _s, _n in ALL_INSTRUMENTS}
+    return [found[key] for key in sorted(found) if key not in known]
+
 OUT_FILE = "finance-chart-data.json"
 DAILY_OUT_FILE = "finance-chart-daily.json"
 FIRST_OUT_FILE = "finance-chart-first.json"
@@ -4809,6 +4881,17 @@ def main():
                 % (out_path, exc))
             return 1
 
+    # Member-submitted tickers: derive the submission part of the
+    # universe from the approved feed + the previous file (see
+    # submission_instruments). Extending the module list here,
+    # before every build loop reads it, is the whole integration —
+    # no list in this file names a submitted ticker.
+    for key, symbol, name in submission_instruments(previous):
+        ALL_INSTRUMENTS.append((key, symbol, name))
+        SUB_ONLY_KEYS.add(key)
+        log("submission instrument derived: %s (%s) — %s"
+            % (key, symbol, name))
+
     # P/E preparation: one CIK map for the whole run, companyfacts
     # cached per CIK (GOOG and GOOGL share one). Any EDGAR failure is
     # logged and simply leaves series without fresh pe — prices are
@@ -4876,6 +4959,15 @@ def main():
                 # still selects, the chart says no data yet.
                 log("  band instrument %s has no data this run — "
                     "skipping it (the run continues)" % key)
+            elif key in SUB_ONLY_KEYS:
+                # Same first-run rule as the band: a submitted
+                # ticker with no data yet skips, never fails —
+                # one member's ticker must not hold the whole
+                # night's publish hostage. It retries every run
+                # and its add_state stays queued, which is the
+                # truth.
+                log("  submitted ticker %s has no data this run "
+                    "— skipping it (the run continues)" % key)
             else:
                 missing.append(key)
             time.sleep(1)
@@ -4899,6 +4991,12 @@ def main():
             # dropdown skips "band" entries exactly like "ndx" ones;
             # the strip itself selects them.
             entry["band"] = True
+        if key in SUB_ONLY_KEYS:
+            # Member-submitted flag (2026-12-10): bookkeeping
+            # only — it lets the next run's derivation keep the
+            # series if the feed is unreachable. The page reads
+            # the series as a plain covered stock.
+            entry["sub"] = True
         # P/E: fresh from EDGAR where computable; on any failure, the
         # previous pe carries over only when the old bars are a strict
         # date-prefix of the new ones (appended weeks get null — their
@@ -5131,6 +5229,10 @@ def main():
                 # instrument with no data yet skips, never fails.
                 log("  band instrument %s has no daily data this run "
                     "— skipping it (the run continues)" % key)
+            elif key in SUB_ONLY_KEYS:
+                # Same first-run rule as the weekly loop.
+                log("  submitted ticker %s has no daily data this "
+                    "run — skipping it (the run continues)" % key)
             else:
                 d_missing.append(key)
             time.sleep(1)
@@ -5144,6 +5246,8 @@ def main():
             entry["cgx"] = True
         if key in BAND_KEYS:
             entry["band"] = True
+        if key in SUB_ONLY_KEYS:
+            entry["sub"] = True
         try:
             pe = pe_for(key, symbol, bars)
         except Exception as exc:
