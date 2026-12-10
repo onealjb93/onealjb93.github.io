@@ -19043,6 +19043,23 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             var a = document.getElementById(arrowId);
             return a ? a.closest('button') : null;
         }
+        /* Which section the scroll-spy (below) currently has in view,
+           and whether any section has actually been reached. A press on
+           the pill of the section the visitor is already at must not
+           move the page at all — there is nowhere to land (menu-open
+           jolt, class-sweep audit §8, 2026-12-09: the Recipes press
+           re-seated the deck by ~73px under a visitor already looking
+           at it). "Already at" means the spy has this section current
+           AND its top has reached the seat line (its own
+           scroll-margin-top) — above the section the spy's default
+           still reads 'recipes', and there the seat scroll must run:
+           pressing a pill lands on its section (Johnny, 2026-12-04). */
+        var spyCurrent = 'recipes', spyReached = false;
+        function seatedHere(el, key) {
+            if (!el || !spyReached || spyCurrent !== key) return false;
+            var smt = parseFloat(window.getComputedStyle(el).scrollMarginTop) || 0;
+            return el.getBoundingClientRect().top <= smt + 2;
+        }
         pills.forEach(function (p) {
             p.addEventListener('click', function () {
                 if (window.__jboCloseScoreBubbles) window.__jboCloseScoreBubbles();
@@ -19059,15 +19076,16 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                        the engine. */
                     if (window.__jboClearPantryFacet) window.__jboClearPantryFacet();
                     if (rCard && !rCard.classList.contains('active')) document.getElementById('doorRecipes').click();
-                    else if (rCard) scrollToEl(rCard.closest('.explainer-wrapper'));
+                    else if (rCard && !seatedHere(rCard.closest('.explainer-wrapper'), 'recipes')) scrollToEl(rCard.closest('.explainer-wrapper'));
                 } else if (nav === 'nutrition') {
-                    if (tCard) scrollToEl(tCard.closest('.explainer-wrapper') || tCard);
+                    var tEl = tCard ? (tCard.closest('.explainer-wrapper') || tCard) : null;
+                    if (tEl && !seatedHere(tEl, 'nutrition')) scrollToEl(tEl);
                 } else if (nav === 'pantry') {
                     var go = function () {
                         var fp = document.querySelector('.filter-pill[data-filter="pantry"]');
                         if (fp && !fp.classList.contains('active')) { viaPantry = true; fp.click(); viaPantry = false; }
                         var sec = document.getElementById('pantry-section');
-                        if (sec) scrollToEl(sec);
+                        if (sec && !seatedHere(sec, 'pantry')) scrollToEl(sec);
                     };
                     if (rCard && !rCard.classList.contains('active')) {
                         var tog = sectionToggle('recipeArrow');
@@ -19087,11 +19105,14 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         function spy() {
             var line = stackBottom() + 12;
             var current = 'recipes';
+            var reached = false;
             regions.forEach(function (r) {
                 if (!r.el) return;
                 if (r.key === 'pantry' && r.el.hidden) return;
-                if (r.el.getBoundingClientRect().top <= line) current = r.key;
+                if (r.el.getBoundingClientRect().top <= line) { current = r.key; reached = true; }
             });
+            spyCurrent = current;
+            spyReached = reached;
             pills.forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-nav') === current); });
         }
         var tick = false;
