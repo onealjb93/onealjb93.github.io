@@ -3223,7 +3223,13 @@
   };
 
   // One signature for a stream payload: every post's place, its
-  // heart count, and this reader's own hearted/saved flags.
+  // heart count, and this reader's own hearted/saved flags — and
+  // the reader's rights on the post (mine, canDelete), because
+  // the paint spends them: the menu's Edit and Delete stand on
+  // those flags alone. A settle that changes only the rights —
+  // the session landing after an anonymous first paint — must
+  // move the signature, or the menu keeps the anonymous shape
+  // for the whole visit (the missing-Delete defect, 2026-12-10).
   // loadComments paints by it; the live poll detects by it — a
   // change anywhere in the square moves it, not only a new post
   // at the top. The tap moments themselves stay out of it: they
@@ -3247,7 +3253,8 @@
     return comments.map(function (c) {
       return c.id + ':' + (c.board_parent || 0) + ':' +
         (c.hearts || 0) + (c.hearted ? '!' : '') +
-        (c.saved ? 'v' : '') + ':' + (c.edited_at || 0) +
+        (c.saved ? 'v' : '') + (c.mine ? 'o' : '') +
+        (c.canDelete ? 'x' : '') + ':' + (c.edited_at || 0) +
         ':' + bodyHash(c.body) +
         // A tag landing — a new post naming this reader, an
         // edit adding one, the reader's own seen state moving
