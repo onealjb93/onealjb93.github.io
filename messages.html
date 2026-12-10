@@ -1,62 +1,150 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="color-scheme" content="dark light">
-<meta name="darkreader-lock">
-<title>Messages — end-to-end encrypted</title>
-<meta name="description" content="Messages: end-to-end encrypted direct messages between members of Johnny O'Neal's site. Only the two of you can read what's here.">
-<link rel="icon" type="image/png" href="JBO%20Logo.%20green%20background.png">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark light">
+    <meta name="darkreader-lock">
+    <title>Messages – Johnny O'Neal</title>
+    <meta name="description" content="Messages — Johnny O'Neal's public square, and private conversations between members, end-to-end encrypted.">
+    <link rel="canonical" href="https://johnny-oneal.com/messages.html">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Johnny O'Neal">
+    <meta property="og:title" content="Messages – Johnny O'Neal">
+    <meta property="og:description" content="Messages — Johnny O'Neal's public square, and private conversations between members, end-to-end encrypted.">
+    <meta property="og:url" content="https://johnny-oneal.com/messages.html">
+    <meta property="og:image" content="https://johnny-oneal.com/og-messageboard.jpg">
+    <meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A speech bubble with three dots, on a dark ground">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Messages – Johnny O'Neal">
+    <meta name="twitter:description" content="Messages — Johnny O'Neal's public square, and private conversations between members, end-to-end encrypted.">
+    <meta name="twitter:image" content="https://johnny-oneal.com/og-messageboard.jpg">
+    <link rel="icon" type="image/png" href="JBO%20Logo.%20green%20background.png">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<!-- PWA: installable site -->
+<link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F1E3">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07090e">
-<script>
-    // Theme stamp — the live pages' own mechanism, copied in behaviour:
-    // stored choice read once, dark the default, never follows the OS.
-    (function () {
-        var root = document.documentElement;
-        function stamp(light) {
-            root.classList.toggle('light-mode', light);
-            root.style.colorScheme = light ? 'light' : 'dark';
-            root.style.backgroundColor = light ? '#F7F1E3' : '#07090e';
-        }
-        var stored = null;
-        try { stored = localStorage.getItem('theme'); } catch (e) {}
-        stamp(stored === 'light');
-        document.addEventListener('DOMContentLoaded', function () {
-            if (!window.MutationObserver || !document.body) return;
-            new MutationObserver(function () {
-                stamp(document.body.classList.contains('light-mode'));
-            }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-        });
-    })();
-</script>
-<link rel="stylesheet" href="style.css">
-<style>
-/* Messages (mock) — the surface in the site's settled language: one card,
-   hairline rows, names-and-photos people rows, counts-only badges, liquid
-   glass sheets on the site's glass tokens. Page chrome (nav, hero,
-   footer) is the Message Board page's own, copied unchanged. */
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="JBO">
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){try{navigator.serviceWorker.register('/sw.js')}catch(e){}})}</script>
+    <script>
+        // Theme stamp — decided here in the head, before first paint
+        // (2026-11-30; canvas colour stamped 2026-12-03). The stored
+        // choice is read once and stamped on <html> — the class, the
+        // colour scheme, and the canvas background colour itself as an
+        // inline style — so every surface, including the bare canvas
+        // before the stylesheet arrives, paints in the stored theme
+        // from the very first frame; the first body script still
+        // applies body.light-mode for the component rules. A small
+        // observer keeps this stamp in step with the body class
+        // whenever the toggle flips it, so it can never go stale.
+        // Dark is the default; the OS setting is never followed;
+        // storage failure falls back to dark.
+        (function () {
+            var root = document.documentElement;
+            function stamp(light) {
+                root.classList.toggle('light-mode', light);
+                root.style.colorScheme = light ? 'light' : 'dark';
+                root.style.backgroundColor = light ? '#F7F1E3' : '#07090e';
+            }
+            var stored = null;
+            try { stored = localStorage.getItem('theme'); } catch (e) { /* storage blocked: stay on the dark default */ }
+            stamp(stored === 'light');
+            document.addEventListener('DOMContentLoaded', function () {
+                if (!window.MutationObserver || !document.body) return;
+                new MutationObserver(function () {
+                    stamp(document.body.classList.contains('light-mode'));
+                }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            });
+        })();
+    </script>
+    <link rel="stylesheet" href="style.css">
+    <script>
+        // Section stamp — decided here in the head, before first
+        // paint, on the theme stamp's pattern: the home opens on
+        // the section the member last used (kept in this device's
+        // own storage), and an explicit arrival beats the memory —
+        // a post permalink (#post-…), a ?tag= / ?category= lens, or
+        // a ?section= door always names its section outright. A
+        // first arrival lands on Public. Private is named here so
+        // the private surface can boot as the page loads (the
+        // bundle reads window.__msgAutoBoot at its end).
+        (function () {
+            var sec = 'public';
+            try {
+                var q = new URLSearchParams(location.search);
+                var h = location.hash || '';
+                if (q.get('section') === 'private') { sec = 'private'; }
+                else if (q.get('section') === 'public' || q.get('tag') ||
+                    q.get('category') || /^#post-\d+/.test(h)) {
+                    sec = 'public';
+                } else {
+                    var s = localStorage.getItem('jbo-messages-section');
+                    if (s === 'private' || s === 'public') { sec = s; }
+                }
+            } catch (e) { /* storage blocked: Public, the open door */ }
+            document.documentElement.setAttribute('data-msg-section', sec);
+            window.__msgSection = sec;
+            window.__msgAutoBoot = (sec === 'private');
+        })();
+    </script>
+    <style>
+/* The global square (2026-12-04, Johnny's ruling): ONE board.
+   The four category tabs and their panels are gone — every post
+   on the site stands in one stream, tagged by its page. Slim
+   opening (hero de-carded), then the square itself in one card:
+   the composer as the front door and the living stream directly
+   below — real posts and real names are the invitation (P44).
+   The chat room (2026-12-06): the tag filters that stood under
+   the composer are retired with the standing presence line;
+   categories are recognised from a post's own words and offered
+   once in the composer, never picked from a wall of chips. */
 
+/* Slim opening: no card — just the title and his line, with air. */
 .hero-header { background: none; border: none; border-radius: 0; box-shadow: none; padding: 0.25rem 0 0; margin-bottom: 1rem; }
 .hero-header h1 { font-size: 2.4rem; margin: 0 0 0.35rem; }
 .hero-header p { color: var(--subtext-color); font-weight: 400; }
-.thread-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 16px; padding: 1.1rem 1.25rem 1.25rem; scroll-margin-top: 113px; }
-@media (max-width: 720px) { .thread-card { scroll-margin-top: 163px; } }
+
+/* The conversation itself (2026-12-09, the approved
+   redesign): no card — the board stands on the page, its
+   composer the front door. The wrap keeps only the anchor's
+   scroll margin the deep links land by. */
+
+.board-wrap { scroll-margin-top: 113px; }
+@media (max-width: 720px) { .board-wrap { scroll-margin-top: 163px; } }
+/* Live header price (2026-11-23, site-wide format unification):
+   the header is the Bitcoin page's header on every page — logo,
+   indicator dot and live Bitcoin price grouped, then Explore
+   pages and the theme switch. The price slot's width is FIXED —
+   9.4ch, sized for the widest plausible string ($9,999,999) in
+   tabular figures — so an update swaps text only: no box moves.
+   Bitcoin orange #f7931a on the dark header; the light theme
+   takes the deeper tint #a35c06 (contrast, colour only). Below
+   480px the figures step down a touch; below 380px the header
+   cluster tightens and below 360px the page padding narrows, so
+   logo, dot, price, Explore and the switch fit one row. These
+   rules are the Bitcoin page's own, copied unchanged. */
 .btc-header-price { display: inline-block; flex-shrink: 0; width: 9.4ch; padding: 6px 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; font-size: 0.85rem; font-weight: 600; font-variant-numeric: tabular-nums; color: #f7931a; text-decoration: none; white-space: nowrap; line-height: 1; }
 body.light-mode .btc-header-price { color: #a35c06; }
 .btc-header-price:hover { text-decoration: none; opacity: 1; }
-@media (max-width: 480px) { .btc-header-price { font-size: 0.82rem; } }
+@media (max-width: 480px) {
+    .btc-header-price { font-size: 0.82rem; }
+}
 @media (max-width: 380px) {
-    .site-nav { gap: 6px; } .site-nav-right { gap: 4px; }
+    .site-nav { gap: 6px; }
+    .site-nav-right { gap: 4px; }
     .site-nav-toggle { padding: 0 8px; font-size: 0.79rem; }
     .site-brand-logo { width: 25px; height: 25px; }
     .btc-header-price { font-size: 0.78rem; width: 9.2ch; }
 }
-@media (max-width: 360px) { body { padding: 0 11px; } }
-
-
+@media (max-width: 360px) {
+    body { padding: 0 11px; }
+}
 /* ===== The Messages surface ===== */
 [hidden] { display: none !important; } /* the mock's own surfaces set display per class; hidden must always win */
 .msg-shell { padding: 0; overflow: hidden; }
@@ -175,12 +263,52 @@ body.light-mode .msg-line.mine .msg-bubble { color: #fff; }
 .trust-card h2 { font-size: 1.25rem; margin: 0 0 0.6rem; }
 .trust-card p { line-height: 1.6; color: var(--subtext-color); margin: 0 0 0.7rem; }
 .trust-card p b { color: var(--text-color); }
-
-</style>
+/* ===== The two sections (unification, 2026-12-10) =====
+   One home, two sections. The head stamp names the landing
+   section on <html data-msg-section>; the rule below stands the
+   other section down before first paint, and the switch script
+   keeps the attribute, the pills, and the stored choice in step.
+   Inside Private, the surface's own [hidden] states rule as
+   before — the wrapper never fights them. */
+html[data-msg-section="public"] #msg-private { display: none; }
+html[data-msg-section="private"] #msg-public { display: none; }
+.msg-switch { display: inline-flex; gap: 4px; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 4px; margin: 0 0 1.25rem; }
+.msg-switch button { font: inherit; font-size: 0.92rem; font-weight: 600; color: var(--subtext-color); background: transparent; border: 1px solid transparent; border-radius: 999px; padding: 7px 22px; cursor: pointer; touch-action: manipulation; transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.msg-switch button:hover { color: var(--text-color); }
+.msg-switch button[aria-pressed="true"] { background: var(--hover-bg); color: var(--text-color); border-color: var(--border-color); }
+.msg-switch button:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+/* The sign-in door inside Private wears the site's own in-place
+   sign-in dress — the widget bubble's button (.jc-gbtn), copied
+   in values so the door reads as the same door everywhere. */
+.msg-gbtn { display: inline-flex; align-items: center; gap: .55rem; font: inherit; font-weight: 600; cursor: pointer; border-radius: 999px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); padding: .55rem 1.05rem; touch-action: manipulation; }
+.msg-gbtn:hover { border-color: var(--link-color); }
+.msg-gbtn svg { width: 18px; height: 18px; display: block; flex: none; }
+/* The surface's own phone layout, restored from its approved
+   mock (Slice 2): one pane at a time under 760px — the list, or
+   the open conversation with its back door — where the live
+   build (Slice 3) carried the class the surface toggles
+   (body.conv-open) but never the rules that answer it, so a
+   phone crushed the conversation into a sliver. The mock's
+   .vword rule is not carried: the live Verify door is the one
+   word already. */
+@media (max-width: 760px) {
+    .msg-title-row { gap: 7px; padding: 10px 10px; }
+    .btn-verify { padding: 7px 10px; }
+    .msg-panes { grid-template-columns: 1fr; min-height: 0; }
+    .msg-list-pane { border-right: none; }
+    .msg-conv-pane { display: none; }
+    body.conv-open .msg-conv-pane { display: flex; min-height: calc(100dvh - 210px); }
+    body.conv-open .msg-list-pane { display: none; }
+    .msg-back { display: inline-flex; }
+    .msg-bubble { max-width: 84%; }
+    .msg-safety { grid-template-columns: repeat(3, 1fr); }
+}
+    </style>
 </head>
 <body>
     <script>
         // Theme before first paint: stored choice wins, dark is the default.
+        // Never follows the OS setting. Storage failure falls back to dark.
         (function () {
             try {
                 var t = localStorage.getItem('theme');
@@ -189,12 +317,23 @@ body.light-mode .msg-line.mine .msg-bubble { color: #fff; }
             } catch (e) { /* storage blocked: stay on the dark default */ }
         })();
     </script>
+    <!-- Top Right Light/Dark Toggle Switch -->
     <nav class="site-nav" aria-label="Site pages">
         <a class="site-brand" href="/" aria-label="Johnny O'Neal — home">
             <img class="site-brand-logo" src="jbo-logo.svg" alt="Johnny O'Neal logo" width="32" height="32">
         </a>
         <div class="site-nav-right">
-            <a class="btc-header-price" id="btc-header-price" href="bitcoin.html#btc-value" aria-label="Bitcoin price — go to the valuation section"></a>
+            <a class="golden-star" href="bitcoin.html#btc-value" title="Rare buy — Johnny's ₿ Indicator is in its buy band" aria-label="Rare buy — Johnny's ₿ Indicator is in its buy band" hidden><span class="golden-star-stars" aria-hidden="true">●</span></a> <a class="golden-star top-star" href="bitcoin.html#btc-value" title="Rare sell — Johnny's ₿ Indicator is in its sell band" aria-label="Rare sell — Johnny's ₿ Indicator is in its sell band" hidden><span class="golden-star-stars" aria-hidden="true">●</span></a> <a class="golden-star hold-star" href="bitcoin.html#btc-value" title="Hold — Johnny's ₿ Indicator is between its buy band and its sell band" aria-label="Hold — Johnny's ₿ Indicator is between its buy band and its sell band" hidden><span class="golden-star-stars" aria-hidden="true">●</span></a>
+            <!-- Live spot price (2026-11-20): filled by the polling script
+                 at the end of the body; empty until the first real Coinbase
+                 price lands, in a fixed-width slot, so the header never
+                 moves when the number arrives or changes. The price is a
+                 link to the valuation section — the indicator dot's exact
+                 destination — so the dot and the price act as one tappable
+                 unit. The id stays on the link, so the polling script fills
+                 it unchanged; the aria-label names the link once, so the
+                 five-second text updates never rename it. -->
+            
             <div class="site-nav-menu">
                 <button class="site-nav-toggle" id="nav-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="nav-menu">Explore pages ▾</button>
                 <div class="site-nav-dropdown" id="nav-menu" role="menu">
@@ -207,7 +346,6 @@ body.light-mode .msg-line.mine .msg-bubble { color: #fff; }
                     <a href="media.html" role="menuitem">Books and Podcasts</a>
                     <a href="games.html" role="menuitem">Games</a>
                     <a href="random.html" role="menuitem">View the World</a>
-                    <a href="messageboard.html" role="menuitem">Message Board</a>
                     <a href="messages.html" role="menuitem">Messages</a>
                 </div>
             </div>
@@ -219,88 +357,135 @@ body.light-mode .msg-line.mine .msg-bubble { color: #fff; }
             </div>
         </div>
     </nav>
-
     <header class="hero-header">
         <h1>Messages</h1>
-        <p>End-to-end encrypted. Only the two of you can read what's here.</p>
+        <p>The public square — and your private conversations, end-to-end encrypted.</p>
     </header>
 
+    <div class="msg-switch" role="group" aria-label="Messages sections">
+        <button type="button" id="msg-sec-public" aria-pressed="true">Public</button>
+        <button type="button" id="msg-sec-private" aria-pressed="false">Private</button>
+    </div>
+    <script>
+        // The pills take the head stamp's section from the first
+        // frame — the switch script at the foot keeps them in step
+        // from here on.
+        (function () {
+            var pri = document.documentElement.getAttribute('data-msg-section') === 'private';
+            document.getElementById('msg-sec-public').setAttribute('aria-pressed', pri ? 'false' : 'true');
+            document.getElementById('msg-sec-private').setAttribute('aria-pressed', pri ? 'true' : 'false');
+        })();
+    </script>
+<div id="msg-public">
+        <!-- The global square (2026-12-04): one stream for the whole
+             site. The widget container carries data-stream="all" — it
+             renders the composer first, then every visible post
+             across every thread, newest first, each tagged with its
+             page (Finance · Health · Sustainability · Cooking ·
+             Johnny's View · Message Board). The four giscus-era
+             category boards that stood here are retired; their posts
+             live on in the stream under their tags. Deep links:
+             ?tag=<name> opens the stream under that lens, named by
+             one slim line with its own way back to everything; the
+             old ?category= keys map onto the matching tags inside
+             the widget.
+             Finished the same day (completion pass): one tag set
+             everywhere, a presence line, a slow poll that keeps the
+             square in motion without ever moving the page under a
+             reader, and the sign-in bubble's decision re-reading the
+             session fresh, so a signed-in visitor is never asked to
+             sign in.
+             The chat room (2026-12-06, Johnny's ruling): the chip
+             rows and the standing presence line are retired — the
+             feed is the conversation in order, and a category is
+             never picked from a wall. While a visitor types, the
+             composer recognises a likely page from the words and
+             offers it once, quietly, dismissibly; the post files
+             there only on a tap, and otherwise stands on the board
+             itself. Each post carries one "···" menu with the
+             actions that post truly offers the reader. -->
+        <section class="board-wrap" id="thread-card">
+            <div class="jbo-comments" id="board-comments" data-stream="all"></div>
+        </section>
+</div>
+    <script src="comments-widget.js?v=use-685204720f1e" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+    <script src="usage.js" defer></script>
+<div id="msg-private">
     <p class="sheet-warn" id="msg-boot-error" hidden></p>
-
     <section class="thread-card msg-shell" id="messages" aria-label="Messages" hidden>
-        <div class="msg-panes">
-            <aside class="msg-list-pane" aria-label="Conversations">
-                <div class="msg-pane-head">
-                    <h2>Messages <span class="msg-count" id="list-unread-badge" hidden>0</span></h2>
-                    <button class="msg-icon-btn" id="btn-new" aria-label="New message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-                </div>
-                <div id="msg-list-scroll"><div id="conv-list"></div></div>
-                <div class="msg-list-foot">
-                    <button class="msg-devices-btn" id="btn-devices"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 5h3"/></svg> Your devices</button>
-                </div>
-            </aside>
-            <div class="msg-conv-pane" id="pane-empty-wrap">
-                <div class="msg-empty" id="pane-empty">
-                    <b>Your conversations</b>
-                    <span>Choose one on the left — it opens where you left it.<br>Every message is sealed on your device before it leaves it.</span>
-                </div>
-                <div id="pane-conv" hidden>
-                    <div class="msg-title-row">
-                        <button class="msg-icon-btn msg-back" id="btn-back" aria-label="Back to conversations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.5 5 8 12l6.5 7"/></svg></button>
-                        <span id="conv-title-avatar"></span>
-                        <span class="msg-title-name" id="conv-title-name"></span>
-                        <button class="btn-verify" id="btn-verify">Verify</button>
-                        <button class="msg-icon-btn" id="btn-search" aria-label="Search in this conversation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></button>
-                        <button class="msg-icon-btn" id="btn-timer" aria-label="Disappearing messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/></svg><span id="timer-label"></span></button>
+            <div class="msg-panes">
+                <aside class="msg-list-pane" aria-label="Conversations">
+                    <div class="msg-pane-head">
+                        <h2>Messages <span class="msg-count" id="list-unread-badge" hidden>0</span></h2>
+                        <button class="msg-icon-btn" id="btn-new" aria-label="New message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
                     </div>
-                    <div class="msg-searchbar" id="search-bar" hidden>
-                        <input id="search-input" type="search" placeholder="Search in this conversation" aria-label="Search in this conversation" spellcheck="false">
-                        <span class="cnt" id="search-count"></span>
-                        <button id="search-prev" aria-label="Previous match">↑</button>
-                        <button id="search-next" aria-label="Next match">↓</button>
-                        <button id="search-close" aria-label="Close search">✕</button>
+                    <div id="msg-list-scroll"><div id="conv-list"></div></div>
+                    <div class="msg-list-foot">
+                        <button class="msg-devices-btn" id="btn-devices"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 5h3"/></svg> Your devices</button>
                     </div>
-                    <div id="thread" tabindex="-1"><div id="thread-inner"></div></div>
-                    <form class="msg-composer" id="composer">
-                        <span id="composer-timer-note"></span>
-                        <textarea id="composer-input" rows="1" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea>
-                        <button class="msg-send" id="btn-send" type="button" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
-                    </form>
+                </aside>
+                <div class="msg-conv-pane" id="pane-empty-wrap">
+                    <div class="msg-empty" id="pane-empty">
+                        <b>Your conversations</b>
+                        <span>Choose one on the left — it opens where you left it.<br>Every message is sealed on your device before it leaves it.</span>
+                    </div>
+                    <div id="pane-conv" hidden>
+                        <div class="msg-title-row">
+                            <button class="msg-icon-btn msg-back" id="btn-back" aria-label="Back to conversations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.5 5 8 12l6.5 7"/></svg></button>
+                            <span id="conv-title-avatar"></span>
+                            <span class="msg-title-name" id="conv-title-name"></span>
+                            <button class="btn-verify" id="btn-verify">Verify</button>
+                            <button class="msg-icon-btn" id="btn-search" aria-label="Search in this conversation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></button>
+                            <button class="msg-icon-btn" id="btn-timer" aria-label="Disappearing messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/></svg><span id="timer-label"></span></button>
+                        </div>
+                        <div class="msg-searchbar" id="search-bar" hidden>
+                            <input id="search-input" type="search" placeholder="Search in this conversation" aria-label="Search in this conversation" spellcheck="false">
+                            <span class="cnt" id="search-count"></span>
+                            <button id="search-prev" aria-label="Previous match">↑</button>
+                            <button id="search-next" aria-label="Next match">↓</button>
+                            <button id="search-close" aria-label="Close search">✕</button>
+                        </div>
+                        <div id="thread" tabindex="-1"><div id="thread-inner"></div></div>
+                        <form class="msg-composer" id="composer">
+                            <span id="composer-timer-note"></span>
+                            <textarea id="composer-input" rows="1" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea>
+                            <button class="msg-send" id="btn-send" type="button" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+                        </form>
+                    </div>
                 </div>
             </div>
-        </div>
-    </section>
-
-
-    <section class="thread-card" id="msg-signedout" aria-label="Sign in for Messages" hidden>
-        <h2 style="margin:0 0 0.5rem;font-size:1.25rem;">Sign in to use Messages</h2>
-        <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 1rem;">Messages belongs to members. Sign in with the site's account — the same sign-in as the Message Board — and this page opens your conversations. No new account, no new password.</p>
-        <a class="btn-accent" href="messageboard.html" style="text-decoration:none;display:inline-block;">Go to the Message Board to sign in</a>
-    </section>
-
-    <section class="thread-card" id="msg-setup" aria-label="Join Messages on this device" hidden>
-        <h2 style="margin:0 0 0.5rem;font-size:1.25rem;">Join Messages on this device</h2>
-        <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 1rem;">You already have Messages on another device. Bring your identity here one of two ways — your identity key itself never travels in the open either way.</p>
-        <h3 style="margin:1rem 0 0.35rem;font-size:1rem;">Use my recovery key</h3>
-        <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 0.6rem;">Type the recovery key from your other device. A wrong key opens nothing — the lock simply refuses.</p>
-        <div class="msg-joinrow"><input id="setup-recovery-input" type="text" autocomplete="off" spellcheck="false" placeholder="Recovery key" aria-label="Recovery key"><button class="btn-accent" id="setup-recovery-join">Join</button></div>
-        <p class="sheet-warn" id="setup-error" hidden>That key doesn't open your identity. Nothing was changed.</p>
-        <h3 style="margin:1.4rem 0 0.35rem;font-size:1rem;">Link to my account</h3>
-        <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 0.6rem;">This device makes its own keys and shows a code. On your signed-in device, open Messages → Your devices → Link a new device, and paste the code there to sign this device in.</p>
-        <div class="sheet-actions"><button class="btn-accent" id="setup-link-start">Show this device's code</button></div>
-        <div class="msg-newdevice" id="setup-link-box" hidden>
-            <div class="msg-newdevice-label">This device's code:</div>
-            <canvas id="setup-link-qr" width="220" height="220"></canvas>
-            <pre id="setup-link-code" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.68rem;max-width:100%;"></pre>
-            <div class="msg-newdevice-status">Waiting to be signed in…</div>
-        </div>
-    </section>
-
-    <section class="thread-card trust-card" aria-label="How Messages protects you">
-        <h2>How Messages protects you</h2>
-        <p>Only the two of you can read your messages — the server holds them only as scrambled text it cannot open, every message sealed with a fresh key — end-to-end encrypted with the Signal protocol.</p>
-    </section>
-
+        </section>
+    
+    
+        <section class="thread-card" id="msg-signedout" aria-label="Sign in for private messages" hidden>
+            <h2 style="margin:0 0 0.5rem;font-size:1.25rem;">Private is for members</h2>
+            <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 1rem;">Your private conversations are end-to-end encrypted, and they belong to members. Sign in with the site's one sign-in and they open right here — no new account, no new password.</p>
+            <button type="button" class="msg-gbtn" id="msg-signin-btn"><svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 20 20" aria-hidden="true" focusable="false"><path d="M29.6 20.2273C29.6 19.5182 29.5364 18.8364 29.4182 18.1818H20V22.05H25.3818C25.15 23.3 24.4455 24.3591 23.3864 25.0682V27.5773H26.6182C28.5091 25.8364 29.6 23.2727 29.6 20.2273Z" fill="#4285F4"/><path d="M20 30C22.7 30 24.9636 29.1045 26.6181 27.5773L23.3863 25.0682C22.4909 25.6682 21.3454 26.0227 20 26.0227C17.3954 26.0227 15.1909 24.2636 14.4045 21.9H11.0636V24.4909C12.7091 27.7591 16.0909 30 20 30Z" fill="#34A853"/><path d="M14.4045 21.9C14.2045 21.3 14.0909 20.6591 14.0909 20C14.0909 19.3409 14.2045 18.7 14.4045 18.1V15.5091H11.0636C10.3864 16.8591 10 18.3864 10 20C10 21.6136 10.3864 23.1409 11.0636 24.4909L14.4045 21.9Z" fill="#FBBC04"/><path d="M20 13.9773C21.4681 13.9773 22.7863 14.4818 23.8227 15.4727L26.6909 12.6045C24.9591 10.9909 22.6954 10 20 10C16.0909 10 12.7091 12.2409 11.0636 15.5091L14.4045 18.1C15.1909 15.7364 17.3954 13.9773 20 13.9773Z" fill="#E94235"/></svg><span>Sign in with Google</span></button>
+        </section>
+    
+        <section class="thread-card" id="msg-setup" aria-label="Join Messages on this device" hidden>
+            <h2 style="margin:0 0 0.5rem;font-size:1.25rem;">Join Messages on this device</h2>
+            <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 1rem;">You already have Messages on another device. Bring your identity here one of two ways — your identity key itself never travels in the open either way.</p>
+            <h3 style="margin:1rem 0 0.35rem;font-size:1rem;">Use my recovery key</h3>
+            <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 0.6rem;">Type the recovery key from your other device. A wrong key opens nothing — the lock simply refuses.</p>
+            <div class="msg-joinrow"><input id="setup-recovery-input" type="text" autocomplete="off" spellcheck="false" placeholder="Recovery key" aria-label="Recovery key"><button class="btn-accent" id="setup-recovery-join">Join</button></div>
+            <p class="sheet-warn" id="setup-error" hidden>That key doesn't open your identity. Nothing was changed.</p>
+            <h3 style="margin:1.4rem 0 0.35rem;font-size:1rem;">Link to my account</h3>
+            <p style="color:var(--subtext-color);line-height:1.6;margin:0 0 0.6rem;">This device makes its own keys and shows a code. On your signed-in device, open Messages → Your devices → Link a new device, and paste the code there to sign this device in.</p>
+            <div class="sheet-actions"><button class="btn-accent" id="setup-link-start">Show this device's code</button></div>
+            <div class="msg-newdevice" id="setup-link-box" hidden>
+                <div class="msg-newdevice-label">This device's code:</div>
+                <canvas id="setup-link-qr" width="220" height="220"></canvas>
+                <pre id="setup-link-code" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.68rem;max-width:100%;"></pre>
+                <div class="msg-newdevice-status">Waiting to be signed in…</div>
+            </div>
+        </section>
+    
+        <section class="thread-card trust-card" aria-label="How Messages protects you">
+            <h2>How Messages protects you</h2>
+            <p>Only the two of you can read your messages — the server holds them only as scrambled text it cannot open, every message sealed with a fresh key — end-to-end encrypted with the Signal protocol.</p>
+        </section>
+</div>
 <footer class="site-footer">
         <div class="footer-links">
             <span style="font-size: 1rem;">Get in Touch:</span>
@@ -310,8 +495,1210 @@ body.light-mode .msg-line.mine .msg-bubble { color: #fff; }
         </div>
         <div class="footer-quote">"Humanity needs a vision of an expanding and unending future. This spiritual craving cannot be satisfied by the colonization of space. The true frontier for humanity is life on Earth, its exploration and the transport of knowledge about it into science, art and practical affairs." <span class="footer-quote-attrib">— E. O. Wilson</span></div>
     </footer>
+<!-- Get the app — one card, every page (rev 3, 2026-12-02; fix round
+     same day: opening lands the whole unit in view and closing restores
+     the scroll position; the step numbers pulse 1-2-3 once on open;
+     round 2: step-2 captions shortened to one line, and the step-3
+     sheet miniature redrawn from Johnny's own recording of the real
+     iOS Add to Home Screen sheet; round 3: the Add pill resized to
+     the real sheet's proportions, and each step flashes the control
+     it asks the visitor to press): logo +
+     title + two equal doors, no instructions at rest; Download app
+     presents the liquid-glass stepper for the visitor's own browser.
+     Already installed (standalone display mode): the card still
+     renders, carrying the two doors that stay useful inside the
+     app — Get the widget and Share. Download app is not among
+     them, and its machinery never runs there (Johnny's ruling,
+     2026-12-10). -->
+<style>
+          .pwa-guide{flex-basis:100%;width:100%;position:relative;display:flex;flex-direction:column;gap:12px;
+            background:var(--glass-bg-solid);border:1px solid var(--border-color);border-radius:24px;
+            padding:16px;margin-bottom:6px;text-align:left}
+          .pwa-guide[hidden]{display:none}
+          .pwa-guide-head{display:flex;align-items:center;gap:12px;min-width:0}
+          .pwa-guide-icon{width:44px;height:44px;border-radius:10px;flex:none}
+          .pwa-guide-main{min-width:0}
+          .pwa-guide-title{font-size:1.06rem;font-weight:650;line-height:1.25;color:var(--text-color)}
+          .pwa-guide-step{margin-top:10px;font-size:.85rem;line-height:1.4;color:var(--subtext-color)}
+          .pwa-guide-step[hidden]{display:none}
+          .pwa-guide-actions{display:flex;gap:12px}
+          .pwa-install-btn{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;
+            height:44px;background:#0F3327;color:#F7F1E3;
+            border:1px solid rgba(247,241,227,.16);cursor:pointer;
+            border-radius:8px;padding:0 12px;font:inherit;font-size:.92rem;font-weight:600;
+            white-space:nowrap;touch-action:manipulation}
+          .pwa-install-btn:active{transform:scale(.96)}
+          .pwa-install-btn svg{flex:none}
+          .pwa-widget-btn{text-decoration:none}
+          /* Door-row label fit (2026-12-10): at phone widths the three
+             doors share a row too narrow for the full labels on one
+             line at the resting size — the words are never trimmed
+             (S46), so the row adapts: smaller type, tighter side
+             padding, and the two long labels wrap to two centred
+             lines inside a slightly taller door. Above 480px the
+             resting one-line design is untouched. */
+          @media (max-width:480px){
+            .pwa-install-btn{white-space:normal;text-align:center;
+              font-size:.82rem;line-height:1.18;padding:0 6px;height:48px}
+          }
+          #pwaGuideIOS.pwa-presenting #pwaGuideStep{background:var(--card-bg);border:1px solid var(--border-color);
+            border-radius:14px;padding:12px 14px;color:var(--text-color);font-size:.92rem;font-weight:600;
+            animation:pwaStepPulse 1s ease-out 1}
+          html.light-mode #pwaGuideIOS.pwa-presenting #pwaGuideStep{animation-name:pwaStepPulseL}
+          @keyframes pwaStepPulse{0%{box-shadow:0 0 0 0 rgba(247,241,227,.55)}100%{box-shadow:0 0 0 14px rgba(247,241,227,0)}}
+          @keyframes pwaStepPulseL{0%{box-shadow:0 0 0 0 rgba(15,51,39,.45)}100%{box-shadow:0 0 0 14px rgba(15,51,39,0)}}
+          @media (prefers-reduced-motion: reduce){#pwaGuideIOS.pwa-presenting #pwaGuideStep{animation:none}}
+        
+          /* MOCK REDESIGN rev 3 (2026-12-02) — the liquid glass bubble.
+             Everything outside this block is the live card's own CSS, byte
+             for byte. The resting card has no instructions; the bubble is
+             the only place instructions live. */
+          .pwa-bubble{--gf-screen:#0d1117;--gf-bar:#1d2534;--gf-sheet:#171e2a;--gf-row:#242f42;
+            --gf-text:#e9eef5;--gf-sub:#8f9bb0;--gf-line:rgba(255,255,255,.09);--gf-pop:#1a2231;
+            margin-top:12px;border-radius:20px;padding:14px 14px 12px;color:var(--text-color);
+            background:linear-gradient(155deg,rgba(52,66,92,.66),rgba(18,24,38,.78));
+            -webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);
+            border:1px solid rgba(255,255,255,.20);
+            box-shadow:0 18px 44px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.14)}
+          .pwa-bubble[hidden]{display:none}
+          html.light-mode .pwa-bubble{--gf-screen:#f3f0e8;--gf-bar:#e4dfd0;--gf-sheet:#fbf8f0;
+            --gf-row:#eae4d5;--gf-text:#22304a;--gf-sub:#5F6E83;--gf-line:rgba(20,32,54,.10);--gf-pop:#f6f2e8;
+            background:linear-gradient(155deg,rgba(255,255,255,.72),rgba(244,238,224,.62));
+            border:1px solid rgba(20,32,54,.14);
+            box-shadow:0 18px 44px rgba(31,41,55,.20),inset 0 1px 0 rgba(255,255,255,.65)}
+          /* the card's own Share door recedes while the guide is presented */
+          #pwaGuideIOS.pwa-presenting .pwa-share-btn,
+          #pwaGuideWebview.pwa-presenting .pwa-share-btn,
+          #pwaGuideDesktop.pwa-presenting .pwa-share-btn{opacity:.30;filter:saturate(.35)}
+          .pwa-share-btn{transition:opacity .25s ease,filter .25s ease}
+          /* step buttons at the top of the glass */
+          .pwa-steps{display:flex;gap:8px;justify-content:center;margin-bottom:12px}
+          .pwa-step-btn{width:30px;height:30px;border-radius:50%;border:1px solid var(--border-color);
+            background:transparent;color:var(--subtext-color);font:inherit;font-size:.82rem;font-weight:700;
+            cursor:pointer;touch-action:manipulation;display:flex;align-items:center;justify-content:center;padding:0}
+          .pwa-step-btn:active{transform:scale(.96)}
+          .pwa-step-btn.pwa-on{background:#0F3327;color:#F7F1E3;border-color:#0F3327}
+          /* FIX round (2026-12-02): one soft glow pulse on a step number —
+             opening lights 1, 2, 3 in sequence; stepping lights the number
+             landed on. Light only: no size, position or geometry change,
+             never a loop, and nothing at all under reduced motion. */
+          .pwa-step-btn.pwa-pulse{animation:pwaStepNumGlow .95s ease-in-out 1}
+          html.light-mode .pwa-step-btn.pwa-pulse{animation-name:pwaStepNumGlowL}
+          @keyframes pwaStepNumGlow{0%{box-shadow:0 0 0 0 rgba(126,231,167,0)}
+            35%{box-shadow:0 0 0 5px rgba(126,231,167,.30),0 0 16px 3px rgba(126,231,167,.55)}
+            100%{box-shadow:0 0 0 0 rgba(126,231,167,0)}}
+          @keyframes pwaStepNumGlowL{0%{box-shadow:0 0 0 0 rgba(15,51,39,0)}
+            35%{box-shadow:0 0 0 5px rgba(15,51,39,.22),0 0 16px 3px rgba(15,51,39,.35)}
+            100%{box-shadow:0 0 0 0 rgba(15,51,39,0)}}
+          /* the miniature device frame */
+          .pwa-frame{display:flex;justify-content:center}
+          .pwa-frame svg{display:block;max-width:100%;height:auto}
+          .gf-body{fill:#04060a;stroke:rgba(255,255,255,.14)}
+          html.light-mode .gf-body{fill:#11151d;stroke:rgba(0,0,0,.25)}
+          .gf-screen{fill:var(--gf-screen)}
+          .gf-bar{fill:var(--gf-bar)}
+          .gf-sheet{fill:var(--gf-sheet);stroke:var(--gf-line)}
+          .gf-dialog{fill:#1e1e22}
+          html.light-mode .gf-dialog{fill:#f6f6f8}
+          .gf-cancel{fill:#3a3a3f}
+          html.light-mode .gf-cancel{fill:#e3e3e6}
+          .gf-add-pill{fill:#0A84FF}
+          html.light-mode .gf-add-pill{fill:#007AFF}
+          .gf-add-text{fill:#fff}
+          .gf-pop{fill:var(--gf-pop);stroke:var(--gf-line)}
+          .gf-popwrap{animation:gfPop .45s ease .3s both}
+          .gf-ico{fill:none;stroke:var(--gf-text);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+          .gf-ico-sub{fill:none;stroke:var(--gf-sub);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+          .gf-rowbg{fill:var(--gf-row)}
+          .gf-text{fill:var(--gf-text)}
+          .gf-sub{fill:var(--gf-sub)}
+          .gf-rowtext{fill:var(--gf-text);font-size:7px}
+          .gf-cap{fill:var(--gf-sub);font-size:5.4px}
+          .gf-title{fill:var(--gf-text);font-size:8px;font-weight:600}
+          .gf-dom{fill:var(--gf-text);font-size:7.5px}
+          .gf-glow{filter:drop-shadow(0 0 4px rgba(126,231,167,.95)) drop-shadow(0 0 10px rgba(126,231,167,.55));
+            animation:gfPulse 1.7s ease-in-out infinite}
+          @keyframes gfPulse{0%,100%{filter:drop-shadow(0 0 3px rgba(126,231,167,.75)) drop-shadow(0 0 7px rgba(126,231,167,.40))}
+            50%{filter:drop-shadow(0 0 6px rgba(126,231,167,1)) drop-shadow(0 0 15px rgba(126,231,167,.65))}}
+          @keyframes gfPop{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+          /* FIX round 3 (2026-12-02): the target control answers the
+             number. When a step becomes active, the control the visitor
+             must press in the real interface — the one already wearing
+             the steady glow — swells ONCE with the same soft mint glow,
+             just after its step number pulses: one gesture, number
+             first, control answering. The swell is a single pass; the
+             class comes off when it ends and the steady glow resumes.
+             The soft variant is the preliminary beat (Chrome step 2's
+             'View More', while the list scrolls). Under reduced motion
+             there is no swell: the active step's target carries a
+             steady, stronger ring (.gf-mark) instead. */
+          .gf-glow.gf-flash{animation:pwaCtrlGlow .95s ease-in-out 1}
+          .gf-glow.gf-flash-soft{animation:pwaCtrlGlowSoft .95s ease-in-out 1}
+          @keyframes pwaCtrlGlow{0%{filter:drop-shadow(0 0 3px rgba(126,231,167,.75)) drop-shadow(0 0 7px rgba(126,231,167,.40))}
+            35%{filter:drop-shadow(0 0 9px rgba(126,231,167,1)) drop-shadow(0 0 24px rgba(126,231,167,.85))}
+            100%{filter:drop-shadow(0 0 3px rgba(126,231,167,.75)) drop-shadow(0 0 7px rgba(126,231,167,.40))}}
+          @keyframes pwaCtrlGlowSoft{0%{filter:drop-shadow(0 0 3px rgba(126,231,167,.75)) drop-shadow(0 0 7px rgba(126,231,167,.40))}
+            35%{filter:drop-shadow(0 0 6px rgba(126,231,167,.9)) drop-shadow(0 0 15px rgba(126,231,167,.55))}
+            100%{filter:drop-shadow(0 0 3px rgba(126,231,167,.75)) drop-shadow(0 0 7px rgba(126,231,167,.40))}}
+          .gf-glow.gf-mark{filter:drop-shadow(0 0 6px rgba(126,231,167,1)) drop-shadow(0 0 16px rgba(126,231,167,.7))}
+          /* captions beneath the frame — the beats, one per step */
+          .pwa-caps{margin-top:12px;display:flex;flex-direction:column}
+          .pwa-cap{display:flex;gap:10px;align-items:flex-start;padding:4px 2px;background:none;border:none;
+            font:inherit;text-align:left;cursor:pointer;touch-action:manipulation;border-radius:8px;width:100%}
+          .pwa-cap-num{flex:none;width:20px;height:20px;border-radius:50%;border:1px solid var(--border-color);
+            color:var(--subtext-color);font-size:.7rem;font-weight:700;line-height:1;display:flex;
+            align-items:center;justify-content:center;margin-top:1px;position:relative}
+          .pwa-cap:not(:last-child) .pwa-cap-num::after{content:"";position:absolute;left:50%;top:calc(100% + 1px);
+            width:1px;height:8px;background:var(--border-color);transform:translateX(-.5px)}
+          .pwa-cap-main{display:flex;flex-direction:column;min-width:0}
+          .pwa-cap-label{font-size:.9rem;font-weight:500;line-height:20px;color:var(--subtext-color)}
+          .pwa-cap-cue{font-size:.78rem;line-height:1.35;color:var(--subtext-color);margin-top:1px}
+          .pwa-cap.pwa-on .pwa-cap-num{background:#0F3327;border-color:#0F3327;color:#F7F1E3}
+          .pwa-cap.pwa-on .pwa-cap-label{font-weight:650;color:var(--text-color)}
+          .pwa-bubble-note{margin-top:10px;font-size:.78rem;line-height:1.4;color:var(--subtext-color)}
+          @media (prefers-reduced-motion: reduce){
+            .pwa-step-btn.pwa-pulse{animation:none}
+            .gf-glow{animation:none}
+            .gf-glow.gf-flash,.gf-glow.gf-flash-soft{animation:none}
+            .gf-pop{animation:none}
+            .gf-popwrap{animation:none}
+            .pwa-share-btn{transition:none}
+          }
+        </style>
+<div class="pwa-guide" id="pwaGuide" hidden data-anchor-skip>
+          <div class="pwa-guide-head">
+            <img class="pwa-guide-icon" src="/icons/apple-touch-icon.png" alt="">
+            <div class="pwa-guide-title">Get the app</div>
+          </div>
+          <div class="pwa-guide-main">
+            <div id="pwaGuideIOS" hidden>
+              <div class="pwa-guide-actions">
+                <button type="button" class="pwa-install-btn" id="pwaGuideInstallIOS" aria-expanded="false" aria-controls="pwaGuideBubble">Download app</button>
+                <a class="pwa-install-btn pwa-widget-btn" href="widgets.html">Get the widget</a>
+                <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
+              </div>
+              <div class="pwa-bubble" id="pwaGuideBubble" hidden></div>
+            </div>
+            <div id="pwaGuideAndroid" hidden>
+              <div class="pwa-guide-actions">
+                <button type="button" class="pwa-install-btn" id="pwaGuideInstall">Download app</button>
+                <a class="pwa-install-btn pwa-widget-btn" href="widgets.html">Get the widget</a>
+                <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
+              </div>
+            </div>
+            <div id="pwaGuideWebview" hidden>
+              <div class="pwa-guide-actions">
+                <button type="button" class="pwa-install-btn" id="pwaGuideInstallWV">Download app</button>
+                <a class="pwa-install-btn pwa-widget-btn" href="widgets.html">Get the widget</a>
+                <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
+              </div>
+              <div class="pwa-bubble" id="pwaGuideWVBubble" hidden></div>
+            </div>
+            <div id="pwaGuideDesktop" hidden>
+              <div class="pwa-guide-actions">
+                <button type="button" class="pwa-install-btn" id="pwaGuideInstallDesktop" aria-expanded="false" aria-controls="pwaGuideDesktopBubble">Download app</button>
+                <a class="pwa-install-btn pwa-widget-btn" href="widgets.html">Get the widget</a>
+                <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
+              </div>
+              <div class="pwa-bubble" id="pwaGuideDesktopBubble" hidden></div>
+            </div>
+            <div id="pwaGuideApp" hidden>
+              <div class="pwa-guide-actions">
+                <a class="pwa-install-btn pwa-widget-btn" href="widgets.html">Get the widget</a>
+                <button type="button" class="pwa-install-btn pwa-share-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>Share</button>
+              </div>
+            </div>
+            <div id="pwaGuideText" hidden>
+              <div class="pwa-guide-step" id="pwaGuideTextLine"></div>
+            </div>
+          </div>
+        </div>
+        <div class="footer-cc" style="width: 100%; text-align: center; font-size: 0.72rem; opacity: 0.75;">© 2026 Johnny O'Neal · Writing <a href="https://creativecommons.org/licenses/by/4.0/" style="color: inherit;">CC BY 4.0</a> · Other works © their creators.</div>
+        <div class="footer-credits" style="width: 100%; text-align: center; font-size: 0.72rem; opacity: 0.75;"><a href="credits.html" style="color: inherit;">Photo credits</a></div>
+<script>
+        (function(){try{
+          var card=document.getElementById('pwaGuide'); if(!card) return;
+          if(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone===true){
+            // Installed app (Johnny's ruling, 2026-12-10): the card
+            // renders with the two doors that stay useful inside the
+            // app — Get the widget and Share. Download app is absent
+            // from this variant, and the script returns here so its
+            // machinery (the variant pickers, the install handlers,
+            // the bubbles) never runs in standalone. The Share press
+            // bound below is the card's own shared handler, bound to
+            // this variant's button: the usage tap, the system share
+            // sheet, and the clipboard fallback with its answer.
+            card.hidden=false;
+            document.getElementById('pwaGuideApp').hidden=false;
+            var b=card.querySelector('#pwaGuideApp .pwa-share-btn');
+            if(b) b.addEventListener('click',function(){
+              if (window.jboUsage) window.jboUsage('share_tapped');
+              if(navigator.share){
+                try{ var pr=navigator.share({title:document.title,url:window.location.href}); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){}
+              }else if(navigator.clipboard&&navigator.clipboard.writeText){
+                navigator.clipboard.writeText(window.location.href).then(function(){
+                  var old=b.innerHTML; b.textContent='Link copied';
+                  setTimeout(function(){ b.innerHTML=old; },1600);
+                }).catch(function(){});
+              }
+            });
+            return;
+          }
+          var ua=navigator.userAgent||'';
+          var isIOS=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+          // MOCK REDESIGN — iPad branch: a tablet split inside iOS, so an
+          // iPad stops inheriting the iPhone's instructions. Signals:
+          // (a) an explicit iPad UA token; or (b) the desktop-mode case —
+          // MacIntel platform + multi-touch (the existing isIOS clause) —
+          // with a tablet-class smallest screen dimension, >=600 CSS px
+          // (iPhones top out at 440; the smallest iPad is 744). An
+          // iPhone/iPod UA token vetoes the screen test outright.
+          var isTabletIOS=isIOS&&(/iPad/.test(ua)||(!/iPhone|iPod/.test(ua)&&navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1&&Math.min(window.screen.width,window.screen.height)>=600));
+          var isAndroid=/Android/.test(ua);
+          var isCriOS=/CriOS\//.test(ua), isFxiOS=/FxiOS\//.test(ua), isEdgiOS=/EdgiOS\//.test(ua);
+          var isFirefox=/Firefox\//.test(ua)||isFxiOS;
+          var isSamsung=/SamsungBrowser\//.test(ua);
+          var isMacSafari=!isIOS&&/Macintosh/.test(ua)&&/Version\/.*Safari\//.test(ua);
+          // Positive proof of a real iOS browser: a known browser token
+          // (CriOS/FxiOS/EdgiOS), or navigator.standalone being a boolean
+          // — defined (false) in Safari, UNDEFINED in a WKWebView, whose
+          // UA otherwise carries the full Safari-looking string
+          // (Version/\u2026 Safari/\u2026). Token-matching the UA string alone
+          // misclassified Johnny's in-app browser as Safari (2026-12-02).
+          // A WebKit JS bridge (window.webkit.messageHandlers) is a
+          // webview tell and cancels the standalone proof. Anything on
+          // iOS without positive proof is treated as a webview:
+          // hop-first, share-sheet fallback on the same tap.
+          var iosStandaloneProof=(typeof navigator.standalone==='boolean')&&!(window.webkit&&window.webkit.messageHandlers);
+          var isRealIOSBrowser=isCriOS||isFxiOS||isEdgiOS||iosStandaloneProof;
+          var inAppToken=/FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|Snapchat|TikTok|musical_ly|Line\/|Twitter|LinkedInApp|Pinterest/.test(ua);
+          var inAppIOS=isIOS&&!isRealIOSBrowser;
+          var inAppAndroid=isAndroid&&(/;\s*wv\)/.test(ua)||/\bWebView\b/.test(ua));
+          var inApp=inAppToken||inAppIOS||inAppAndroid;
+          var bipEvent=null;
+          var SHARE_GLYPH='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:5px"><path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>';
+          function show(v){
+            card.hidden=false;
+            document.getElementById('pwaGuideIOS').hidden=(v!=='ios');
+            document.getElementById('pwaGuideAndroid').hidden=(v!=='android');
+            document.getElementById('pwaGuideWebview').hidden=(v!=='webview');
+            document.getElementById('pwaGuideDesktop').hidden=(v!=='desktop');
+            document.getElementById('pwaGuideText').hidden=(v!=='text');
+          }
+          function showText(line){
+            document.getElementById('pwaGuideTextLine').textContent=line;
+            show('text');
+          }
+          window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); bipEvent=e; if(!inApp) show('android'); });
+          window.addEventListener('appinstalled',function(){ card.hidden=true; });
+          if(inApp){ show('webview'); }
+          else if(isIOS){
+                        show('ios');
+          }
+          else if(isAndroid&&isFirefox) showText('Tap the three-dot menu, then \u2018Add to Home Screen\u2019, to add it as an app.');
+          else if(isAndroid&&isSamsung) showText('Tap the menu (\u2261), then \u2018Add page to\u2019 \u2192 \u2018Home screen\u2019, to add it as an app.');
+          else if(isMacSafari) showText('To add it as an app: in Safari, choose File \u2192 Add to Dock.');
+          else if(isFirefox) showText('Firefox can\u2019t install this site as an app. Bookmark it instead (Ctrl+D, or Cmd+D on a Mac) \u2014 or open it in Chrome, Edge or Safari to install.');
+          else if(!isAndroid&&/Chrome\//.test(ua)) show('desktop');
+          document.getElementById('pwaGuideInstall').addEventListener('click',function(){
+            if(!bipEvent) return;
+            bipEvent.prompt();
+            bipEvent.userChoice.then(function(){ card.hidden=true; bipEvent=null; }).catch(function(){});
+          });
+          // iOS browsers (fixed 2026-12-02): the sheet this button used
+          // to open contains no 'Add to Home Screen' in Safari or in
+          // Chrome — Johnny tested both, plus Private Safari — so the
+          // step line naming the browser's own controls is the whole
+          // route. But a press that visibly does nothing is a dead
+          // control (Johnny, Chrome on iPhone, 2026-12-02: "it doesnt
+          // do anything when i press download"). The press now
+          // PRESENTS that line: the step lifts into a highlighted
+          // panel, pulsed once, the card scrolled fully into view if
+          // needed. Pressing again, tapping outside the card, or Esc
+          // puts it back — structural exits only, no Close button
+          // (deletion principle).
+                    // MOCK REDESIGN rev 3 — miniature device frames, drawn from
+          // Johnny's own recordings. Chrome (2026-12-02 recording): top
+          // address pill (sparkle left, domain center, Share top right),
+          // bottom toolbar; the sheet's preview card, people row (GENERIC
+          // silhouettes — no contact names, photos or device names from
+          // his screens), app row, action row with View More; the expanded
+          // list groups with 'Add to Home Screen' first in its group; the
+          // install dialog (JBO, Open as Web App on, Add top right).
+          // Safari (2026-12-02 recording): bottom floating pill, the glass
+          // popover menu (Share is the SECOND row — no scroll in step 1),
+          // then the share sheet whose list scrolls down to 'Add to Home
+          // Screen'. Personal entries on his sheets (contacts, his MacBook,
+          // iScanner extensions) are omitted or genericized throughout.
+          var ICO_SHARE='M12 15V4M7 8l5-5 5 5M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6';
+          var ICO_X='M6 6l12 12M18 6L6 18';
+          function gfIco(d,x,y,k,cls){ return '<g transform="translate('+x+','+y+') scale('+k+')"><path class="'+(cls||'gf-ico')+'" d="'+d+'"/></g>'; }
+          function gfGlow(target,inner){ return '<g class="gf-glow" data-glow="1" data-target="'+target+'">'+inner+'</g>'; }
+          function gfPeople(y){
+            var h=''; var cxs=[57,85,113,141];
+            for(var i=0;i<4;i++){ var cx=cxs[i];
+              h+='<circle cx="'+cx+'" cy="'+y+'" r="9" class="gf-rowbg"/>'
+                +'<circle cx="'+cx+'" cy="'+(y-2.5)+'" r="3.1" class="gf-sub"/>'
+                +'<path class="gf-sub" d="M'+(cx-5.4)+' '+(y+8.6)+'a5.4 5.4 0 0 1 10.8 0z"/>'
+                +'<rect x="'+(cx-8)+'" y="'+(y+12.5)+'" width="16" height="2.6" rx="1.3" class="gf-rowbg"/>';
+            }
+            return h;
+          }
+          function gfApps(y,labels,cols){
+            var h=''; var xs=[47,79.5,112,144.5];
+            for(var i=0;i<4;i++){
+              h+='<rect x="'+xs[i]+'" y="'+y+'" width="22" height="21" rx="5.5" fill="'+cols[i]+'" opacity=".88"/>'
+                +'<text class="gf-cap" x="'+(xs[i]+11)+'" y="'+(y+29)+'" text-anchor="middle">'+labels[i]+'</text>';
+            }
+            return h;
+          }
+          function gfActionRow(items){ // items: [labelLines, iconKind, glowTarget|null]
+            var h=''; var cxs=[58,90,122,154];
+            for(var i=0;i<4;i++){ var cx=cxs[i], it=items[i], g='';
+              var ico='';
+              if(it[1]==='copy') ico='<rect class="gf-ico" x="-3.4" y="-4.6" width="7.5" height="9.5" rx="1.6"/><path class="gf-ico" d="M-6.4 1.5v7.6h8.6"/>';
+              else if(it[1]==='device') ico='<rect class="gf-ico" x="-6.4" y="-3.4" width="9" height="7" rx="1.2"/><rect class="gf-ico" x="3.6" y="-1" width="3.6" height="6" rx="1"/>';
+              else if(it[1]==='list') ico='<path class="gf-ico" d="M-1.5-5.5v6M-4.6-2.4L-1.5.7 1.6-2.4M2.5-4.5h4.6M2.5-.5h4.6M2.5 3.5h4.6"/>';
+              else if(it[1]==='chevD') ico='<path class="gf-ico" d="M-4.6-1.8L0 2.8 4.6-1.8"/>';
+              else if(it[1]==='chevU') ico='<path class="gf-ico" d="M-4.6 1.8L0-2.8 4.6 1.8"/>';
+              else if(it[1]==='bookmark') ico='<path class="gf-ico" d="M-3.4-5.4h6.8V5.4L0 2.4-3.4 5.4z"/>';
+              else if(it[1]==='glasses') ico='<circle class="gf-ico" cx="-3.2" cy="0" r="2.7"/><circle class="gf-ico" cx="3.2" cy="0" r="2.7"/><path class="gf-ico" d="M-.5 0h1"/>';
+              var circ='<circle cx="'+cx+'" cy="156" r="10.5" class="gf-rowbg"/><g transform="translate('+cx+',156)">'+ico+'</g>';
+              g = it[2] ? gfGlow(it[2],circ) : circ;
+              var lab='';
+              for(var li=0;li<it[0].length;li++) lab+='<text class="gf-cap" x="'+cx+'" y="'+(174+li*7)+'" text-anchor="middle">'+it[0][li]+'</text>';
+              h+=g+lab;
+            }
+            return h;
+          }
+          function gfListRow(y,label,glow){
+            var inner='<rect class="gf-rowbg" x="46" y="'+y+'" width="128" height="17" rx="5"/>';
+            if(label==='Add to Home Screen')
+              inner+='<rect x="53" y="'+(y+4)+'" width="9" height="9" rx="2.2" fill="none" style="stroke:var(--gf-text)" stroke-width="1.2"/><path d="M57.5 '+(y+6.4)+'v4.2M55.4 '+(y+8.5)+'h4.2" fill="none" style="stroke:var(--gf-text)" stroke-width="1.2" stroke-linecap="round"/>';
+            inner+='<text class="gf-rowtext" x="'+(label==='Add to Home Screen'?68:55)+'" y="'+(y+11.8)+'">'+label+'</text>';
+            return glow ? gfGlow(label,inner) : inner;
+          }
+          function gfSheetHead(title,optionsPill){
+            var h='<rect x="36" y="10" width="148" height="276" fill="#000" opacity=".34"/>'
+              +'<rect class="gf-sheet" x="40" y="52" width="140" height="234" rx="14"/>'
+              +'<rect x="49" y="61" width="17" height="17" rx="4.5" fill="#0F3327"/>'
+              +'<text x="57.5" y="72.6" text-anchor="middle" font-size="6" font-weight="700" fill="#F7F1E3">JBO</text>'
+              +'<text class="gf-text" x="71" y="'+(optionsPill?69:70)+'" font-size="'+(optionsPill?7:7.5)+'" font-weight="600">'+title+'</text>'
+              +'<text class="gf-sub" x="71" y="'+(optionsPill?78.5:79.5)+'" font-size="6.3">johnny-oneal.com</text>'
+              +(optionsPill?'<rect class="gf-rowbg" x="71" y="83" width="35" height="10" rx="5"/><text class="gf-sub" x="88.5" y="90.2" text-anchor="middle" font-size="5.6">Options \u203a</text>':'')
+              +'<circle cx="167" cy="66" r="6" class="gf-rowbg"/>'+gfIco(ICO_X,163.6,62.6,.28,'gf-ico');
+            return h;
+          }
+          function gfDialog(){
+            // Rebuilt 2026-12-02 (fix round 2, Adjustment 2) from Johnny's own
+            // recording of the real iOS Add to Home Screen sheet: bright
+            // system-blue Add pill with white text, X in a neutral grey
+            // circle, hairline under the header, the editable name field with
+            // its clear-x at the right, the full https address under the name,
+            // the Open as Web App row between hairlines, and the sheet's own
+            // caption sentence. Same system sheet for Safari and Chrome.
+            // Round 3 (Johnny's device verdict): the Add pill still read
+            // big; it is now drawn at the real sheet's measured
+            // proportions — the recording's pill is 117x80 on the
+            // 720-wide sheet (width .1625, height .1111 of the sheet
+            // width, right margin .0403), scaled here to the 140-wide
+            // miniature sheet: 22.8x15.6, in both dialogs.
+            return '<rect x="36" y="10" width="148" height="276" fill="#000" opacity=".34"/>'
+              +'<rect class="gf-sheet gf-dialog" x="40" y="56" width="140" height="150" rx="14"/>'
+              +'<circle cx="53" cy="70" r="6.5" class="gf-cancel"/>'+gfIco(ICO_X,49.4,66.4,.30,'gf-ico')
+              +'<text class="gf-title" x="107" y="74" text-anchor="middle">Add to Home Screen</text>'
+              +gfGlow('Add','<rect class="gf-add-pill" x="151.6" y="62.2" width="22.8" height="15.6" rx="7.8"/><text class="gf-add-text" x="163" y="72.2" text-anchor="middle" font-size="6.3" font-weight="700">Add</text>')
+              +'<rect x="40" y="86" width="140" height="1" fill="var(--gf-line)"/>'
+              +'<rect x="49" y="94" width="23" height="23" rx="5.5" fill="#0F3327"/>'
+              +'<text x="60.5" y="108.6" text-anchor="middle" font-size="7" font-weight="700" fill="#F7F1E3">JBO</text>'
+              +'<text class="gf-text" x="79" y="103" font-size="8">JBO</text>'
+              +'<circle cx="166" cy="99" r="4.5" class="gf-cancel"/>'+gfIco(ICO_X,163,96,.25,'gf-ico')
+              +'<rect x="79" y="110" width="92" height="1" fill="var(--gf-line)"/>'
+              +'<text class="gf-sub" x="79" y="122" font-size="6">https://johnny-oneal.com/</text>'
+              +'<rect x="40" y="131" width="140" height="1" fill="var(--gf-line)"/>'
+              +'<text class="gf-text" x="49" y="149" font-size="7">Open as Web App</text>'
+              +'<rect x="138" y="138" width="27" height="15" rx="7.5" fill="#34c759"/><circle cx="157.5" cy="145.5" r="5.6" fill="#fff"/>'
+              +'<rect x="40" y="160" width="140" height="1" fill="var(--gf-line)"/>'
+              +'<text class="gf-sub" x="49" y="173" font-size="5.6">An icon will be added to your Home</text>'
+              +'<text class="gf-sub" x="49" y="181.5" font-size="5.6">Screen so you can quickly access</text>'
+              +'<text class="gf-sub" x="49" y="190" font-size="5.6">this website.</text>';
+          }
+          function gfChromeSheet(){
+            var rows=[['Edit Bookmark',192,0],['Create a QR Code',212,0],['Find in Page',232,0],
+                      ['Request Desktop Site',252,0],['Print',272,0],['Add to Home Screen',300,1],['Add to New Quick Note',320,0]];
+            var list='';
+            for(var i=0;i<rows.length;i++) list+=gfListRow(rows[i][1],rows[i][0],!!rows[i][2]);
+            return gfSheetHead('Johnny O\u2019Neal',false)
+              +gfPeople(95)+gfApps(112,['AirDrop','Messages','Mail','App'],['#2f7de1','#37b24d','#2f7de1','#5b6b82'])
+              +gfActionRow([[['Copy'],'copy',null],[['Send to','your device'],'device',null],
+                            [['Add to','Reading List'],'list',null],[['View','More'],'chevD','View More']])
+              +'<clipPath id="__CID__"><rect x="44" y="188" width="132" height="92"/></clipPath>'
+              +'<g clip-path="url(#__CID__)"><g class="gf-scroll" data-y0="0" data-y1="-64">'
+              +list+'<rect x="46" y="293" width="128" height="1" class="gf-rowbg"/></g></g>';
+          }
+          function gfSafariSheet(){
+            var rows=[['Add Bookmark to\u2026',192,0],['Add to Favorites',212,0],['Add to Quick Note',232,0],
+                      ['Find on Page',252,0],['Add to Home Screen',280,1],['Markup',300,0]];
+            var list='';
+            for(var i=0;i<rows.length;i++) list+=gfListRow(rows[i][1],rows[i][0],!!rows[i][2]);
+            return gfSheetHead('Health, Cooking, Finance\u2026',true)
+              +gfPeople(95)+gfApps(112,['AirDrop','Messages','Mail','Notes'],['#2f7de1','#37b24d','#2f7de1','#d9a514'])
+              +gfActionRow([[['Copy'],'copy',null],[['Add to','Bookmarks'],'bookmark',null],
+                            [['Add to','Reading List'],'glasses',null],[['View','More'],'chevD',null]])
+              +'<clipPath id="__CID__"><rect x="44" y="188" width="132" height="92"/></clipPath>'
+              +'<g clip-path="url(#__CID__)"><g class="gf-scroll" data-y0="0" data-y1="-58">'
+              +list+'</g></g>';
+          }
+          function gfPhoneChrome(step){
+            if(step===1){
+              return '<rect class="gf-bar" x="44" y="28" width="132" height="20" rx="10"/>'
+                +'<path class="gf-sub" d="M56 32l1.6 3.9 3.9 1.6-3.9 1.6L56 43l-1.6-3.9-3.9-1.6 3.9-1.6z"/>'
+                +'<text class="gf-dom" x="105" y="41.5" text-anchor="middle">johnny-oneal.com</text>'
+                +gfGlow('Share','<circle cx="164" cy="38" r="8.5" fill="none" style="stroke:#7ee7a7" stroke-width="1.2"/>'+gfIco(ICO_SHARE,158.8,32.8,.43,'gf-ico'))
+                +'<rect x="50" y="66" width="54" height="15" rx="4" fill="#0F3327"/><rect x="116" y="66" width="54" height="15" rx="4" fill="#0F3327"/>'
+                +'<rect class="gf-rowbg" x="50" y="92" width="120" height="4" rx="2"/><rect class="gf-rowbg" x="50" y="102" width="96" height="4" rx="2"/><rect class="gf-rowbg" x="50" y="112" width="108" height="4" rx="2"/>'
+                +'<rect class="gf-bar" x="44" y="250" width="132" height="20" rx="10"/>'
+                +'<text class="gf-sub" x="56" y="265" font-size="10">\u2039</text><text class="gf-sub" x="74" y="265" font-size="10">\u203a</text>'
+                +'<text class="gf-sub" x="106" y="266" font-size="11">+</text>'
+                +'<rect x="128" y="255" width="14" height="10" rx="2.5" fill="none" style="stroke:var(--gf-sub)" stroke-width="1.2"/><text class="gf-sub" x="135" y="262.8" text-anchor="middle" font-size="5.5">12</text>'
+                +'<text class="gf-sub" x="160" y="264" font-size="9">\u22ef</text>';
+            }
+            if(step===2) return gfChromeSheet();
+            return gfDialog();
+          }
+          function gfPhoneSafari(step){
+            if(step===1){
+              var rows=['Ask Siri','Share','Add to Bookmarks','Add Bookmark to\u2026','Find on Page','Page Zoom','Notify Me','Hide Distracting Items'];
+              var pop='';
+              for(var i=0;i<rows.length;i++){ var y=112+i*14.5, t='<text class="gf-text" x="61" y="'+(y+9.5)+'" font-size="6.8">'+rows[i]+'</text>';
+                if(rows[i]==='Share') t='<rect x="54" y="'+(y+0.5)+'" width="112" height="13" rx="4" fill="rgba(126,231,167,.13)"/>'+gfIco(ICO_SHARE,146, y+2.6,.4,'gf-ico')+t;
+                pop += rows[i]==='Share' ? gfGlow('Share',t) : t;
+              }
+              return '<rect x="50" y="52" width="54" height="15" rx="4" fill="#0F3327"/><rect x="116" y="52" width="54" height="15" rx="4" fill="#0F3327"/>'
+                +'<rect class="gf-rowbg" x="50" y="78" width="120" height="4" rx="2"/><rect class="gf-rowbg" x="50" y="88" width="96" height="4" rx="2"/>'
+                +'<g class="gf-popwrap"><rect class="gf-pop" x="50" y="104" width="120" height="126" rx="12"/>'+pop+'</g>'
+                +'<rect class="gf-bar" x="46" y="248" width="128" height="22" rx="11"/>'
+                +gfGlow('Menu','<circle cx="59" cy="259" r="7.5" fill="none" style="stroke:#7ee7a7" stroke-width="1.1"/><text class="gf-text" x="59" y="262.2" text-anchor="middle" font-size="8">\u22ef</text>')
+                +'<text class="gf-dom" x="112" y="262.5" text-anchor="middle">johnny-oneal.com</text>'
+                +'<g><rect x="152" y="253" width="10" height="10" rx="2.5" fill="none" style="stroke:var(--gf-sub)" stroke-width="1.2"/><rect x="156" y="256" width="10" height="10" rx="2.5" class="gf-bar" style="stroke:var(--gf-sub)" stroke-width="1.2"/></g>';
+            }
+            if(step===2) return gfSafariSheet();
+            return gfDialog();
+          }
+          function gfPhoneFirefox(step){
+            if(step===1){
+              // Mozilla's own documentation (fact-checked 2026-12-02): on
+              // iPhone the Firefox address bar sits at the BOTTOM of the
+              // screen by default, and the share icon lives IN that bar.
+              // (An earlier drawing put the bar at the top — corrected.)
+              return '<rect x="50" y="52" width="54" height="15" rx="4" fill="#0F3327"/><rect x="116" y="52" width="54" height="15" rx="4" fill="#0F3327"/>'
+                +'<rect class="gf-rowbg" x="50" y="78" width="120" height="4" rx="2"/><rect class="gf-rowbg" x="50" y="88" width="96" height="4" rx="2"/><rect class="gf-rowbg" x="50" y="98" width="108" height="4" rx="2"/>'
+                +'<rect class="gf-bar" x="46" y="248" width="128" height="22" rx="11"/>'
+                +'<g><rect x="54" y="254" width="10" height="10" rx="2.5" fill="none" style="stroke:var(--gf-sub)" stroke-width="1.2"/><rect x="57.5" y="257" width="10" height="10" rx="2.5" class="gf-bar" style="stroke:var(--gf-sub)" stroke-width="1.2"/></g>'
+                +'<text class="gf-dom" x="104" y="262.5" text-anchor="middle">johnny-oneal.com</text>'
+                +gfGlow('Share','<circle cx="161" cy="259" r="8" fill="none" style="stroke:#7ee7a7" stroke-width="1.2"/>'+gfIco(ICO_SHARE,156,254,.42,'gf-ico'));
+            }
+            if(step===2){
+              return '<rect x="36" y="10" width="148" height="276" fill="#000" opacity=".34"/>'
+                +'<rect class="gf-sheet" x="40" y="120" width="140" height="130" rx="14"/>'
+                +gfSheetHeadOnly()
+                +gfListRow(168,'Add to Home Screen',true)+gfListRow(190,'Add to Bookmarks',false)+gfListRow(212,'Find in Page',false);
+            }
+            return gfDialog();
+          }
+          function gfSheetHeadOnly(){
+            return '<text class="gf-text" x="49" y="140" font-size="7.5" font-weight="600">Johnny O\u2019Neal</text>'
+              +'<text class="gf-sub" x="49" y="149.5" font-size="6.3">johnny-oneal.com</text>'
+              +'<rect x="49" y="156" width="122" height="1" class="gf-rowbg"/>';
+          }
+          function gfPhoneEdge(step){
+            if(step===1){
+              // Edge's own journey (fact-checked 2026-12-02 against
+              // current walkthroughs of Edge 158; Microsoft publishes no
+              // flow doc): address bar at the TOP by default, but the
+              // menu button — three dots — lives in a BOTTOM toolbar.
+              // Step 1 is TWO taps: the dots open Edge's own icon panel,
+              // and Share in that panel opens the system share sheet.
+              // The frame shows the panel state: Share glowing, the dots
+              // ringed below as the panel's origin. (An earlier drawing
+              // sent Edge visitors to Safari — that is the webview's
+              // journey, not Edge's. Corrected.)
+              var cells=[[58,'New Tab','plus',null],[90,'Favorites','star',null],
+                         [122,'Share','share','Share'],[154,'Settings','gear',null]];
+              var panel='';
+              for(var i=0;i<cells.length;i++){ var cx=cells[i][0], kind=cells[i][2], ico='';
+                if(kind==='plus') ico='<path class="gf-ico" d="M-4.4 0h8.8M0-4.4v8.8"/>';
+                else if(kind==='star') ico='<path class="gf-ico" d="M0-5.2L1.23-1.7 4.95-1.61 2 .65 3.06 4.21 0 2.1-3.06 4.21-2 .65-4.95-1.61-1.23-1.7z"/>';
+                else if(kind==='share') ico=gfIco(ICO_SHARE,-5.2,-5.2,.43,'gf-ico');
+                else if(kind==='gear') ico='<circle class="gf-ico" cx="0" cy="0" r="2.1"/><path class="gf-ico" d="M0-5.6v3M0 2.6v3M-5.6 0h3M2.6 0h3M-4-4l2.1 2.1M1.9 1.9L4 4M4-4L1.9-1.9M-1.9 1.9L-4 4"/>';
+                var circ='<circle cx="'+cx+'" cy="188" r="11" class="gf-rowbg"/><g transform="translate('+cx+',188)">'+ico+'</g>';
+                panel += (cells[i][3] ? gfGlow(cells[i][3],circ) : circ)
+                  +'<text class="gf-cap" x="'+cx+'" y="207" text-anchor="middle">'+cells[i][1]+'</text>';
+              }
+              return '<rect class="gf-bar" x="44" y="28" width="132" height="20" rx="10"/>'
+                +'<text class="gf-dom" x="52" y="41.5">johnny-oneal.com</text>'
+                +'<rect x="50" y="60" width="54" height="15" rx="4" fill="#0F3327"/><rect x="116" y="60" width="54" height="15" rx="4" fill="#0F3327"/>'
+                +'<rect class="gf-rowbg" x="50" y="86" width="120" height="4" rx="2"/><rect class="gf-rowbg" x="50" y="96" width="96" height="4" rx="2"/>'
+                +'<g class="gf-popwrap"><rect class="gf-pop" x="44" y="168" width="132" height="48" rx="12"/>'+panel+'</g>'
+                +'<rect class="gf-bar" x="44" y="250" width="132" height="20" rx="10"/>'
+                +'<text class="gf-sub" x="56" y="265" font-size="10">\u2039</text><text class="gf-sub" x="74" y="265" font-size="10">\u203a</text>'
+                +'<rect x="126" y="255" width="14" height="10" rx="2.5" fill="none" style="stroke:var(--gf-sub)" stroke-width="1.2"/><text class="gf-sub" x="133" y="262.8" text-anchor="middle" font-size="5.5">3</text>'
+                +gfGlow('Menu','<g data-origin="menu"><circle cx="161" cy="260" r="8" fill="none" style="stroke:#7ee7a7" stroke-width="1.1"/><text class="gf-text" x="161" y="263.4" text-anchor="middle" font-size="8">\u22ef</text></g>');
+            }
+            if(step===2) return gfSafariSheet();
+            return gfDialog();
+          }
+          function gfPhoneWebview(step){
+            if(step===1){
+              return '<rect class="gf-bar" x="44" y="28" width="132" height="19" rx="9"/>'
+                +'<text class="gf-sub" x="52" y="41" font-size="9">\u2039</text>'
+                +'<text class="gf-dom" x="110" y="41" text-anchor="middle">johnny-oneal.com</text>'
+                +'<text class="gf-sub" x="164" y="41" font-size="8">\u22ef</text>'
+                +'<rect x="36" y="47" width="148" height="239" fill="#000" opacity=".30"/>'
+                +'<rect class="gf-sheet" x="44" y="96" width="132" height="118" rx="13"/>'
+                +'<text class="gf-sub" x="54" y="113" font-size="6">SHARE THIS PAGE</text>'
+                +gfGlow('Open in Safari','<rect class="gf-rowbg" x="52" y="120" width="116" height="19" rx="5"/><text class="gf-rowtext" x="60" y="132">Open in Safari</text>')
+                +gfListRowWV(146,'Copy Link')+gfListRowWV(168,'Add to Bookmarks');
+            }
+            if(step===2) return gfSafariSheet();
+            return gfDialog();
+          }
+          function gfListRowWV(y,label){
+            return '<rect class="gf-rowbg" x="52" y="'+y+'" width="116" height="19" rx="5"/><text class="gf-rowtext" x="60" y="'+(y+12.5)+'">'+label+'</text>';
+          }
+          function gfTablet(env,step){
+            var head='<rect class="gf-bar" x="22" y="20" width="296" height="24" rx="8"/>'
+              +'<text class="gf-sub" x="33" y="37" font-size="10">\u2039</text><text class="gf-sub" x="47" y="37" font-size="10">\u203a</text>'
+              +'<rect class="gf-screen" x="118" y="26" width="104" height="12" rx="6"/>'
+              +'<text class="gf-dom" x="170" y="35" text-anchor="middle" font-size="6.5">johnny-oneal.com</text>';
+            if(step===1){
+              if(env==='edge'){
+                // Edge on iPad follows the phone's browser logic (fact
+                // sheet, 2026-12-02): the three-dots menu lives in a
+                // BOTTOM toolbar even on the tablet frame; it opens
+                // Edge's own icon panel, and Share is the second tap.
+                var ecells=[[206,'New Tab','plus',null],[238,'Favorites','star',null],
+                            [270,'Share','share','Share'],[302,'Settings','gear',null]];
+                var epanel='';
+                for(var ei=0;ei<ecells.length;ei++){ var ecx=ecells[ei][0], ekind=ecells[ei][2], eico='';
+                  if(ekind==='plus') eico='<path class="gf-ico" d="M-4.4 0h8.8M0-4.4v8.8"/>';
+                  else if(ekind==='star') eico='<path class="gf-ico" d="M0-5.2L1.23-1.7 4.95-1.61 2 .65 3.06 4.21 0 2.1-3.06 4.21-2 .65-4.95-1.61-1.23-1.7z"/>';
+                  else if(ekind==='share') eico=gfIco(ICO_SHARE,-5.2,-5.2,.43,'gf-ico');
+                  else if(ekind==='gear') eico='<circle class="gf-ico" cx="0" cy="0" r="2.1"/><path class="gf-ico" d="M0-5.6v3M0 2.6v3M-5.6 0h3M2.6 0h3M-4-4l2.1 2.1M1.9 1.9L4 4M4-4L1.9-1.9M-1.9 1.9L-4 4"/>';
+                  var ecirc='<circle cx="'+ecx+'" cy="160" r="10.5" class="gf-rowbg"/><g transform="translate('+ecx+',160)">'+eico+'</g>';
+                  epanel += (ecells[ei][3] ? gfGlow(ecells[ei][3],ecirc) : ecirc)
+                    +'<text class="gf-cap" x="'+ecx+'" y="179" text-anchor="middle">'+ecells[ei][1]+'</text>';
+                }
+                return head
+                  +'<rect x="30" y="66" width="70" height="17" rx="4" fill="#0F3327"/><rect x="108" y="66" width="70" height="17" rx="4" fill="#0F3327"/>'
+                  +'<rect class="gf-rowbg" x="30" y="94" width="180" height="4" rx="2"/><rect class="gf-rowbg" x="30" y="104" width="140" height="4" rx="2"/>'
+                  +'<g class="gf-popwrap"><rect class="gf-pop" x="190" y="138" width="128" height="52" rx="11"/>'+epanel+'</g>'
+                  +'<rect class="gf-bar" x="22" y="196" width="296" height="20" rx="8"/>'
+                  +'<text class="gf-sub" x="34" y="210" font-size="10">\u2039</text><text class="gf-sub" x="50" y="210" font-size="10">\u203a</text>'
+                  +'<rect x="262" y="201" width="14" height="10" rx="2.5" fill="none" style="stroke:var(--gf-sub)" stroke-width="1.2"/><text class="gf-sub" x="269" y="208.8" text-anchor="middle" font-size="5.5">3</text>'
+                  +gfGlow('Menu','<g data-origin="menu"><circle cx="304" cy="206" r="8" fill="none" style="stroke:#7ee7a7" stroke-width="1.1"/><text class="gf-text" x="304" y="209.4" text-anchor="middle" font-size="8">\u22ef</text></g>');
+              }
+              var s=head+gfGlow('Share','<circle cx="302" cy="32" r="8" fill="none" style="stroke:#7ee7a7" stroke-width="1.2"/>'+gfIco(ICO_SHARE,297,27,.42,'gf-ico'));
+              if(env==='webview'){
+                s+='<g class="gf-popwrap"><rect class="gf-pop" x="212" y="52" width="106" height="58" rx="10"/>'
+                  +gfGlow('Open in Safari','<rect x="218" y="59" width="94" height="14" rx="4" fill="rgba(126,231,167,.13)"/><text class="gf-text" x="224" y="69" font-size="6.8">Open in Safari</text>')
+                  +'<text class="gf-text" x="224" y="88" font-size="6.8">Share</text>'
+                  +'<text class="gf-text" x="224" y="103" font-size="6.8">Find on Page</text></g>';
+              }
+              return s+'<rect x="30" y="66" width="70" height="17" rx="4" fill="#0F3327"/><rect x="108" y="66" width="70" height="17" rx="4" fill="#0F3327"/>'
+                +'<rect class="gf-rowbg" x="30" y="94" width="180" height="4" rx="2"/><rect class="gf-rowbg" x="30" y="104" width="140" height="4" rx="2"/>';
+            }
+            if(step===2){
+              return head
+                +'<rect x="30" y="66" width="70" height="17" rx="4" fill="#0F3327"/><rect x="108" y="66" width="70" height="17" rx="4" fill="#0F3327"/>'
+                +'<rect class="gf-sheet" x="200" y="52" width="118" height="96" rx="11"/>'
+                +'<rect class="gf-rowbg" x="208" y="60" width="102" height="18" rx="5"/><text class="gf-rowtext" x="216" y="72">Share</text>'
+                +gfGlow('Add to Home Screen','<rect class="gf-rowbg" x="208" y="82" width="102" height="18" rx="5"/><text class="gf-rowtext" x="216" y="94">Add to Home Screen</text>')
+                +'<rect class="gf-rowbg" x="208" y="104" width="102" height="18" rx="5"/><text class="gf-rowtext" x="216" y="116">Add to Bookmarks</text>'
+                +'<rect class="gf-rowbg" x="208" y="126" width="102" height="18" rx="5"/><text class="gf-rowtext" x="216" y="138">Copy</text>';
+            }
+            return '<rect x="22" y="20" width="296" height="24" rx="8" class="gf-bar"/>'
+              +'<rect x="14" y="12" width="312" height="212" fill="#000" opacity=".30"/>'
+              +'<rect class="gf-sheet gf-dialog" x="100" y="52" width="140" height="132" rx="13"/>'
+              +'<circle cx="112" cy="65" r="6" class="gf-cancel"/>'+gfIco(ICO_X,108.4,61.4,.30,'gf-ico')
+              +'<text class="gf-title" x="166" y="69" text-anchor="middle">Add to Home Screen</text>'
+              +gfGlow('Add','<rect class="gf-add-pill" x="211.6" y="57.2" width="22.8" height="15.6" rx="7.8"/><text class="gf-add-text" x="223" y="67.2" text-anchor="middle" font-size="6.3" font-weight="700">Add</text>')
+              +'<rect x="110" y="82" width="20" height="20" rx="5" fill="#0F3327"/><text x="120" y="95.4" text-anchor="middle" font-size="6.5" font-weight="700" fill="#F7F1E3">JBO</text>'
+              +'<text class="gf-text" x="136" y="91" font-size="7.5">JBO</text>'
+              +'<circle cx="229" cy="87" r="4" class="gf-cancel"/>'+gfIco(ICO_X,226.4,84.4,.22,'gf-ico')
+              +'<text class="gf-sub" x="136" y="101" font-size="5.8">https://johnny-oneal.com/</text>'
+              +'<text class="gf-text" x="110" y="122" font-size="6.8">Open as Web App</text>'
+              +'<rect x="202" y="113" width="25" height="14" rx="7" fill="#34c759"/><circle cx="220" cy="120" r="5.2" fill="#fff"/>'
+              +'<text class="gf-sub" x="110" y="146" font-size="5.4">An icon will be added to your Home</text>'
+              +'<text class="gf-sub" x="110" y="154.5" font-size="5.4">Screen so you can quickly access</text>'
+              +'<text class="gf-sub" x="110" y="163" font-size="5.4">this website.</text>';
+          }
+          function gfDeskHead(menuGlow){
+            var head='<rect class="gf-bar" x="22" y="20" width="296" height="24" rx="8"/>'
+              +'<text class="gf-sub" x="33" y="37" font-size="10">\u2039</text><text class="gf-sub" x="47" y="37" font-size="10">\u203a</text>'
+              +'<rect class="gf-screen" x="118" y="26" width="104" height="12" rx="6"/>'
+              +'<text class="gf-dom" x="170" y="35" text-anchor="middle" font-size="6.5">johnny-oneal.com</text>';
+            var dots='<text class="gf-sub" x="306" y="38" text-anchor="middle" font-size="12">\u22ef</text>';
+            if(menuGlow) return head+gfGlow('Menu','<circle cx="306" cy="32" r="9.5" fill="none" style="stroke:#7ee7a7" stroke-width="1.2"/>'+dots);
+            return head+dots;
+          }
+          function gfDeskPage(){
+            return '<rect x="30" y="66" width="70" height="17" rx="4" fill="#0F3327"/><rect x="108" y="66" width="70" height="17" rx="4" fill="#0F3327"/><rect x="186" y="66" width="70" height="17" rx="4" fill="#0F3327"/>'
+              +'<rect class="gf-rowbg" x="30" y="98" width="260" height="4" rx="2"/><rect class="gf-rowbg" x="30" y="110" width="220" height="4" rx="2"/><rect class="gf-rowbg" x="30" y="122" width="240" height="4" rx="2"/>'
+              +'<rect class="gf-rowbg" x="30" y="146" width="180" height="4" rx="2"/><rect class="gf-rowbg" x="30" y="158" width="200" height="4" rx="2"/>';
+          }
+          function gfDesktopChrome(step){
+            // RECOVERY (2026-12-07): the desktop frames are the one piece
+            // that never existed — the original guider drew phone and
+            // tablet screens only, and desktop Chrome/Edge had no variant
+            // at all until the Dec 7 doors restore, which shipped text
+            // steps. These frames are drawn new, in the original's own
+            // gf language (same classes, glow, pop and dialog forms), to
+            // show the desktop journey the settled captions name:
+            // 1 the browser menu, 2 'Install app' in that menu,
+            // 3 the install dialog's Install button.
+            if(step===1) return gfDeskHead(true)+gfDeskPage();
+            if(step===2){
+              var rows=['New tab','History','Downloads','Bookmarks','Extensions',null,'Save and share','Install app','Settings','Help'];
+              var menu='';
+              for(var i=0;i<rows.length;i++){
+                var y=60+i*15.5;
+                if(rows[i]===null){ menu+='<rect x="202" y="'+(y+3)+'" width="106" height="1" fill="var(--gf-line)"/>'; continue; }
+                if(rows[i]==='Install app'){
+                  menu+=gfGlow('Install app','<rect x="198" y="'+(y-2)+'" width="114" height="14.5" rx="4" fill="rgba(126,231,167,.13)"/>'
+                    +'<rect x="204" y="'+(y+1.2)+'" width="8" height="8" rx="2" fill="none" style="stroke:var(--gf-text)" stroke-width="1.1"/><path d="M208 '+(y+3.2)+'v4M206 '+(y+5.2)+'h4" fill="none" style="stroke:var(--gf-text)" stroke-width="1.1" stroke-linecap="round"/>'
+                    +'<text class="gf-rowtext" x="218" y="'+(y+8.5)+'">Install app</text>');
+                  continue;
+                }
+                menu+='<text class="gf-rowtext" x="204" y="'+(y+8.5)+'">'+rows[i]+'</text>';
+              }
+              return gfDeskHead(false)+gfDeskPage()
+                +'<g class="gf-popwrap"><rect class="gf-pop" x="192" y="50" width="126" height="166" rx="10"/>'+menu+'</g>';
+            }
+            return gfDeskHead(false)+gfDeskPage()
+              +'<rect x="14" y="12" width="312" height="212" fill="#000" opacity=".34"/>'
+              +'<rect class="gf-sheet gf-dialog" x="95" y="66" width="150" height="102" rx="12"/>'
+              +'<text class="gf-title" x="170" y="88" text-anchor="middle">Install app</text>'
+              +'<rect x="109" y="98" width="23" height="23" rx="5.5" fill="#0F3327"/>'
+              +'<text x="120.5" y="113" text-anchor="middle" font-size="8" font-weight="700" fill="#F7F1E3">JBO</text>'
+              +'<text class="gf-text" x="140" y="107" font-size="7.5">Johnny O\u2019Neal</text>'
+              +'<text class="gf-sub" x="140" y="118" font-size="6">johnny-oneal.com</text>'
+              +'<rect class="gf-rowbg" x="150" y="138" width="42" height="16" rx="8"/><text class="gf-text" x="171" y="148.5" text-anchor="middle" font-size="6.5">Cancel</text>'
+              +gfGlow('Install','<rect class="gf-add-pill" x="198" y="138" width="42" height="16" rx="8"/><text class="gf-add-text" x="219" y="148.5" text-anchor="middle" font-size="6.5" font-weight="700">Install</text>');
+          }
+          function gfFrame(env,tablet,step,uid){
+            var inner;
+            if(tablet) inner=gfTablet(env,step);
+            else if(env==='desktop') inner=gfDesktopChrome(step);
+            else if(env==='chrome') inner=gfPhoneChrome(step);
+            else if(env==='firefox') inner=gfPhoneFirefox(step);
+            else if(env==='edge') inner=gfPhoneEdge(step);
+            else if(env==='webview') inner=gfPhoneWebview(step);
+            else inner=gfPhoneSafari(step);
+            inner=inner.split('__CID__').join('gfc'+uid);
+            if(env==='desktop') return '<svg viewBox="0 0 340 236" width="300" role="img" aria-label="Your browser window, drawn as a guide" data-env="desktop" data-step="'+step+'"><rect class="gf-body" x="8" y="6" width="324" height="224" rx="14"/><rect class="gf-screen" x="14" y="12" width="312" height="212" rx="9"/>'+inner+'</svg>';
+            if(tablet) return '<svg viewBox="0 0 340 236" width="300" role="img" aria-label="Your tablet, drawn as a guide" data-env="'+env+'" data-step="'+step+'" data-tablet="1"><rect class="gf-body" x="8" y="6" width="324" height="224" rx="22"/><rect class="gf-screen" x="14" y="12" width="312" height="212" rx="15"/>'+inner+'</svg>';
+            return '<svg viewBox="0 0 220 296" width="196" role="img" aria-label="Your phone, drawn as a guide" data-env="'+env+'" data-step="'+step+'"><rect class="gf-body" x="30" y="4" width="160" height="288" rx="24"/><rect class="gf-screen" x="36" y="10" width="148" height="276" rx="18"/><rect x="94" y="15" width="32" height="6" rx="3" fill="#000" opacity=".5"/>'+inner+'</svg>';
+          }
 
-    <div class="msg-push" id="push-card" hidden role="status">
+          // MOCK REDESIGN rev 3 — the stepper itself. Three steps, the
+          // same goals in every environment: 1 open the share sheet,
+          // 2 find 'Add to Home Screen', 3 press Add as it is. Step
+          // buttons at the top of the glass; captions beneath the frame;
+          // tapping a caption, a step button, or the frame's glowing
+          // control moves the stepper. No autoplay: the stepper never
+          // advances on a timer — step 2's in-frame scroll is that
+          // step's own small motion and runs once, inside the step.
+          // Persistence (Addendum 4): open + step are session-persisted;
+          // blur / visibilitychange never tear the guide down; a
+          // deliberate dismissal clears the persisted state.
+          var PRIVATE_LINE='If \u2018Add to Home Screen\u2019 isn\u2019t there, you\u2019re in a Private window \u2014 open this page in a regular tab.';
+          var AS_IS='Press Add as it is \u2014 don\u2019t change the name or the address.';
+          var CAPS={
+            safari:[['Tap the \u22ef menu beside the address bar, then Share.',''],
+                    ['Scroll down and select \u2018Add to Home Screen\u2019.',''],[AS_IS,'']],
+            chrome:[['Tap the Share arrow \u2014 top right of the address bar.',''],
+                    ['Tap \u2018View More\u2019, then scroll down and select \u2018Add to Home Screen\u2019.',''],
+                    [AS_IS,'']],
+            firefox:[['Tap the share icon in the address bar at the bottom of the screen.',''],
+                     ['Tap \u2018Add to Home Screen\u2019.',''],[AS_IS,'']],
+            edge:[['Tap the \u22ef menu at the bottom of the screen, then Share.',''],
+                  ['Scroll down and select \u2018Add to Home Screen\u2019.',''],[AS_IS,'']],
+            webview:[['Tap \u2018Open in Safari\u2019.',''],
+                     ['In Safari, scroll down and select \u2018Add to Home Screen\u2019.',''],[AS_IS,'']],
+            desktop:[['In Chrome or Edge, open the browser menu.',''],
+                     ['Choose \u2018Install app\u2019.',''],['Press \u2018Install\u2019.','']]
+          };
+          var CAPS_IPAD_1={safari:'Tap Share in the toolbar.',chrome:'Tap Share in the toolbar.',
+            firefox:'Tap Share in the toolbar.',edge:'Tap the \u22ef menu at the bottom of the screen, then Share.',webview:'Tap \u2018Open in Safari\u2019.'};
+          var REDUCED=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+          var GUIDE_KEY='pwaGuideMockV1';
+          function guideSave(k,s){ try{ sessionStorage.setItem(GUIDE_KEY,JSON.stringify({k:k,s:s})); }catch(e){} }
+          function guideLoad(){ try{ var v=sessionStorage.getItem(GUIDE_KEY); return v?JSON.parse(v):null; }catch(e){ return null; } }
+          function guideClear(){ try{ sessionStorage.removeItem(GUIDE_KEY); }catch(e){} }
+          var ENVBASE=inApp?'webview':(isCriOS?'chrome':(isFxiOS?'firefox':(isEdgiOS?'edge':'safari')));
+          var ENVKEY=ENVBASE+(isTabletIOS?'_ipad':'');
+          var activeGuide=null;
+          function capsFor(env,tablet){
+            var c=CAPS[env].map(function(r){ return [r[0],r[1]]; });
+            if(tablet){ c[0]=[CAPS_IPAD_1[env],'']; c[1]=['Tap \u2018Add to Home Screen\u2019.','']; }
+            return c;
+          }
+          var guideSeq=0;
+          function createGuide(o){
+            var st={open:false,step:1};
+            var built=false, uid=++guideSeq;
+            function build(){
+              if(built) return; built=true;
+              var caps=capsFor(o.env,o.tablet), h='<div class="pwa-steps" role="tablist" aria-label="Install steps">';
+              for(var i=1;i<=3;i++) h+='<button type="button" class="pwa-step-btn" data-step="'+i+'" aria-label="Step '+i+'">'+i+'</button>';
+              h+='</div><div class="pwa-frame"></div><div class="pwa-caps">';
+              for(var j=0;j<3;j++) h+='<button type="button" class="pwa-cap" data-step="'+(j+1)+'"><span class="pwa-cap-num">'+(j+1)+'</span><span class="pwa-cap-main"><span class="pwa-cap-label">'+caps[j][0]+'</span>'+(caps[j][1]?'<span class="pwa-cap-cue">'+caps[j][1]+'</span>':'')+'</span></button>';
+              h+='</div><div class="pwa-bubble-note">'+(o.note!==undefined?o.note:PRIVATE_LINE)+'</div>';
+              o.bubble.innerHTML=h;
+              o.bubble.querySelectorAll('.pwa-step-btn,.pwa-cap').forEach(function(b){
+                b.addEventListener('click',function(){ goTo(+b.getAttribute('data-step'),false); });
+              });
+              o.bubble.querySelector('.pwa-frame').addEventListener('click',function(e){
+                if(e.target&&e.target.closest&&e.target.closest('[data-glow]')&&st.step<3) goTo(st.step+1,false);
+              });
+            }
+            function setScroll(sc,y,anim){
+              sc.style.transition=anim?'transform 1.5s cubic-bezier(.3,.7,.3,1)':'none';
+              sc.style.transform='translateY('+y+'px)';
+            }
+            function renderFrame(instant){
+              o.bubble.querySelector('.pwa-frame').innerHTML=gfFrame(o.env,o.tablet,st.step,uid);
+              var sc=o.bubble.querySelector('.gf-scroll');
+              if(!sc) return;
+              var y1=parseFloat(sc.getAttribute('data-y1'));
+              if(REDUCED||instant){ setScroll(sc,y1,false); }
+              else{ setScroll(sc,0,false); setTimeout(function(){ if(st.open&&st.step===2){ var s2=o.bubble.querySelector('.gf-scroll'); if(s2) setScroll(s2,y1,true); } },700); }
+            }
+            function sync(){
+              o.bubble.querySelectorAll('.pwa-step-btn').forEach(function(b){ b.classList.toggle('pwa-on',+b.getAttribute('data-step')===st.step); });
+              o.bubble.querySelectorAll('.pwa-cap').forEach(function(b){ b.classList.toggle('pwa-on',+b.getAttribute('data-step')===st.step); });
+            }
+            function goTo(n,instant){
+              st.step=Math.max(1,Math.min(3,n)); sync(); renderFrame(instant);
+              if(st.open) guideSave(o.key,st.step);
+              if(st.open&&!instant){ pulseStep(st.step,0); scheduleCtrl(st.step,480); }
+              else if(st.open&&REDUCED) markCtrl(st.step);
+            }
+            // FIX round (2026-12-02): the step numbers draw the eye. On
+            // open they light 1 → 2 → 3 in ONE soft traveling pulse —
+            // the family of the Finance cluster Wave: calm, once, never
+            // a loop — so a first-time viewer sees three steps and a
+            // sequence to go through. Stepping pulses the number landed
+            // on. The pulse invites only; it never advances the step.
+            // Reduced motion gets no pulse, just the steady lit number.
+            var pulseTimers=[];
+            function clearPulses(){
+              for(var i=0;i<pulseTimers.length;i++) clearTimeout(pulseTimers[i]);
+              pulseTimers=[];
+              var lit=o.bubble.querySelectorAll('.pwa-step-btn.pwa-pulse');
+              for(var j=0;j<lit.length;j++) lit[j].classList.remove('pwa-pulse');
+              var fl=o.bubble.querySelectorAll('.gf-flash,.gf-flash-soft');
+              for(var k=0;k<fl.length;k++){ fl[k].classList.remove('gf-flash'); fl[k].classList.remove('gf-flash-soft'); }
+            }
+            function pulseStep(n,delay){
+              if(REDUCED) return;
+              pulseTimers.push(setTimeout(function(){
+                if(!st.open) return;
+                var b=o.bubble.querySelector('.pwa-step-btn[data-step="'+n+'"]');
+                if(!b) return;
+                b.classList.remove('pwa-pulse'); void b.offsetWidth; b.classList.add('pwa-pulse');
+              },delay||0));
+            }
+            // FIX round 3 (2026-12-02): the target control answers.
+            // Johnny, on the shipped number pulse: 'for each page don't
+            // you think we should flash the button it needs to be
+            // pressed?' When a step becomes active, the control the
+            // visitor must press in the real interface — the one already
+            // wearing the steady glow — swells ONCE, just after its
+            // number: step 1 the Share control ('Open in Safari' in a
+            // webview), step 2 the 'Add to Home Screen' row, step 3 the
+            // Add pill. Step 2's swell waits for the step's own
+            // in-frame scroll to bring the row into view; Chrome's
+            // 'View More' — the tap that opened the list — takes a
+            // softer preliminary swell while the list is still moving.
+            // One gesture: number first, control answering. Never a
+            // loop of its own, never an advance. Reduced motion gets
+            // no swell: a steady, stronger ring marks the target.
+            var CTRL_TARGETS={1:['Share','Open in Safari','Menu'],2:['Add to Home Screen','Install app'],3:['Add','Install']};
+            function ctrlGroup(target){
+              var gs=o.bubble.querySelectorAll('[data-glow]');
+              for(var i=0;i<gs.length;i++) if(gs[i].getAttribute('data-target')===target) return gs[i];
+              return null;
+            }
+            function markCtrl(step){
+              var ts=CTRL_TARGETS[step]||[];
+              for(var i=0;i<ts.length;i++){ var g=ctrlGroup(ts[i]); if(g){ g.classList.add('gf-mark'); return; } }
+            }
+            function flashGroup(g,soft){
+              if(!g) return;
+              g.classList.remove('gf-flash'); g.classList.remove('gf-flash-soft');
+              try{ g.getBoundingClientRect(); }catch(e){}
+              g.classList.add(soft?'gf-flash-soft':'gf-flash');
+              pulseTimers.push(setTimeout(function(){
+                g.classList.remove('gf-flash'); g.classList.remove('gf-flash-soft');
+              },1150));
+            }
+            function scheduleCtrl(step,baseDelay){
+              if(REDUCED){ markCtrl(step); return; }
+              var d=baseDelay+(step===2?1150:0);
+              if(step===2){
+                var vm=ctrlGroup('View More');
+                if(vm) pulseTimers.push(setTimeout(function(){
+                  if(st.open&&st.step===2) flashGroup(vm,true);
+                },Math.max(0,d-480)));
+              }
+              pulseTimers.push(setTimeout(function(){
+                if(!st.open||st.step!==step) return;
+                var ts=CTRL_TARGETS[step]||[];
+                for(var i=0;i<ts.length;i++){ var g=ctrlGroup(ts[i]); if(g){ flashGroup(g,false); return; } }
+              },d));
+            }
+            function pulseSequence(){
+              clearPulses();
+              pulseStep(1,350); pulseStep(2,820); pulseStep(3,1290);
+              scheduleCtrl(st.step,830);
+            }
+            var api={
+              isOpen:function(){ return st.open; },
+              step:function(){ return st.step; },
+              goTo:goTo,
+              setPhase:function(p){
+                var sc=o.bubble.querySelector('.gf-scroll'); if(!sc) return false;
+                var y1=parseFloat(sc.getAttribute('data-y1'));
+                setScroll(sc,p==='start'?0:(p==='end'?y1:y1/2),false); return true;
+              },
+              present:function(step,instant){
+                build(); st.open=true; o.bubble.hidden=false; activeGuide=api;
+                goTo(step||1,!!instant);
+                pulseSequence();
+              },
+              dismiss:function(){
+                if(!st.open) return; clearPulses(); st.open=false; o.bubble.hidden=true;
+                if(activeGuide===api) activeGuide=null;
+                guideClear();
+              }
+            };
+            return api;
+          }
+          window.__pwaGuide={
+            state:function(){ return activeGuide?{open:true,step:activeGuide.step(),env:ENVKEY}:{open:false,step:0,env:ENVKEY}; },
+            goTo:function(n){ if(activeGuide) activeGuide.goTo(n,false); },
+            setPhase:function(p){ return activeGuide?activeGuide.setPhase(p):false; },
+            dismiss:function(){ if(activeGuide) activeGuide.dismiss(); }
+          };
+          // ---- FIX round (2026-12-02): opening lands the whole unit in
+          // view; closing returns the visitor to exactly where they were.
+          // Johnny's recording: the bubble opened at the page foot and he
+          // had to scroll and position it by hand, its lower half starting
+          // off-screen. Now a press settles first (two frames, so the
+          // freshly rendered bubble has laid out), measures the card
+          // against the page's own pinned header, and makes ONE native
+          // smooth scroll: the nearest landing that shows the whole unit
+          // — card top clear of the pinned header, bubble foot inside the
+          // viewport. A unit taller than the viewport lands top-anchored
+          // under the header instead, so the steps read downward. Any
+          // dismissal (toggle press, outside tap, Esc) restores the
+          // pre-open scroll position exactly (close-returns). The card
+          // carries data-anchor-skip: the site-wide scroll anchor in
+          // script.js would otherwise measure this deliberate landing
+          // as drift and scroll it back (proven 2026-12-02 — its
+          // checkpoints undid the landing within half a second). ----
+          var preOpen=null, didLand=false, landSeq=0, landMode=null;
+          function headerOffset(){
+            if(!document.body) return 0;
+            var vw=window.innerWidth, vh=window.innerHeight, cand=[];
+            var els=document.body.querySelectorAll('*');
+            for(var i=0;i<els.length;i++){
+              var el=els[i];
+              if(el===card||(card.compareDocumentPosition(el)&16)) continue;
+              var cs; try{ cs=window.getComputedStyle(el); }catch(e){ continue; }
+              if(cs.position!=='fixed'&&cs.position!=='sticky') continue;
+              if(cs.display==='none'||cs.visibility==='hidden') continue;
+              var r=el.getBoundingClientRect();
+              if(r.height===0||r.height>vh*0.35||r.width<vw*0.6) continue;
+              if(r.bottom<=0) continue;
+              if(cs.position==='sticky'){
+                // A sticky bar counts only while it is actually STUCK at
+                // its inset — a section head merely passing through the
+                // top of the viewport in flow is not a pinned header
+                // (media's .media-box-head chained +125px of phantom
+                // offset and landed the unit low, 2026-12-02).
+                var inset=parseFloat(cs.top);
+                if(!isFinite(inset)||Math.abs(r.top-inset)>1.5) continue;
+              }
+              cand.push({top:r.top,bottom:r.bottom});
+            }
+            cand.sort(function(a,b){ return a.top-b.top; });
+            var off=0, moved=true, guard=0;
+            while(moved&&guard++<4){
+              moved=false;
+              for(var j=0;j<cand.length;j++){
+                if(cand[j].top<=off+2&&cand[j].bottom>off){ off=cand[j].bottom; moved=true; }
+              }
+            }
+            return off;
+          }
+          // The unit usually lands by scrolling the window; on a page
+          // whose document never scrolls (kart: a fixed-viewport app),
+          // it lands by scrolling the unit's own scrollable ancestor —
+          // the same one native settle-then-one-scroll motion, aimed at
+          // the band that ancestor actually shows.
+          function findScroller(){
+            var el=card.parentElement;
+            while(el&&el!==document.body){
+              var cs; try{ cs=window.getComputedStyle(el); }catch(e){ cs=null; }
+              if(cs&&/(auto|scroll|overlay)/.test(cs.overflowY||'')&&el.scrollHeight>el.clientHeight+4) return el;
+              el=el.parentElement;
+            }
+            return null;
+          }
+          function landGuide(instant){
+            var seq=++landSeq;
+            var tries=0, lastSig=null;
+            var sc=findScroller();
+            var go=function(){
+              if(seq!==landSeq) return;
+              var r=card.getBoundingClientRect();
+              // Settle: the freshly rendered frame (and any late page
+              // layout around it) must measure identically twice, 60ms
+              // apart, before the one scroll is computed from it — an
+              // early measure reads the unit short and lands it low.
+              var sig=r.top+'|'+r.height+'|'+(sc?sc.scrollHeight:document.documentElement.scrollHeight);
+              if(!instant&&sig!==lastSig&&tries<10){
+                lastSig=sig; tries++;
+                setTimeout(function(){ requestAnimationFrame(go); },60);
+                return;
+              }
+              var vv=window.visualViewport;
+              var vh=vv?vv.height:window.innerHeight, vTop=vv?vv.offsetTop:0;
+              var bandTop=headerOffset(), bandBot=vTop+vh;
+              if(sc){
+                var sr=sc.getBoundingClientRect();
+                if(sr.top>bandTop) bandTop=sr.top;
+                if(sr.bottom<bandBot) bandBot=sr.bottom;
+              }
+              var lo=bandTop+6, hi=bandBot-6-r.height, finalTop;
+              if(hi<lo) finalTop=lo;                                // taller than the view: top-anchor
+              else finalTop=r.top<lo?lo:(r.top>hi?hi:r.top);        // fits: nearest full-view landing
+              var delta=r.top-finalTop;
+              if(Math.abs(delta)<2) return;
+              var behavior=(REDUCED||instant)?'auto':'smooth';
+              if(sc){
+                var ty=sc.scrollTop+delta, mx=sc.scrollHeight-sc.clientHeight;
+                if(ty>mx) ty=mx;
+                if(ty<0) ty=0;
+                if(Math.abs(ty-sc.scrollTop)<2) return;
+                didLand=true; landMode='scroller';
+                try{ sc.scrollTo({top:ty,behavior:behavior}); }
+                catch(e){ sc.scrollTop=ty; }
+              } else {
+                var y=window.scrollY+delta;
+                var maxY=document.documentElement.scrollHeight-vh;
+                if(maxY<0) maxY=0;
+                if(y>maxY) y=maxY;
+                if(y<0) y=0;
+                if(Math.abs(y-window.scrollY)>=2){
+                  didLand=true; landMode='window';
+                  try{ window.scrollTo({top:y,behavior:behavior}); }
+                  catch(e){ window.scrollTo(0,y); }
+                  return;
+                }
+                // No scrollable surface can move the unit (kart: a
+                // fixed-viewport app whose document never scrolls and
+                // whose slot has no scrollable ancestor). Land by one
+                // smooth transform of the card itself — the same single
+                // movement, and close returns it exactly.
+                didLand=true; landMode='transform';
+                card.style.transition=(behavior==='smooth')
+                  ?'transform .45s cubic-bezier(.22,.8,.3,1)':'none';
+                card.style.transform='translateY('+(-delta)+'px)';
+              }
+            };
+            if(instant) go();
+            else requestAnimationFrame(function(){ requestAnimationFrame(go); });
+          }
+          function noteOpen(){
+            if(preOpen!==null) return;
+            var sc=findScroller();
+            preOpen={y:window.scrollY, el:sc, elY:sc?sc.scrollTop:0};
+          }
+          function restoreScroll(){
+            landSeq++;
+            if(preOpen!==null&&didLand){
+              var behavior=REDUCED?'auto':'smooth';
+              if(landMode==='transform'){
+                if(behavior==='smooth'){
+                  card.style.transition='transform .45s cubic-bezier(.22,.8,.3,1)';
+                  card.style.transform='';
+                  setTimeout(function(){ card.style.transition=''; },500);
+                } else {
+                  card.style.transition='none';
+                  card.style.transform='';
+                  setTimeout(function(){ card.style.transition=''; },60);
+                }
+              } else if(preOpen.el){
+                var ty=preOpen.elY, el=preOpen.el;
+                try{ el.scrollTo({top:ty,behavior:behavior}); }
+                catch(e){ el.scrollTop=ty; }
+              } else {
+                var y=preOpen.y;
+                try{ window.scrollTo({top:y,behavior:behavior}); }
+                catch(e){ window.scrollTo(0,y); }
+              }
+            }
+            preOpen=null; didLand=false; landMode=null;
+          }
+          // ---- iOS browsers: pressing Download app presents the bubble ----
+          var iosBox=document.getElementById('pwaGuideIOS');
+          var iosBtn=document.getElementById('pwaGuideInstallIOS');
+          var iosGuide=createGuide({env:ENVBASE==='webview'?'safari':ENVBASE,tablet:isTabletIOS,key:ENVKEY,
+            bubble:document.getElementById('pwaGuideBubble')});
+          function iosPresent(step,instant){
+            if(!instant&&!iosGuide.isOpen()) noteOpen();
+            iosGuide.present(step,instant);
+            iosBox.classList.add('pwa-presenting');
+            iosBtn.setAttribute('aria-expanded','true');
+            landGuide(!!instant);
+          }
+          function iosDismiss(){
+            if(!iosGuide.isOpen()) return;
+            iosGuide.dismiss();
+            iosBox.classList.remove('pwa-presenting');
+            iosBtn.setAttribute('aria-expanded','false');
+            restoreScroll();
+          }
+          iosBtn.addEventListener('click',function(){
+            if(iosGuide.isOpen()){ iosDismiss(); return; }
+            iosPresent(1,false);
+          });
+          // ---- webview: the press opens the app share sheet AND presents ----
+          var wvBox=document.getElementById('pwaGuideWebview');
+          var wvGuide=(inApp&&isIOS)?createGuide({env:'webview',tablet:isTabletIOS,key:ENVKEY,
+            bubble:document.getElementById('pwaGuideWVBubble')}):null;
+          function wvPresent(){
+            if(!wvGuide) return;
+            if(!wvGuide.isOpen()) noteOpen();
+            wvGuide.present(1,false);
+            wvBox.classList.add('pwa-presenting');
+            landGuide(false);
+          }
+          function wvDismiss(){
+            if(!wvGuide||!wvGuide.isOpen()) return;
+            wvGuide.dismiss();
+            wvBox.classList.remove('pwa-presenting');
+            restoreScroll();
+          }
+          // ---- desktop Chrome/Edge: the doors are the guider. Pressing
+          // Download app presents the guide bubble — the same animated
+          // stepper the phone variants run, its frames drawn as a desktop
+          // browser window; if Chrome's install event fires, the listener
+          // above upgrades the card to the install-button variant,
+          // exactly as before. ----
+          var deskBox=document.getElementById('pwaGuideDesktop');
+          var deskBtn=document.getElementById('pwaGuideInstallDesktop');
+          var deskBubble=document.getElementById('pwaGuideDesktopBubble');
+          var deskGuide=createGuide({env:'desktop',tablet:false,key:'desktop',
+            bubble:deskBubble,note:'If \u2018Install app\u2019 isn\u2019t there, you\u2019re in a Private window \u2014 open this page in a regular tab.'});
+          function deskPresent(){
+            if(deskGuide.isOpen()) return;
+            noteOpen();
+            deskGuide.present(1,false);
+            deskBox.classList.add('pwa-presenting');
+            deskBtn.setAttribute('aria-expanded','true');
+            landGuide(false);
+          }
+          function deskDismiss(){
+            if(!deskGuide.isOpen()) return;
+            deskGuide.dismiss();
+            deskBox.classList.remove('pwa-presenting');
+            deskBtn.setAttribute('aria-expanded','false');
+            restoreScroll();
+          }
+          deskBtn.addEventListener('click',function(){
+            if(deskGuide.isOpen()){ deskDismiss(); return; }
+            deskPresent();
+          });
+          // ---- shared structural exits: tap outside the card, or Esc ----
+          // Judge "inside" by the event's composed path, not contains():
+          // tapping the frame's glowing control re-renders the frame
+          // mid-click, detaching the original target before this handler
+          // runs — contains() would then read a genuine in-card tap as an
+          // outside tap and dismiss the guide the tap just advanced.
+          document.addEventListener('click',function(e){
+            var path=(e.composedPath?e.composedPath():null);
+            var inside=path?(path.indexOf(card)>=0):card.contains(e.target);
+            if(!inside){ iosDismiss(); wvDismiss(); deskDismiss(); }
+          });
+          document.addEventListener('keydown',function(e){
+            if(e.key==='Escape'||e.key==='Esc'){ iosDismiss(); wvDismiss(); deskDismiss(); }
+          });
+          // ---- Addendum 4: restore a mid-journey guide after a reload ----
+          // (standalone suppression already returned above, so an installed
+          // app never reaches this and the card stays absent.)
+          var savedGuide=guideLoad();
+          if(savedGuide&&savedGuide.k===ENVKEY){
+            if(inApp&&isIOS){ if(wvGuide){ wvGuide.present(savedGuide.s,true); wvBox.classList.add('pwa-presenting'); } }
+            else if(isIOS&&!inApp){ iosPresent(savedGuide.s,true); }
+          }
+
+          document.getElementById('pwaGuideInstallWV').addEventListener('click',function(){
+            if(isIOS){
+              // rev 3: the press presents the glass bubble guide AND opens
+              // the app's own share sheet — the provable route to 'Open in
+              // Safari'. Pressing again dismisses the guide (structural
+              // exit); it does not fire the sheet a second time.
+              if(wvGuide&&wvGuide.isOpen()){ wvDismiss(); return; }
+              wvPresent();
+              if(navigator.share){
+                try{ var pr=navigator.share({title:document.title,url:window.location.href}); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){}
+              }
+              return;
+            }
+            var url=window.location.href;
+            var hopTarget=null;
+            if(isIOS) hopTarget=(url.indexOf('https:')===0?'googlechromes://':'googlechrome://')+url.replace(/^https?:\/\//,'');
+            else if(isAndroid) hopTarget='intent://'+url.replace(/^https?:\/\//,'')+'#Intent;scheme='+(url.indexOf('https:')===0?'https':'http')+';package=com.android.chrome;end';
+            function fallback(){
+              if(navigator.share){
+                try{ var pr=navigator.share({title:document.title,url:window.location.href}); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){}
+              }else{
+                /* rev 3: the retired WV sentence lines are gone; the bubble is the guide */
+              }
+            }
+            if(!hopTarget){ fallback(); return; }
+            var hopped=false;
+            function onHide(){ hopped=true; }
+            document.addEventListener('visibilitychange',onHide);
+            window.addEventListener('pagehide',onHide);
+            try{ window.location.href=hopTarget; }catch(e){}
+            setTimeout(function(){
+              document.removeEventListener('visibilitychange',onHide);
+              window.removeEventListener('pagehide',onHide);
+              if(hopped||document.hidden) return;
+              fallback();
+            },1400);
+          });
+          document.querySelectorAll('.pwa-share-btn').forEach(function(b){
+            b.addEventListener('click',function(){
+              if(navigator.share){
+                try{ var pr=navigator.share({title:document.title,url:window.location.href}); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){}
+              }else if(navigator.clipboard&&navigator.clipboard.writeText){
+                navigator.clipboard.writeText(window.location.href).then(function(){
+                  var old=b.innerHTML; b.textContent='Link copied';
+                  setTimeout(function(){ b.innerHTML=old; },1600);
+                }).catch(function(){});
+              }
+            });
+          });
+        }catch(e){}})();
+        </script>
+<div class="msg-push" id="push-card" hidden role="status">
         <img class="msg-push-icon" src="jbo-logo.svg" alt="">
         <div class="msg-push-main">
             <div class="msg-push-top"><b>Messages</b><span>now</span></div>
@@ -326,27 +1713,327 @@ body.light-mode .msg-line.mine .msg-bubble { color: #fff; }
         <button class="msg-icon-btn sheet-close" id="sheet-close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         <div id="sheet-body"></div>
     </div>
-
+<script src="script.js"></script>
+<button type="button" class="back-to-top" id="backToTop" aria-label="Back to top"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 15l7-7 7 7"/></svg></button>
+<script>
+    // Back to top: the floating button appears once the page is scrolled;
+    // tapping it returns to the top (instant under reduced-motion).
+    (function () {
+        var btn = document.getElementById('backToTop');
+        if (!btn) return;
+        var ticking = false;
+        function update() {
+            ticking = false;
+            btn.classList.toggle('show', window.scrollY > 600);
+        }
+        window.addEventListener('scroll', function () {
+            if (!ticking) { ticking = true; window.requestAnimationFrame(update); }
+        }, { passive: true });
+        update();
+        btn.addEventListener('click', function () {
+            var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+        });
+    })();
+</script>
     <script>
-        // Nav toggle + theme switch — the site chrome's own small behaviours.
-        (function () {
-            var t = document.getElementById('nav-toggle'), m = document.getElementById('nav-menu');
-            if (t && m) t.addEventListener('click', function () {
-                var open = m.classList.toggle('open');
-                t.setAttribute('aria-expanded', open);
-            });
-            var th = document.getElementById('theme-toggle');
-            if (th) {
-                th.checked = !document.documentElement.classList.contains('light-mode');
-                th.addEventListener('change', function () {
-                    var light = !th.checked;
-                    try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch (e) {}
-                    document.body.classList.toggle('light-mode', light);
-                    document.documentElement.classList.toggle('light-mode', light);
-                });
+    /* Live header price (2026-11-23, site-wide format unification):
+       Bitcoin's spot price beside the header's indicator dot, from
+       the same Coinbase spot endpoint and on the same five-second
+       poll as the Bitcoin page's header. The slot is fixed-width, so
+       an update is a text swap only: nothing moves, and scroll and
+       focus are never touched. A failed fetch keeps the last real
+       price on screen; the slot is only ever filled with a fetched
+       price. The poller also publishes window.BTC_LIVE, the registry
+       the Bitcoin page's charts read; nothing on this page consumes
+       it, so there it is inert. */
+    window.BTC_LIVE = window.BTC_LIVE || (function () {
+        var subs = [], value = null;
+        return {
+            get: function () { return value; },
+            onChange: function (fn) {
+                subs.push(fn);
+                if (value !== null) { try { fn(value); } catch (e) {} }
+            },
+            _set: function (v) {
+                if (!(v > 0) || v === value) { return; }
+                value = v;
+                for (var i = 0; i < subs.length; i++) { try { subs[i](v); } catch (e) {} }
             }
-        })();
+        };
+    })();
     </script>
     <script src="messages-live-core.js"></script>
+    <script>
+        // The section switch — Public | Private. A press moves the
+        // head stamp's attribute (the CSS stands the other section
+        // down), remembers the choice on this device, and gives
+        // Private its one lazy start: the encrypted surface boots
+        // the first time the section opens, and again after an
+        // in-place sign-in completes while the section stands open
+        // (a boot that ended on the sign-in state may run again —
+        // see the bundle's entry). Scroll is kept per section for
+        // the life of the page view; across a refresh the place
+        // block below restores through the pills themselves.
+        (function () {
+            var root = document.documentElement;
+            var pub = document.getElementById('msg-sec-public');
+            var pri = document.getElementById('msg-sec-private');
+            if (!pub || !pri) return;
+            var scrolls = { public: 0, private: 0 };
+            var booted = false;
+            function current() {
+                return root.getAttribute('data-msg-section') === 'private'
+                    ? 'private' : 'public';
+            }
+            function paint() {
+                var sec = current();
+                pub.setAttribute('aria-pressed', sec === 'public' ? 'true' : 'false');
+                pri.setAttribute('aria-pressed', sec === 'private' ? 'true' : 'false');
+            }
+            function bootPrivate() {
+                if (window.__msgBoot) {
+                    try { window.__msgBoot(); } catch (e) {}
+                }
+            }
+            function setSection(sec, keepScroll) {
+                if (sec === current()) { paint(); return; }
+                scrolls[current()] = window.scrollY || 0;
+                root.setAttribute('data-msg-section', sec);
+                try { localStorage.setItem('jbo-messages-section', sec); } catch (e) {}
+                paint();
+                if (sec === 'private') bootPrivate();
+                if (!keepScroll) {
+                    try { window.scrollTo(0, scrolls[sec] || 0); } catch (e) {}
+                }
+            }
+            window.__msgSetSection = setSection;
+            pub.addEventListener('click', function () { setSection('public'); });
+            pri.addEventListener('click', function () { setSection('private'); });
+            // An explicit arrival names its section outright and
+            // rewrites the memory to match (the stamp has already
+            // painted it; this keeps the stored choice honest).
+            try {
+                var q = new URLSearchParams(location.search);
+                var named = q.get('section');
+                if (named !== 'private' && /^#post-\d+/.test(location.hash || '')) {
+                    named = 'public';
+                }
+                if (named === 'private' || named === 'public') {
+                    try { localStorage.setItem('jbo-messages-section', named); } catch (e) {}
+                    if (named === 'private') bootPrivate();
+                }
+            } catch (e) {}
+            paint();
+            // The Private sign-in door: the site's in-place sign-in,
+            // raised from this section — the same Auth door the
+            // other member doors use, never a trip away.
+            var door = document.getElementById('msg-signin-btn');
+            if (door) {
+                door.addEventListener('click', function () {
+                    var A = window.__jboAuth;
+                    if (!A) return;
+                    // verify() is a promise: the decision is made
+                    // when the fresh read answers, never on the
+                    // promise itself.
+                    var go = function (u) {
+                        if (u) { bootPrivate(); return; }
+                        if (A.signIn) {
+                            try { A.signIn('google'); } catch (e) {}
+                        }
+                    };
+                    try {
+                        if (A.verify) {
+                            A.verify().then(go, function () {
+                                go(A.user || null);
+                            });
+                        } else { go(A.user || null); }
+                    } catch (e) { go(null); }
+                });
+            }
+            // A sign-in finished anywhere on the page while Private
+            // stands open starts the surface in place.
+            try {
+                if (window.__jboAuth && window.__jboAuth.on) {
+                    window.__jboAuth.on(function (u) {
+                        if (u && current() === 'private') bootPrivate();
+                    });
+                }
+            } catch (e) {}
+        })();
+    </script>
+<script>
+/* jbo-place-v1 — place-keeper (2026-12-05): a refresh keeps the visitor
+   exactly where they were — scroll position plus this page's own view
+   state, restored through the page's own controls. First-party
+   localStorage, one key per page. Fullscreen is never re-entered. */
+(function () {
+    'use strict';
+    var PAGE = 'messages';
+    var KEY = 'jbo-place-v1:' + PAGE;
+    var ADAPTER = {
+    collect: function () {
+        var sec = (document.documentElement.getAttribute(
+            'data-msg-section') === 'private') ? 'private' : 'public';
+        var out = { tag: 'All', section: sec };
+        var root = document.getElementById('board-comments');
+        if (!root) { return out; }
+        var pill = root.querySelector(
+            '.jc-topics button[aria-pressed="true"]');
+        if (pill) {
+            out.tag = pill.getAttribute('data-label') || 'All';
+            return out;
+        }
+        var items = root.querySelectorAll(
+            '.jc-menu button[data-view]');
+        for (var i = 0; i < items.length; i++) {
+            var chk = items[i].querySelector('.jc-check');
+            if (chk && chk.textContent === '✓') {
+                out.tag = items[i].getAttribute('data-label') ||
+                    'All';
+                return out;
+            }
+        }
+        return out;
+    },
+    restore: function (s) {
+        if (!s) { return; }
+        // The section first, through the page's own switch, so the
+        // stream's lens below lands in the section it belongs to.
+        if (s.section && window.__msgSetSection) {
+            try { window.__msgSetSection(s.section, true); } catch (e) {}
+        }
+        if (!s.tag || s.tag === 'All') { return; }
+        var tries = 0;
+        var go = function () {
+            var root = document.getElementById('board-comments');
+            if (root) {
+                var ctrls = root.querySelectorAll(
+                    '.jc-topics button[data-view], ' +
+                    '.jc-menu button[data-view]');
+                for (var i = 0; i < ctrls.length; i++) {
+                    if ((ctrls[i].getAttribute('data-label') ||
+                        '') === s.tag) {
+                        ctrls[i].click();
+                        return;
+                    }
+                }
+            }
+            if (++tries < 5) { setTimeout(go, 700); }
+        };
+        go();
+    }
+};
+    var stored = null;
+    /* Leave-and-return, rebuilt on the platform pattern (2026-12-06):
+       place is kept in sessionStorage — this tab's session only, so
+       nothing stale can be waiting days later — and restored only
+       when this load IS a return: a reload, or a back/forward
+       arrival (Navigation Timing type). A fresh arrival by
+       navigation starts clean, and the remembered place is
+       discarded so it can never surface later. The legacy
+       localStorage copy is deleted on sight: it outlived sessions
+       and carried chrome across pages (the 2026-12-06 leak). */
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    try { stored = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { stored = null; }
+    var NAVT = 'navigate';
+    try {
+        var nent = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+        if (nent && nent.type) { NAVT = nent.type; }
+        else if (performance.navigation) { NAVT = performance.navigation.type === 1 ? 'reload' : (performance.navigation.type === 2 ? 'back_forward' : 'navigate'); }
+    } catch (e) {}
+    if (NAVT !== 'reload' && NAVT !== 'back_forward') {
+        stored = null;
+        try { sessionStorage.removeItem(KEY); } catch (e) {}
+    }
+    var has = !!(stored && stored.v === 1 && typeof stored.y === 'number');
+    var t0 = Date.now();
+    var settled = false, cancelled = false, saveOK = !has;
+    var rafId = 0, timers = [], ro = null;
+    try { if ('scrollRestoration' in history) { history.scrollRestoration = 'manual'; } } catch (e) {}
+    function docH() { return document.documentElement ? document.documentElement.scrollHeight : 0; }
+    function maxY() { return Math.max(0, docH() - window.innerHeight); }
+    function stopLoop() {
+        if (rafId) { try { cancelAnimationFrame(rafId); } catch (e) {} rafId = 0; }
+        for (var i = 0; i < timers.length; i++) { clearTimeout(timers[i]); }
+        timers = [];
+        if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
+    }
+    function finish() { if (!settled) { settled = true; saveOK = true; stopLoop(); } }
+    function attempt() {
+        if (settled || cancelled || !has) { return; }
+        var target = Math.min(stored.y, maxY());
+        if (Math.abs(window.scrollY - target) > 2) { try { window.scrollTo(0, target); } catch (e) {} }
+        if (Math.abs(window.scrollY - stored.y) <= 2 && docH() >= (stored.h || 0)) { finish(); return; }
+        if (Date.now() - t0 > 4000) { finish(); }
+    }
+    function rafLoop() {
+        if (settled || cancelled) { return; }
+        attempt();
+        if (!settled && Date.now() - t0 < 1000) { rafId = requestAnimationFrame(rafLoop); }
+    }
+    function startRestore() {
+        if (!has) { return; }
+        attempt();
+        rafId = requestAnimationFrame(rafLoop);
+        [300, 800, 1500, 2500].forEach(function (ms) { timers.push(setTimeout(attempt, ms)); });
+        try {
+            if ('ResizeObserver' in window && document.body) {
+                var lastH = docH();
+                ro = new ResizeObserver(function () {
+                    var h = docH();
+                    if (h !== lastH) { lastH = h; attempt(); }
+                });
+                ro.observe(document.body);
+            }
+        } catch (e) {}
+        setTimeout(function () { saveOK = true; }, 3000);
+        setTimeout(attempt, 3900);
+    }
+    function onUserScroll() { if (!settled) { cancelled = true; finish(); } }
+    ['wheel', 'touchmove'].forEach(function (ev) {
+        window.addEventListener(ev, onUserScroll, { passive: true });
+    });
+    window.addEventListener('keydown', function (e) {
+        var k = e.key || '';
+        if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'PageUp' || k === 'PageDown' ||
+            k === 'Home' || k === 'End' || k === ' ' || k === 'Spacebar') { onUserScroll(); }
+    }, true);
+    function save() {
+        if (!saveOK) { return; }
+        try {
+            var custom = null;
+            if (ADAPTER && ADAPTER.collect) { try { custom = ADAPTER.collect(); } catch (e) { custom = null; } }
+            var y = window.scrollY || 0, m = maxY();
+            sessionStorage.setItem(KEY, JSON.stringify({
+                v: 1, y: y, frac: m > 0 ? y / m : 0, h: docH(), custom: custom
+            }));
+        } catch (e) {}
+    }
+    var scrollT = 0, clickT = 0;
+    window.addEventListener('scroll', function () {
+        var now = Date.now();
+        if (now - scrollT >= 150) { scrollT = now; save(); }
+    }, { passive: true });
+    document.addEventListener('click', function () {
+        if (clickT) { clearTimeout(clickT); }
+        clickT = setTimeout(function () { clickT = 0; save(); }, 400);
+    }, true);
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') { save(); }
+    });
+    function restoreCustom() {
+        if (has && stored.custom && ADAPTER && ADAPTER.restore) {
+            try { ADAPTER.restore(stored.custom); } catch (e) {}
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { startRestore(); restoreCustom(); });
+    } else { startRestore(); restoreCustom(); }
+    window.addEventListener('load', function () { attempt(); restoreCustom(); });
+    setTimeout(function () { attempt(); restoreCustom(); }, 900);
+})();
+</script>
 </body>
 </html>

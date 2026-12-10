@@ -19,7 +19,7 @@
   var tok = get('jbo-session') || '';
   function fnv(s) { var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 0x01000193) >>> 0; } return h.toString(36); }
   if (tok && get('jbo-usage-own-v1') === fnv(tok)) return;
-  var PAGES = {'/':'home','/index.html':'home','/finance.html':'finance','/bitcoin.html':'bitcoin','/recipes.html':'cooking','/messageboard.html':'board','/health.html':'health','/random.html':'world','/games.html':'games','/books.html':'books','/podcasts.html':'podcasts','/sustainability.html':'sustainability','/about.html':'about'};
+  var PAGES = {'/':'home','/index.html':'home','/finance.html':'finance','/bitcoin.html':'bitcoin','/recipes.html':'cooking','/messageboard.html':'board','/messages.html':'board','/health.html':'health','/random.html':'world','/games.html':'games','/books.html':'books','/podcasts.html':'podcasts','/sustainability.html':'sustainability','/about.html':'about'};
   var page = PAGES[location.pathname] || 'other';
   var today = new Date().toLocaleDateString('en-CA'), cls = 'unknown';
   try { var fs = get('jbo-first-seen-v1'); if (!fs) { LS.setItem('jbo-first-seen-v1', today); cls = 'new'; } else cls = fs === today ? 'new' : 'returning'; } catch (e) {}

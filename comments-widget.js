@@ -2659,11 +2659,12 @@
 
   // The board's own address for one post: the deep link a
   // copied link travels by, and the one Share hands out. The
-  // board reads it on landing and stands the reader at the
-  // post, marked (see goToPost).
+  // stream reads it on landing and stands the reader at the
+  // post, marked (see goToPost). The board's home is the
+  // Public section of Messages (renamed 2026-12-10).
   function postLink(c) {
     return window.location.origin +
-      '/messageboard.html#post-' + c.id;
+      '/messages.html#post-' + c.id;
   }
 
   function copyText(text, done) {
@@ -2715,7 +2716,7 @@
         var url = postLink(c);
         copyText(url, function (ok) {
           owner.note.textContent = ok
-            ? 'Link copied — it opens the board at this post.'
+            ? 'Link copied — it opens Messages at this post.'
             : 'Copy this link: ' + url;
           owner.note.hidden = false;
         });
@@ -2725,7 +2726,7 @@
         var url = postLink(c);
         if (navigator.share) {
           navigator.share({
-            title: 'Message Board',
+            title: 'Messages',
             text: (c.body || '').slice(0, 140),
             url: url,
           }).catch(function () {

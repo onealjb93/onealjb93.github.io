@@ -872,10 +872,10 @@
         const paddedData = new Uint8Array(data.length + this.degree);
         paddedData.set(data);
         const remainder = Polynomial.mod(paddedData, this.genPoly);
-        const start = this.degree - remainder.length;
-        if (start > 0) {
+        const start2 = this.degree - remainder.length;
+        if (start2 > 0) {
           const buff = new Uint8Array(this.degree);
-          buff.set(remainder, start);
+          buff.set(remainder, start2);
           return buff;
         }
         return remainder;
@@ -2607,11 +2607,11 @@
   }
   function sha256OneShotCore(input, len, IV, outputLen, W, S) {
     S.set(IV);
-    for (let start = 0; ; start += 64) {
-      const blockLen = Math.min(64, Math.max(0, len - start));
+    for (let start2 = 0; ; start2 += 64) {
+      const blockLen = Math.min(64, Math.max(0, len - start2));
       let pos = 0;
       for (; pos + 4 <= blockLen; pos += 4) {
-        const offset = start + pos;
+        const offset = start2 + pos;
         W[pos >>> 2] = input[offset] << 24 | input[offset + 1] << 16 | input[offset + 2] << 8 | input[offset + 3];
       }
       for (let i = pos >>> 2; i < 16; i++)
@@ -2619,10 +2619,10 @@
       let word = 0;
       let shift = 24;
       for (; pos < blockLen; pos++, shift -= 8)
-        word |= input[start + pos] << shift;
-      if (len >= start && blockLen < 64)
+        word |= input[start2 + pos] << shift;
+      if (len >= start2 && blockLen < 64)
         W[pos >>> 2] = word | 128 << shift;
-      const last = len - start < 56;
+      const last = len - start2 < 56;
       if (last)
         W[15] = len * 8;
       sha256Compress(S, W);
@@ -3665,14 +3665,14 @@
       let f = this.BASE;
       for (let w = 0; w < windows; w++) {
         const digit = digits[w];
-        const start = w * half;
+        const start2 = w * half;
         const idx = Math.abs(digit) - 1;
-        let sel = comp[start];
+        let sel = comp[start2];
         for (let i = 1; i < half; i++)
-          sel = i === idx ? comp[start + i] : sel;
+          sel = i === idx ? comp[start2 + i] : sel;
         const neg = sel.negate();
         if (digit === 0)
-          f = f.add(comp[start]);
+          f = f.add(comp[start2]);
         else
           p = p.add(digit < 0 ? neg : sel);
       }
@@ -4787,9 +4787,9 @@
     c7 = s[7] ^ s[17] ^ s[27] ^ s[37] ^ s[47];
     c8 = s[8] ^ s[18] ^ s[28] ^ s[38] ^ s[48];
     c9 = s[9] ^ s[19] ^ s[29] ^ s[39] ^ s[49];
-    const start = 24 - rounds;
-    for (let round = start & ~1; round < 24; round++) {
-      if (round < start)
+    const start2 = 24 - rounds;
+    for (let round = start2 & ~1; round < 24; round++) {
+      if (round < start2)
         t.set(s);
       else {
         const a = s, b = t;
@@ -5694,10 +5694,10 @@
     let k = 0;
     for (let len = 128; len >= 8; len >>= 2) {
       const half = len >> 1, step = len << 1;
-      for (let start = 0; start < N; start += step) {
+      for (let start2 = 0; start2 < N; start2 += step) {
         const z0 = zetasMont[++k], k1 = k << 1;
         const z1 = zetasMont[k1], z2 = zetasMont[k1 + 1];
-        for (let j = off + start, end = off + start + half; j < end; j++) {
+        for (let j = off + start2, end = off + start2 + half; j < end; j++) {
           const j1 = j + half, j2 = j + len, j3 = j2 + half;
           const x0 = a[j], x1 = a[j1], x2 = a[j2], x3 = a[j3];
           const p2 = Math.imul(x2, z0);
@@ -5717,8 +5717,8 @@
       }
       k += N / len;
     }
-    for (let start = 0; start < N; start += 4) {
-      const z = zetasMont[++k], j = off + start;
+    for (let start2 = 0; start2 < N; start2 += 4) {
+      const z = zetasMont[++k], j = off + start2;
       const x0 = a[j], x2 = a[j + 2], p0 = Math.imul(x2, z);
       const t0 = p0 - Math.imul(Math.imul(p0, QINV) << 16 >> 16, Q) >> 16;
       a[j] = x0 + t0 | 0;
@@ -5732,8 +5732,8 @@
   function nttInverse(a, off) {
     const { zetasMont, z1fMont } = NTT_TABLES;
     let k = 127;
-    for (let start = 0; start < N; start += 4) {
-      const z = zetasMont[k--], j = off + start;
+    for (let start2 = 0; start2 < N; start2 += 4) {
+      const z = zetasMont[k--], j = off + start2;
       const x0 = a[j], x2 = a[j + 2], d0 = x2 - x0 | 0, p0 = Math.imul(d0, z);
       a[j] = x0 + x2 | 0;
       a[j + 2] = p0 - Math.imul(Math.imul(p0, QINV) << 16 >> 16, Q) >> 16;
@@ -5743,10 +5743,10 @@
     }
     for (let len = 4; len <= 16; len <<= 2) {
       const dbl = len << 1, step = len << 2;
-      for (let start = 0, kp = 128 / len - 1; start < N; start += step, kp--) {
+      for (let start2 = 0, kp = 128 / len - 1; start2 < N; start2 += step, kp--) {
         const kR = kp << 1, kL = kR + 1;
         const zL2 = zetasMont[kL], zR2 = zetasMont[kR], zP = zetasMont[kp];
-        for (let j = off + start, end = off + start + len; j < end; j++) {
+        for (let j = off + start2, end = off + start2 + len; j < end; j++) {
           const j1 = j + len, j2 = j + dbl, j3 = j2 + len;
           const x0 = a[j], x1 = a[j1], x2 = a[j2], x3 = a[j3];
           const y0 = x0 + x1 | 0, d0 = x1 - x0 | 0, p0 = Math.imul(d0, zL2);
@@ -6432,8 +6432,8 @@
       diff |= a[i] ^ b[i];
     return diff === 0;
   }
-  function _checkExtraAAD(args, withAAD, start = 0) {
-    for (let i = start; i < args.length; i++) {
+  function _checkExtraAAD(args, withAAD, start2 = 0) {
+    for (let i = start2; i < args.length; i++) {
       if (isBytes3(args[i]))
         throw new TypeError(withAAD ? "AAD expected as a single argument" : "AAD not supported");
     }
@@ -9095,7 +9095,7 @@
     if (!me || me.id == null) {
       $("#messages").hidden = true;
       $("#msg-signedout").hidden = false;
-      return;
+      return "signedout";
     }
     const members = await relay.members();
     world = await World.restore(me, members);
@@ -9105,23 +9105,47 @@
         window.__msg = { world, syncNow };
         showSetup();
         await wireSetup();
-        return;
+        return "setup";
       }
       await world.createFirstDevice();
     }
     window.__msg = { world, openConversation, closeConversation, syncNow };
     await startSurface();
+    return "surface";
   }
 
   // live-app/main.js
-  boot().catch((e) => {
-    console.error(e);
-    const el = document.getElementById("msg-boot-error");
-    if (el) {
-      el.hidden = false;
-      el.textContent = "Messages could not start: " + e.message;
-    }
-  });
+  var started = false;
+  var starting = null;
+  function start() {
+    if (started) return starting || Promise.resolve();
+    starting = (async () => {
+      try {
+        const A = window.__jboAuth;
+        if (A && A.ensure) {
+          await Promise.race([
+            A.ensure(),
+            new Promise((r) => setTimeout(r, 6e3))
+          ]);
+        }
+      } catch (e) {
+      }
+      const outcome = await boot();
+      if (outcome !== "signedout") started = true;
+      return outcome;
+    })().catch((e) => {
+      starting = null;
+      const el = document.getElementById("msg-boot-error");
+      if (el) {
+        el.hidden = false;
+        el.textContent = "Messages could not start: " + (e && e.message ? e.message : String(e));
+      }
+      throw e;
+    });
+    return starting;
+  }
+  window.__msgBoot = start;
+  if (window.__msgAutoBoot) start();
 })();
 /*! Bundled license information:
 
