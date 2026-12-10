@@ -3918,7 +3918,20 @@
     var over = TOPIC_BY_VIEW[view];
     var overStands = !!over &&
       seats.overflow.indexOf(over) !== -1;
-    this.moreWrap.hidden = seats.overflow.length === 0;
+    // The wrap is IN the row only while overflow stands —
+    // at the settled topic count it is not in the page at
+    // all, so the served row is the approved row, exactly.
+    if (seats.overflow.length === 0) {
+      if (this.moreWrap.parentNode) {
+        this.moreWrap.parentNode.removeChild(this.moreWrap);
+      }
+    } else {
+      if (!this.moreWrap.parentNode) {
+        this.yoursWrap.parentNode.insertBefore(
+          this.moreWrap, this.yoursWrap);
+      }
+      this.moreWrap.hidden = false;
+    }
     this.moreLab.textContent = overStands ? over.label : 'More';
     this.moreBtn.setAttribute('aria-pressed',
       overStands ? 'true' : 'false');
