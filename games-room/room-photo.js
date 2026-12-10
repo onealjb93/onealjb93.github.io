@@ -373,10 +373,14 @@ let finMonMat, btcMonMat;
    Each vista plane frames a man-free region of it (the photograph's
    terrace figure stands in the full crop's lower right): Vista (east,
    the desk/porch view) frames src x[615..985], y[75..268] — peaks,
-   pines, the river's distant reach; VistaN (north) frames
-   x[880..1270], y[48..190] — the eastern peaks and forest. Framing is
-   texture offset/repeat on clones; if the image fails to load, the
-   GLB's own vista stays (never blank). */
+   pines, the river's distant reach; VistaN (north) originally framed
+   x[880..1270], y[48..190] — superseded in Slice 3 (2026-12-10):
+   it is now mapped continuously with Vista around their corner
+   (see skinVista). Framing is texture offset/repeat on clones; if
+   the image fails to load, the GLB's own vista stays (never blank).
+   The file itself was restored to the repo in Slice 3 — it had been
+   missing, and every re-skin since had silently 404'd into the
+   fallback, leaving the GLB's peaks-only crop on both cards. */
 const vistaMeshes = [];
 let valleyBase = null;
 function skinVista(o) {
@@ -384,8 +388,44 @@ function skinVista(o) {
   const t = valleyBase.clone();
   t.needsUpdate = true;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-  if (o.name === 'Vista') { t.repeat.set(0.544, 0.58); t.offset.set(0.022, 0.42); }
-  else { t.repeat.set(0.573, 0.623); t.offset.set(0.412, 0.231); }
+  if (o.name === 'Vista') {
+    /* Slice 3 (2026-12-10): offset.x 0.022 -> -0.05 — a 0.072 west
+       shift of the window. The settled framing was claimed
+       man-free in 2026-12-01, but the terrace figure's outstretched
+       arm crosses the river reach at photo y 205..250, its hand
+       pointing to photo x ~945 (u 0.507): inside the old window
+       (u -> 0.566) all along, invisible only while the file 404'd.
+       On the restored frames it read as a small floating shape
+       over the valley at the Disc station (diag11/12/13, attributed
+       by elimination: the vista-blocked frame is clean). A first
+       shift of 0.025 still left the hand inside VistaN's corner
+       band; 0.072 puts the window at photo x 566..936 — same peaks,
+       pines and river reach, the whole arm outside the frame, and
+       VistaN's corner sample shifts with it (below). */
+    t.repeat.set(0.544, 0.58); t.offset.set(-0.05, 0.42);
+  }
+  else {
+    /* Slice 3 (2026-12-10) — THE CORNER SEAM, closed. VistaN used to
+       wear its own independent framing (repeat 0.573/0.623, offset
+       0.412/0.231): a different metres-per-texel scale than Vista's
+       (0.0130 vs 0.0181 per metre), a horizon at a different height,
+       and — the GLB's own UVs run v UP on VistaN but DOWN on Vista —
+       a vertical flip relative to its neighbour. Where the two cards
+       cross (44.5, -56.6 after the 3x growth) the photograph tore:
+       peaks met forest at the wrong height, the named seam in the
+       Slice 1 report. VistaN is now mapped CONTINUOUSLY with Vista,
+       as one photograph wrapped around the corner: the same
+       du-per-metre (44 m of card x Vista's 0.544-per-30 m), u
+       continuous at the corner (Vista's north edge samples u 0.4759
+       there, after Slice 3's arm-avoiding shift; VistaN's offset
+       puts its own corner sample on the same texel), and v a mirror
+       of Vista's (repeat -0.58 about offset 1.0) so both cards
+       sample the same image row at every height. wrapS mirrors so
+       the card's far-west metres past the crop's edge fold back on
+       the photograph instead of smearing one clamped column. */
+    t.wrapS = THREE.MirroredRepeatWrapping;
+    t.repeat.set(0.7979, -0.58); t.offset.set(-0.1316, 1.0);
+  }
   o.material = new THREE.MeshBasicMaterial({ map: t, fog: false });
 }
 new THREE.TextureLoader().load(new URL('./valley-vista.jpg', import.meta.url).href, base => {
@@ -566,6 +606,17 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
       kartGroup.position.y - kb.min.y,
       kartGroup.position.z - (kb.min.z + kb.max.z) / 2);
     for (const ch of kartGroup.children) ch.position.add(kOff);
+    /* Slice 3 (2026-12-10) — the kart at LIFE SIZE, the Disc's own
+       treatment. As modelled it is a 0.42 m one-hand toy (the room
+       header's own words); a real kart is ~1.8 m long. Scaled x4.3
+       about the rebased origin — centre-bottom, the point every
+       consumer (flight base, station rect, walk circle) already
+       reads — it stands 1.81 m long, 1.12 m wide, 0.90 m at the
+       wing: a vehicle you climb into, berthed on the deck with its
+       nose 0.24 m clear of the Disc's hull and its north edge 2 cm
+       clear of the desk leg. The scale is applied AFTER the rebase,
+       the order Slice 1's underground-Disc defect made law. */
+    kartGroup.scale.setScalar(4.3);
   }
   /* soft contact shadows that fade as the craft lift */
   function blob(r, x, y, z) {
@@ -577,7 +628,7 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
     return p;
   }
   if (A.AnchorDisc) discShadow = blob(2.0, A.AnchorDisc.x, 0.068, A.AnchorDisc.z);
-  if (A.AnchorKart) kartShadow = blob(0.30, A.AnchorKart.x, 0.068, A.AnchorKart.z);
+  if (A.AnchorKart) kartShadow = blob(1.15, A.AnchorKart.x, 0.068, A.AnchorKart.z);   /* Slice 3: the life-size kart's contact shadow, grown with it */
   starShadow = blob(0.30, STAR_SEAT.x, 0.069, STAR_SEAT.z);
   /* the painting's picture-light wash (warmth layer for the hint) */
   if (A.AnchorPainting) {
@@ -804,8 +855,21 @@ function stCamPos(id) {
     /* the kart's seat (Slice 1): west of the kart at its own
        latitude, on the deck's west end — the old relative offset
        put the eye over the island with the desk squarely between
-       it and the kart's new berth. */
-    case 'thumbdrive': return f.clone().add(new THREE.Vector3(-2.6, 1.5, 0.6));
+       it and the kart's new berth.
+       Slice 3 (2026-12-10): the kart is LIFE-SIZE now — at the
+       Slice 1 seat its projected rect ran -235..459 px on a 393 px
+       frame (a point-blank black mass, gate diag11). First
+       replacement seat (deck south-east, 5.1 m) failed on the
+       viewed frame too: the desk and its monitors stand on that
+       sight line, squarely between the eye and the kart (diag12).
+       A due-north seat failed the same way (diag13): the berth
+       sits south of the desk, so every northern sight line crosses
+       it — the desk guards the kart from the whole room side. The
+       settled seat is off the deck's south-east, over the valley
+       edge at 6.3 m: the open side. The kart reads whole across
+       the frame, nose east, the desk and monitors as its backdrop,
+       the Disc's hull 2.8 m clear of the sight line. */
+    case 'thumbdrive': return f.clone().add(new THREE.Vector3(3.9, 1.88, -4.9));
     case 'deskfin': return f.clone().add(new THREE.Vector3(-0.18, 0.22, 1.50));
     case 'deskbtc': return f.clone().add(new THREE.Vector3(0.18, 0.22, 1.50));
   }
@@ -1402,7 +1466,16 @@ function terrainY(x, z) {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) + 35, z = pos.getZ(i) - 5;
+    /* Slice 3 (2026-12-10): the mesh's centre rides 5 m west
+       (35 -> 30). From the kart's settled seat, off the deck's
+       south-east, the frame's lower corner used to fall into the
+       void strip between the deck's south edge and the terrain's
+       west edge (x 8) — a flat wedge of scene background cutting
+       the composition (diag14). The ground now runs to x 3, under
+       the deck and out past its south edge; terrainY is unchanged,
+       so the walkable valley (x >= 8.3) keeps the exact surface
+       Slice 1 gated. */
+    const x = pos.getX(i) + 30, z = pos.getZ(i) - 5;
     pos.setXYZ(i, x, terrainY(x, z), z);
   }
   geo.computeVertexNormals();
@@ -1415,9 +1488,14 @@ function terrainY(x, z) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 1024;
   const g = cv.getContext('2d');
-  g.fillStyle = '#5c6a48';
+  /* Slice 3 (2026-12-10): the base and palette cooled a step toward
+     the photograph's own valley greens — the Slice 1 skin read
+     yellow-green and bright against the restored vista's blue-green
+     forest in the side-by-side frames (diag12). One palette member
+     (the dry-grass yellow) is replaced by the photo's grey-green. */
+  g.fillStyle = '#52624a';
   g.fillRect(0, 0, 1024, 1024);
-  const PALETTE = ['#42503a', '#66754e', '#8a8a5f', '#6b5b43', '#7c8464', '#4d5c3e'];
+  const PALETTE = ['#42503a', '#66754e', '#71806a', '#6b5b43', '#7c8464', '#4d5c3e'];
   for (let i = 0; i < 2800; i++) {
     g.fillStyle = PALETTE[(Math.random() * PALETTE.length) | 0];
     g.globalAlpha = 0.05 + Math.random() * 0.11;
@@ -1484,7 +1562,7 @@ const WALK_BLOCKS = [
 /* round obstacles: the life-size Disc and the kart (Slice 1) */
 const WALK_CIRCLES = [
   { x: 9.45, z: -5.95, r: 1.78 },   /* the Disc, hull radius + a hand's breadth */
-  { x: 6.6, z: -6.9, r: 0.42 },   /* the kart */
+  { x: 6.6, z: -6.9, r: 1.02 },   /* the kart (Slice 3: life-size — the circle is its footprint's half-diagonal) */
 ];
 /* the walker's own radius (Slice 1): until now the collision test
    was the camera POINT, so the eye could press flat against a sofa
