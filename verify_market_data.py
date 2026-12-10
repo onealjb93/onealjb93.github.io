@@ -1254,10 +1254,30 @@ def _gold_next_contract(mine, through):
     last three sessions. The next contract in the delivery
     cycle after it is the reference — same exchange, same
     13:30 ET settlement clock, an independently constructed
-    series. Self-adjusting at every roll."""
+    series. Self-adjusting at every roll.
+
+    The identification window is the last three sessions BEFORE
+    the through date — completed sessions only. The through
+    session's own bar is the bar under verification, and for a
+    futures series it is provisional at build time under the
+    builder's finalization discipline (futures finalize at
+    23:00 UTC; the end-of-day dispatch builds at ~21:00 UTC),
+    so its captured close is a live price, not the settlement
+    the contract series carries. On 2026-12-10 gold fell 2.5%
+    and that skew alone exceeded the 0.05% identification
+    tolerance for every candidate, so no front contract could
+    be identified and the leg failed (runs 48647427461 and
+    48663339992) — even though the front contract matched
+    GC=F's settled closes exactly. The through session is
+    still verified, by the returns comparison below
+    (1.50-point tolerance) and by the GLD range witness; it
+    is not used as its own witness."""
     if len(mine) < 3:
         return None
-    last3 = sorted(mine)[-3:]
+    settled = [d for d in sorted(mine)
+               if d < through.isoformat()]
+    last3 = settled[-3:] if len(settled) >= 3 \
+        else sorted(mine)[-3:]
     cands = []
     for yr in (through.year - 1, through.year,
                through.year + 1, through.year + 2):
