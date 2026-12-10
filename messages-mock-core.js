@@ -8603,9 +8603,9 @@
     const groups = groupNumber(world.safetyFor(member)).split(" ");
     const grid = groups.map((g) => `<span>${g}</span>`).join("");
     openSheet(`<h3 class="sheet-h">Verify with ${esc(p.name.split(" ")[0])}</h3>
-    <p class="sheet-sub">Compare these numbers with the ones on ${esc(p.name)}'s phone \u2014 read them aloud, or hold the phones side by side. If every group matches, no one is in between the two of you.</p>
+    <p class="sheet-sub">Compare with the numbers on ${esc(p.name)}'s phone, aloud or side by side. If every group matches, no one is in between.</p>
     <div class="msg-safety" aria-label="Safety number">${grid}</div>
-    <p class="sheet-sub">The number belongs to the person, not the phone \u2014 it stays the same on every device they use, and changes only if their identity key ever does.</p>
+    <p class="sheet-sub">The number is the person's, not the phone's \u2014 the same on every device, changing only if their identity key changes.</p>
     <div class="sheet-actions"><button class="btn-accent" id="verify-match">These numbers match</button><button class="btn-quiet" id="verify-nomatch">They don't match</button></div>
     <p class="sheet-warn" id="verify-warn" hidden>Do not tap \u201Cmatch\u201D until the numbers agree. If they never agree, stop and talk in person first.</p>`);
     $("#verify-match").addEventListener("click", () => {
@@ -8665,9 +8665,9 @@
     const has = !!world.recoveryKeyHex;
     const shown = has ? groupNumber(world.recoveryKeyHex) : "";
     openSheet(`<h3 class="sheet-h">Your recovery key</h3>
-    <p class="sheet-sub"><b>Your recovery key is yours alone.</b> It is the one key that can bring your identity to a new device. We never see it and cannot replace it \u2014 lose it, and sign in on a new device, and old messages stay locked.</p>
+    <p class="sheet-sub"><b>Your recovery key is yours alone</b> \u2014 the only key that can bring your identity to a new device. We never see it and cannot replace it. Lose it and your devices too, and old messages stay locked.</p>
     ${has ? `<div class="msg-safety small">${shown.split(" ").map((g) => `<span>${g}</span>`).join("")}</div>
-    <p class="sheet-sub">In the real Messages this key is shown once, at setup. The mock keeps it here so you can try the join below.</p>` : `<div class="sheet-actions"><button class="btn-accent" id="rec-make">Create my recovery key</button></div>`}
+    <p class="sheet-sub">In the real Messages this key is shown once, at setup; the site stores your identity sealed under it (AES-256-GCM) and cannot open it. The mock keeps it here so you can try the join below.</p>` : `<div class="sheet-actions"><button class="btn-accent" id="rec-make">Create my recovery key</button></div>`}
     <h4 class="sheet-h4">Try it: join on a new device</h4>
     <p class="sheet-sub">Type or paste the key a new device would receive. A wrong key opens nothing \u2014 the lock simply refuses.</p>
     <div class="msg-joinrow"><input id="rec-input" type="text" autocomplete="off" spellcheck="false" placeholder="Recovery key" aria-label="Recovery key"><button class="btn-accent" id="rec-join">Join</button></div>
