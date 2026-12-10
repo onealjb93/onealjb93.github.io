@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-ed20ddcdcf66';
+    var BUILD_ID = 'wl2-af2bdd914de2';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -7921,7 +7921,7 @@
         if (k.indexOf('.') >= 0) syms.push(k.replace('.', '-'));
         var attempt = function (i) {
             if (i >= syms.length) return psrSnapshotQuote(k, syms);
-            return fetch('https://futures.futures-quotes.workers.dev/quote?symbol=' + encodeURIComponent(syms[i]), { cache: 'no-store' })
+            return fetch('https://live-quote.johnbryantoneal.workers.dev/quote?symbol=' + encodeURIComponent(syms[i]), { cache: 'no-store' })
                 .then(function (r) { return r.json(); })
                 .then(function (j) {
                     if (j && typeof j.price === 'number') return j;
