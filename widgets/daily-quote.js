@@ -3,7 +3,9 @@
 // your own deck state (stored in your account), ranked by the site's own
 // FNV-1a deal, from the pool of verified quotes. This script only reads:
 // it computes the deal exactly as the sheet does and never writes back.
-// Medium pairs the quote with the day's dealt photo, as the sheet does.
+// Medium pairs the quote with the day's photo, dealt read-only from the
+// same state exactly as the sheet deals it — so the pairing shows every
+// morning, sheet opened or not, and the two can never disagree.
 // Needs your sign-in token below (the same key as My Stocks).
 // Tap → View the World.
 
@@ -14,6 +16,7 @@ const ACCOUNT_URL = "https://comments.johnbryantoneal.workers.dev/profile/accoun
 const QUOTES_URL = SITE + "/quotes-data.js";
 const PHOTOS_URL = SITE + "/qotd-photos.js";
 const MAXLEN = 155; // the pool's glance class — the sheet deals only these
+const PAIRS_CAP = 3000; // the Dashboard's pair-epoch cap
 
 function pal() {
   const dark = Device.isUsingDarkAppearance();
@@ -52,12 +55,54 @@ async function fetchPool(url) {
   return JSON.parse(txt.slice(a, b + 1));
 }
 
-function deal(state, eligible, today) {
-  // mirrors psrQotdDeal's quote side, read-only; null when the pool is
-  // dealt through (the sheet owns the reshuffle — it needs a fresh seed)
+// ---------- the deal, mirrored read-only ----------
+// The Dashboard's own deal (psrQotdDeal + psrQotdDealPhoto +
+// psrQotdPhotoSide in comments-widget.js), computed without writing:
+// same account state in, same quote and same photo out — the mirror
+// The Big One's quote block already ships. The two paths the sheet
+// answers with fresh random seeds — a pool dealt through — belong
+// to the sheet; this mirror returns null there and the widget falls
+// back to its last good deal, marked.
+function photoSideOf(st) {
+  if (st && typeof st.pseed === "number" && Array.isArray(st.pdealt) && Array.isArray(st.pairs)) {
+    return { pseed: st.pseed, pcycle: st.pcycle || 1, pcur: st.pcur || null,
+      pdealt: st.pdealt.slice(), pairs: st.pairs.slice(), pepoch: st.pepoch || 1 };
+  }
+  // a pre-photo record: the photo seed derives from the quote seed,
+  // exactly as the Dashboard derives it
+  return { pseed: ((st && typeof st.seed === "number" ? st.seed : 0) ^ 2654435769) >>> 0,
+    pcycle: 1, pcur: null, pdealt: [], pairs: [], pepoch: 1 };
+}
+function pickPhoto(ps, curId, photos) {
+  const pairs = ps.pairs.length >= PAIRS_CAP ? [] : ps.pairs;
+  const dealtSet = new Set(ps.pdealt);
+  const pick = pairList => {
+    const pairSet = new Set(pairList);
+    let best = null, bestRank = null;
+    for (const p of photos) {
+      if (dealtSet.has(p.id)) continue;
+      if (pairSet.has(curId + "|" + p.id)) continue;
+      const r = fnv(ps.pseed, p.id);
+      if (!best || r < bestRank || (r === bestRank && p.id < best.id)) { best = p; bestRank = r; }
+    }
+    return best;
+  };
+  let best = pick(pairs);
+  if (!best && photos.some(p => !dealtSet.has(p.id))) best = pick([]); // pair epoch rolled
+  return best; // null only where the sheet would re-seed at random
+}
+function dealReadOnly(state, eligible, photos, today) {
   if (!state || typeof state.seed !== "number" || !Array.isArray(state.dealt)) return null;
   const byId = id => eligible.find(e => e.id === id) || null;
-  if (state.day === today && state.cur) return byId(state.cur);
+  const photoById = id => (photos || []).find(p => p.id === id) || null;
+  const ps = photoSideOf(state);
+  if (state.day === today && state.cur) {
+    if (ps.pcur || !photos || !photos.length)
+      return { entry: byId(state.cur), photo: ps.pcur ? photoById(ps.pcur) : null };
+    // today's quote is dealt and its photo is still pending: the sheet
+    // deals the photo when it opens — deal the identical one here
+    return { entry: byId(state.cur), photo: pickPhoto(ps, state.cur, photos) };
+  }
   const dealt = new Set(state.dealt);
   let best = null, bestRank = null;
   for (const e of eligible) {
@@ -65,7 +110,9 @@ function deal(state, eligible, today) {
     const r = fnv(state.seed, e.id);
     if (!best || r < bestRank || (r === bestRank && e.id < best.id)) { best = e; bestRank = r; }
   }
-  return best;
+  if (!best) return null; // pool dealt through — the sheet owns the reshuffle
+  const photo = photos && photos.length ? pickPhoto(ps, best.id, photos) : null;
+  return { entry: best, photo };
 }
 
 async function build() {
@@ -97,13 +144,11 @@ async function build() {
     const eligible = pool.filter(e => e && typeof e.id === "string" &&
       typeof e.quote === "string" && e.quote.length <= MAXLEN);
     const today = etToday();
-    entry = deal(st, eligible, today);
-    if (entry && st && st.day === today && st.pcur) {
-      try {
-        const photos = await fetchPool(PHOTOS_URL);
-        photo = photos.find(p => p.id === st.pcur) || null;
-      } catch (e) { photo = null; }
-    }
+    let photos = null;
+    try { photos = await fetchPool(PHOTOS_URL); } catch (e) { photos = null; }
+    const dealtPair = dealReadOnly(st, eligible, photos, today);
+    entry = dealtPair ? dealtPair.entry : null;
+    photo = dealtPair ? dealtPair.photo : null;
     if (entry) saveCache("quote.json", { day: today, entry, photo });
     else if (cache && cache.entry) { entry = cache.entry; photo = cache.photo; staleDay = true; }
   } catch (e) {
@@ -118,11 +163,24 @@ async function build() {
     return w;
   }
 
+  let photoImg = null;
+  if (family === "systemMedium" && photo && photo.img) {
+    try {
+      const ir = new Request(photo.img); ir.timeoutInterval = 15;
+      photoImg = await ir.loadImage();
+    } catch (e) { photoImg = null; }
+  }
+  const withPhoto = family === "systemMedium" && !!photoImg;
+
   const quoteStack = (parent) => {
     head(parent);
     parent.addSpacer(5);
     const q = parent.addText("“" + entry.quote + "”");
-    q.font = SERIF_I(15); q.textColor = P.ink; q.lineLimit = family === "systemSmall" ? 5 : 4;
+    // beside the photo the column narrows to 196pt: at 14pt with five
+    // lines even the pool's longest glance-class quote (155 chars)
+    // fits whole — measured, not guessed; at 15pt it needed six
+    q.font = SERIF_I(withPhoto ? 14 : 15); q.textColor = P.ink;
+    q.lineLimit = family === "systemSmall" ? 5 : (withPhoto ? 5 : 4);
     parent.addSpacer(4);
     const a = parent.addText("— " + (entry.name || ""));
     a.font = Font.semiboldSystemFont(11); a.textColor = P.mut; a.lineLimit = 1;
@@ -132,14 +190,7 @@ async function build() {
     }
   };
 
-  let photoImg = null;
-  if (family === "systemMedium" && photo && photo.img) {
-    try {
-      const ir = new Request(photo.img); ir.timeoutInterval = 15;
-      photoImg = await ir.loadImage();
-    } catch (e) { photoImg = null; }
-  }
-  if (family === "systemMedium" && photoImg) {
+  if (withPhoto) {
     const row = w.addStack(); row.layoutHorizontally(); row.topAlignContent();
     const left = row.addStack(); left.layoutVertically(); left.size = new Size(196, 0);
     quoteStack(left);
