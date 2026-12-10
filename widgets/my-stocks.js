@@ -7,7 +7,7 @@
 // Set PERCENT_ONLY to true and prices hide, leaving only the moves.
 // Tap → the Finance page.
 
-const OWNER_KEY = "PASTE-YOURS-HERE"; // your sign-in token — paste once, here only.
+const OWNER_KEY = "PASTE-YOURS-HERE"; // widget key — baked in at download from the setup page, never pasted.
 const PERCENT_ONLY = false;
 
 const SITE = "https://johnny-oneal.com";
@@ -45,7 +45,7 @@ async function build() {
     if (note) { row.addSpacer(); const n = row.addText(note); n.font = Font.systemFont(9); n.textColor = P.mut; }
   };
 
-  if (!OWNER_KEY || OWNER_KEY === "PASTE-YOURS-HERE") {
+  if (!OWNER_KEY || OWNER_KEY.indexOf("PASTE-") === 0) {
     head(w);
     const t = w.addText("Your watchlist, led by the day's biggest move.");
     t.font = new Font("Georgia", 15); t.textColor = P.ink; t.lineLimit = 2;

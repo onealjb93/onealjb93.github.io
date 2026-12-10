@@ -101,7 +101,7 @@ function zoneDays(state) {
 }
 
 async function getWireLine(cache) {
-  if (!OWNER_KEY || OWNER_KEY === "PASTE-YOURS-HERE") return null;
+  if (!OWNER_KEY || OWNER_KEY.indexOf("PASTE-") === 0) return null;
   try {
     const j = await fetchJSON(WIRE_URL + etToday(), { "Authorization": "Bearer " + OWNER_KEY });
     // The widget door answers for the owner alone: the subject is

@@ -10,7 +10,7 @@
 // Set PERCENT_ONLY to true and stock prices hide, leaving the moves.
 // Taps: each block opens its own page — Bitcoin, Finance, View the World.
 
-const OWNER_KEY = "PASTE-YOURS-HERE"; // your sign-in token — paste once, here only.
+const OWNER_KEY = "PASTE-YOURS-HERE"; // widget key — baked in at download from the setup page, never pasted.
 const PERCENT_ONLY = false;
 
 const SITE = "https://johnny-oneal.com";
@@ -189,7 +189,7 @@ async function build() {
   w.backgroundColor = P.bg; w.url = SITE + "/bitcoin.html";
   w.setPadding(14, 16, 12, 16);
   const cache = loadCache("big-one.json") || {};
-  const hasKey = !!OWNER_KEY && !(OWNER_KEY === "PASTE-YOURS-HERE");
+  const hasKey = !!OWNER_KEY && OWNER_KEY.indexOf("PASTE-") !== 0;
 
   // ----- data: one account read serves the stocks and quote blocks -----
   let acct = null;

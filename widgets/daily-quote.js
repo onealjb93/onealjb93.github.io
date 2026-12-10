@@ -7,7 +7,7 @@
 // Needs your sign-in token below (the same key as My Stocks).
 // Tap → View the World.
 
-const OWNER_KEY = "PASTE-YOURS-HERE"; // your sign-in token — paste once, here only.
+const OWNER_KEY = "PASTE-YOURS-HERE"; // widget key — baked in at download from the setup page, never pasted.
 
 const SITE = "https://johnny-oneal.com";
 const ACCOUNT_URL = "https://comments.johnbryantoneal.workers.dev/profile/account";
@@ -77,7 +77,7 @@ async function build() {
 
   const head = st => { const t = st.addText("DAILY QUOTE"); t.font = Font.semiboldSystemFont(10); t.textColor = P.mut; };
 
-  if (!OWNER_KEY || OWNER_KEY === "PASTE-YOURS-HERE") {
+  if (!OWNER_KEY || OWNER_KEY.indexOf("PASTE-") === 0) {
     head(w); w.addSpacer(6);
     const t = w.addText("Your quote is dealt from your own deck each morning.");
     t.font = SERIF(15); t.textColor = P.ink; t.lineLimit = 3;
