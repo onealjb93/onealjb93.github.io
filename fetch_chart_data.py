@@ -319,6 +319,38 @@ INSTRUMENTS = [
     # page's dropdown its home is the All stocks group (every
     # built name, A-Z).
     ("VTI", "VTI", "Vanguard Total Stock Market ETF"),
+    # SharonAI Holdings (added 2026-12-09, through the
+    # ticker-submission path: submitted and approved by Johnny
+    # the same day, submission id 2 — the first name to travel
+    # the full submit → approve → publish road). A plain
+    # covered stock like any other — full weekly and daily
+    # history as listed, P/E attempted from EDGAR, signals and
+    # score computed — but not one of Johnny's stocks:
+    # EARNINGS_KEYS, the backtest set, the scoreboard list and
+    # the alert watch list keep their own definitions and do
+    # not gain it. Its listed history is honestly short: the
+    # company reached the Nasdaq in February 2026 (the former
+    # Roth CH Holdings SPAC), so its series begins 2026-02-18
+    # and its long-window gauges stay empty until the history
+    # earns them. Not a Nasdaq-100 constituent, so it does not
+    # join NASDAQ100 below; in the page's dropdown its home is
+    # the All stocks group (every built name, A-Z).
+    ("SHAZ", "SHAZ", "SharonAI Holdings"),
+    # Soluna Holdings (added 2026-12-09, through the
+    # ticker-submission path: submitted and approved by Johnny
+    # the same day, submission id 3). A plain covered stock
+    # like any other — full weekly and daily history, P/E
+    # attempted from EDGAR, signals and score computed — but
+    # not one of Johnny's stocks: EARNINGS_KEYS, the backtest
+    # set, the scoreboard list and the alert watch list keep
+    # their own definitions and do not gain it. Yahoo's series
+    # reaches back to 1999, from the company's years as
+    # Mechanical Technology (renamed Soluna Holdings in
+    # October 2021, per its EDGAR record). Not a Nasdaq-100
+    # constituent, so it does not join NASDAQ100 below; in
+    # the page's dropdown its home is the All stocks group
+    # (every built name, A-Z).
+    ("SLNH", "SLNH", "Soluna Holdings"),
     # Constellation Software (added 2026-12-02, Johnny's direct
     # instruction; membership in Johnny's stocks added the same
     # day, Johnny's ruling: "this one is in Johnny's stock" —
