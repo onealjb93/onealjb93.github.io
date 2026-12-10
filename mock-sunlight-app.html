@@ -33,11 +33,26 @@
    The faces are drawn at Apple's published widget sizes for a 393x852
    iPhone (HIG specifications): small 158x158, medium 338x158, large
    338x354, circular 72x72, rectangular 160x72, inline 234x26 points.
-   1 point = 1 CSS pixel here. */
+   1 point = 1 CSS pixel here.
+
+   THE VISUAL SYSTEM — "one sky, one arc" (the world-class pass):
+   every Home Screen face is a small window of sky. A full-bleed sky
+   gradient carries the daypart (dawn, morning, midday, dusk, overcast);
+   the sun's true arc — sunrise at the left horizon, sunset at the
+   right, Raleigh geometry for the fixture day (sunrise 7:13 am,
+   sunset 5:07 pm) — is drawn over it; the travelled portion is stroked
+   warm; the morning-anchor window is a thicker, brighter band at the
+   arc's left foot, filled in proportion to the anchor minutes; the sun
+   disc sits on the arc at the as-of time's true position; two hill
+   layers close the bottom. The face element's own background stays the
+   theme face colour — the sky lives in a scene layer inside it, the
+   way a SwiftUI widget layers a ZStack over its container background.
+   Every device here is drawn shapes and gradients: each one maps to a
+   SwiftUI primitive in REPORT-VISUAL.md. */
 :root {
     --bg: #07090e; --card: #10141d; --card2: #171d29; --ink: #eef1f6; --sub: #9aa7ba;
     --line: rgba(255,255,255,.14); --face: #1a2130; --face-ink: #f2f5fa; --face-sub: #a7b2c6;
-    --sun: #f5b93f; --sun-deep: #d98a06; --wall: linear-gradient(160deg,#2b3a55,#101623 70%);
+    --sun: #f5b93f; --sun-deep: #d98a06; --wall: linear-gradient(160deg,#3a3358,#141126 72%);
     --sheet: rgba(16,20,29,.92);
 }
 html.light-mode body {
@@ -58,8 +73,8 @@ body {
 .wrap { max-width: 1060px; margin: 0 auto; }
 h1 { font-size: 1.65rem; margin: 0 0 4px; letter-spacing: -.01em; }
 .lede { color: var(--sub); margin: 0 0 16px; max-width: 62ch; }
-h2 { font-size: 1.12rem; margin: 30px 0 4px; }
-h2 + p { color: var(--sub); margin: 0 0 14px; max-width: 66ch; font-size: .94rem; }
+h2 { font-size: 1.12rem; margin: 20px 0 4px; }
+h2 + p { color: var(--sub); margin: 0 0 10px; max-width: 66ch; font-size: .94rem; }
 .mockline { font-size: .82rem; color: var(--sub); border: 1px dashed var(--line); border-radius: 12px; padding: 8px 12px; margin: 0 0 14px; line-height: 1.5; }
 .mockline b { color: var(--ink); }
 .mockline button {
@@ -71,58 +86,100 @@ h2 + p { color: var(--sub); margin: 0 0 14px; max-width: 66ch; font-size: .94rem
 
 /* ===== the wallpaper the Home Screen faces sit on ===== */
 .wall {
-    background: var(--wall); border-radius: 26px; padding: 22px 18px;
-    display: flex; flex-wrap: wrap; gap: 26px 30px; align-items: flex-start;
+    background: var(--wall); border-radius: 26px; padding: 18px;
+    display: flex; flex-wrap: wrap; gap: 22px 30px; align-items: flex-start;
 }
 .facecell { display: flex; flex-direction: column; gap: 8px; }
 .facecap { font-size: .8rem; color: var(--sub); max-width: 340px; }
+#smallWall .facecap { max-width: 212px; }
 .wall .facecap { color: rgba(235,240,250,.85); }
 html.light-mode .wall .facecap { color: #43506a; }
 .facecap b { color: inherit; font-weight: 650; }
 
-/* ===== widget faces ===== */
+/* ===== widget faces — the sky system ===== */
 .wface {
-    background: var(--face); color: var(--face-ink); border-radius: 24px;
+    background-color: var(--face); color: var(--face-ink); border-radius: 24px;
     padding: 12px 14px; display: flex; flex-direction: column; overflow: hidden;
-    box-shadow: 0 6px 18px rgba(0,0,0,.28);
+    position: relative;
+    box-shadow: 0 6px 18px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.05);
     font-size: 13px; line-height: 1.35;
 }
 .w-small { width: 158px; height: 158px; }
 .w-medium { width: 338px; height: 158px; border-radius: 24px; }
 .w-large { width: 338px; height: 354px; border-radius: 24px; }
+/* the scene layer: the sky itself, full-bleed inside the face */
+.scene { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+.scene svg { display: block; width: 100%; height: 100%; }
+.scene::after { /* light falling from above + a settle at the foot */
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(255,255,255,.13), rgba(255,255,255,0) 34%),
+                linear-gradient(0deg, rgba(10,8,24,.16), rgba(10,8,24,0) 26%);
+}
+.is-stale .scene { filter: saturate(.48) brightness(.95); }
+.wf-content { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100%; min-height: 0;
+    text-shadow: 0 1px 10px rgba(8,8,24,.38), 0 0 2px rgba(8,8,24,.22); }
+html.light-mode .sky-dawn .wf-content, html.light-mode .sky-morning .wf-content,
+html.light-mode .sky-midday .wf-content, html.light-mode .sky-grey .wf-content {
+    text-shadow: 0 1px 8px rgba(255,255,255,.5), 0 0 2px rgba(255,255,255,.35); }
+
+/* sky palettes — stops run top → horizon; hills back/front; arc ink.
+   Dark appearance: deep, saturated skies. Light appearance: the same
+   hues lifted to daylight values, with deep ink — except dusk, whose
+   pictured sky is night in both appearances, so its ink stays light. */
+.sky-dawn   { --s1:#232c5c; --s2:#57406e; --s3:#c65f3d; --s4:#f0a35e; --hb:#2c2340; --hf:#1b1730; --trk:rgba(255,236,205,.40); --tv1:#ffe9a8; --tv2:#ffb03a; --band:#ffd76a; --face-ink:#f8faff; --face-sub:rgba(235,240,252,.82); }
+.sky-morning{ --s1:#2a4a86; --s2:#5f83c2; --s3:#e9b264; --s4:#ffd98f; --hb:#33456b; --hf:#222e4b; --trk:rgba(255,244,214,.42); --tv1:#ffe9a8; --tv2:#ffb03a; --band:#ffd76a; --face-ink:#f8faff; --face-sub:rgba(235,240,252,.84); }
+.sky-midday { --s1:#2f66c0; --s2:#6fa8dc; --s3:#bfe0f2; --s4:#ffeec2; --hb:#3d5a86; --hf:#2a4066; --trk:rgba(255,250,224,.45); --tv1:#ffeda6; --tv2:#ffab2e; --band:#ffd76a; --face-ink:#f8faff; --face-sub:rgba(238,243,252,.86); }
+.sky-dusk   { --s1:#141a38; --s2:#3a2c50; --s3:#8a4438; --s4:#c96a3e; --hb:#1d1830; --hf:#110e21; --trk:rgba(255,214,170,.34); --tv1:#ffb03a; --tv2:#e05f2e; --band:#ffb03a; --face-ink:#f8faff; --face-sub:rgba(235,238,252,.84); }
+.sky-grey   { --s1:#454c5e; --s2:#5d6577; --s3:#767f92; --s4:#8b94a6; --hb:#3c4252; --hf:#2d323e; --trk:rgba(226,231,240,.30); --tv1:#ffe9a8; --tv2:#ffb03a; --band:#ffd76a; --face-ink:#f4f6fa; --face-sub:rgba(230,235,244,.82); }
+html.light-mode .sky-dawn   { --s1:#7f9cd8; --s2:#c99a7e; --s3:#ffb877; --s4:#ffe0a6; --hb:#7a5f74; --hf:#55435c; --trk:rgba(255,246,220,.65); --tv1:#ffc44d; --tv2:#f08c1e; --band:#e8930c; --face-ink:#1e2a44; --face-sub:rgba(22,32,54,.78); }
+html.light-mode .sky-morning{ --s1:#9dc0ef; --s2:#c3d9f6; --s3:#ffe3ac; --s4:#ffedb8; --hb:#6d7ea6; --hf:#4b5b7f; --trk:rgba(255,250,228,.7); --tv1:#ffc44d; --tv2:#f08c1e; --band:#e8930c; --face-ink:#1e2a44; --face-sub:rgba(22,32,54,.78); }
+html.light-mode .sky-midday { --s1:#a9cdf5; --s2:#d3e7fb; --s3:#eef6fd; --s4:#fff3cd; --hb:#7b93b8; --hf:#56709b; --trk:rgba(255,252,235,.75); --tv1:#ffc44d; --tv2:#f08c1e; --band:#e8930c; --face-ink:#1e2a44; --face-sub:rgba(22,32,54,.78); }
+html.light-mode .sky-dusk   { --s1:#232c56; --s2:#57406e; --s3:#a34a34; --s4:#e08a4e; --hb:#2a2142; --hf:#1a152e; --trk:rgba(255,214,170,.4); --tv1:#ffb03a; --tv2:#e05f2e; --band:#ffb03a; --face-ink:#f8faff; --face-sub:rgba(235,238,252,.86); }
+html.light-mode .sky-grey   { --s1:#b9c0cd; --s2:#ccd2dc; --s3:#dde1e8; --s4:#e8ebf0; --hb:#9aa2b2; --hf:#768093; --trk:rgba(240,243,248,.8); --tv1:#ffc44d; --tv2:#f08c1e; --band:#e8930c; --face-ink:#232c40; --face-sub:rgba(30,40,60,.75); }
+
 .wf-kicker { font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--face-sub); display: flex; align-items: center; gap: 5px; }
-.wf-kicker .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sun); flex: none; }
-.wf-big { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.08; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.wf-kicker .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--band); box-shadow: 0 0 6px var(--band); flex: none; }
+.wf-big { font-size: 29px; font-weight: 700; letter-spacing: -.02em; line-height: 1.08; margin-top: 3px; font-variant-numeric: tabular-nums; }
 .wf-big .of { font-size: 15px; font-weight: 600; color: var(--face-sub); }
 .wf-line { font-size: 12.5px; margin-top: 2px; }
 .wf-line b { font-weight: 650; }
-.wf-sub { font-size: 11px; color: var(--face-sub); margin-top: auto; line-height: 1.3; }
-.wf-sub .stale { color: var(--sun-deep); font-weight: 650; }
-html:not(.light-mode) .wf-sub .stale { color: var(--sun); }
-.wf-check { color: var(--sun-deep); }
-html:not(.light-mode) .wf-check { color: var(--sun); }
-.wf-bar { height: 6px; border-radius: 3px; background: var(--line); margin-top: 7px; overflow: hidden; }
-.wf-bar i { display: block; height: 100%; background: var(--sun); border-radius: 3px; }
-.wf-cols { display: flex; gap: 14px; flex: 1; min-height: 0; }
-.wf-left { width: 128px; flex: none; display: flex; flex-direction: column; }
+/* the as-of line rides in a dusk chip — legible on any sky, either theme */
+.wf-sub { font-size: 11px; margin-top: auto; line-height: 1.3; align-self: flex-start;
+    background: rgba(11,13,28,.44); color: #eef2fb; padding: 2.5px 8px; border-radius: 999px;
+    text-shadow: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
+.wf-sub .stale { color: #ffd76a; font-weight: 650; }
+.wf-check { color: var(--band); }
+.wf-cols { display: flex; gap: 14px; flex: 1; min-height: 0; position: relative; z-index: 1; }
+.wf-left { width: 128px; flex: none; display: flex; flex-direction: column; position: relative;
+    border-radius: 16px; overflow: hidden; padding: 8px 12px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.05); }
+.wf-left .wf-content { height: 100%; }
 .wf-right { flex: 1; display: flex; flex-direction: column; border-left: 1px solid var(--line); padding-left: 14px; }
 .wf-band { display: flex; justify-content: space-between; font-size: 12.5px; padding: 2.5px 0; }
 .wf-band span:first-child { color: var(--face-sub); }
 .wf-band span:last-child { font-weight: 600; font-variant-numeric: tabular-nums; }
-.wf-dots { display: flex; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); align-items: center; }
+.wf-dots { display: flex; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); align-items: center; position: relative; z-index: 1; }
 .wf-dots i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--face-sub); display: block; }
-.wf-dots i.hit { background: var(--sun); border-color: var(--sun); }
-.wf-dots i.none { border-style: dashed; background: none; }
+.wf-dots i.hit { background: radial-gradient(circle at 38% 34%, #fff3cf, #ffc44d 58%, #f08c1e); border-color: #f5a623; box-shadow: 0 0 5px rgba(245,166,35,.55); }
+.wf-dots i.none { border-style: dashed; background: none; box-shadow: none; }
 .wf-dots em { font-style: normal; font-size: 11px; color: var(--face-sub); margin-left: auto; }
-.wf-row { display: flex; justify-content: space-between; font-size: 12.5px; padding: 4.5px 0; border-bottom: 1px solid var(--line); }
+.lg-scene { position: relative; height: 96px; border-radius: 16px; overflow: hidden; flex: none;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.05); }
+.lg-scene .scene { position: absolute; }
+.lg-cap { position: absolute; left: 12px; right: 12px; z-index: 1; text-shadow: 0 1px 10px rgba(8,8,24,.4); }
+.lg-cap.top { top: 9px; }
+.lg-cap.bot { bottom: 8px; font-size: 12.5px; }
+.wf-rows { position: relative; z-index: 1; margin-top: 6px; }
+.wf-row { display: flex; justify-content: space-between; font-size: 12.5px; padding: 3.5px 0; border-bottom: 1px solid var(--line); }
 .wf-row:last-of-type { border-bottom: none; }
 .wf-row .d { color: var(--face-sub); }
 .wf-row .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+.w-large .wf-sub { margin-top: 8px; }
 
 /* ===== the Lock Screen ===== */
 .lockwall {
     background: linear-gradient(165deg,#232c40,#0a0d14 75%); border-radius: 26px;
-    padding: 26px 18px 30px; color: #f4f6fb; max-width: 430px;
+    padding: 20px 18px 24px; color: #f4f6fb; max-width: 430px;
 }
 .lockclock { text-align: center; margin-bottom: 18px; }
 .lockclock .dow { font-size: 15px; font-weight: 550; opacity: .92; }
@@ -142,8 +199,10 @@ html:not(.light-mode) .wf-check { color: var(--sun); }
 .l-circ .u { font-size: 9.5px; opacity: .85; text-align: center; line-height: 1.1; }
 .l-rect {
     width: 160px; height: 72px; border-radius: 16px; background: rgba(255,255,255,.16);
-    padding: 9px 11px; display: flex; flex-direction: column; overflow: hidden;
+    padding: 9px 11px; display: flex; flex-direction: column; overflow: hidden; position: relative;
 }
+.l-rect .arcbg { position: absolute; left: 11px; bottom: 3px; opacity: .55; pointer-events: none; }
+.l-rect .rtxt { position: relative; z-index: 1; }
 .l-rect .t { font-size: 13.5px; font-weight: 650; line-height: 1.25; }
 .l-rect .s { font-size: 12px; opacity: .88; margin-top: 2px; line-height: 1.3; }
 
@@ -160,8 +219,22 @@ html:not(.light-mode) .wf-check { color: var(--sun); }
 .app-card { background: var(--card2); border: 1px solid var(--line); border-radius: 18px; padding: 15px 16px; margin-bottom: 14px; }
 .app-card .lead { font-size: 17.5px; font-weight: 650; line-height: 1.35; }
 .app-card .why { color: var(--sub); font-size: 13.5px; margin-top: 5px; }
+/* the hero: the whole day's sky as a picture, the lead set under it */
+.hero { position: relative; border-radius: 18px; overflow: hidden; margin-bottom: 14px; flex: none;
+    background: var(--card2); border: 1px solid var(--line); }
+.hero .hscene { position: relative; height: 168px; }
+.hero .hscene .scene { position: absolute; }
+.hero .htxt { padding: 14px 16px 16px; }
+.hero .htxt .lead { font-size: 17.5px; font-weight: 650; line-height: 1.35; }
+.hero .htxt .why { color: var(--sub); font-size: 13.5px; margin-top: 5px; line-height: 1.5; }
 .app-total { font-size: 15.5px; margin: 2px 0 10px; }
 .app-total b { font-size: 19px; }
+/* the day bar: sunrise → sunset, the three windows in proportion */
+.daybar { position: relative; height: 8px; border-radius: 4px; background: var(--line); margin: 2px 0 12px; }
+.daybar i { position: absolute; top: 0; height: 100%; border-radius: 4px; display: block; }
+.daybar .seg-a { left: 0; width: 20.2%; background: linear-gradient(90deg,#ffc44d,#f5a623); }
+.daybar .seg-m { left: 38.2%; width: 30.3%; background: #ffd76a; opacity: .55; }
+.daybar .seg-p { left: 68.5%; width: 31.5%; background: var(--sun-deep); }
 .band { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
 .band:last-child { border-bottom: none; }
 .band .n { color: var(--sub); }
@@ -179,6 +252,9 @@ html:not(.light-mode) .wf-check { color: var(--sun); }
 .sw::after { content: ""; position: absolute; width: 26px; height: 26px; border-radius: 50%; background: #fff; top: 2px; right: 2px; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .nowatch { max-width: 393px; }
 .nowatch .app-card { margin: 0; }
+.nw-scene { position: relative; height: 120px; border-radius: 14px; overflow: hidden; margin-bottom: 12px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,255,255,.05); }
+.nw-scene .scene { position: absolute; }
 
 /* ===== the notes sheet ===== */
 .scrim { position: fixed; inset: 0; background: rgba(2,4,8,.5); z-index: 40; }
@@ -214,89 +290,297 @@ html:not(.light-mode) .wf-check { color: var(--sun); }
 <p class="mockline"><b>Design mock.</b> Every face below is drawn at Apple's published widget size for a 393 × 852 iPhone — small 158 × 158, medium 338 × 158, large 338 × 354, lock-screen circular 72 × 72, rectangular 160 × 72, inline 234 × 26 points. The day shown is the design's own fixture day, not a live reading. The full specification stands beside this mock in the build record. <button type="button" id="themeBtn">Switch theme</button></p>
 
 <h2>The small widget — the product</h2>
-<p>One job: the morning anchor — the daylight in the two hours after waking, the light that sets the body clock. Ten minutes makes the anchor. The face changes with the day; six states stand below, in the order a day meets them. Every face carries the time its numbers were last counted — a face never quietly lies about its age.</p>
+<p>One job: the morning anchor — the daylight in the two hours after waking. Ten minutes makes it. Each face is a small window of sky: the sun rides its true arc from sunrise (7:13 am) to sunset (5:07 pm), and the bright band at the arc's foot is the anchor window, filling as the minutes come in — the state reads before a single number does. Six states, in the order a day meets them. Every face carries the time its numbers were last counted.</p>
 
 <div class="wall" id="smallWall">
     <div class="facecell">
-        <div class="wface w-small" data-face="small-open">
-            <div class="wf-kicker"><span class="dot"></span>Morning light</div>
-            <div class="wf-big">6<span class="of"> of 10 min</span></div>
-            <div class="wf-bar"><i style="width:60%"></i></div>
-            <div class="wf-line">Window closes <b>9:12 am</b></div>
-            <div class="wf-sub">As of 7:46 am</div>
+        <div class="wface w-small sky-dawn" data-face="small-open">
+            <div class="scene" aria-hidden="true">
+                <svg viewBox="0 0 158 158" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="skyG-og" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                        </linearGradient>
+                        <linearGradient id="travG-og" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0" style="stop-color:var(--tv1)"/><stop offset="1" style="stop-color:var(--tv2)"/>
+                        </linearGradient>
+                        <radialGradient id="sunG-og"><stop offset="0" stop-color="#fff8e1"/><stop offset=".55" stop-color="#ffd76a"/><stop offset="1" stop-color="#ffab2e"/></radialGradient>
+                        <radialGradient id="glowG-og"><stop offset="0" stop-color="#ffcf6e" stop-opacity=".55"/><stop offset="1" stop-color="#ffcf6e" stop-opacity="0"/></radialGradient>
+                    </defs>
+                    <rect width="158" height="158" fill="url(#skyG-og)"/>
+                    <g data-part="arc">
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" style="stroke:var(--trk)" stroke-width="1.6"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" stroke="url(#travG-og)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="5.56 94.44"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="9" opacity=".16" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4.5" opacity=".30" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="12.02 87.98"/>
+                        <circle cx="11" cy="146" r="2" style="fill:var(--trk)"/><circle cx="147" cy="146" r="2" style="fill:var(--trk)"/>
+                    </g>
+                    <g data-part="sun">
+                        <circle cx="12" cy="137.3" r="15" fill="url(#glowG-og)"/>
+                        <circle cx="12" cy="137.3" r="6.8" fill="url(#sunG-og)"/>
+                    </g>
+                    <path d="M0 148 Q 30 141 62 146 T 158 143 V158 H0 Z" style="fill:var(--hb)"/>
+                    <path d="M0 153 Q 38 149 84 152 T 158 151 V158 H0 Z" style="fill:var(--hf)"/>
+                </svg>
+            </div>
+            <div class="wf-content">
+                <div class="wf-kicker"><span class="dot"></span>Morning light</div>
+                <div class="wf-big" data-part="numeral">6<span class="of"> of 10 min</span></div>
+                <div class="wf-line">Window closes <b>9:12 am</b></div>
+                <div class="wf-sub" data-part="asof">As of 7:46 am</div>
+            </div>
         </div>
-        <div class="facecap"><b>Window open — 7:48 am.</b> The closing time is the face; the minutes climb toward it.</div>
+        <div class="facecap"><b>Window open — 7:48 am.</b> Dawn sky; the sun is just up, riding the bright anchor band — six-tenths filled, as the minutes are. The closing time is the face.</div>
     </div>
 
     <div class="facecell">
-        <div class="wface w-small" data-face="small-met">
-            <div class="wf-kicker"><span class="dot"></span>Morning light</div>
-            <div class="wf-big"><span class="wf-check">✓</span> 24<span class="of"> min</span></div>
-            <div class="wf-line">Anchor made for today</div>
-            <div class="wf-line">Daylight so far <b>31 min</b></div>
-            <div class="wf-sub">As of 9:18 am</div>
+        <div class="wface w-small sky-morning" data-face="small-met">
+            <div class="scene" aria-hidden="true">
+                <svg viewBox="0 0 158 158" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="skyG-mt" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                        </linearGradient>
+                        <linearGradient id="travG-mt" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0" style="stop-color:var(--tv1)"/><stop offset="1" style="stop-color:var(--tv2)"/>
+                        </linearGradient>
+                        <radialGradient id="sunG-mt"><stop offset="0" stop-color="#fff8e1"/><stop offset=".55" stop-color="#ffd76a"/><stop offset="1" stop-color="#ffab2e"/></radialGradient>
+                        <radialGradient id="glowG-mt"><stop offset="0" stop-color="#ffcf6e" stop-opacity=".55"/><stop offset="1" stop-color="#ffcf6e" stop-opacity="0"/></radialGradient>
+                    </defs>
+                    <rect width="158" height="158" fill="url(#skyG-mt)"/>
+                    <g data-part="arc">
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" style="stroke:var(--trk)" stroke-width="1.6"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" stroke="url(#travG-mt)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="21.04 78.96"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="9" opacity=".16" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4.5" opacity=".30" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <circle cx="11" cy="146" r="2" style="fill:var(--trk)"/><circle cx="147" cy="146" r="2" style="fill:var(--trk)"/>
+                    </g>
+                    <g data-part="sun">
+                        <circle cx="25.3" cy="115.3" r="15" fill="url(#glowG-mt)"/>
+                        <circle cx="25.3" cy="115.3" r="6.8" fill="url(#sunG-mt)"/>
+                    </g>
+                    <path d="M0 148 Q 30 141 62 146 T 158 143 V158 H0 Z" style="fill:var(--hb)"/>
+                    <path d="M0 153 Q 38 149 84 152 T 158 151 V158 H0 Z" style="fill:var(--hf)"/>
+                </svg>
+            </div>
+            <div class="wf-content">
+                <div class="wf-kicker"><span class="dot"></span>Morning light</div>
+                <div class="wf-big" data-part="numeral"><span class="wf-check">✓</span> 24<span class="of"> min</span></div>
+                <div class="wf-line">Anchor made for today</div>
+                <div class="wf-line">Daylight so far <b>31 min</b></div>
+                <div class="wf-sub" data-part="asof">As of 9:18 am</div>
+            </div>
         </div>
-        <div class="facecap"><b>Anchor achieved — 9:20 am.</b> From here the face follows the day's total.</div>
+        <div class="facecap"><b>Anchor achieved — 9:20 am.</b> The band stands complete, the sun just past it. From here the face follows the day's total.</div>
     </div>
 
     <div class="facecell">
-        <div class="wface w-small" data-face="small-midday">
-            <div class="wf-kicker"><span class="dot"></span>Sunlight today</div>
-            <div class="wf-big">49<span class="of"> min</span></div>
-            <div class="wf-line">Anchor <span class="wf-check">✓</span> · Midday 18 min</div>
-            <div class="wf-line">Midday runs to <b>2:00 pm</b></div>
-            <div class="wf-sub">As of 12:37 pm</div>
+        <div class="wface w-small sky-midday" data-face="small-midday">
+            <div class="scene" aria-hidden="true">
+                <svg viewBox="0 0 158 158" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="skyG-md" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                        </linearGradient>
+                        <linearGradient id="travG-md" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0" style="stop-color:var(--tv1)"/><stop offset="1" style="stop-color:var(--tv2)"/>
+                        </linearGradient>
+                        <radialGradient id="sunG-md"><stop offset="0" stop-color="#fff8e1"/><stop offset=".55" stop-color="#ffd76a"/><stop offset="1" stop-color="#ffab2e"/></radialGradient>
+                        <radialGradient id="glowG-md"><stop offset="0" stop-color="#ffcf6e" stop-opacity=".55"/><stop offset="1" stop-color="#ffcf6e" stop-opacity="0"/></radialGradient>
+                    </defs>
+                    <rect width="158" height="158" fill="url(#skyG-md)"/>
+                    <g data-part="arc">
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" style="stroke:var(--trk)" stroke-width="1.6"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" stroke="url(#travG-md)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="54.55 45.45"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="9" opacity=".16" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4.5" opacity=".30" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <circle cx="11" cy="146" r="2" style="fill:var(--trk)"/><circle cx="147" cy="146" r="2" style="fill:var(--trk)"/>
+                    </g>
+                    <g data-part="sun">
+                        <circle cx="88.7" cy="96.5" r="15" fill="url(#glowG-md)"/>
+                        <circle cx="88.7" cy="96.5" r="6.8" fill="url(#sunG-md)"/>
+                    </g>
+                    <path d="M0 148 Q 30 141 62 146 T 158 143 V158 H0 Z" style="fill:var(--hb)"/>
+                    <path d="M0 153 Q 38 149 84 152 T 158 151 V158 H0 Z" style="fill:var(--hf)"/>
+                </svg>
+            </div>
+            <div class="wf-content">
+                <div class="wf-kicker"><span class="dot"></span>Sunlight today</div>
+                <div class="wf-big" data-part="numeral">49<span class="of"> min</span></div>
+                <div class="wf-line">Anchor <span class="wf-check">✓</span> · Midday 18 min</div>
+                <div class="wf-line">To <b>2:00 pm</b></div>
+                <div class="wf-sub" data-part="asof">As of 12:37 pm</div>
+            </div>
         </div>
-        <div class="facecap"><b>Midday — 12:40 pm.</b> The band in progress is named, with its end.</div>
+        <div class="facecap"><b>Midday — 12:40 pm.</b> The brightest sky, the sun near the top of its arc. The band in progress is named, with its end.</div>
     </div>
 
     <div class="facecell">
-        <div class="wface w-small" data-face="small-evening">
-            <div class="wf-kicker"><span class="dot"></span>Sunlight today</div>
-            <div class="wf-big">2 h 5<span class="of"> min</span></div>
-            <div class="wf-line">Anchor <span class="wf-check">✓</span> this morning</div>
-            <div class="wf-line">Anchors <b>4 of the last 7 days</b></div>
-            <div class="wf-sub">As of 8:02 pm</div>
+        <div class="wface w-small sky-dusk" data-face="small-evening">
+            <div class="scene" aria-hidden="true">
+                <svg viewBox="0 0 158 158" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="skyG-ev" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                        </linearGradient>
+                        <linearGradient id="travG-ev" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0" style="stop-color:var(--tv1)"/><stop offset="1" style="stop-color:var(--tv2)"/>
+                        </linearGradient>
+                        <radialGradient id="glowG-ev"><stop offset="0" stop-color="#ff9a4d" stop-opacity=".5"/><stop offset="1" stop-color="#ff9a4d" stop-opacity="0"/></radialGradient>
+                    </defs>
+                    <rect width="158" height="158" fill="url(#skyG-ev)"/>
+                    <g fill="#ffffff">
+                        <circle cx="18" cy="18" r="1.1" opacity=".9"/><circle cx="52" cy="10" r=".8" opacity=".6"/>
+                        <circle cx="96" cy="22" r="1" opacity=".8"/><circle cx="128" cy="12" r=".7" opacity=".55"/>
+                        <circle cx="70" cy="32" r=".7" opacity=".5"/><circle cx="140" cy="40" r=".8" opacity=".6"/>
+                        <circle cx="30" cy="46" r=".6" opacity=".45"/>
+                    </g>
+                    <g data-part="arc">
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" style="stroke:var(--trk)" stroke-width="1.6"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" stroke="url(#travG-ev)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="100 0"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4.5" opacity=".30" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <circle cx="11" cy="146" r="2" style="fill:var(--trk)"/><circle cx="147" cy="146" r="2" style="fill:var(--trk)"/>
+                    </g>
+                    <g data-part="sun">
+                        <ellipse cx="140" cy="142" rx="46" ry="10" fill="url(#glowG-ev)"/>
+                        <circle cx="145" cy="154" r="7" fill="#e08a4e"/>
+                    </g>
+                    <path d="M0 148 Q 30 141 62 146 T 158 143 V158 H0 Z" style="fill:var(--hb)"/>
+                    <path d="M0 153 Q 38 149 84 152 T 158 151 V158 H0 Z" style="fill:var(--hf)"/>
+                </svg>
+            </div>
+            <div class="wf-content">
+                <div class="wf-kicker"><span class="dot"></span>Sunlight today</div>
+                <div class="wf-big" data-part="numeral">2 h 5<span class="of"> min</span></div>
+                <div class="wf-line">Anchor <span class="wf-check">✓</span> this morning</div>
+                <div class="wf-line">Anchors <b>4 of the last 7 days</b></div>
+                <div class="wf-sub" data-part="asof">As of 8:02 pm</div>
+            </div>
         </div>
-        <div class="facecap"><b>Evening — 8:15 pm.</b> The day is done; what remains is the week's pattern.</div>
+        <div class="facecap"><b>Evening — 8:15 pm.</b> The arc fully traced in ember, the sun set, the first stars out. What remains is the week's pattern.</div>
     </div>
 
     <div class="facecell">
-        <div class="wface w-small" data-face="small-noreading">
-            <div class="wf-kicker"><span class="dot"></span>Morning light</div>
-            <div class="wf-line" style="font-size:14px;font-weight:620;margin-top:4px">No reading yet today</div>
-            <div class="wf-line" style="color:var(--face-sub);font-size:11.5px;line-height:1.28">The watch may not have been worn. A day with no reading is not a day with no light.</div>
-            <div class="wf-sub">Nothing counted yet</div>
+        <div class="wface w-small sky-grey" data-face="small-noreading">
+            <div class="scene" aria-hidden="true">
+                <svg viewBox="0 0 158 158" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="skyG-nr" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                        </linearGradient>
+                    </defs>
+                    <rect width="158" height="158" fill="url(#skyG-nr)"/>
+                    <g data-part="arc">
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" style="stroke:var(--trk)" stroke-width="1.6"/>
+                        <circle cx="11" cy="146" r="2" style="fill:var(--trk)"/><circle cx="147" cy="146" r="2" style="fill:var(--trk)"/>
+                    </g>
+                    <g data-part="sun">
+                        <circle cx="39" cy="105.5" r="6.5" fill="#dde3ec" opacity=".75"/>
+                        <ellipse cx="39" cy="105" rx="30" ry="11" fill="#e8ecf2" opacity=".38"/>
+                        <ellipse cx="58" cy="98" rx="22" ry="8" fill="#e8ecf2" opacity=".25"/>
+                    </g>
+                    <path d="M0 148 Q 30 141 62 146 T 158 143 V158 H0 Z" style="fill:var(--hb)"/>
+                    <path d="M0 153 Q 38 149 84 152 T 158 151 V158 H0 Z" style="fill:var(--hf)"/>
+                </svg>
+            </div>
+            <div class="wf-content">
+                <div class="wf-kicker"><span class="dot"></span>Morning light</div>
+                <div class="wf-line" style="font-size:14px;font-weight:620;margin-top:2px">No reading yet today</div>
+                <div class="wf-line" style="color:var(--face-sub);font-size:11.5px;line-height:1.24">The watch may not have been worn. A day with no reading is not a day with no light.</div>
+                <div class="wf-sub" data-part="asof">Nothing counted yet</div>
+            </div>
         </div>
-        <div class="facecap"><b>No reading.</b> The watch recorded nothing — stated as a missing reading, never as zero light.</div>
+        <div class="facecap"><b>No reading.</b> An overcast sky, the sun a pale disc behind haze, nothing traced. A missing reading, never zero light.</div>
     </div>
 
     <div class="facecell">
-        <div class="wface w-small" data-face="small-stale">
-            <div class="wf-kicker"><span class="dot"></span>Morning light</div>
-            <div class="wf-big">8<span class="of"> of 10 min</span></div>
-            <div class="wf-bar"><i style="width:80%"></i></div>
-            <div class="wf-line">Window closed <b>9:12 am</b></div>
-            <div class="wf-sub"><span class="stale">Last checked 8:12 am — open the app to refresh</span></div>
+        <div class="wface w-small sky-dawn is-stale" data-face="small-stale">
+            <div class="scene" aria-hidden="true">
+                <svg viewBox="0 0 158 158" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="skyG-st" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                        </linearGradient>
+                        <linearGradient id="travG-st" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0" style="stop-color:var(--tv1)"/><stop offset="1" style="stop-color:var(--tv2)"/>
+                        </linearGradient>
+                        <radialGradient id="sunG-st"><stop offset="0" stop-color="#fff8e1"/><stop offset=".55" stop-color="#ffd76a"/><stop offset="1" stop-color="#ffab2e"/></radialGradient>
+                        <radialGradient id="glowG-st"><stop offset="0" stop-color="#ffcf6e" stop-opacity=".55"/><stop offset="1" stop-color="#ffcf6e" stop-opacity="0"/></radialGradient>
+                    </defs>
+                    <rect width="158" height="158" fill="url(#skyG-st)"/>
+                    <g data-part="arc">
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" style="stroke:var(--trk)" stroke-width="1.6"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" stroke="url(#travG-st)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="9.93 90.07"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="9" opacity=".16" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4.5" opacity=".30" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        <path d="M 11 146 A 68 50 0 0 1 147 146" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="16.02 83.98"/>
+                        <circle cx="11" cy="146" r="2" style="fill:var(--trk)"/><circle cx="147" cy="146" r="2" style="fill:var(--trk)"/>
+                    </g>
+                    <g data-part="sun">
+                        <circle cx="14.3" cy="130.7" r="15" fill="url(#glowG-st)"/>
+                        <circle cx="14.3" cy="130.7" r="6.8" fill="url(#sunG-st)"/>
+                    </g>
+                    <path d="M0 148 Q 30 141 62 146 T 158 143 V158 H0 Z" style="fill:var(--hb)"/>
+                    <path d="M0 153 Q 38 149 84 152 T 158 151 V158 H0 Z" style="fill:var(--hf)"/>
+                </svg>
+            </div>
+            <div class="wf-content">
+                <div class="wf-kicker"><span class="dot"></span>Morning light</div>
+                <div class="wf-big" data-part="numeral">8<span class="of"> of 10 min</span></div>
+                <div class="wf-line">Window closed <b>9:12 am</b></div>
+                <div class="wf-sub" data-part="asof"><span class="stale">Last checked 8:12 am — open the app to refresh</span></div>
+            </div>
         </div>
-        <div class="facecap"><b>Stale — seen at 11:30 am.</b> When the numbers grow old, the face says when they were last checked instead of passing them off as now.</div>
+        <div class="facecap"><b>Stale — seen at 11:30 am.</b> The same dawn, faded — the picture admits its age — and the face says when it was last checked.</div>
     </div>
 </div>
 
 <h2>Medium and large — today, and the week's pattern</h2>
-<p>The medium face carries today on the left and the week's anchors on the right. The large face carries the whole week — the same rows the app's one screen shows. A filled dot is an anchor day, a hollow dot a miss, a dashed dot a day with no reading.</p>
+<p>The medium face is a diptych: a small sky of its own on the left — today's arc at midday, the anchor band complete — and the day's bands and the week's anchors on the right. The large face opens with the day's whole arc at dusk, then the week in the app screen's rows. A filled dot is a small sun — an anchor day; a hollow dot a miss; a dashed dot a day with no reading.</p>
 
 <div class="wall">
     <div class="facecell">
         <div class="wface w-medium" data-face="medium">
             <div class="wf-cols">
-                <div class="wf-left">
-                    <div class="wf-kicker"><span class="dot"></span>Morning light</div>
-                    <div class="wf-big"><span class="wf-check">✓</span> 24<span class="of"> min</span></div>
-                    <div class="wf-line">Daylight so far <b>49 min</b></div>
-                    <div class="wf-sub">As of 12:37 pm</div>
+                <div class="wf-left sky-midday">
+                    <div class="scene" aria-hidden="true">
+                        <svg viewBox="0 0 128 104" preserveAspectRatio="none">
+                            <defs>
+                                <linearGradient id="skyG-med" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                                </linearGradient>
+                                <linearGradient id="travG-med" x1="0" y1="0" x2="1" y2="0">
+                                    <stop offset="0" style="stop-color:var(--tv1)"/><stop offset="1" style="stop-color:var(--tv2)"/>
+                                </linearGradient>
+                                <radialGradient id="sunG-med"><stop offset="0" stop-color="#fff8e1"/><stop offset=".55" stop-color="#ffd76a"/><stop offset="1" stop-color="#ffab2e"/></radialGradient>
+                                <radialGradient id="glowG-med"><stop offset="0" stop-color="#ffcf6e" stop-opacity=".55"/><stop offset="1" stop-color="#ffcf6e" stop-opacity="0"/></radialGradient>
+                            </defs>
+                            <rect width="128" height="104" fill="url(#skyG-med)"/>
+                            <g data-part="arc">
+                                <path d="M 12 97 A 52 26 0 0 1 116 97" fill="none" style="stroke:var(--trk)" stroke-width="1.4"/>
+                                <path d="M 12 97 A 52 26 0 0 1 116 97" fill="none" pathLength="100" stroke="url(#travG-med)" stroke-width="2" stroke-linecap="round" stroke-dasharray="54.55 45.45"/>
+                                <path d="M 12 97 A 52 26 0 0 1 116 97" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="3.5" opacity=".30" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                                <path d="M 12 97 A 52 26 0 0 1 116 97" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                            </g>
+                            <g data-part="sun">
+                                <circle cx="71.4" cy="71.3" r="11" fill="url(#glowG-med)"/>
+                                <circle cx="71.4" cy="71.3" r="5" fill="url(#sunG-med)"/>
+                            </g>
+                            <path d="M0 92 Q 26 87 58 91 T 128 89 V104 H0 Z" style="fill:var(--hb)"/>
+                            <path d="M0 99 Q 30 95 66 98 T 128 97 V104 H0 Z" style="fill:var(--hf)"/>
+                        </svg>
+                    </div>
+                    <div class="wf-content">
+                        <div class="wf-kicker"><span class="dot"></span>Morning light</div>
+                        <div class="wf-big"><span class="wf-check">✓</span> 24<span class="of"> min</span></div>
+                        <div class="wf-sub">As of 12:37 pm</div>
+                    </div>
                 </div>
                 <div class="wf-right">
+                    <div class="wf-band"><span>Daylight so far</span><span>49 min</span></div>
                     <div class="wf-band"><span>Midday</span><span>18 min</span></div>
                     <div class="wf-band"><span>Afternoon</span><span>from 2:00 pm</span></div>
                     <div class="wf-band"><span>Evening</span><span>after 5:07 pm</span></div>
@@ -312,23 +596,57 @@ html:not(.light-mode) .wf-check { color: var(--sun); }
 
     <div class="facecell">
         <div class="wface w-large" data-face="large">
-            <div class="wf-kicker"><span class="dot"></span>Sunlight — the week</div>
-            <div class="wf-line" style="margin:6px 0 4px">Morning anchors on <b>4 of the last 7 days</b></div>
-            <div class="wf-row"><span class="d">Today</span><span class="v">anchor 24 min ✓ · 2 h 5</span></div>
-            <div class="wf-row"><span class="d">Wed</span><span class="v">anchor 31 min ✓ · 2 h 41</span></div>
-            <div class="wf-row"><span class="d">Tue</span><span class="v">anchor 4 min · 38 min</span></div>
-            <div class="wf-row"><span class="d">Mon</span><span class="v">no reading</span></div>
-            <div class="wf-row"><span class="d">Sun</span><span class="v">anchor 47 min ✓ · 3 h 12</span></div>
-            <div class="wf-row"><span class="d">Sat</span><span class="v">anchor 18 min ✓ · 1 h 26</span></div>
-            <div class="wf-row"><span class="d">Fri</span><span class="v">anchor 9 min · 52 min</span></div>
-            <div class="wf-sub" style="margin-top:10px">A day with no reading is not a day with no light — it only says the watch wasn't there to see it.</div>
+            <div class="lg-scene sky-dusk">
+                <div class="scene" aria-hidden="true">
+                    <svg viewBox="0 0 310 96" preserveAspectRatio="none">
+                        <defs>
+                            <linearGradient id="skyG-lg" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                            </linearGradient>
+                            <linearGradient id="travG-lg" x1="0" y1="0" x2="1" y2="0">
+                                <stop offset="0" style="stop-color:var(--tv1)"/><stop offset="1" style="stop-color:var(--tv2)"/>
+                            </linearGradient>
+                            <radialGradient id="glowG-lg"><stop offset="0" stop-color="#ff9a4d" stop-opacity=".5"/><stop offset="1" stop-color="#ff9a4d" stop-opacity="0"/></radialGradient>
+                        </defs>
+                        <rect width="310" height="96" fill="url(#skyG-lg)"/>
+                        <g fill="#ffffff">
+                            <circle cx="40" cy="12" r=".9" opacity=".8"/><circle cx="120" cy="8" r=".7" opacity=".55"/>
+                            <circle cx="210" cy="14" r=".8" opacity=".65"/><circle cx="278" cy="9" r=".7" opacity=".5"/>
+                            <circle cx="168" cy="20" r=".6" opacity=".45"/>
+                        </g>
+                        <g data-part="arc">
+                            <path d="M 17 78 A 138 58 0 0 1 293 78" fill="none" style="stroke:var(--trk)" stroke-width="1.5"/>
+                            <path d="M 17 78 A 138 58 0 0 1 293 78" fill="none" pathLength="100" stroke="url(#travG-lg)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="100 0"/>
+                            <path d="M 17 78 A 138 58 0 0 1 293 78" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="4" opacity=".30" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                        </g>
+                        <g data-part="sun">
+                            <ellipse cx="284" cy="76" rx="34" ry="8" fill="url(#glowG-lg)"/>
+                            <circle cx="288" cy="84" r="6.5" fill="#d97a3f"/>
+                        </g>
+                        <path d="M0 70 Q 70 62 150 69 T 310 66 V96 H0 Z" style="fill:var(--hb)"/>
+                        <path d="M0 82 Q 80 75 170 81 T 310 79 V96 H0 Z" style="fill:var(--hf)"/>
+                    </svg>
+                </div>
+                <div class="lg-cap top"><div class="wf-kicker"><span class="dot"></span>Sunlight — the week</div></div>
+                <div class="lg-cap bot">Morning anchors on <b>4 of the last 7 days</b></div>
+            </div>
+            <div class="wf-rows">
+                <div class="wf-row"><span class="d">Today</span><span class="v">anchor 24 min ✓ · 2 h 5</span></div>
+                <div class="wf-row"><span class="d">Wed</span><span class="v">anchor 31 min ✓ · 2 h 41</span></div>
+                <div class="wf-row"><span class="d">Tue</span><span class="v">anchor 4 min · 38 min</span></div>
+                <div class="wf-row"><span class="d">Mon</span><span class="v">no reading</span></div>
+                <div class="wf-row"><span class="d">Sun</span><span class="v">anchor 47 min ✓ · 3 h 12</span></div>
+                <div class="wf-row"><span class="d">Sat</span><span class="v">anchor 18 min ✓ · 1 h 26</span></div>
+                <div class="wf-row"><span class="d">Fri</span><span class="v">anchor 9 min · 52 min</span></div>
+            </div>
+            <div class="wf-sub" style="align-self:flex-start">A day with no reading is not a day with no light — it only says the watch wasn't there to see it.</div>
         </div>
         <div class="facecap"><b>Large — the week, whole.</b> Every day's anchor and total; no day invented, no day scored.</div>
     </div>
 </div>
 
 <h2>The Lock Screen faces</h2>
-<p>Lock Screen widgets render in one colour — the person's chosen tint — so these faces carry their meaning in shape and words, never in colour. The inline line sits above the clock; the circular and rectangular faces sit below it. Shown at 7:48 am, the window open.</p>
+<p>Lock Screen widgets render in one colour — the person's chosen tint — so meaning rides in shape and words, never in colour. The sun still travels: a bright point rides the circular ring, and a faint arc underlies the rectangular face, its bright foot the filling anchor band. The inline line sits above the clock; the other two below it. Shown at 7:48 am, the window open.</p>
 
 <div class="lockwall">
     <div class="l-inline lface" data-face="lock-inline">☀ Morning light 6 of 10 · closes 9:12</div>
@@ -339,23 +657,31 @@ html:not(.light-mode) .wf-check { color: var(--sun); }
                 <svg viewBox="0 0 72 72" width="72" height="72" aria-hidden="true">
                     <circle cx="36" cy="36" r="31" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="6"/>
                     <circle cx="36" cy="36" r="31" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-dasharray="116.9 194.8"/>
+                    <circle cx="17.8" cy="61.1" r="3.6" fill="#fff"/>
                 </svg>
                 <div><div class="n">6</div><div class="u">of 10<br>min</div></div>
             </div>
-            <div class="facecap" style="color:rgba(235,240,250,.85)"><b>Circular.</b> The ring fills toward the 10 minutes.</div>
+            <div class="facecap" style="color:rgba(235,240,250,.85)"><b>Circular.</b> The ring fills toward the 10 minutes, the sun's point riding its end.</div>
         </div>
         <div class="facecell">
             <div class="l-rect lface" data-face="lock-rect">
-                <div class="t">Morning light — 6 of 10 min</div>
-                <div class="s">Window closes 9:12 am</div>
+                <svg class="arcbg" viewBox="0 0 138 54" width="138" height="54" aria-hidden="true">
+                    <path d="M 8 50 A 61 40 0 0 1 130 50" fill="none" stroke="rgba(255,255,255,.30)" stroke-width="1.3"/>
+                    <path d="M 8 50 A 61 40 0 0 1 130 50" fill="none" pathLength="100" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="12.02 87.98" opacity=".6"/>
+                    <circle cx="8.9" cy="43.1" r="2.1" fill="#fff"/>
+                </svg>
+                <div class="rtxt">
+                    <div class="t">Morning light — 6 of 10 min</div>
+                    <div class="s">Window closes 9:12 am</div>
+                </div>
             </div>
-            <div class="facecap" style="color:rgba(235,240,250,.85)"><b>Rectangular.</b> The state, and the one fact that matters next.</div>
+            <div class="facecap" style="color:rgba(235,240,250,.85)"><b>Rectangular.</b> The state and the one fact that matters next, over a faint arc whose bright foot is the filling anchor band.</div>
         </div>
     </div>
 </div>
 
 <h2>The app — one screen</h2>
-<p>Open the app and the whole product is in front of you: today's anchor, today's bands, the week, the honest limits, and the footer. No tabs, no second screen. Shown at the end of the fixture day.</p>
+<p>Open the app and the whole product is in front of you: today's sky with the day's whole arc travelled and the anchor window marked on it, the lead set under the picture, then today's bands, the week, the honest limits, and the footer. No tabs, no second screen. Shown at the end of the fixture day.</p>
 
 <div class="phones">
     <div class="phone" data-phone="app">
@@ -363,12 +689,50 @@ html:not(.light-mode) .wf-check { color: var(--sun); }
             <div class="app-kicker">Sunlight</div>
             <div class="app-title">Thursday</div>
 
-            <div class="app-card">
-                <div class="lead">Morning anchor ✓ — 24 minutes of daylight in the two hours after you woke.</div>
-                <div class="why">Up at 7:12 am, from your sleep record. The anchor is the day's most important light — it sets the body clock for the day.</div>
+            <div class="hero sky-dusk">
+                <div class="hscene">
+                <div class="scene" aria-hidden="true">
+                    <svg viewBox="0 0 349 168" preserveAspectRatio="none">
+                        <defs>
+                            <linearGradient id="skyG-app" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                            </linearGradient>
+                            <linearGradient id="travG-app" x1="0" y1="0" x2="1" y2="0">
+                                <stop offset="0" style="stop-color:var(--tv1)"/><stop offset="1" style="stop-color:var(--tv2)"/>
+                            </linearGradient>
+                            <radialGradient id="glowG-app"><stop offset="0" stop-color="#ff9a4d" stop-opacity=".5"/><stop offset="1" stop-color="#ff9a4d" stop-opacity="0"/></radialGradient>
+                        </defs>
+                        <rect width="349" height="168" fill="url(#skyG-app)"/>
+                        <g fill="#ffffff">
+                            <circle cx="36" cy="24" r="1.1" opacity=".85"/><circle cx="104" cy="14" r=".8" opacity=".55"/>
+                            <circle cx="196" cy="26" r="1" opacity=".7"/><circle cx="286" cy="16" r=".8" opacity=".5"/>
+                            <circle cx="150" cy="38" r=".7" opacity=".45"/><circle cx="322" cy="36" r=".7" opacity=".5"/>
+                        </g>
+                        <g data-part="arc">
+                            <path d="M 26 132 A 148 88 0 0 1 322 132" fill="none" style="stroke:var(--trk)" stroke-width="1.8"/>
+                            <path d="M 26 132 A 148 88 0 0 1 322 132" fill="none" pathLength="100" stroke="url(#travG-app)" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="100 0"/>
+                            <path d="M 26 132 A 148 88 0 0 1 322 132" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="5.5" opacity=".30" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                            <path d="M 26 132 A 148 88 0 0 1 322 132" fill="none" pathLength="100" style="stroke:var(--band)" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="20.03 79.97"/>
+                            <circle cx="26.3" cy="126.5" r="3" fill="none" stroke="#fff" stroke-width="1.4" opacity=".85"/>
+                            <circle cx="54.3" cy="80.3" r="3" fill="none" stroke="#fff" stroke-width="1.4" opacity=".85"/>
+                        </g>
+                        <g data-part="sun">
+                            <ellipse cx="306" cy="128" rx="52" ry="11" fill="url(#glowG-app)"/>
+                            <circle cx="314" cy="140" r="8" fill="#e08a4e"/>
+                        </g>
+                        <path d="M0 122 Q 80 112 170 120 T 349 116 V168 H0 Z" style="fill:var(--hb)"/>
+                        <path d="M0 140 Q 90 130 190 138 T 349 134 V168 H0 Z" style="fill:var(--hf)"/>
+                    </svg>
+                </div>
+                </div>
+                <div class="htxt">
+                    <div class="lead">Morning anchor ✓ — 24 minutes of daylight in the two hours after you woke.</div>
+                    <div class="why">Up at 7:12 am, from your sleep record. The anchor is the day's most important light — it sets the body clock for the day. The two rings on the arc mark where the window opened and where it closed.</div>
+                </div>
             </div>
 
             <div class="app-total">Daylight today — <b>2 hours 5 minutes</b> in all.</div>
+            <div class="daybar" aria-hidden="true"><i class="seg-a"></i><i class="seg-m"></i><i class="seg-p"></i></div>
             <div class="band"><span class="n">Midday</span><span class="v">18 minutes</span></div>
             <div class="band"><span class="n">Afternoon</span><span class="v">1 hour 4 minutes<small>sunset 5:07 pm</small></span></div>
             <div class="band"><span class="n">Evening</span><span class="v">12 minutes<small>of bright light after sunset</small></span></div>
@@ -397,10 +761,25 @@ html:not(.light-mode) .wf-check { color: var(--sun); }
 
     <div class="nowatch">
         <div class="app-card" data-face="nowatch">
+            <div class="nw-scene sky-grey">
+                <div class="scene" aria-hidden="true">
+                    <svg viewBox="0 0 361 120" preserveAspectRatio="xMidYMax slice">
+                        <defs>
+                            <linearGradient id="skyG-nw" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0" style="stop-color:var(--s1)"/><stop offset=".48" style="stop-color:var(--s2)"/><stop offset=".8" style="stop-color:var(--s3)"/><stop offset="1" style="stop-color:var(--s4)"/>
+                            </linearGradient>
+                        </defs>
+                        <rect width="361" height="120" fill="url(#skyG-nw)"/>
+                        <path d="M 30 96 A 150 64 0 0 1 330 96" fill="none" style="stroke:var(--trk)" stroke-width="1.6"/>
+                        <path d="M0 90 Q 90 82 190 89 T 361 86 V120 H0 Z" style="fill:var(--hb)"/>
+                        <path d="M0 102 Q 100 95 210 101 T 361 99 V120 H0 Z" style="fill:var(--hf)"/>
+                    </svg>
+                </div>
+            </div>
             <div class="lead" style="font-size:16.5px">This reading needs an Apple Watch that records Time in Daylight.</div>
             <div class="why" style="font-size:13.5px">Apple Watch Series 6, SE (2nd generation), or Ultra, on watchOS 10 or later. The watch's light sensor does the recording; the iPhone alone doesn't record it. When a watch is recording, this screen fills itself in — there is nothing to set up.</div>
         </div>
-        <p class="facecap" style="margin-top:8px"><b>The no-watch face.</b> A phone with no daylight record gets the one true fact — never an empty chart or an invented zero.</p>
+        <p class="facecap" style="margin-top:8px"><b>The no-watch face.</b> An empty sky — the arc drawn, no sun on it. A phone with no daylight record gets the one true fact — never an empty chart or an invented zero.</p>
         <button type="button" class="notesbtn" id="notesBtn">How the faces stay honest — design notes</button>
     </div>
 </div>
@@ -411,9 +790,10 @@ html:not(.light-mode) .wf-check { color: var(--sun); }
 <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <button type="button" class="x" id="sheetX" aria-label="Close">✕</button>
     <h3 id="sheetTitle">How the faces stay honest</h3>
+    <p><b>The sky is the data.</b> The sun's disc sits on its arc at the exact place the as-of time puts it — sunrise at the left foot, sunset at the right — and the bright band at the arc's foot is the morning window, filled in the same proportion as the anchor minutes themselves. Nothing in the picture is decoration that could drift from the numbers: if the picture looks wrong, the numbers are wrong, and either can be checked against the other.</p>
     <p><b>Widgets refresh on a budget, not on a tap.</b> Apple's WidgetKit gives a frequently viewed widget roughly 40 to 70 refreshes a day — about every 15 to 60 minutes — and HealthKit wakes the app only when new samples sync from the watch. So a face can lag the watch, and every face says when its numbers were counted.</p>
     <p><b>The closing time is different.</b> It is computed from the wake time, not measured — so it stays exact even when the minutes beside it are a few minutes behind.</p>
-    <p><b>No reading is never zero.</b> If the watch recorded nothing, the face says so. The app makes no claim about light it didn't see.</p>
+    <p><b>No reading is never zero.</b> If the watch recorded nothing, the face says so — an overcast sky and an untraced arc. The app makes no claim about light it didn't see.</p>
     <p><b>Nothing leaves the phone.</b> No account, no server, no analytics. The App Store privacy label reads "Data Not Collected" — and the build is not done if that stops being true.</p>
 </div>
 
