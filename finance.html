@@ -17399,38 +17399,45 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             return quoteMarketClosed() ? QUOTE_CLOSED_MS : QUOTE_LIVE_MS;
         }
 
-        // ---- the live tail (2026-11-29) ----
+        // ---- the live tail (2026-11-29; single-source rule
+        // 2026-12-09) ----
         // The published record never moves: every bar, dot and
         // gauge on this chart comes from the nightly files alone.
         // What rides here is one forming bar for today, held in
-        // memory only — seeded and widened by the page's own live
-        // feeds, drawn at the slot past the last completed bar,
-        // and gone the moment the nightly file publishes the real
-        // bar (tailForView's date rule: a tail exists only while
-        // its date is strictly after the file's last bar date).
-        // Feeds: the band's seventeen instruments ride the futures
-        // strip's own poll — the very numbers its cells paint,
-        // handed over on jbo:strip-quotes, Bitcoin included from
-        // its Coinbase feed — so a band tail can never disagree
-        // with its strip cell. Every other series rides the
-        // futures Worker's /quote route, asked for by the series'
-        // own symbol from the daily file, on the shared /quote
-        // beat, only while that series is on the chart, the tab
-        // is visible and the chart is on or near the screen.
-        // Freshness is judged at read time, on the quote's own
-        // trading day: a feed that has not spoken in 40 seconds
-        // (one full live beat plus slack, so a healthy feed's
-        // forming bar never blinks between polls), or a quote
-        // whose day is not today, leaves NO tail —
-        // a closed market's standing price never dresses as a
-        // forming bar, and a failed feed leaves the chart simply
-        // resting on its record.
+        // memory only — drawn at the slot past the last completed
+        // bar, and gone the moment the nightly file publishes the
+        // real bar (tailForView's date rule: a tail exists only
+        // while its date is strictly after the file's last bar
+        // date).
+        // THE RULE (Johnny, 2026-12-09, after his recording caught
+        // CIFR's header at 7.65 over charts ending a session
+        // behind): the chart's last point IS the price the page
+        // displays, always — so the tail is fed by the very quote
+        // objects the page paints, and by nothing else. The band's
+        // instruments ride the strip's own poll, handed over on
+        // jbo:strip-quotes (Bitcoin included from its Coinbase
+        // feed); every other series rides the face/rows quote
+        // layer (fetchDdQuote), whose accepted answer — live
+        // route or snapshot fallback, whichever the face itself
+        // painted — is handed to tailAcceptQuote unchanged. There
+        // is no second quote fetch for the chart and no stricter
+        // acceptance rule for it: the old design fetched /quote
+        // a second time for the tail alone, refused every
+        // snapshot-sourced answer the face had painted, and
+        // expired the forming bar after 40 seconds — three ways
+        // for one screen to disagree with itself. A tail now
+        // stands while it is the newest quote the page holds for
+        // its key and the published file has not caught up with
+        // its date; freshness for its own sake is the live dot's
+        // job (liveFaceState), never a reason for the chart and
+        // the price beside it to part ways. A symbol with no
+        // quote at all keeps the chart resting on its record —
+        // honest absence, exactly as before.
         var tailBandQ = {};      // chart key -> { price, qt, sym, at }
         var tailForm = null;     // { key, src, dateISO, open, hi, lo, price, qt, at }
         var tailFitMem = null;   // the price fit's expand-only memory, per view
         var tailVisible = false; // the chart frame is on or near the screen
-        var tailAbort = null, tailQuoteKey = null;
-        var TAIL_FRESH_MS = 40000;
+        var tailQuoteKey = null;
         function tailEtParts(ms) {
             var p = null;
             try {
@@ -17499,11 +17506,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var q = quotes[k];
                 if (!q) return;
                 tailBandQ[k] = { price: q.price, qt: q.qt, sym: q.sym, at: Date.now() };
-                // A snapshot quote is recorded but NEVER
-                // accepted into a forming tail bar: a
-                // minutes-old price must not dress as a
-                // forming bar.
-                if (!q.snap) tailAcceptBand(k, q);
+                // Snapshot-sourced or live, the strip cell
+                // paints this price — so the tail takes it too
+                // (single-source rule, 2026-12-09): the chart
+                // may never end behind the price beside it.
+                // Only the current series enters the forming
+                // bar, though: the dispatch carries every
+                // instrument, and the bar's one slot belongs
+                // to the series on the chart — the rest wait
+                // in tailBandQ for their own pick.
+                if (k === cur.key) tailAcceptBand(k, q);
             });
         });
         function tailAcceptQuote(key, j) {
@@ -17521,28 +17533,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             tailForm.qt = j.quote_time; tailForm.at = Date.now();
             if (key === cur.key) tailKick();
         }
-        function tailQuoteFetch(key) {
-            var s = dailyData && dailyData.series ? dailyData.series[key] : null;
-            var sym = (s && s.symbol) || (chartData && chartData.series && chartData.series[key] ? chartData.series[key].symbol : null) || key;
-            if (tailAbort) { try { tailAbort.abort(); } catch (e) {} tailAbort = null; }
-            var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
-            tailAbort = ctl;
-            quoteFetchWithFallback(sym)
-                .then(function (j) {
-                    // A snapshot answer is NOT passed to
-                    // tailAcceptQuote: a minutes-old price
-                    // must not dress as a forming bar — the
-                    // chart rests on its record, the settled
-                    // failed-feed behaviour.
-                    if (j && !j.from_snapshot && cur.key === key) tailAcceptQuote(key, j);
-                })
-                .catch(function () { /* a failed quote forms no bar — the chart rests on its record */ });
-        }
+        // The tail issues NO quote fetch of its own (2026-12-09):
+        // the face/rows layer's accepted answer is handed to
+        // tailAcceptQuote by fetchDdQuote itself, and the band's
+        // answers arrive on jbo:strip-quotes. This sync is only
+        // the redraw kick the visibility and key-change paths
+        // have always wanted — one quote fetch per beat for the
+        // current symbol, not two.
         function tailQuoteSync() {
             if (document.hidden || !tailVisible) return;
             if (BAND_KEYS.indexOf(cur.key) >= 0) { tailQuoteKey = null; return; }
             tailQuoteKey = cur.key;
-            tailQuoteFetch(cur.key);
+            tailKick();
         }
         function tailKick() {
             if (document.hidden || !tailVisible) return;
@@ -17553,8 +17555,16 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function tailCurrent() {
             var f = tailForm;
             if (!f || f.key !== cur.key) return null;
-            if (Date.now() - f.at > TAIL_FRESH_MS) return null;
-            if (!(f.qt > 0) || tailEtISO(f.qt * 1000) !== tailEtISO(Date.now())) return null;
+            if (!(f.qt > 0)) return null;
+            // Retired only by the record catching up: a quote
+            // older than the daily file's last bar belongs to a
+            // session the file already carries, so it can never
+            // re-form a bar behind the record.
+            var s = dailyData && dailyData.series ? dailyData.series[cur.key] : null;
+            if (s && s.bars && s.bars.length) {
+                var lastDate = s.bars[s.bars.length - 1][0];
+                if (typeof lastDate === "string" && f.dateISO < lastDate) return null;
+            }
             return f;
         }
         // The forming point for a view, or null. The window must
@@ -17589,6 +17599,29 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // A new series starts with no forming bar and no fit
             // memory; its first feed answer seeds both.
             tailForm = null; tailFitMem = null; tailQuoteKey = null;
+            // The held answer seeds it at the switch itself
+            // (2026-12-09): if the page already displays a price
+            // for the picked series — the band's held strip
+            // quote (the sixteen instruments, and Bitcoin,
+            // whose Coinbase quote rides the same event though
+            // it is not a band key), or the face/rows layer's
+            // held quote — the chart ends on that price from
+            // the first frame, exactly as it does when a fresh
+            // answer lands.
+            var bq = tailBandQ[cur.key];
+            if (bq) {
+                tailAcceptBand(cur.key, bq);
+            } else if (typeof ddLive !== "undefined" && ddLive[cur.key]
+                    && typeof ddLive[cur.key].price === "number"
+                    && (typeof ddLive[cur.key].quoteTime === "number"
+                        || typeof ddLive[cur.key].qt === "number")) {
+                tailAcceptQuote(cur.key, {
+                    price: ddLive[cur.key].price,
+                    quote_time: typeof ddLive[cur.key].quoteTime === "number"
+                        ? ddLive[cur.key].quoteTime : ddLive[cur.key].qt,
+                    symbol: ddSymbolFor(cur.key)
+                });
+            }
             tailQuoteSync();
         });
         document.addEventListener("visibilitychange", function () {
@@ -19750,6 +19783,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         // stands only until that series is in hand.
                         ddLive[k] = { price: j.price, pct: j.change_pct, decimals: 2, unit: null, fromQuote: true, quoteTime: (typeof j.quote_time === "number" ? j.quote_time : null) };
                     }
+                    // The chart's forming bar takes this very
+                    // answer (single-source rule, 2026-12-09):
+                    // live route or snapshot fallback, whichever
+                    // the face painted — the chart's last point
+                    // and the displayed price are one number.
+                    if (k === cur.key) tailAcceptQuote(k, j);
                     paintDdKey(k);
                     return true;
                 })
