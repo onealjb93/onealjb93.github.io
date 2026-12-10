@@ -16518,6 +16518,7 @@ var SunlightC = (function () {
       search_run: 'Books / Podcasts search',
       share_tapped: 'sharing',
       app_download_tapped: 'the Download app door',
+      signin_card_tapped: 'the sign-in card',
     };
 
     function usageTopFeature(b) {
@@ -16640,6 +16641,9 @@ var SunlightC = (function () {
       share_tapped: 'Shared the site or a page',
       app_download_tapped: 'Tapped Download app',
       signed_in: 'Signed in',
+      signin_card_shown: 'Saw the sign-in card',
+      signin_card_tapped: 'Tapped Sign in on the card',
+      signin_card_dismissed: 'Dismissed the sign-in card',
     };
     var USAGE_FEATURE_GROUPS = [
       { name: 'Finance', events: [
@@ -16660,7 +16664,9 @@ var SunlightC = (function () {
       { name: 'Search', events: ['search_run'] },
       { name: 'Sign in', events: ['signed_in'] },
       { name: 'Site-wide', events: [
-        'share_tapped', 'app_download_tapped'] },
+        'share_tapped', 'app_download_tapped',
+        'signin_card_shown', 'signin_card_tapped',
+        'signin_card_dismissed'] },
     ];
 
     function renderUsage(sec, b) {
@@ -17128,3 +17134,324 @@ var SunlightC = (function () {
       }
     })(0);
   })();
+
+/* =====================================================================
+   THE PROACTIVE SIGN-IN CARD (2026-12-10) — appended to the
+   comments widget: the invitation for the pure reader.
+
+   Johnny's ruling, settled in conversation: the reactive prompts
+   (the sign-in bubble at a post, a heart, a submit, the avatar
+   press) stay exactly as they are — they are the site's best
+   sign-in surface. What they never meet is the visitor who only
+   reads. This card is for that reader, and it is deliberately NOT
+   the timed popup Johnny asked about and turned down: no cold
+   timer, nothing blocking, nothing modal. It becomes eligible
+   only at a value moment — a second page opened on the site, or
+   about thirty seconds of active reading on one page (tab
+   visible, some scrolling) — and then it stands quietly in the
+   bottom-right corner, in the sign-in bubble's own glass, with
+   two doors: the same Google sign-in every other door starts,
+   and a quiet way out (the ×, or "Not now") that costs nothing
+   and asks nothing.
+
+   Its memory is device-local, in the analytics first-seen
+   pattern: shown once, and that showing — or a dismissal —
+   silences it for 30 days; signing in, by any door anywhere,
+   retires it for good. A visitor who met it on one page is never
+   re-asked on another. Where storage fails (private browsing)
+   the record falls back to session storage, then to memory, so
+   it can never appear more than once a visit. It never stands
+   over an open bubble or sheet — it waits for a clear moment,
+   and steps aside while one is open — and it yields its corner
+   when the footer app card scrolls into view.
+
+   Three usage events ride the beacon — signin_card_shown,
+   signin_card_tapped, signin_card_dismissed, aggregates only —
+   so the Admin Usage section can judge whether the card earns
+   its place. The widget above is byte-for-byte the served
+   build; everything below is this build.
+   ===================================================================== */
+(function () {
+  'use strict';
+  // Mock pages are copies of real pages, not visits (the
+  // analytics rule): the card never stands on one.
+  if (/^mock-/.test(location.pathname.split('/').pop() || '')) return;
+
+  var REC_KEY = 'jbo-signin-card-v1';
+  var PAGES_KEY = 'jbo-signin-card-pages-v1';
+  var SILENCE_MS = 30 * 24 * 60 * 60 * 1000;
+  var READ_SECONDS = 30;
+
+  // --- the device-local record --------------------------------
+  // {r:1} retired by a sign-in; {t:<ms>} last shown or
+  // dismissed. localStorage first, session storage behind it,
+  // memory last — each layer only where the one above refuses.
+  var memRec = null;
+  function recRead() {
+    try {
+      var v = window.localStorage.getItem(REC_KEY);
+      if (v) return JSON.parse(v);
+    } catch (e) {}
+    try {
+      var s = window.sessionStorage.getItem(REC_KEY);
+      if (s) return JSON.parse(s);
+    } catch (e) {}
+    return memRec;
+  }
+  function recWrite(rec) {
+    memRec = rec;
+    try {
+      window.localStorage.setItem(REC_KEY, JSON.stringify(rec));
+    } catch (e) {}
+    try {
+      window.sessionStorage.setItem(REC_KEY, JSON.stringify(rec));
+    } catch (e) {}
+  }
+  function retired() {
+    var rec = recRead();
+    return !!(rec && rec.r);
+  }
+  function silenced() {
+    var rec = recRead();
+    if (!rec) return false;
+    if (rec.r) return true;
+    return !!rec.t && (Date.now() - rec.t) < SILENCE_MS;
+  }
+  if (retired()) return;
+
+  // --- this visit's page count --------------------------------
+  var pages = 1;
+  try {
+    pages = (parseInt(window.sessionStorage.getItem(PAGES_KEY) ||
+      '0', 10) || 0) + 1;
+    window.sessionStorage.setItem(PAGES_KEY, String(pages));
+  } catch (e) {}
+
+  // --- helpers --------------------------------------------------
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function usage(key) {
+    try { if (window.jboUsage) window.jboUsage(key); } catch (e) {}
+  }
+  // The real Google "G", the same fixed asset string the R1
+  // sign-in bubble carries.
+  var GOOGLE_G =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 20 20" ' +
+    'aria-hidden="true" focusable="false"><path d="M29.6 20.2273C29.6 ' +
+    '19.5182 29.5364 18.8364 29.4182 18.1818H20V22.05H25.3818C25.15 ' +
+    '23.3 24.4455 24.3591 23.3864 25.0682V27.5773H26.6182C28.5091 ' +
+    '25.8364 29.6 23.2727 29.6 20.2273Z" fill="#4285F4"/><path d="M20 ' +
+    '30C22.7 30 24.9636 29.1045 26.6181 27.5773L23.3863 25.0682C22.4909 ' +
+    '25.6682 21.3454 26.0227 20 26.0227C17.3954 26.0227 15.1909 24.2636 ' +
+    '14.4045 21.9H11.0636V24.4909C12.7091 27.7591 16.0909 30 20 30Z" ' +
+    'fill="#34A853"/><path d="M14.4045 21.9C14.2045 21.3 14.0909 20.6591 ' +
+    '14.0909 20C14.0909 19.3409 14.2045 18.7 14.4045 18.1V15.5091H11.0636' +
+    'C10.3864 16.8591 10 18.3864 10 20C10 21.6136 10.3864 23.1409 11.0636 ' +
+    '24.4909L14.4045 21.9Z" fill="#FBBC04"/><path d="M20 13.9773C21.4681 ' +
+    '13.9773 22.7863 14.4818 23.8227 15.4727L26.6909 12.6045C24.9591 ' +
+    '10.9909 22.6954 10 20 10C16.0909 10 12.7091 12.2409 11.0636 ' +
+    '15.5091L14.4045 18.1C15.1909 15.7364 17.3954 13.9773 20 13.9773Z" ' +
+    'fill="#E94235"/></svg>';
+
+  var styled = false;
+  function injectStyle() {
+    if (styled) return;
+    styled = true;
+    var st = document.createElement('style');
+    st.id = 'jbo-sic-style';
+    st.textContent =
+      '.jbo-sic{position:fixed;right:14px;bottom:14px;z-index:900;' +
+      'width:min(320px,calc(100vw - 28px));box-sizing:border-box;' +
+      'border-radius:26px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:var(--glass-bg,rgba(46,44,38,.92));' +
+      'backdrop-filter:blur(14px) saturate(1.5);' +
+      '-webkit-backdrop-filter:blur(14px) saturate(1.5);' +
+      'box-shadow:0 18px 48px rgba(0,0,0,.4);' +
+      'padding:1rem 1.1rem .9rem;color:var(--text-color,#e8e4da);' +
+      'font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif;' +
+      'animation:jbo-sic-in .45s ease both}' +
+      '.jbo-sic-away{display:none}' +
+      '@keyframes jbo-sic-in{from{opacity:0;transform:translateY(10px)}' +
+      'to{opacity:1;transform:none}}' +
+      '@media (prefers-reduced-motion: reduce){' +
+      '.jbo-sic{animation:none}}' +
+      '.jbo-sic-title{font-family:Georgia,"Times New Roman",serif;' +
+      'font-size:1.04rem;font-weight:700;line-height:1.3;' +
+      'padding-right:26px}' +
+      '.jbo-sic-line{margin:.35rem 0 .8rem;font-size:.9rem;' +
+      'line-height:1.45;color:var(--subtext-color,#9a958a)}' +
+      '.jbo-sic-row{display:flex;align-items:center;gap:.3rem;' +
+      'flex-wrap:wrap}' +
+      '.jbo-sic-gbtn{display:inline-flex;align-items:center;' +
+      'gap:.55rem;font:inherit;font-weight:600;cursor:pointer;' +
+      'border-radius:999px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:var(--card-bg,#26241f);' +
+      'color:var(--text-color,#e8e4da);padding:.55rem 1rem}' +
+      '.jbo-sic-gbtn:hover{border-color:var(--link-color,#7db4e8)}' +
+      '.jbo-sic-gbtn svg{width:18px;height:18px;display:block;flex:none}' +
+      '.jbo-sic-notnow{background:none;border:none;font:inherit;' +
+      'font-size:.88rem;cursor:pointer;' +
+      'color:var(--subtext-color,#9a958a);padding:.55rem .45rem}' +
+      '.jbo-sic-notnow:hover{color:var(--text-color,#e8e4da)}' +
+      '.jbo-sic-x{position:absolute;top:7px;right:7px;width:30px;' +
+      'height:30px;border-radius:50%;border:none;background:none;' +
+      'color:var(--subtext-color,#9a958a);font-size:19px;' +
+      'line-height:1;cursor:pointer;display:flex;' +
+      'align-items:center;justify-content:center;padding:0}' +
+      '.jbo-sic-x:hover{color:var(--text-color,#e8e4da)}';
+    document.head.appendChild(st);
+  }
+
+  // --- the clear-moment checks ----------------------------------
+  // An open bubble or sheet anywhere on the page is a fixed,
+  // visible scrim or a modal dialog in the site's grammar; while
+  // one stands, the card waits (before showing) or steps aside
+  // (while standing). Decorative scrims inside page sections
+  // are not fixed, so they never read as overlays here.
+  function overlayOpen() {
+    var scrims = document.querySelectorAll('[class*="scrim"]');
+    for (var i = 0; i < scrims.length; i++) {
+      var s = scrims[i];
+      var cs = window.getComputedStyle(s);
+      if (cs.position !== 'fixed') continue;
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (cs.pointerEvents === 'none') continue;
+      if (parseFloat(cs.opacity) === 0) continue;
+      if (s.getBoundingClientRect().height > 0) return true;
+    }
+    var modals = document.querySelectorAll('[aria-modal="true"]');
+    for (var j = 0; j < modals.length; j++) {
+      var m = modals[j];
+      if (m.getBoundingClientRect().height > 0 &&
+          window.getComputedStyle(m).display !== 'none') return true;
+    }
+    return false;
+  }
+  // The footer app card is in the page's flow at its foot; when
+  // it is on screen, the corner belongs to it.
+  function footerInView() {
+    var g = document.getElementById('pwaGuide');
+    if (!g) return false;
+    var r = g.getBoundingClientRect();
+    if (!r.height) return false;
+    return r.top < window.innerHeight && r.bottom > 0;
+  }
+
+  // --- state ------------------------------------------------------
+  var eligible = pages >= 2;
+  var signedOut = false;
+  var dead = false;
+  var card = null;
+  var readSecs = 0;
+  var scrolled = false;
+  var lastY = window.scrollY || 0;
+  window.addEventListener('scroll', function () {
+    var y = window.scrollY || 0;
+    if (y !== lastY) { scrolled = true; lastY = y; }
+  }, { passive: true });
+
+  function teardown() {
+    if (card && card.parentNode) card.parentNode.removeChild(card);
+    card = null;
+    window.clearInterval(timer);
+  }
+  function dismiss() {
+    usage('signin_card_dismissed');
+    recWrite({ t: Date.now() });
+    dead = true;
+    teardown();
+  }
+  function tap() {
+    usage('signin_card_tapped');
+    var A = window.__jboAuth;
+    dead = true;
+    teardown();
+    // The same flow every other sign-in door starts: the Auth
+    // core's own signIn, on the site's one provider.
+    if (A && A.signIn) A.signIn('google');
+  }
+  function show() {
+    injectStyle();
+    card = el('div', 'jbo-sic');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', 'Sign in for the best experience');
+    var x = el('button', 'jbo-sic-x', '×');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Not now');
+    x.addEventListener('click', dismiss);
+    card.appendChild(x);
+    card.appendChild(el('div', 'jbo-sic-title',
+      'Sign in for the best experience'));
+    card.appendChild(el('p', 'jbo-sic-line',
+      'Your lists, saves, and stocks follow you on every device.'));
+    var row = el('div', 'jbo-sic-row');
+    var g = el('button', 'jbo-sic-gbtn');
+    g.type = 'button';
+    g.innerHTML = GOOGLE_G; // a fixed asset string
+    g.appendChild(el('span', null, 'Sign in with Google'));
+    g.addEventListener('click', tap);
+    row.appendChild(g);
+    var nn = el('button', 'jbo-sic-notnow', 'Not now');
+    nn.type = 'button';
+    nn.addEventListener('click', dismiss);
+    row.appendChild(nn);
+    card.appendChild(row);
+    document.body.appendChild(card);
+    recWrite({ t: Date.now() });
+    usage('signin_card_shown');
+  }
+  function tryShow() {
+    if (card || dead || !signedOut) return;
+    if (document.visibilityState !== 'visible') return;
+    if (overlayOpen() || footerInView()) return;
+    show();
+  }
+
+  // The shepherd: one tick a second — it ripens the reading
+  // trigger, attempts the show at a clear moment, and steps the
+  // standing card aside while a bubble, a sheet, or the footer
+  // app card owns the screen.
+  var timer = window.setInterval(function () {
+    if (dead) { window.clearInterval(timer); return; }
+    if (!eligible && document.visibilityState === 'visible') {
+      readSecs++;
+      if (readSecs >= READ_SECONDS && scrolled) eligible = true;
+    }
+    if (card) {
+      card.classList.toggle('jbo-sic-away',
+        overlayOpen() || footerInView());
+      return;
+    }
+    if (eligible && !silenced()) tryShow();
+  }, 1000);
+
+  // The Auth core settles the question the card turns on: a
+  // signed-in settle retires the card for good, wherever the
+  // sign-in happened; a signed-out settle arms the triggers.
+  function onUser(u) {
+    if (u) {
+      recWrite({ r: 1 });
+      dead = true;
+      teardown();
+    } else if (u === null) {
+      signedOut = true;
+    }
+  }
+  (function watchAuth(tries) {
+    var A = window.__jboAuth;
+    if (A && A.on) {
+      A.on(onUser);
+      if (A.user !== undefined) onUser(A.user);
+      return;
+    }
+    if (tries < 50) {
+      window.setTimeout(function () { watchAuth(tries + 1); }, 200);
+    }
+  })(0);
+})();

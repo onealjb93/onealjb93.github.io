@@ -48,6 +48,6 @@
   flush();
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); });
   window.addEventListener('pagehide', flush);
-  var FEATURE_KEYS = { checklist_run: 1, guided_review_opened: 1, guided_review_completed: 1, chart_fullscreen_opened: 1, people_bubble_opened: 1, indicator_explainer_opened: 1, recipe_opened: 1, recipe_submit_opened: 1, grocery_list_opened: 1, photo_fullscreen_opened: 1, health_review_opened: 1, health_tracker_used: 1, game_started: 1, search_run: 1, share_tapped: 1, app_download_tapped: 1 };
+  var FEATURE_KEYS = { checklist_run: 1, guided_review_opened: 1, guided_review_completed: 1, chart_fullscreen_opened: 1, people_bubble_opened: 1, indicator_explainer_opened: 1, recipe_opened: 1, recipe_submit_opened: 1, grocery_list_opened: 1, photo_fullscreen_opened: 1, health_review_opened: 1, health_tracker_used: 1, game_started: 1, search_run: 1, share_tapped: 1, app_download_tapped: 1, signin_card_shown: 1, signin_card_tapped: 1, signin_card_dismissed: 1 };
   window.jboUsage = function (key, dim) { if (key === 'page_view' || key === 'visit_start' || FEATURE_KEYS[key]) push(key, dim); };
 })();
