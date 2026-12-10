@@ -1638,6 +1638,14 @@ body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: 
 .live-draft-offer .submit-alt-btn:active, .live-draft-offer .submit-send-btn:active { transform: scale(0.96); }
 .live-owner-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: 16px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.45)); background: var(--card-bg, rgba(127, 127, 127, 0.08)); font-size: 0.92rem; }
 .live-owner-bar .live-btn { margin-left: auto; }
+.live-held-bar { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border-color, rgba(127, 127, 127, 0.45)); border-radius: 16px; background: var(--card-bg, rgba(127, 127, 127, 0.08)); }
+.live-held-head { font-weight: 700; font-size: 0.95rem; margin-bottom: 2px; }
+.live-held-flag { font-size: 0.9rem; line-height: 1.5; margin-top: 0.3rem; cursor: pointer; }
+.live-held-flag b { font-weight: 700; }
+.live-held-flag-al { border: 1px solid #ff8a75; border-radius: 10px; padding: 0.45rem 0.6rem; background: rgba(255, 110, 90, 0.08); font-weight: 600; }
+.live-held-flag-detail { font-size: 0.82rem; color: var(--subtext-color, #9aa7a0); margin-top: 0.3rem; line-height: 1.45; word-break: break-word; }
+.live-held-flag-detail[hidden] { display: none; }
+.live-held-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .submit-field.live-title-field { margin-bottom: 4px; }
 
 .live-resolving { color: var(--subtext-color, #9aa7a0); font-size: 0.9rem; font-style: italic; margin: 0 0 0.5rem; }
@@ -22160,6 +22168,138 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         return bar;
     }
     
+    function deckSessionToken() {
+        try { return localStorage.getItem('jbo-session') || ''; } catch (e) { return ''; }
+    }
+    /* The held record's flags in plain language — the same
+       derivation Admin's Recipes tab speaks, so the two
+       surfaces never tell two stories. The allergen flag is a
+       safety fact: first, and prominent; the full technical
+       record stays behind the flag, one press away. */
+    function heldFlagFace(f) {
+        var gate = String((f && f.gate) || '');
+        var detail = String((f && f.detail) || '');
+        if (gate === 'allergen') {
+            var m = /the tally's (.+?) carries (.+?), but the card's allergens do not list it/.exec(detail);
+            return { allergen: true, face: m ? 'Allergen: ' + m[2] + ' from ' + m[1] + ' isn\u2019t listed on the card' : 'Allergen: flagged \u2014 see the record' };
+        }
+        if (gate === 'key-validity') {
+            var tail = detail.slice(detail.lastIndexOf(':') + 1);
+            var keys = tail.split(',').map(function (k) { return k.trim(); }).filter(Boolean);
+            if (keys.length) return { allergen: false, face: keys.length + (keys.length === 1 ? ' ingredient' : ' ingredients') + ' unmatched in the food tables' };
+            return { allergen: false, face: 'Ingredients unmatched in the food tables' };
+        }
+        var name = gate.replace(/[-_]+/g, ' ').trim();
+        return { allergen: false, face: name ? name.charAt(0).toUpperCase() + name.slice(1) + ' \u2014 see the record' : 'Flagged \u2014 see the record' };
+    }
+    function adminReturnInfo() {
+        try {
+            var o = JSON.parse(sessionStorage.getItem('jbo-admin-return-v1') || 'null');
+            if (o && o.from && (Date.now() - (o.ts || 0)) < 30 * 60 * 1000) return o;
+        } catch (e) {}
+        return null;
+    }
+    function backToAdmin() {
+        var info = adminReturnInfo();
+        var here = location.href.split('#')[0];
+        if (info && info.from.split('#')[0] === here && typeof window.__jboOpenAdminAt === 'function') {
+            try { sessionStorage.removeItem('jbo-admin-return-v1'); } catch (e) {}
+            try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+            window.__jboOpenAdminAt('recipes');
+            return;
+        }
+        if (info && info.from) { location.href = info.from; return; }
+        if (history.length > 1) history.back();
+    }
+    /* The approval bar: attached to the held record's real card
+       for the owner — never part of the card. The card itself is
+       rendered by this page's own machinery, untouched; the bar
+       carries only the hold's facts and the decision. */
+    function approvalBar(rec) {
+        var bar = document.createElement('div');
+        bar.className = 'live-held-bar';
+        var head = document.createElement('div');
+        head.className = 'live-held-head';
+        head.textContent = 'Waiting on your approval';
+        bar.appendChild(head);
+        var flags = ((rec.review && rec.review.flags) || []).slice();
+        flags.sort(function (a, b) {
+            return (b.gate === 'allergen' ? 1 : 0) - (a.gate === 'allergen' ? 1 : 0);
+        });
+        flags.forEach(function (f) {
+            var face = heldFlagFace(f);
+            var line = document.createElement('div');
+            line.className = 'live-held-flag' + (face.allergen ? ' live-held-flag-al' : '');
+            line.setAttribute('role', 'button');
+            line.setAttribute('tabindex', '0');
+            line.textContent = face.face;
+            var det = document.createElement('div');
+            det.className = 'live-held-flag-detail';
+            det.textContent = (f && f.detail) || '';
+            det.hidden = true;
+            var toggle = function () { det.hidden = !det.hidden; };
+            line.addEventListener('click', toggle);
+            line.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+            bar.appendChild(line);
+            bar.appendChild(det);
+        });
+        var row = document.createElement('div');
+        row.className = 'live-held-actions';
+        var ap = document.createElement('button');
+        ap.type = 'button'; ap.className = 'live-btn live-approve'; ap.textContent = 'Approve';
+        ap.addEventListener('click', function () { heldDecide(records[rec.id] || rec, 'approve'); });
+        row.appendChild(ap);
+        var ed = document.createElement('button');
+        ed.type = 'button'; ed.className = 'live-btn'; ed.textContent = 'Edit';
+        ed.addEventListener('click', function () { enterEdit(records[rec.id] || rec); });
+        row.appendChild(ed);
+        var del = document.createElement('button');
+        del.type = 'button'; del.className = 'live-btn live-delete'; del.textContent = 'Delete';
+        del.addEventListener('click', function () { heldDecide(records[rec.id] || rec, 'delete'); });
+        row.appendChild(del);
+        if (adminReturnInfo() || (location.hash || '').indexOf('#held-') === 0) {
+            var back = document.createElement('button');
+            back.type = 'button'; back.className = 'live-btn live-held-back'; back.textContent = 'Back to Admin';
+            back.addEventListener('click', backToAdmin);
+            row.appendChild(back);
+        }
+        bar.appendChild(row);
+        return bar;
+    }
+    /* The decision itself. With a signed-in session the inbox's
+       session-gated owner routes answer (the same routes Admin
+       presents); with the recipe owner key alone, the deck's
+       own key-gated calls answer. Either way the write is the
+       inbox's one approval write. */
+    function heldDecide(rec, kind) {
+        var id = rec.id;
+        var tok = deckSessionToken();
+        if (!tok) {
+            if (kind === 'approve') approve(id); else remove(id);
+            return;
+        }
+        if (kind === 'delete' && !window.confirm('Delete this pending recipe?')) return;
+        var f = window.__jboFetchBounded || fetch;
+        f(API + (kind === 'approve' ? '/owner/approve' : '/owner/delete'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Comments-Request': '1', 'Authorization': 'Bearer ' + tok },
+            body: JSON.stringify({ id: id })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (!data || !data.ok) return;
+            if (kind === 'approve') {
+                var fresh = Object.assign({}, records[id] || {}, data.recipe || {}, { status: 'approved' });
+                delete fresh.review;
+                delete fresh.__heldOwner;
+                render(fresh);
+                forgetMine(id);
+                if (window.__jboDraftGone) window.__jboDraftGone(id);
+            } else {
+                unrender(id);
+                forgetMine(id);
+            }
+        }).catch(function () {});
+    }
+
     function editMine(id) {
         var rec = records[id];
         if (!rec) return;
@@ -22358,7 +22498,8 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             if (contentEl) w.insertBefore(nb, contentEl); else w.appendChild(nb);
             coverNudgeSession[rec.id] = 1;
         }
-        if (isOwner() && rec.status === 'pending' && !rec.unsent) w.appendChild(controlsBar(rec));
+        if (rec.status === 'pending' && !rec.unsent && rec.review && rec.review.held === true && (isOwner() || rec.__heldOwner === true)) w.appendChild(approvalBar(rec));
+        else if (isOwner() && rec.status === 'pending' && !rec.unsent) w.appendChild(controlsBar(rec));
         else if ((rec.status === 'pending' || rec.status === 'draft') && !rec.unsent && controlsOwned(rec)) w.appendChild(myControlsBar(rec));
     }
     
@@ -24341,6 +24482,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             else render(rec);
         });
         openFromHash();
+        heldFromHash();
     }).catch(function () {});
     if (isOwner()) {
         api('/pending').then(function (data) {
@@ -24351,8 +24493,100 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 maybeResolve(records[rec.id] || rec);
             });
             openFromHash();
+        heldFromHash();
         }).catch(function () {});
     }
+    /* The held set on the session gate: Admin's View card
+       deep-links here, and the credential Admin already proved
+       — Johnny's signed-in session — opens the same held
+       records on this page, so the approval experience works
+       whether or not this browser carries the recipe owner
+       key. The inbox verifies the session server-to-server
+       with the comments Worker; a session that is not the
+       owner's is refused and nothing renders. Records that
+       arrive this way are marked in memory only (__heldOwner,
+       never persisted): the approval bar rides them, and never
+       a record that arrived by any other road — the submitter's
+       own held card keeps the submitter's own controls. */
+    function loadHeldBySession() {
+        var tok = deckSessionToken();
+        if (!tok) return;
+        var f = window.__jboFetchBounded || fetch;
+        f(API + '/owner/held', { headers: { 'X-Comments-Request': '1', 'Authorization': 'Bearer ' + tok } })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                if (!data || !data.recipes) return;
+                data.recipes.forEach(function (rec) {
+                    if (!rec || !rec.id) return;
+                    var merged = Object.assign({}, records[rec.id] || {}, rec);
+                    merged.__heldOwner = true;
+                    render(merged);
+                });
+                openFromHash();
+                heldFromHash();
+            }).catch(function () {});
+    }
+    loadHeldBySession();
+    /* The approval deep link: #held-<id> opens the record's
+       real card in its native deck — the door, the expansion,
+       the seat — exactly as a member's card opens. */
+    function openHeldCard(id) {
+        var w = rendered[id];
+        if (!w) return false;
+        /* The bar is built at render time. A card rendered
+           before the trip from Admin began — Admin opened on
+           this very page, the card already standing in the
+           deck — carries a bar with no way back on it. Build
+           the card once more now that the return stands, so
+           its bar carries the way back. */
+        var bar0 = w.querySelector('.live-held-bar');
+        if (bar0 && !bar0.querySelector('.live-held-back') &&
+            (adminReturnInfo() || (location.hash || '').indexOf('#held-') === 0)) {
+            render(records[id] || {});
+            w = rendered[id];
+            if (!w) return false;
+        }
+        openRecipesDoor();
+        var c = w.querySelector('.recipe-content');
+        if (!c) return false;
+        /* The content's own active state is the ground truth of
+           open: a re-render can leave the wrapper wearing
+           'expanded' with the body inactive, so an expanded
+           wrapper alone never ends the check. */
+        if (c.classList.contains('active')) {
+            if (typeof seatOpenedCard === 'function') seatOpenedCard(w);
+            return true;
+        }
+        if (!w.classList.contains('expanded') && c.id && c.id.slice(-6) === 'Recipe' && typeof toggleNestedRecipe === 'function') {
+            toggleNestedRecipe(c.id, c.id.replace(/Recipe$/, 'Arrow'));
+            return true;
+        }
+        /* A live record's slug carries no 'Recipe' suffix, so
+           its content id and its arrow id are the same string
+           and the deck's toggle resolves both to the arrow —
+           the wrapper expands but the body never activates.
+           The approval view must show the whole card, so the
+           link applies the toggle's own state changes to the
+           elements themselves: the body active, the arrow
+           turned, the toggle marked, the card seated. */
+        var arrow = w.querySelector('.recipe-card-arrow');
+        var toggle = w.querySelector('.recipe-toggle');
+        c.classList.add('active');
+        if (arrow) arrow.textContent = '\u25BC';
+        w.classList.add('expanded');
+        if (toggle) toggle.setAttribute('aria-expanded', 'true');
+        if (typeof seatOpenedCard === 'function') seatOpenedCard(w);
+        return true;
+    }
+    function heldFromHash() {
+        var m = /^#held-(.+)$/.exec(window.location.hash || '');
+        if (!m) return;
+        var id = m[1];
+        try { id = decodeURIComponent(id); } catch (e) {}
+        openHeldCard(id);
+    }
+    window.__jboReviewHeld = function (id) { return openHeldCard(id); };
+    window.addEventListener('hashchange', heldFromHash);
 })();
 </script>
 <style>
@@ -32903,7 +33137,7 @@ html.light-mode .psr-sheet{background:linear-gradient(165deg,rgba(255,255,255,.9
 </style>
 <!-- The profile sheet lives in the shared core now (comments-widget.js, 2026-12-05): Manage profile opens it in place on every page, this one included. -->
 
-<script src="comments-widget.js?v=use-1ed17d23e650" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
+<script src="comments-widget.js?v=use-266b99dbdbb9" data-api="https://comments.johnbryantoneal.workers.dev" data-providers="google"></script>
     <script src="usage.js" defer></script>
 <script>
 /* =====================================================================

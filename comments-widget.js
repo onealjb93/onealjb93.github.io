@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-7b5c861251c2';
+    var BUILD_ID = 'wl2-2f5207a46354';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -13571,111 +13571,7 @@
         '.jc-admin-flag-detail{font-size:.78rem;' +
         'color:var(--subtext-color,#9a958a);margin-top:.3rem;' +
         'line-height:1.45;word-break:break-word}' +
-        '.jc-admin-flag-detail[hidden]{display:none}' +
-        '.jc-admin-cardwrap{margin-top:.6rem;' +
-        'border-top:1px solid var(--border-color,' +
-        'rgba(140,135,120,.35));padding-top:.6rem}' +
-        '.jc-admin-cardwrap[hidden]{display:none}' +
-        '.jc-admin-card{--sc-good:#22c55e;--sc-mid:#f59e0b;' +
-        '--sc-bad:#ef4444;--sc-track:rgba(255,255,255,.14)}' +
-        'body.light-mode .jc-admin-card{--sc-good:#16a34a;' +
-        '--sc-mid:#d97706;--sc-bad:#dc2626;' +
-        '--sc-track:#e7dfc9}' +
-        '.jc-admin-card .recipe-card-photo{display:block;' +
-        'width:100%;aspect-ratio:4/3;object-fit:cover;' +
-        'border-radius:12px}' +
-        '.jc-admin-card .live-cover{display:block;width:100%;' +
-        'aspect-ratio:4/3;border-radius:12px;' +
-        'background:linear-gradient(150deg,#2e4a38 0%,' +
-        '#1d2b26 55%,#141d18 100%)}' +
-        'body.light-mode .jc-admin-card .live-cover{' +
-        'background:linear-gradient(150deg,#7ba889 0%,' +
-        '#4c7263 55%,#33503f 100%)}' +
-        '.jc-admin-card-title{font-size:1.15rem;' +
-        'font-weight:700;margin-top:.55rem;' +
-        'color:var(--text-color,#e8e4da)}' +
-        '.jc-admin-card .cm-score-row{display:flex;' +
-        'align-items:center;gap:8px;margin-top:.6rem}' +
-        '.jc-admin-card .cm-score-label{font-size:.66rem;' +
-        'font-weight:700;letter-spacing:.13em;' +
-        'text-transform:uppercase;opacity:.72;' +
-        'white-space:nowrap}' +
-        '.jc-admin-card .cm-score-num{font-family:Georgia,' +
-        'serif;font-weight:700;font-size:1.02rem;line-height:1}' +
-        '.jc-admin-card .cm-score-row.good .cm-score-num{' +
-        'color:var(--sc-good)}' +
-        '.jc-admin-card .cm-score-row.mid .cm-score-num{' +
-        'color:var(--sc-mid)}' +
-        '.jc-admin-card .cm-score-row.bad .cm-score-num{' +
-        'color:var(--sc-bad)}' +
-        '.jc-admin-card .cm-score-track{display:block;' +
-        'flex:1 1 auto;min-width:24px;height:4px;' +
-        'border-radius:99px;background:var(--sc-track);' +
-        'overflow:hidden}' +
-        '.jc-admin-card .cm-score-fill{display:block;' +
-        'height:100%;border-radius:99px}' +
-        '.jc-admin-card .cm-score-row.good .cm-score-fill{' +
-        'background:var(--sc-good)}' +
-        '.jc-admin-card .cm-score-row.mid .cm-score-fill{' +
-        'background:var(--sc-mid)}' +
-        '.jc-admin-card .cm-score-row.bad .cm-score-fill{' +
-        'background:var(--sc-bad)}' +
-        '.jc-admin-score-verdict{font-size:.85rem;' +
-        'font-weight:600}' +
-        '.jc-admin-unscored{font-size:.88rem;margin-top:.6rem;' +
-        'color:var(--subtext-color,#9a958a)}' +
-        '.jc-admin-card .hb-nums{margin:10px 0}' +
-        '.jc-admin-card .hb-nums-main{font-size:.95rem;' +
-        'line-height:1.5;margin:0;' +
-        'color:var(--text-color,#e8e4da)}' +
-        '.jc-admin-card .hb-nums-low{font-size:.85rem;' +
-        'opacity:.7;margin:4px 0 0;' +
-        'color:var(--text-color,#e8e4da)}' +
-        '.jc-admin-card .recipe-content{display:block;' +
-        'padding:0;font-size:.95rem;line-height:1.55}' +
-        '.jc-admin-card .topcluster-toggle{display:flex;' +
-        'align-items:center;justify-content:space-between;' +
-        'gap:.75rem;width:100%;min-height:44px;' +
-        'padding:.45rem .1rem;background:none;border:0;' +
-        'border-bottom:1px solid var(--border-color,' +
-        'rgba(140,135,120,.35));font:inherit;font-size:.88rem;' +
-        'font-weight:600;text-align:left;cursor:pointer;' +
-        'color:var(--link-color,#7db4e8)}' +
-        '.jc-admin-card .topcluster-chevron{flex:none;' +
-        'font-size:.75rem}' +
-        '.jc-admin-card .recipe-source{font-size:.75rem;' +
-        'opacity:.7;margin:0 0 .6rem}' +
-        '.jc-admin-card .recipe-submitted{font-size:.76rem;' +
-        'margin:.2rem 0 0;' +
-        'color:var(--subtext-color,#9a958a)}' +
-        '.jc-admin-card .honest-cost{margin-bottom:.75rem}' +
-        '.jc-admin-card .honest-cost-head{margin:0 0 .4rem;' +
-        'color:var(--text-color,#e8e4da)}' +
-        '.jc-admin-card .recipe-tip{margin:0 0 .8rem;' +
-        'padding:.5rem .7rem;font-size:.85rem;line-height:1.5;' +
-        'border-left:3px solid var(--link-color,#7db4e8);' +
-        'border-radius:0 6px 6px 0;' +
-        'color:var(--text-color,#e8e4da);' +
-        'background:var(--hover-bg,rgba(120,115,100,.12))}' +
-        '.jc-admin-card .standout-badge{display:inline-block;' +
-        'font-size:.68rem;font-weight:700;' +
-        'color:var(--link-color,#7db4e8);' +
-        'border:1px solid var(--link-color,#7db4e8);' +
-        'border-radius:20px;padding:.08rem .5rem;' +
-        'margin-left:.35rem;vertical-align:middle;' +
-        'white-space:nowrap;' +
-        'background:var(--hover-bg,rgba(120,115,100,.12))}' +
-        '.jc-admin-card .live-owner-box{margin-top:.8rem;' +
-        'padding:.7rem .85rem;font-size:.92rem;' +
-        'line-height:1.55;border-radius:14px;' +
-        'border:1px dashed var(--border-color,' +
-        'rgba(127,127,127,.45))}' +
-        '.jc-admin-card .live-owner-head{font-weight:650;' +
-        'margin-bottom:.25rem}' +
-        '.jc-admin-card .live-similar-flag{margin:0 0 12px;' +
-        'padding:8px 12px;border:1px solid #b98a1c;' +
-        'border-radius:10px;font-size:.92rem;line-height:1.45;' +
-        'background:rgba(185,138,28,.12)}';
+        '.jc-admin-flag-detail[hidden]{display:none}';
       var st = el('style');
       st.id = 'jbo-admin-style';
       st.textContent = css;
@@ -13891,6 +13787,7 @@
         toggleBadge = makeBadge('jbo-admin-toggle-badge');
         toggle.appendChild(toggleBadge);
       }
+      adminReturnRun();
       paintBadges();
     }
 
@@ -14364,246 +14261,15 @@
       });
     }
 
-    /* The Recipes workspace (Johnny's amendment, 2026-12-09
-       22:41): a held recipe is approved from its OFFICIAL card
-       — the record rendered by the Cooking page's own card
-       builders, ported mechanically from recipes.html's live
-       layer (same functions, rc- prefixes; contentHtml loses
-       only its link-resolving line and its notes-and-questions
-       embed, which are interactive machinery, not card copy).
-       The score headline is the record's stored grade, derived
-       by the page's own stored-headline rule — one computation,
-       every surface. The owner box stays: Admin is the owner's
-       surface, and the provenance it carries is part of the
-       approval decision. */
-    function rcIsOwner() { return true; }
+    /* The Recipes workspace: the row carries the record’s
+       facts and its flags. View card renders no card here —
+       it takes Johnny to the held record’s real card in
+       the Cooking page’s own deck (goCard, below), where
+       the deck’s own machinery renders it and the approval
+       bar rides the card. Admin keeps no rendering of its
+       own, so the approval view cannot drift from the card
+       a member sees. */
 
-function rcEsc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-}
-
-    var RC_TITLE_SMALL = { 'a': 1, 'an': 1, 'the': 1, 'and': 1, 'or': 1, 'of': 1, 'with': 1, 'for': 1, 'on': 1, 'in': 1, 'to': 1, 'au': 1, 'aux': 1, 'de': 1, 'en': 1, 'e': 1, 'vs': 1 };
-function rcTitleCase(t) {
-    var words = String(t == null ? '' : t).split(/\s+/).filter(function (w) { return w; });
-    /* dash-joined parts are their own words (Crisp–Butter) */
-    var partLists = words.map(function (w) { return w.split(/([-\u2013\u2014])/).filter(function (p) { return p !== ''; }); });
-    var totalParts = 0;
-    partLists.forEach(function (pl) { pl.forEach(function (p) { if (!/^[-\u2013\u2014]$/.test(p)) totalParts++; }); });
-    var seen = 0;
-    return words.map(function (w, wi) {
-        return partLists[wi].map(function (part) {
-            if (/^[-\u2013\u2014]$/.test(part)) return part;
-            seen++;
-            var letters = part.replace(/[^A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/g, '');
-            if (letters.length > 1 && letters === letters.toUpperCase()) return part;
-            var isEdge = (seen === 1 || seen === totalParts);
-            var small = RC_TITLE_SMALL[letters.toLowerCase()] && (letters.length > 1 || letters === letters.toLowerCase());
-            if (!isEdge && small) return part.toLowerCase();
-            var done = false;
-            return part.replace(/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/g, function (ch) {
-                if (!done) { done = true; return ch.toUpperCase(); }
-                return ch.toLowerCase();
-            });
-        }).join('');
-    }).join(' ');
-}
-
-function rcSlugFor(rec) {
-    if (rec.slug) return rec.slug;
-    if (window.__jboSlug) return window.__jboSlug(rec.title || 'Recipe');
-    return 'liveRecipe';
-}
-
-function rcSubSlug(name) {
-    return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-}
-
-function rcCardOf(rec) {
-    if (rec.card) return rec.card;
-    if (window.__jboParseCard) return window.__jboParseCard(rec.text || '', rec.title || '');
-    return { title: rec.title || '', tag: '', tags: '', meta: '', groups: [], stepSections: [], tips: [] };
-}
-
-function rcCoverHtml(rec, card) {
-    
-    var src = '';
-    if (rec.cover && rec.cover.thumb) src = rec.cover.thumb;
-    else if (rec.cover && rec.cover.src) src = rec.cover.src;
-    if (src) {
-        var style = '';
-        if (card.photoCap || card.photoPos) {
-            style = ' style="' + (card.photoCap ? '--cap:' + rcEsc(card.photoCap) + ';' : '') + (card.photoPos ? ' object-position:' + rcEsc(card.photoPos) + ';' : '') + '"';
-        }
-        return '<img class="recipe-card-photo" src="' + rcEsc(src) + '" alt="' + rcEsc(rec.title) + '" loading="lazy" decoding="async"' + style + '>';
-    }
-    return '<span class="live-cover" aria-hidden="true"></span>';
-}
-
-function rcSourceHtml(rec, card) {
-    if (card.source) return card.source;
-    var hasBody = (card.groups && card.groups.length) || (card.stepSections && card.stepSections.length);
-    
-    var hollow = !hasBody && !card.notes && !card.why && !card.cost && !card.lede && !(card.tips && card.tips.length);
-    if ((hasBody || hollow) && rec.links && rec.links.length) {
-        var u = rec.links[0].url || '';
-        var host = u;
-        try { host = new URL(u).hostname.replace(/^www\./, ''); } catch (e) {}
-        if (host) return 'From <a href="' + rcEsc(u) + '" target="_blank" rel="noopener">' + rcEsc(host) + '</a>';
-    }
-    return '';
-}
-
-function rcSimilarFlagHtml(rec) {
-    var f = rec.similarTo;
-    if (!f || (f.kind !== 'similar' && f.kind !== 'duplicate')) return '';
-    if (rec.status !== 'pending' && rec.status !== 'draft') return '';
-    var named = (f.title && !(f.matchStatus === 'draft' && !rcIsOwner()))
-        ? '<strong>' + rcEsc(f.title) + '</strong>'
-        : 'a recipe already in the queue';
-    var line = f.kind === 'duplicate' ? 'Possible duplicate of ' + named : 'Similar to ' + named;
-    if (f.kind === 'duplicate' && rec.dupConfirmed) line += ' \u2014 the submitter confirmed theirs is different';
-    return '<p class="live-similar-flag">' + line + '</p>';
-}
-
-function rcVideoLink(rec) {
-    var links = rec.links || [];
-    for (var i = 0; i < links.length; i++) {
-        if (/youtube\.com|youtu\.be|vimeo\.com|instagram\.com/i.test(links[i].url || '')) return links[i].url;
-    }
-    return '';
-}
-
-function rcContentHtml(rec, card, slug) {
-    var h = '';
-    
-    h += rcSimilarFlagHtml(rec);
-    if (card.meta) h += '<span class="recipe-meta">' + rcEsc(card.meta) + '</span>';
-    if (rec.status === 'approved' && rec.name) h += '<p class="recipe-submitted">Submitted by ' + rcEsc(rec.name) + '</p>';
-    /* FIX 8a (full-package spec §5a): a card carrying
-       sourceCredit trades the short source line in the Health
-       Benefits cluster for the Source section at the card's
-       end — one credit, in its final form, never both. */
-    var sc8 = (card.sourceCredit && card.sourceCredit.site && card.sourceCredit.url) ? card.sourceCredit : null;
-    var src = sc8 ? '' : rcSourceHtml(rec, card);
-    var hasCluster = !!(card.lede || src || card.why || card.cost || (card.tips && card.tips.length) || card.standoutTip);
-    if (hasCluster) {
-        var bid = slug + '-benefits';
-        h += '<div class="recipe-topcluster"><button type="button" class="topcluster-toggle" aria-expanded="true" aria-controls="' + bid + '"><span>Health Benefits</span><span class="topcluster-chevron" aria-hidden="true">\u25B6</span></button><div class="topcluster-body" id="' + bid + '">';
-        if (card.lede) h += '<p style="color: var(--text-color); margin-bottom: 0.6rem;"><em>' + card.lede + '</em></p>';
-        if (src) h += '<p class="recipe-source">' + src + '</p>';
-        if (card.why) h += '<p class="honest-cost-head"><strong>Why it\u2019s healthy</strong></p>' + card.why;
-        if (card.cost) h += '<div class="honest-cost"><p class="honest-cost-head"><strong>The honest cost</strong></p>' + card.cost + '</div>';
-        if (card.tips && card.tips.length) {
-            h += '<p class="honest-cost-head"><strong>Keep it healthy \u2014 and make it healthier</strong></p><ul class="recipe-list">';
-            card.tips.forEach(function (t) {
-                h += '<li>' + (t.lead ? '<strong>' + rcEsc(t.lead) + '</strong> ' : '') + (t.body || '')
-                    + (t.deep ? ' <button type="button" class="deep-toggle" aria-expanded="false">Details</button><span class="deep-text" hidden>' + t.deep + '</span>' : '') + '</li>';
-            });
-            h += '</ul>';
-        }
-        if (card.standoutTip) h += '<p class="recipe-tip">' + card.standoutTip + '</p>';
-        h += '</div></div>';
-    }
-    (card.groups || []).forEach(function (g) {
-        h += '<div class="recipe-section-title">' + rcEsc(g.title) + '</div><ul class="recipe-list">'
-            + (g.items || []).map(function (i) { return '<li>' + rcEsc(i) + '</li>'; }).join('') + '</ul>';
-    });
-    (card.stepSections || []).forEach(function (s) {
-        h += '<div class="recipe-section-title">' + rcEsc(s.title) + '</div><ol class="recipe-steps">'
-            + (s.items || []).map(function (it) { return '<li' + (it.qorig ? ' data-qorig="' + rcEsc(it.qorig) + '"' : '') + '>' + (it.html || '') + '</li>'; }).join('') + '</ol>';
-    });
-    if (card.notes) h += '<div class="recipe-notes">' + card.notes + '</div>';
-    if (sc8) h += '<div class="recipe-source-section"><div class="recipe-section-title">Source</div><p class="recipe-source">Adapted from an original by <a href="' + rcEsc(sc8.url) + '" target="_blank" rel="noopener">' + rcEsc(sc8.site) + '</a></p></div>';
-    if (rcIsOwner() && (rec.note || rec.description || rec.similarTo || (rec.links && rec.links.length) || (rec.media && rec.media.length) || rec.mediaNote || (rec.cover && rec.cover.key))) {
-        h += '<div class="live-owner-box"><div class="live-owner-head">Owner only</div>';
-        if (rec.similarTo && (rec.similarTo.kind === 'similar' || rec.similarTo.kind === 'duplicate')) {
-            h += '<div>' + (rec.similarTo.kind === 'duplicate' ? 'POSSIBLE DUPLICATE of ' : 'Similar to ') + rcEsc(rec.similarTo.title || 'a queued recipe') +
-                (rec.similarTo.matchStatus ? ' (' + rcEsc(rec.similarTo.matchStatus) + ')' : '') +
-                (rec.dupConfirmed ? ' \u2014 submitter confirmed theirs is different' : '') + '</div>';
-        }
-        if (rec.sourceMode === 'photo') {
-            h += '<div>Came in as a photo of the dish.</div>';
-            if (rec.description) h += '<div>Their words: ' + rcEsc(rec.description) + '</div>';
-            if (rec.photoWorkup && rec.photoWorkup.dish) h += '<div>Worked up as: ' + rcEsc(rec.photoWorkup.dish) + (rec.photoWorkup.sources && rec.photoWorkup.sources.length ? ' — following ' + rec.photoWorkup.sources.map(function (s) { return rcEsc(s.name); }).join(' and ') + '.' : '') + '</div>';
-        }
-        if (rec.note) h += '<div>Note: ' + rcEsc(rec.note) + '</div>';
-        if (rec.links && rec.links.length) {
-            h += '<div>Links: ' + rec.links.map(function (p) { return '<a href="' + rcEsc(p.url) + '" target="_blank" rel="noopener">' + rcEsc(p.url) + '</a>' + (p.note ? ' \u2014 ' + rcEsc(p.note) : ''); }).join('<br>') + '</div>';
-            if (rec.combine) h += '<div>Asked to combine these into one recipe, taking the best of each.</div>';
-        }
-        if (rec.media && rec.media.length) h += '<div>Uploaded files: ' + rec.media.map(function (m) { return rcEsc(m.name || m.key); }).join(', ') + '</div>';
-        if (rec.cover && rec.cover.key) h += '<div>Cover upload: ' + rcEsc(rec.cover.name || rec.cover.key) + '</div>';
-        if (rec.cover && rec.cover.kind === 'video-upload') h += '<div>Cover video uploaded \u2014 it joins this card when the recipe is converted.</div>';
-        if (rec.mediaNote) h += '<div>' + rcEsc(rec.mediaNote) + '</div>';
-        h += '</div>';
-    }
-    return h;
-}
-
-function rcRoundE(v, nd) { var neg = v < 0, a = Math.abs(v), s = a.toFixed(20), dot = s.indexOf('.'); var ip = s.slice(0, dot), fp = s.slice(dot + 1); var keep = fp.slice(0, nd), rest = fp.slice(nd), half = '5' + '0'.repeat(rest.length - 1); var up = rest > half || (rest === half && parseInt(keep.charAt(nd - 1), 10) % 2 === 1); var n = parseInt(ip, 10) * Math.pow(10, nd) + parseInt(keep, 10) + (up ? 1 : 0); var out = n / Math.pow(10, nd); return neg ? -out : out; }
-function rcRound3e(v) { return rcRoundE(v, 3); }
-function rcDisplayOf(b) { var r = rcRound3e(b); return rcRound3e(r <= 0.70 ? r * 1.30 : 0.91 + (r - 0.70) * 0.30); }
-function rcDispOf(g) { return (g && g.display != null) ? g.display : rcDisplayOf(g.b); }
-function rcTierOf(p) { return p >= 62 ? 'good' : p >= 42 ? 'mid' : 'bad'; }
-function rcLabelOf(p) { return p >= 80 ? 'Hard to beat' : p >= 62 ? 'Genuinely healthy' : p >= 42 ? 'Middle of the road' : p >= 22 ? 'Low' : 'Very low'; }
-function rcFmt(v) { return rcRoundE(v, 1).toFixed(1); }
-
-  function rcPs(data, code) { return (data && data.perServing) ? data.perServing[code] : null; }
-  function rcFmtInt(v) { return Math.round(v).toLocaleString('en-US'); }
-  function rcFmtG(v) { return String(Math.round(v)); }
-  function rcFmtG1(v) { var r = Math.round(v * 10) / 10; return (r % 1 === 0) ? String(Math.round(r)) : r.toFixed(1); }
-  function rcNumsHtml(data) {
-var e208 = rcPs(data, '208'), e203 = rcPs(data, '203'), e291 = rcPs(data, '291'),
-    e269 = rcPs(data, '269'), e307 = rcPs(data, '307');
-if (!e208 || !e203) return '';
-var main = 'Per serving: <strong>' + rcFmtInt(e208.value) + ' kcal</strong>' +
-  ' \u00b7 Protein <strong>' + rcFmtG(e203.value) + ' g</strong>' +
-  (e291 ? ' \u00b7 Fiber <strong>' + rcFmtG1(e291.value) + ' g</strong>' : '') +
-  (e269 ? ' \u00b7 Sugar <strong>' + rcFmtG(e269.value) + ' g</strong>' : '') +
-  (e307 ? ' \u00b7 Sodium <strong>' + rcFmtInt(e307.value) + ' mg</strong>' : '');
-var low = '';
-if (data.low && data.low.length) {
-  var joined = data.low.join(', ');
-  low = '<p class="hb-nums-low">Light on: ' + rcEsc(joined.charAt(0).toLowerCase() + joined.slice(1)) + '.</p>';
-}
-return '<div class="hb-nums" data-hb="nums"><p class="hb-nums-main">' + main + '</p>' + low + '</div>';
-  }
-
-    function rcHeadline(grades) {
-      if (!grades) return null;
-      if (grades.unscored) return { scored: false };
-      var gw = +grades.w, gd = +grades.d, gb = +grades.b;
-      if (!isFinite(gw) || !isFinite(gd) || !isFinite(gb)) {
-        return null;
-      }
-      var display = rcDispOf(grades);
-      return { scored: true, display: display,
-        text: rcFmt(display),
-        label: rcLabelOf(display * 100),
-        tier: rcTierOf(display * 100) };
-    }
-
-    function rcScoreHtml(rec) {
-      var data = rec.nutrition && rec.nutrition.data;
-      if (!data) return '';
-      var h = rcHeadline(data.grades);
-      if (!h) return '';
-      if (!h.scored) {
-        return '<div class="jc-admin-unscored">Nutrition Score' +
-          ' — not scored. Not enough verified data to grade' +
-          ' this dish.</div>';
-      }
-      return '<div class="cm-score-row ' + h.tier + '">' +
-        '<span class="cm-score-label">Nutrition Score</span>' +
-        '<span class="cm-score-num">' + h.text + '</span>' +
-        '<span class="cm-score-track">' +
-        '<span class="cm-score-fill" style="width:' +
-        Math.round(h.display * 100) + '%"></span></span>' +
-        '<span class="jc-admin-score-verdict">' + h.label +
-        '</span></div>' + rcNumsHtml(data);
-    }
 
     // Flags in plain dashboard language on the face; the full
     // technical record stays behind the flag, one press away.
@@ -14670,38 +14336,6 @@ return '<div class="hb-nums" data-hb="nums"><p class="hb-nums-main">' + main + '
       });
     }
 
-    function buildCardView(rec) {
-      var card = rcCardOf(rec);
-      var slug = rcSlugFor(rec);
-      var wrap = el('div', 'jc-admin-card');
-      var face = el('div', 'jc-admin-card-face');
-      face.innerHTML = rcCoverHtml(rec, card);
-      wrap.appendChild(face);
-      var title = el('div', 'jc-admin-card-title');
-      title.innerHTML = rcEsc(rcTitleCase(
-        rec.title || card.title || '')) + (card.standout
-        ? ' <span class="standout-badge">\u2605 Standout</span>'
-        : '');
-      wrap.appendChild(title);
-      var score = el('div');
-      score.innerHTML = rcScoreHtml(rec);
-      if (score.innerHTML) wrap.appendChild(score);
-      var content = el('div', 'recipe-content');
-      content.innerHTML = rcContentHtml(rec, card, slug);
-      wrap.appendChild(content);
-      var tog = content.querySelector('.topcluster-toggle');
-      if (tog) {
-        tog.addEventListener('click', function () {
-          var body = content.querySelector('.topcluster-body');
-          if (!body) return;
-          var open = tog.getAttribute('aria-expanded') !== 'false';
-          tog.setAttribute('aria-expanded',
-            open ? 'false' : 'true');
-          body.hidden = open;
-        });
-      }
-      return wrap;
-    }
 
     function fillRecipes(sec, items) {
       sec.count = items.length;
@@ -14711,9 +14345,7 @@ return '<div class="hb-nums" data-hb="nums"><p class="hb-nums-main">' + main + '
           el('p', 'jc-admin-empty', 'Nothing waiting.'));
       }
       items.forEach(function (rec) {
-        var card = rcCardOf(rec);
-        var box = itemShell(rcTitleCase(
-          rec.title || card.title || 'Untitled recipe'),
+        var box = itemShell(rec.title || 'Untitled recipe',
           when(rec.ts));
         if (rec.name) {
           box.appendChild(el('div', 'jc-admin-subby',
@@ -14743,32 +14375,16 @@ return '<div class="hb-nums" data-hb="nums"><p class="hb-nums-main">' + main + '
             }).catch(function () { return false; });
           });
         };
-        var cardWrap = el('div', 'jc-admin-cardwrap');
-        cardWrap.hidden = true;
-        var built = false;
-        var viewBtn = mkBtn('View card', '', function () {
-          if (!built) {
-            built = true;
-            cardWrap.appendChild(buildCardView(rec));
-            cardWrap.appendChild(btnRow([
-              mkBtn('Approve', 'jc-admin-approve', approve),
-              mkBtn('Delete', '', del),
-            ]));
-          }
-          cardWrap.hidden = !cardWrap.hidden;
-          viewBtn.textContent = cardWrap.hidden
-            ? 'View card' : 'Hide card';
-        });
         box.appendChild(btnRow([
           mkBtn('Approve', 'jc-admin-approve', approve),
           mkBtn('Delete', '', del),
-          viewBtn,
+          mkBtn('View card', '', function () { goCard(rec); }),
         ]));
-        box.appendChild(cardWrap);
         sec.list.appendChild(box);
       });
       paintSecHead(sec);
     }
+
 
     function loadRecipes(sec) {
       // The route itself answers with the held set only — the
@@ -14782,6 +14398,60 @@ return '<div class="hb-nums" data-hb="nums"><p class="hb-nums-main">' + main + '
         fillRecipes(sec, r.body.recipes);
       }).catch(function () { fillFailed(sec); });
     }
+    // View card leaves Admin for the card itself: the held
+    // record's real card in the Cooking page's deck, reached by
+    // its deep link. The return marker remembers where he stood
+    // so coming back reopens Admin on this tab.
+    var ADMIN_RETURN_KEY = 'jbo-admin-return-v1';
+    function goCard(rec) {
+      try {
+        sessionStorage.setItem(ADMIN_RETURN_KEY, JSON.stringify({
+          tab: 'recipes', from: location.href, ts: Date.now(),
+        }));
+      } catch (e) {}
+      closeAdmin();
+      if (location.pathname.split('/').pop() === 'recipes.html') {
+        location.hash = 'held-' + encodeURIComponent(rec.id);
+        if (window.__jboReviewHeld) {
+          window.__jboReviewHeld(rec.id);
+        }
+      } else {
+        location.href = 'recipes.html#held-' +
+          encodeURIComponent(rec.id);
+      }
+    }
+
+    // The return landing: a fresh marker left from the page he
+    // came from, read once the owner chrome stands, reopens
+    // Admin where he stood. At the card itself (the #held-
+    // link) the marker waits for the trip back.
+    function adminReturnRun() {
+      var raw = null;
+      try { raw = sessionStorage.getItem(ADMIN_RETURN_KEY); }
+      catch (e) {}
+      if (!raw) return;
+      var o = null;
+      try { o = JSON.parse(raw); } catch (e) {}
+      if (!o || !o.from) return;
+      if (Date.now() - (o.ts || 0) > 30 * 60 * 1000) {
+        try { sessionStorage.removeItem(ADMIN_RETURN_KEY); }
+        catch (e) {}
+        return;
+      }
+      if ((location.hash || '').indexOf('#held-') === 0) return;
+      if (o.from.split('#')[0] !==
+          location.href.split('#')[0]) return;
+      try { sessionStorage.removeItem(ADMIN_RETURN_KEY); }
+      catch (e) {}
+      openAdmin();
+      activateTab(o.tab || 'recipes');
+    }
+
+    window.__jboOpenAdminAt = function (tabKey) {
+      openAdmin();
+      if (tabKey) activateTab(tabKey);
+    };
+
 
     // The cover queue: the photo itself leads the item — the
     // owner judges a photo by looking at it. The bytes ride the
