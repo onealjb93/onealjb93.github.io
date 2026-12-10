@@ -294,10 +294,13 @@ function initLogoIntro() {
         return;
     }
     // One-shot: if the page loads already scrolled, skip the intro — the
-    // logo is already in the header.
+    // logo is already in the header. The visit counts as seen: the opening
+    // was passed over on this arrival, so a later arrival in the same
+    // visit must not spring it mid-visit (session rule, 2026-12-09).
     if ((window.scrollY || window.pageYOffset || 0) > 0) {
         document.documentElement.classList.remove('logo-intro-on');
         window.__logoIntroReady = true;
+        try { window.sessionStorage.setItem('jbo-intro-seen', '1'); } catch (e) {}
         return;
     }
     var logo = document.getElementById('logo-intro-logo');

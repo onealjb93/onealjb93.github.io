@@ -2311,11 +2311,13 @@
         // paint), unless the visitor prefers reduced motion. script.js wires
         // the scroll animation; if it never runs, fall back to the normal
         // header so the intro can never trap the page.
-        // Session rule (Johnny's ruling, 2026-12-09): the intro plays only
-        // on the first home-page arrival of a visit. On a later arrival in
-        // the same session the overlay is never switched on and the
-        // document is marked 'intro-seen' instead, so the settled page is
-        // what paints — no intro frame and no armed blur, ever. The flag
+        // Session rule (Johnny's ruling, 2026-12-09, restated 21:12): the
+        // intro plays only on a visit's first arrival from outside the
+        // site. On any later arrival in the same session — and on any
+        // arrival from another page of the site, whatever page the visit
+        // started on — the overlay is never switched on and the document
+        // is marked 'intro-seen' instead, so the settled page is what
+        // paints — no intro frame and no armed blur, ever. The flag
         // itself is set by script.js at the moment the intro is actually
         // presenting (and by its late-load guard) — never here — so an
         // early self-reload of a first visit can never eat the opening.
@@ -2324,6 +2326,23 @@
                 if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
                 var seen = false;
                 try { seen = !!window.sessionStorage.getItem('jbo-intro-seen'); } catch (e) {}
+                if (!seen) {
+                    // In-site arrival (Johnny's ruling, 2026-12-09, restated
+                    // 21:12): the rule is visit-scoped, not homepage-scoped —
+                    // a visitor who is already on the site and comes back to
+                    // the homepage lands on the homepage, whatever page the
+                    // visit started on. The flag above is only ever set on
+                    // this page, so a visit that began elsewhere (Finance,
+                    // Cooking, the Games Room) reached this boot with no
+                    // flag and got the full intro mid-visit. A same-origin
+                    // referrer is the mark of an in-site arrival. Nothing is
+                    // stored here: the referrer is re-derived on every load,
+                    // so a first visit's opening can never be eaten by an
+                    // early self-reload (its referrer stays external/empty).
+                    try {
+                        if (document.referrer && new URL(document.referrer).origin === window.location.origin) seen = true;
+                    } catch (e) {}
+                }
                 if (seen) { document.documentElement.classList.add('intro-seen'); return; }
                 document.documentElement.classList.add('logo-intro-on');
                 setTimeout(function () { if (!window.__logoIntroReady) { window.__logoIntroLate = true; document.documentElement.classList.remove('logo-intro-on'); } }, 2000);
