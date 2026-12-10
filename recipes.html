@@ -26147,6 +26147,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (!bubble || bubble.hidden || !anchor) return;
         placeInto(bubble, anchor.closest('.recipe-wrapper') || anchor);
     }
+    /* A genuinely open scorecard is the visitor's place, and the
+       refresh-preservation law restores it — explicitly, here in
+       the scorecard's own layer, never by a remembered click
+       (2026-12-10 repair). The mark lives in sessionStorage: it
+       survives a reload and a back/forward return in this tab,
+       and dies with the tab, so nothing stale can surface on a
+       later visit. It names ONE dish — the one open now. */
+    var SC_OPEN_KEY = 'jbo-sc-open-v1';
+    function scMarkOpen(id) {
+        try { sessionStorage.setItem(SC_OPEN_KEY, JSON.stringify({ id: id, t: Date.now() })); } catch (e) {}
+    }
+    function scMarkClosed() {
+        try { sessionStorage.removeItem(SC_OPEN_KEY); } catch (e) {}
+    }
     function open(btn) {
         var id = btn.getAttribute('data-sc-for');
         var html = scoreHTML(id);
@@ -26170,6 +26184,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         lockPage('sc');
         if (scrim) scrim.hidden = false;
         bubble.hidden = false;
+        scMarkOpen(id);
         setExpanded(id, true);
         renderBubbleBody(id, btn);
         cmChipSync();
@@ -26225,6 +26240,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     function close() {
         if (!bubble || bubble.hidden) return;
         bubble.hidden = true;
+        scMarkClosed();
         if (scrim) scrim.hidden = true;
         unlockPage('sc');
         if (anchorId) setExpanded(anchorId, false);
@@ -26232,6 +26248,35 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         anchor = null; anchorId = null;
         focusBack(back, backId);
     }
+
+    /* Restore the one genuinely open scorecard on a reload or a
+       back/forward return — the same arrivals the place law
+       covers. A fresh navigation clears the mark and restores
+       nothing. The reopen waits until the dish's own door exists
+       and its scorecard can render, then goes through open()
+       itself, so placement runs against the settled deck: never
+       stacked (open() is the only door, and it is a singleton),
+       never half-painted. */
+    (function restoreOpenScorecard() {
+        var navt = 'navigate';
+        try {
+            var nent = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+            if (nent && nent.type) navt = nent.type;
+        } catch (e) {}
+        if (navt !== 'reload' && navt !== 'back_forward') { scMarkClosed(); return; }
+        var want = null;
+        try { want = JSON.parse(sessionStorage.getItem(SC_OPEN_KEY) || 'null'); } catch (e) {}
+        if (!want || !want.id || !/^[A-Za-z0-9_-]+$/.test(want.id)) return;
+        if (want.t && Date.now() - want.t > 30 * 60 * 1000) { scMarkClosed(); return; }
+        var tries = 0;
+        var timer = setInterval(function () {
+            tries++;
+            if (bubble && !bubble.hidden) { clearInterval(timer); return; }
+            var btn = document.querySelector('.sc-grade[data-sc-for="' + want.id + '"], .sc-door[data-sc-for="' + want.id + '"]');
+            if (btn && scoreHTML(want.id)) { clearInterval(timer); open(btn); return; }
+            if (tries >= 20) { clearInterval(timer); scMarkClosed(); }
+        }, 400);
+    })();
 
     /* ---------- events ---------- */
     document.addEventListener('click', function (e) {
@@ -26278,10 +26323,22 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         }
         var btn = t.closest('.sc-grade, .sc-door');
         if (btn) {
+            /* Machinery clicks never move the scorecard (2026-12-10
+               repair): a place-restore click drifting onto a door
+               is how scorecards opened uninvited, and a restore
+               re-expanding a card closed a restored scorecard the
+               same way. The door answers the visitor's own tap —
+               directly, or by the score row's marked proxy click
+               (the row is the visible door on headline cards) —
+               and code opens and closes through open()/close()
+               itself, never through a click. */
+            var rowTap = !!btn.__cmRowTap;
+            btn.__cmRowTap = 0;
+            if (!e.isTrusted && !rowTap) return;
             if (anchor === btn && bubble && !bubble.hidden) close(); else open(btn);
             return;
         }
-        if (bubble && !bubble.hidden && t.closest('.recipe-toggle')) close();
+        if (bubble && !bubble.hidden && e.isTrusted && t.closest('.recipe-toggle')) close();
     });
     document.addEventListener('pointerdown', function (e) {
         var t = e.target;
@@ -26700,6 +26757,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
     document.addEventListener('click', function (e) {
         var t = e.target && e.target.closest ? e.target : null;
         if (t && t.closest && t.closest('#nutriPill')) {
+            if (!e.isTrusted) return; /* machinery clicks never toggle the bubble (2026-12-10 repair) */
             e.preventDefault();
             e.stopPropagation();
             toggle();
@@ -26923,6 +26981,25 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         var CATS = ['chicken', 'vegetarian', 'main', 'salad', 'side', 'soup', 'pasta', 'pork', 'dessert', 'seafood', 'cocktail', 'sauce', 'vitamin', 'pantry'];
         var sel = {};
         var standoutOn = false;
+        /* The visitor's facet picks are place (Johnny, 2026-12-10):
+           they hold across a reload and a back/forward return in
+           this visit, and a fresh arrival starts clear. The picks
+           live in sessionStorage beside the place snapshot — the
+           place adapter cannot carry them itself: the chips sit
+           inside the Filter bubble's dialog, which place never
+           collects. Written on every application below, read only
+           on a return arrival. */
+        var FACET_KEY = 'jbo-deck-facets-v1';
+        try {
+            var fEnt = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+            var fNav = fEnt && fEnt.type ? fEnt.type : 'navigate';
+            if (fNav === 'reload' || fNav === 'back_forward') {
+                var fSaved = JSON.parse(sessionStorage.getItem(FACET_KEY) || 'null');
+                if (fSaved && fSaved.sel) { sel = fSaved.sel; standoutOn = !!fSaved.standout; }
+            } else {
+                sessionStorage.removeItem(FACET_KEY);
+            }
+        } catch (e) {}
         var visibleCount = 0;
         var mineOverride = false;
         var savedOverride = false;
@@ -27025,6 +27102,7 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
             syncDeck();
             syncFace();
             syncBubble();
+            try { sessionStorage.setItem(FACET_KEY, JSON.stringify({ sel: sel, standout: standoutOn })); } catch (e) {}
         }
         var queued = false;
         function queueApply() {
@@ -27497,6 +27575,38 @@ body.light-mode .sc-dish-chip[aria-pressed="true"] {
         buildBubble();
         syncSort();
         applyAll();
+
+        /* ---- Deck starting point (Johnny, 2026-12-10): a fresh
+           arrival starts at Filter = All and Sort = Newest first.
+           The visitor's own changes are place: the place snapshot
+           (sessionStorage) carries them across a reload and a
+           back/forward return, and its restore runs after this
+           script, so it has the last word on those arrivals. A
+           fresh navigation discards the snapshot, so this starting
+           point is what stands. Both moves go through the deck's
+           own doors — the sort select's change path and the view
+           control's All button — never a parallel write. The
+           durable Leave-out preference is not deck state and is
+           not touched. */
+        try {
+            var navEnt = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+            var navType = navEnt && navEnt.type ? navEnt.type : 'navigate';
+            if (navType === 'navigate') {
+                if (sortSel.value !== 'newest') {
+                    sortSel.value = 'newest';
+                    sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                var spTries = 0;
+                var spTimer = setInterval(function () {
+                    spTries++;
+                    var allBtn = document.querySelector('#viewToggle button[data-view="all"]');
+                    if (allBtn) {
+                        clearInterval(spTimer);
+                        if (window.__jboView && window.__jboView() !== 'all') allBtn.click();
+                    } else if (spTries >= 25) { clearInterval(spTimer); }
+                }, 200);
+            }
+        } catch (e) {}
     })();
     </script>
 <style id="pb-mock-style">
@@ -32691,7 +32801,11 @@ html.light-mode .cm-flag { color: #a33327; background: rgba(192,69,62,.10); }
         function go(e) {
             if (e) { e.stopPropagation(); e.preventDefault(); }
             var gb = w.querySelector(':scope > .sc-grade');
-            if (gb) gb.click();
+            /* Mark the proxy click as the visitor's own tap, so the
+               scorecard's door can tell it from a machinery click
+               (2026-12-10 repair): the row IS the door on these
+               cards, and its tap must open the scorecard. */
+            if (gb) { gb.__cmRowTap = 1; gb.click(); }
         }
         row.addEventListener('click', go);
         row.addEventListener('keydown', function (e) {
@@ -35605,15 +35719,52 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
       return false;
     }
 
+    /* Identity, not just address (2026-12-10, the scorecard-pop
+       repair): a collected entry names its control by a structural
+       path, but the deck rebuilds itself around the snapshot —
+       live cards land, layers insert rows — so by restore time a
+       path can resolve to a DIFFERENT control than the one that
+       was collected. A restore click on the wrong control is how
+       scorecards opened uninvited: a drifted path landed on a
+       scorecard grade button and the restore toggled it open.
+       Every entry therefore also carries a fingerprint of the
+       control it was collected from, and restore re-checks both
+       the fingerprint and the chrome-door rule against the
+       element the path resolves to NOW. A mismatch is skipped,
+       never clicked. */
+    function fpOf(el) {
+      if (!el || !el.tagName) return '';
+      var cls = (typeof el.className === 'string') ? el.className.split(/\s+/).filter(function (t) {
+        return t && ['active', 'on', 'open', 'sorted', 'searching', 'expanded', 'visible'].indexOf(t) === -1;
+      }).join(' ') : '';
+      var card = '';
+      try {
+        var w = el.closest ? el.closest('.recipe-wrapper, [data-live-id]') : null;
+        if (w) card = w.id || w.getAttribute('data-live-id') || '';
+      } catch (e) {}
+      return [el.tagName, el.id || '', el.getAttribute('data-sc-for') || '', el.getAttribute('data-sc-ring') || '',
+        el.getAttribute('data-filter') || '', el.getAttribute('data-view') || '', el.getAttribute('data-leave') || '',
+        el.getAttribute('data-pair') || '', el.getAttribute('aria-label') || '', cls, card].join('|');
+    }
+    function restoreOk(el, fp) {
+      if (!el) return false;
+      if (isChromeDoor(el)) return false;
+      if (el.closest && el.closest('#scBubble, #scComboBubble')) return false;
+      if (fp && fpOf(el) !== fp) return false;
+      return true;
+    }
+
     var ADAPTER = {
       collect: function () {
         var c = { exp: [], prs: [], selT: [], det: [], sel: [], srch: [] };
         try {
           document.querySelectorAll('button[aria-expanded],[role="button"][aria-expanded],[onclick][aria-expanded]').forEach(function (el) {
             if (isChromeDoor(el)) return;
-            c.exp.push([path(el), el.getAttribute('aria-expanded')]);
+            if (el.closest && el.closest('#scBubble, #scComboBubble')) return;
+            c.exp.push([path(el), el.getAttribute('aria-expanded'), fpOf(el)]);
           });
           document.querySelectorAll('[aria-pressed]').forEach(function (el) {
+            if (isChromeDoor(el)) return;
             if (el.closest && el.closest('[role="dialog"]')) return;
             /* The recipe Save buttons are not place: their
                pressed state is account data owned by the profile
@@ -35626,7 +35777,7 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
                restored (the restore loop skips them too, so a
                snapshot saved by an older build cannot act). */
             if (el.classList && el.classList.contains('pl-save')) return;
-            c.prs.push([path(el), el.getAttribute('aria-pressed')]);
+            c.prs.push([path(el), el.getAttribute('aria-pressed'), fpOf(el)]);
           });
           document.querySelectorAll('[aria-selected="true"]').forEach(function (el) {
             if (el.closest && el.closest('[role="dialog"]')) return;
@@ -35636,13 +35787,18 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
                never collected here — restoring it by a click would
                rewrite the record with a stale choice. */
             if (el.hasAttribute && el.hasAttribute('data-targets-value')) return;
-            c.selT.push(path(el));
+            c.selT.push([path(el), fpOf(el)]);
           });
           document.querySelectorAll('[aria-checked="true"]').forEach(function (el) {
             if (el.closest && el.closest('[role="dialog"]')) return;
-            c.selT.push(path(el));
+            c.selT.push([path(el), fpOf(el)]);
           });
-          document.querySelectorAll('details').forEach(function (d, i) { if (d.open) c.det.push(i); });
+          document.querySelectorAll('details').forEach(function (d, i) {
+            if (!d.open) return;
+            if (d.closest && d.closest('#scBubble, #scComboBubble, [role="dialog"]')) return;
+            var sm = d.querySelector('summary');
+            c.det.push([i, sm ? (sm.textContent || '').trim() : '']);
+          });
           document.querySelectorAll('select').forEach(function (s) { c.sel.push([path(s), s.value]); });
           document.querySelectorAll('input[type="search"]').forEach(function (s) { if (s.value) c.srch.push([path(s), s.value]); });
         } catch (e) {}
@@ -35663,22 +35819,39 @@ body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .recipe-card-arrow {
           var applyExp = function () {
             (c.exp || []).forEach(function (pair) {
               var el = byPath(pair[0]);
-              if (el && el.getAttribute('aria-expanded') !== pair[1]) { try { el.click(); } catch (e) {} }
+              if (el && el.getAttribute('aria-expanded') !== pair[1] && restoreOk(el, pair[2])) { try { el.click(); } catch (e) {} }
             });
           };
           applyExp();
           (c.prs || []).forEach(function (pair) {
             var el = byPath(pair[0]);
             if (el && el.classList && el.classList.contains('pl-save')) return;
-            if (el && el.getAttribute('aria-pressed') !== pair[1]) { try { el.click(); } catch (e) {} }
+            if (el && el.getAttribute('aria-pressed') !== pair[1] && restoreOk(el, pair[2])) { try { el.click(); } catch (e) {} }
           });
           (c.selT || []).forEach(function (p) {
-            var el = byPath(p);
-            if (el && el.getAttribute('aria-selected') !== 'true' && el.getAttribute('aria-checked') !== 'true') { try { el.click(); } catch (e) {} }
+            var pth = (typeof p === 'string') ? p : p[0];
+            var pfp = (typeof p === 'string') ? null : p[1];
+            var el = byPath(pth);
+            if (el && el.getAttribute('aria-selected') !== 'true' && el.getAttribute('aria-checked') !== 'true' && restoreOk(el, pfp)) { try { el.click(); } catch (e) {} }
           });
           var dets = document.querySelectorAll('details');
-          (c.det || []).forEach(function (i) {
-            var d = dets[i];
+          (c.det || []).forEach(function (entry) {
+            /* Entries are [index, summary text]; a bare index from
+               an older snapshot is honoured only outside any
+               bubble or dialog. With summary text, the details is
+               found by its words, not its position — position is
+               exactly what drifts. */
+            var idx = (entry && entry.length !== undefined) ? entry[0] : entry;
+            var want = (entry && entry.length !== undefined) ? entry[1] : null;
+            var d = null;
+            if (want) {
+              for (var k = 0; k < dets.length; k++) {
+                if (dets[k].closest && dets[k].closest('#scBubble, #scComboBubble, [role="dialog"]')) continue;
+                var smk = dets[k].querySelector('summary');
+                if (smk && (smk.textContent || '').trim() === want) { d = dets[k]; break; }
+              }
+            } else { d = dets[idx]; }
+            if (d && d.closest && d.closest('#scBubble, #scComboBubble, [role="dialog"]')) d = null;
             if (d && !d.open) { var sm = d.querySelector('summary'); if (sm) { try { sm.click(); } catch (e) {} } if (!d.open) d.open = true; }
           });
           // close details that default open but were saved closed is impossible:
