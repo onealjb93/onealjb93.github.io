@@ -825,6 +825,17 @@
       '.jbo-acct-btn.jbo-acct-out{animation:none;' +
       'border-color:var(--link-color,#7db4e8);' +
       'box-shadow:0 0 8px 1px rgba(96,165,250,.35)}}' +
+      // One glow at a time (Johnny, 2026-12-10): the same
+      // settled signed-out state stands on <body> too —
+      // paint() sets the class in both places in the same
+      // call, so the two effects share one signal and can
+      // never disagree. While it stands, the header's
+      // Bitcoin dot (.golden-star in style.css, coloured
+      // there for the buy, hold, and sell states) keeps its
+      // colour and its meaning but holds still: its pulse
+      // yields to the invitation. Signed in, the state is
+      // gone and the dot breathes as it always has.
+      'body.jbo-acct-out .golden-star{animation:none}' +
       // The label's type (Johnny, 2026-12-10 — treatment C of
       // the explore-type mock): the section-label voice —
       // 0.72rem, weight 700, letterspaced 0.16em, uppercase by
@@ -6243,6 +6254,7 @@
     function paint(u) {
       btn.classList.remove('jbo-acct-pending');
       btn.classList.remove('jbo-acct-out');
+      document.body.classList.remove('jbo-acct-out');
       btn.textContent = '';
       if (u === undefined) {
         // The avatar's place inside the chip is reserved from
@@ -6268,8 +6280,12 @@
         // The settled signed-out face carries the breathing
         // glow (the CSS block above): the one state that earns
         // it. It is added only here — never in the pending
-        // branch above, never on a signed-in face.
+        // branch above, never on a signed-in face. The same
+        // state stands on <body> in the same call, where it
+        // stills the header's Bitcoin dot (one glow at a
+        // time): one signal, two effects, never in conflict.
         btn.classList.add('jbo-acct-out');
+        document.body.classList.add('jbo-acct-out');
         btn.innerHTML = PORTRAIT_SVG; // a fixed asset string
         btn.setAttribute('aria-label', 'Sign in with Google');
         btn.removeAttribute('aria-haspopup');
