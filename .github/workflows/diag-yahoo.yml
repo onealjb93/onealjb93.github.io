@@ -5,13 +5,25 @@ jobs:
   diag:
     runs-on: ubuntu-latest
     steps:
-      - name: Probe Stooq futures forms
+      - name: Probe builder-UA Yahoo chart form
         run: |
-          for s in gc.f gcg27.f gcj27.f gcm27.f gcz26.f gc.f; do
-            echo "== stooq $s =="
-            curl -s --max-time 30 "https://stooq.com/q/d/l/?s=$s&i=d" -o /tmp/s.csv -w "http=%{http_code} bytes=%{size_download}\n"
-            wc -l < /tmp/s.csv
-            tail -2 /tmp/s.csv
-          done
-          echo "== stooq symbol search page for gold futures =="
-          curl -s --max-time 30 "https://stooq.com/q/?s=gc.f" -o /dev/null -w "http=%{http_code}\n"
+          pip install -q requests
+          python3 - <<'PY'
+          import requests, time
+          HEADERS = {"User-Agent": "Mozilla/5.0 (onealjb93.github.io chart updater)"}
+          now = int(time.time())
+          for sym in ("GCG27.CMX", "GCJ27.CMX", "GC=F"):
+              for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+                  try:
+                      r = requests.get(
+                          "https://%s/v8/finance/chart/%s" % (host, sym),
+                          params={"period1": now - 100 * 86400, "period2": now + 86400,
+                                  "interval": "1d", "events": "div,split"},
+                          headers=HEADERS, timeout=30)
+                      body = r.text
+                      print(sym, host, "http", r.status_code, "bytes", len(body), body[:80].replace("\n", " "))
+                      if r.status_code == 200:
+                          break
+                  except Exception as e:
+                      print(sym, host, "ERROR", type(e).__name__, str(e)[:100])
+          PY
