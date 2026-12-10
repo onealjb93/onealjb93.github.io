@@ -10161,6 +10161,7 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
        itself, so no frame of the page behind, no black frame and
        no second set of chrome can ever show. */
     var frameGame = null;
+    var uvHomecoming = false;   /* Slice 2: the Universe's descent home is running; the frame exit completes when it lands */
     var framefade = document.getElementById('gr-framefade');
     var frameExitBtn = document.getElementById('gr-frame-exit');
     var thrLayer = document.getElementById('gr-thr');
@@ -10559,11 +10560,41 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
         if (frameGame === 'painting') { jvExit(); return; }
         if (frameGame === 'deskbtc') { btcExit(); return; }
         var name = frameGame;
-        if (name === 'universe') window.__uvTakeoffArm = false;   /* an unconsumed takeoff arm never leaks into a later direct opening */
+        if (name === 'universe') {
+            window.__uvTakeoffArm = false;   /* an unconsumed takeoff arm never leaks into a later direct opening */
+            /* the flown homecoming (Johnny, 2026-12-09, Slice 2):
+               the Universe descends toward Earth on its own rails
+               first — Earth growing ahead, the journey home flown,
+               never a cut — and the fade below covers only the
+               context switch at the bottom of the descent, where
+               the room's reverse flight takes over and lands the
+               craft on the porch. Capped: if the descent cannot
+               complete, the exit proceeds anyway and Slice 0's
+               prompt return runs — an exit may never trap. */
+            if (!uvHomecoming && window.__uvFlyHome) {
+                uvHomecoming = true;
+                showFrameExit(false);
+                try { window.__uvFlyHome(); } catch (e) { uvHomecoming = false; }
+                if (uvHomecoming) {
+                    window.setTimeout(function () { window.__uvHomecomingDone(); }, 12000);
+                    return;
+                }
+            }
+        }
+        finishFrameExit(name);
+    }
+    function finishFrameExit(name) {
         showFrameExit(false);
         if (framefade) framefade.className = (name === 'universe' || name === 'thumbkart') ? '' : 'tint-deep';
         ffTo(1, 400).then(function () { window.__gamesFrame.exit(); });
     }
+    /* the Universe's descent home has landed (or its cap ran out):
+       complete the exit the descent was flown for */
+    window.__uvHomecomingDone = function () {
+        if (!uvHomecoming) return;
+        uvHomecoming = false;
+        if (frameGame === 'universe') finishFrameExit('universe');
+    };
 
     window.__roomHost = {
         /* the room's start has finished its motion: hand over */
@@ -10778,8 +10809,15 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
                 if (revived) {
                     roomApi.setHostActive(true);
                     roomApi.refit();
-                    roomApi.resumeAtStation(roomId);
-                    roomApi.hostReturn();
+                    /* the flown homecoming's room half (Slice 2):
+                       the reverse flight lands the craft on the
+                       porch and ends standing at the station — the
+                       parked seat is only the fallback if the
+                       flight cannot start */
+                    if (!roomApi.flyHome || !roomApi.flyHome(roomId)) {
+                        roomApi.resumeAtStation(roomId);
+                        roomApi.hostReturn();
+                    }
                     /* the revived instance already fired its
                        ready signal at boot, so it never fires
                        again: lift the veil and the frame fade off
@@ -10797,8 +10835,10 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
                     if (!roomApi) { returnPending = null; leaveNavigate(); return; }
                     roomApi.setHostActive(true);
                     roomApi.refit();
-                    roomApi.resumeAtStation(roomId);
-                    roomApi.hostReturn();
+                    if (!roomApi.flyHome || !roomApi.flyHome(roomId)) {
+                        roomApi.resumeAtStation(roomId);
+                        roomApi.hostReturn();
+                    }
                 });
                 guardScroll();
                 if (fg) watchFlightback();

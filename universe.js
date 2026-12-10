@@ -5082,13 +5082,50 @@ export function initUniverse(stage) {
         var dir = dest.clone().sub(earth);
         var full = dir.length();
         if (!(full > eb.r * 1.5)) return;
-        var low = earth.clone().add(dir.multiplyScalar(eb.r * 1.3 / full));
+        /* the low point stands 2.9 radii out (Slice 2, 2026-12-10):
+           the climb used to start at 1.3 radii, where the globe
+           overfills the view so completely that the arrival's first
+           frames read as a flat wall of texture — the "flat square
+           plane that inflates" in Johnny's 2026-12-09 recording.
+           At 2.9 radii Earth is a whole sphere with sky around her
+           from the first frame, and the climb's recession reads as
+           what it is: flying away from her. */
+        var low = earth.clone().add(dir.multiplyScalar(eb.r * 2.9 / full));
         camPos.copy(low);
         flyAnim = { from: low, to: dest.clone(), target: earth.clone(), t: 0, dur: 5.5, arrival: true };
         ctrl.mode = 'jump';
         markedName = 'Earth'; captionClaim = null;
         setCaption('Climbing to orbit\u2026 grab the view to take over.');
     }
+    /* The flown homecoming (Johnny, 2026-12-09, Slice 2): leaving
+       the Universe for the room is a flight too — the arrival
+       climb's mirror. The host calls this from the frame exit;
+       the camera rides the jump flight's own rails DOWN to the
+       arrival's low point, Earth growing ahead the whole way, and
+       only then does the host switch contexts under its fade,
+       where the room's reverse flight lands the craft on the
+       porch. If anything here is unavailable the completion hook
+       fires at once and the host's prompt return runs instead —
+       the exit never waits on this. */
+    window.__uvFlyHome = function () {
+        var done = function () { if (window.__uvHomecomingDone) window.__uvHomecomingDone(); };
+        if (!tour.keys || !tour.keys.length || !solarBodies) { done(); return; }
+        var eb = null;
+        for (var ti = 0; ti < solarBodies.length; ti++) if (solarBodies[ti].n === 'Earth') eb = solarBodies[ti];
+        if (!eb) { done(); return; }
+        cancelLevel();   /* the flight home flies un-banked, like the arrival */
+        roll = 0; rollVel = 0; rollHold = 0;
+        lockSet(false);
+        var dest = tour.keys[0].pos, earth = tour.keys[0].tgt;
+        var dir = dest.clone().sub(earth);
+        var full = dir.length();
+        if (!(full > eb.r * 1.5)) { done(); return; }
+        var low = earth.clone().add(dir.multiplyScalar(eb.r * 2.9 / full));
+        flyAnim = { from: camPos.clone(), to: low, target: earth.clone(), t: 0, dur: 3.4, homecoming: true };
+        ctrl.mode = 'jump';
+        markedName = 'Earth'; captionClaim = null;
+        setCaption('Flying home\u2026');
+    };
     function flyAnimFrame(dt) {
         flyAnim.t += dt / flyAnim.dur;
         if (flyAnim.t >= 1) {
@@ -5096,7 +5133,15 @@ export function initUniverse(stage) {
             setViewFromTarget(flyAnim.target);
             var arrDist = camPos.distanceTo(flyAnim.target);
             var wasArrival = !!flyAnim.arrival;
+            var wasHome = !!flyAnim.homecoming;
             flyAnim = null; ctrl.mode = 'free';
+            if (wasHome) {
+                /* the descent is complete: hand the journey to the
+                   host, whose fade covers the context switch and
+                   whose room runs the landing half */
+                if (window.__uvHomecomingDone) window.__uvHomecomingDone();
+                return;
+            }
             if (wasArrival) {
                 /* the climb lands on the game's opening state: the
                    boot card and its Earth claim, exactly as a direct

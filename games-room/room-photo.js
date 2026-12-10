@@ -1754,6 +1754,28 @@ window.__room = {
   refit: fitFov,
   onNextFrame(cb) { requestAnimationFrame(() => requestAnimationFrame(cb)); },
   hostReturn, hostReset,
+  /* the flown homecoming's room half (Slice 2, 2026-12-10): the
+     reverse flight, started directly — resumeAtStation clears
+     atStation, which is why hostReturn alone never flew it. The
+     flight poses the craft at its far point and lands it on the
+     porch, ending standing at the station. */
+  flyHome(id) {
+    if (id !== 'universe' && id !== 'thumbdrive') return false;
+    atStation = id;
+    centred = id;
+    /* the reverse flight's camera eases back to wherever it sits
+       when the flight starts (its camFrom): on the frame-return
+       path that is the departure's end, high over the valley, so
+       the camera would sail back out to the sky before the
+       landing glide — a yo-yo, not a homecoming. Seat the camera
+       at the station first (the flight's first frame poses it at
+       the far chase point either way, so nothing snaps) and the
+       flight home ends with the camera already home. */
+    view.pos.copy(stCamPos(id));
+    view.focus.copy(stFocus(id));
+    startFlightBack();
+    return view.state === 'flightback';
+  },
   resumeAtStation(id) {
     atStation = null;
     if (STATIONS[id]) {
