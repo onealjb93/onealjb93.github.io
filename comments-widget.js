@@ -16507,6 +16507,9 @@ var SunlightC = (function () {
     function usageTopFeature(b) {
       var best = null;
       (b.features || []).forEach(function (f) {
+        // Sign-ins are arrivals, not a feature used — they
+        // never headline the verdict's "used most" clause.
+        if (f.event === 'signed_in') return;
         if (f.total > 0 && (!best || f.total > best.total)) best = f;
       });
       return best
@@ -16620,6 +16623,7 @@ var SunlightC = (function () {
       search_run: 'Searched Books / Podcasts',
       share_tapped: 'Shared the site or a page',
       app_download_tapped: 'Tapped Download app',
+      signed_in: 'Signed in',
     };
     var USAGE_FEATURE_GROUPS = [
       { name: 'Finance', events: [
@@ -16638,6 +16642,7 @@ var SunlightC = (function () {
         'health_review_opened', 'health_tracker_used'] },
       { name: 'Games', events: ['game_started'] },
       { name: 'Search', events: ['search_run'] },
+      { name: 'Sign in', events: ['signed_in'] },
       { name: 'Site-wide', events: [
         'share_tapped', 'app_download_tapped'] },
     ];
@@ -16809,6 +16814,29 @@ var SunlightC = (function () {
         sec.list.appendChild(head);
         g.events.forEach(function (e) {
           var f = featByEvent[e];
+          // Sign-ins render as the two provider rows (2026-12-10):
+          // each provider its own exact count and its own 30-day
+          // sparkline, from the route's per-provider series. The
+          // event's combined row never shows — Google and X are
+          // the rows.
+          if (e === 'signed_in' && f && f.dim_daily) {
+            var byDim = {};
+            (f.dims || []).forEach(function (d) {
+              byDim[d.d] = d.n;
+            });
+            [['google', 'Signed in with Google'],
+             ['x', 'Signed in with X']].forEach(function (pr) {
+              var prow = el('div', 'jc-use-feat');
+              prow.appendChild(el('span', 'jc-use-feat-name',
+                pr[1]));
+              prow.appendChild(usageSpark(
+                f.dim_daily[pr[0]] || [], 84, 16));
+              prow.appendChild(el('span', 'jc-use-feat-count',
+                String(byDim[pr[0]] || 0)));
+              sec.list.appendChild(prow);
+            });
+            return;
+          }
           var row = el('div', 'jc-use-feat');
           row.appendChild(el('span', 'jc-use-feat-name',
             USAGE_FEATURE_LABELS[e] || e));
