@@ -94,30 +94,20 @@ jobs:
       - name: Run share-stub refresher
         run: python update_share_stubs.py
 
-  # Step 2 of the automation (Johnny, 2026-11-24): verify the
-  # freshly built data BEFORE anything is committed. The suite
-  # recomputes every score and band dot from the built closes,
-  # cross-checks headline closes against independent sources
-  # (FRED, Coinbase, Nasdaq), checks the through date against
-  # the market calendar, and checks the fine rungs against the
-  # daily file. No continue-on-error: a failed verify fails
-  # the run, the commit step below never runs, and yesterday's
-  # verified data stays live.
-      - name: Verify built data (correctness gate)
-        run: python verify_market_data.py
-
   # Treasury lens data (2026-11-29): build_treasury_lens.py prices
   # the two Bitcoin-treasury names (MSTR, ASST) against the Bitcoin
   # behind them, from SEC EDGAR filings (8-K holdings, 10-Q/10-K
-  # facts and XBRL instances), reading the verified chart file
-  # above for prices and its own previous treasury-lens.json for
-  # incremental state. It sits after the verify gate on purpose:
-  # the lens is a display layer, not market data, and the gate's
-  # recomputation contract covers the market files. continue-on-
-  # error is deliberate: a lens failure must never block the market
-  # data pipeline — the previous treasury-lens.json stays live, and
-  # a leg the filings can't support ships as a null with a plain
-  # note inside the file, never a fabricated number.
+  # facts and XBRL instances), reading the chart file above for
+  # prices and its own previous treasury-lens.json for
+  # incremental state. continue-on-error is deliberate: a lens
+  # failure must never fabricate data — the previous
+  # treasury-lens.json stays in the tree, and a leg the filings
+  # can't support ships as a null with a plain note inside the
+  # file, never a fabricated number. (Placement changed
+  # 2026-12-10: the lens and dots builders now run BEFORE the
+  # verify gate, because the gate verifies the carved market
+  # file — see the carve step below. Nothing commits unless the
+  # gate passes, so the gate's protection is unchanged.)
       - name: Run treasury lens builder (MSTR / ASST)
         continue-on-error: true
         run: python build_treasury_lens.py
@@ -130,21 +120,56 @@ jobs:
   # history, held five straight days). It reads its own previous
   # treasury-dots.json for the daily mNAV history and fails closed
   # per name. continue-on-error is deliberate, as with the lens:
-  # a dots failure keeps the previous treasury-dots.json live.
+  # a dots failure keeps the previous treasury-dots.json in the
+  # tree, and the carve below then writes those previous dots —
+  # exactly what the Finance page shows in the same state.
       - name: Run treasury dots builder (MSTR / ASST)
         continue-on-error: true
         run: python build_treasury_dots.py
+
+  # Treasury carve (2026-12-10): carve_treasury_dots.py writes
+  # the treasury class's dots into the stored market files —
+  # finance-chart-daily.json (series buy/sell, score_buys
+  # emptied), finance-chart-first.json (latest lists) and the
+  # daily split — so the stored record carries exactly what the
+  # Finance page computes at load. Before this step the stored
+  # file kept the general indicator's arrays for the class:
+  # ASST's stood empty across all history (its history is
+  # shorter than the general indicator's 1,000-close average)
+  # while the page showed its buys, and the Wire — which reads
+  # the stored lists — never carried ASST's buy alert. No
+  # continue-on-error: a carve that cannot complete fails the
+  # run, and the verify gate behind it compares the stored
+  # arrays against treasury-dots.json and refuses the publish
+  # on any mismatch.
+      - name: Carve treasury dots into the stored files
+        run: python carve_treasury_dots.py
+
+  # Step 2 of the automation (Johnny, 2026-11-24): verify the
+  # freshly built data BEFORE anything is committed. The suite
+  # recomputes every score and band dot from the built closes,
+  # cross-checks headline closes against independent sources
+  # (FRED, Coinbase, Nasdaq), checks the through date against
+  # the market calendar, and checks the fine rungs against the
+  # daily file. For the treasury class (MSTR, ASST) it verifies
+  # the stored dots against treasury-dots.json — the lists the
+  # Finance page computes — instead of the general
+  # recomputation. No continue-on-error: a failed verify fails
+  # the run, the commit step below never runs, and yesterday's
+  # verified data stays live.
+      - name: Verify built data (correctness gate)
+        run: python verify_market_data.py
 
   # Guided Stock Review data (2026-12-09): build_review_data.py
   # rebuilds review-data/ (one JSON per covered ticker plus
   # shared.json) from the verified published files above — prices,
   # indicator signals, committee grades and holdings, politicians
   # and insiders trades, sector funds. It reads only published
-  # files and never fetches. It sits after the verify gate, like
-  # the treasury builders: continue-on-error is deliberate — a
-  # review-data failure must never block the market data pipeline;
-  # tickers that fail keep their previous published files and the
-  # step shows failed in the run log.
+  # files and never fetches. It sits after the verify gate:
+  # continue-on-error is deliberate — a review-data failure must
+  # never block the market data pipeline; tickers that fail keep
+  # their previous published files and the step shows failed in
+  # the run log.
       - name: Run Guided Stock Review data builder
         continue-on-error: true
         run: python build_review_data.py
