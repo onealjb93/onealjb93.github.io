@@ -16,6 +16,8 @@
    edge, noses to the lake, ready for liftoff. */
 import * as THREE from 'three';
 import { GLTFLoader } from './loaders/GLTFLoader.js';
+import { DRACOLoader } from './loaders/DRACOLoader.js';
+import { KTX2Loader } from './loaders/KTX2Loader.js';
 import { makePorchTelescope } from './telescope.js';
 
 const params = new URLSearchParams(location.search);
@@ -116,6 +118,44 @@ sunLight.position.set(14, 9, -2);
 scene.add(sunLight);
 const fireLight = new THREE.PointLight(0xff7a26, 12, 7.5, 1.8);
 scene.add(fireLight);
+
+/* ---------------- the standard pipeline (2026-12-11) ----------------
+   Johnny's direction: "copy what the best software does and do it."
+   The room's furniture and trees are no longer built from code
+   primitives — they are real PBR models (Poly Haven, CC0), shipped
+   as glTF with Draco geometry compression and KTX2 textures, lit by
+   the room's baked light plus an image-based environment derived
+   from the valley photograph itself, so every standard material in
+   the scene reflects and shades from the world it stands in.
+   One loader factory wires both decoders for every model load. */
+function makeGLTFLoader() {
+  const l = new GLTFLoader();
+  const draco = new DRACOLoader();
+  draco.setDecoderPath(new URL('./loaders/draco/', import.meta.url).href);
+  draco.setDecoderConfig({ type: 'wasm' });
+  l.setDRACOLoader(draco);
+  const ktx2 = new KTX2Loader();
+  ktx2.setTranscoderPath(new URL('./loaders/basis/', import.meta.url).href);
+  ktx2.detectSupport(renderer);
+  l.setKTX2Loader(ktx2);
+  return l;
+}
+/* image-based light from the hero photograph: a PMREM environment
+   generated from valley-vista.jpg itself (a second texture instance
+   with the standard orientation PMREM expects — the vista cards
+   keep their own byte-exact copy). Ambient and reflections on every
+   PBR surface now come from the place the room actually overlooks. */
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  new THREE.TextureLoader().load(new URL('./valley-vista.jpg', import.meta.url).href, tex => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    const rt = pmrem.fromEquirectangular(tex);
+    if (rt) scene.environment = rt.texture;
+    tex.dispose();
+    pmrem.dispose();
+  }, undefined, () => { /* no env map: the lights above still carry the un-baked objects */ });
+}
 
 /* ---------------- the environment (Fidelity 1, 2026-12-10) ----------------
    Johnny's verdict on Slices 0–3, from his own walked recording:
@@ -316,6 +356,44 @@ function sinkGardenBlobs(o) {
     const d3 = (cen.x - 7.90) ** 2 + (cen.y - 0.94) ** 2 + (cen.z + 3.70) ** 2;
     return d1 < 0.13 || d2 < 0.13 || d3 < 0.029;
   });
+}
+
+/* Pipeline rebuild (2026-12-11): the GLB's own upholstered seating
+   cluster — the merged FabricAll sofa-and-chairs mass on the rug,
+   its throw and its pillow — is sunk the same way, and the low wood
+   slab that served as the coffee table with it. Both are replaced
+   by real PBR models at true scale (buildFurniture below), zoned
+   to the fire end of the rug with the room's middle left open, per
+   Johnny's layout ruling of 2026-12-11 08:30. The rug, the books
+   and the Frequency Generator that stood on the slab stay — the
+   real coffee table's top is seated at the slab's own height, so
+   everything that rested on it rests unchanged. The boxes are
+   tight: nothing outside the cluster's measured bounds is touched. */
+function sinkSeatingCluster(o) {
+  sinkWhere(o, cen => cen.x > -3.75 && cen.x < -0.80 && cen.y > 0.02 && cen.y < 1.12 && cen.z > -4.45 && cen.z < -3.00);
+}
+function sinkCoffeeSlab(o) {
+  sinkWhere(o, cen => cen.x > -2.20 && cen.x < -0.90 && cen.y > 0.02 && cen.y < 0.52 && cen.z > -5.00 && cen.z < -4.25);
+}
+/* The GLB's own terrace set — a baked wood-and-iron table with a
+   ceramic pot and a leaf centrepiece, merged into the material
+   meshes at the terrace spot — is sunk the same way (probed in
+   the geometry 2026-12-11: WoodDarkAll, IronAll, Auto_Ceramic and
+   Auto_LeafGreen2 all carry triangles in this box and nowhere
+   else on the terrace). The real PBR café set (round_table_02,
+   dining_chair_02, potted_plant_04) stands there instead. */
+function sinkTerraceSet(o) {
+  sinkWhere(o, cen => cen.x > 6.85 && cen.x < 8.95 && cen.y > 0.02 && cen.y < 0.95 && cen.z > -4.95 && cen.z < -2.95);
+}
+/* The GLB's dressing topiary at the coffee table — a faceted
+   green ball in a ribbed ceramic pot, standing at the table's
+   south edge (seen in the gate-pipe4 Frequency frame, 2026-12-11)
+   — is sunk with its pot: blob vegetation is a named ship-blocker
+   in the pipeline brief. The box is tight around the pair; the
+   Frequency Generator, its books and the table itself are other
+   meshes and stay. */
+function sinkCoffeeDressing(o) {
+  sinkWhere(o, cen => cen.x > -1.78 && cen.x < -1.02 && cen.y > 0.02 && cen.y < 1.05 && cen.z > -4.90 && cen.z < -4.00);
 }
 
 /* ---------------- the room ---------------- */
@@ -669,7 +747,10 @@ new THREE.TextureLoader().load(new URL('./valley-vista.jpg', import.meta.url).hr
   for (const o of vistaMeshes) skinVista(o);
 }, undefined, () => { /* keep the GLB vista — never blank */ });
 
-new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
+/* the furniture downloads start now, in parallel with the room
+   shell, so the room is furnished when it first stands */
+buildFurniture();
+makeGLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
   const root = gltf.scene;
   scene.add(root);
   root.updateMatrixWorld(true);
@@ -681,10 +762,17 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
     if (n === 'Auto_LeafGreen' || n === 'Auto_LeafGreen2' || n === 'Auto_Bark') {
       killValleyPlaceholders(o);
       if (n !== 'Auto_Bark') sinkGardenBlobs(o);
+      if (n === 'Auto_LeafGreen2') sinkTerraceSet(o);
+      if (n !== 'Auto_Bark') sinkCoffeeDressing(o);
     }
-    if (n === 'IronAll') sinkChairSlabs(o);
+    if (n === 'IronAll') { sinkChairSlabs(o); sinkTerraceSet(o); }
+    if (n === 'FabricAll' || n === 'SofaThrow' || n === 'SofaPillow') sinkSeatingCluster(o);
+    if (n === 'WoodDarkAll') { sinkCoffeeSlab(o); sinkTerraceSet(o); }
+    if (n === 'Auto_Ceramic') { sinkTerraceSet(o); sinkCoffeeDressing(o); }
     if (!m) return;
-    if (n === 'TreeRidge') {
+    if (n === 'DiscPad') {
+      o.visible = false;   /* the porch landing pad: retired with the yard move (staging ruling, 2026-12-11) — the craft rests on the grass now */
+    } else if (n === 'TreeRidge') {
       o.visible = false;   /* the vista's own treeline carries it — the box read as a floating beam */
     } else if (n === 'ValleyFloor') {
       /* Slice 1 (2026-12-10): retired. The flat green sheet WAS the
@@ -770,7 +858,17 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
        clears the deck by ~0.45 m. The kart moves to the deck's
        south-east, clear of the big craft's footprint: at its old
        seat it would have sat inside the Disc. */
-    AnchorDisc: new THREE.Vector3(9.45, 0.96, -5.95),
+    /* STAGING RULING (Johnny, 2026-12-11 12:14 ET): the Disc does
+       NOT stand on the porch. It sits OUT IN THE YARD, on the grass
+       — a UFO landed in the lawn, visible from the room and the
+       porch as the thing you walk out to and get in. The spot is
+       on the arrival sight-line extended, clear of the house and
+       the lanes, at the lawn's upper level before the fall. The
+       anchor's y is the hull centre: the belly rests ~0.30 m over
+       the grass (terrain -0.22 there), a landed craft's stance.
+       Every consumer (group, flight base, station, shadow, hover)
+       reads this anchor, so the move is this one line. */
+    AnchorDisc: new THREE.Vector3(14.60, 0.59, -6.60),
     AnchorKart: new THREE.Vector3(6.6, 0.02, -6.9),
     AnchorIPad: new THREE.Vector3(2.77, 0.975, -5.45),
     AnchorVP: new THREE.Vector3(2.60, 1.04, -5.78),
@@ -817,8 +915,8 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
        untouched; only the surfaces change. */
     buildDiscCraft();
   }
-  /* Fidelity 2: the terrace and garden rebuilt in code at the
-     GLB's measured places (chairs, topiary, centrepiece, pines) */
+  /* the valley fir stands stream in (buildFurniture, the room's
+     real PBR furniture, was started in parallel with this load) */
   buildTerrace();
   /* The porch telescope (room phase, 2026-12-10): the prep
      lane's brass refractor (games-room/telescope.js), seated on
@@ -884,9 +982,9 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
     scene.add(p);
     return p;
   }
-  if (A.AnchorDisc) discShadow = blob(2.0, A.AnchorDisc.x, 0.068, A.AnchorDisc.z);
+  if (A.AnchorDisc) discShadow = blob(2.0, A.AnchorDisc.x, terrainY(A.AnchorDisc.x, A.AnchorDisc.z) + 0.03, A.AnchorDisc.z);
   if (A.AnchorKart) kartShadow = blob(1.15, A.AnchorKart.x, 0.068, A.AnchorKart.z);   /* Slice 3: the life-size kart's contact shadow, grown with it */
-  starShadow = blob(0.30, STAR_SEAT.x, 0.069, STAR_SEAT.z);
+  starShadow = blob(0.30, STAR_SEAT.x, STAR_SEAT.y + 0.03, STAR_SEAT.z);
   /* the painting's picture-light wash (warmth layer for the hint) */
   if (A.AnchorPainting) {
     washMat = new THREE.MeshBasicMaterial({
@@ -1026,13 +1124,58 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
        across the porch view in Johnny's recording — and the flight
        camera climbed straight through it. The header beam is
        centred on the same span. */
+    /* PIPELINE REBUILD (2026-12-11): the soffit was a flat beige
+       plane — with the phone's wide field it filled the top of
+       every porch view as a blank void (the beige upper void of
+       Johnny's 2026-12-11 recording). It now wears the porch's
+       real material: wood planks, painted at true scale on a
+       canvas (the plane is 8.06 m; the planks are drawn 0.145 m
+       wide, tongue-and-groove, grain and knots in the paint) and
+       lit as a standard material by the sun and the photograph's
+       environment. The header beam takes the same wood. */
+    const soffitTex = (() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 1024;
+      const g = cv.getContext('2d');
+      const rows = 56, rh = 1024 / rows;
+      let seed = 7;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (let r = 0; r < rows; r++) {
+        const l = 0.86 + rnd() * 0.28;
+        g.fillStyle = `rgb(${Math.round(138 * l)},${Math.round(104 * l)},${Math.round(66 * l)})`;
+        g.fillRect(0, r * rh, 1024, rh);
+        for (let s = 0; s < 46; s++) {
+          g.strokeStyle = `rgba(${rnd() > 0.5 ? '60,38,18' : '196,158,110'},${0.05 + rnd() * 0.09})`;
+          g.lineWidth = 0.6 + rnd() * 1.1;
+          const y = r * rh + rnd() * rh;
+          g.beginPath(); g.moveTo(0, y);
+          g.bezierCurveTo(300, y + (rnd() - 0.5) * 3, 700, y + (rnd() - 0.5) * 3, 1024, y);
+          g.stroke();
+        }
+        if (rnd() > 0.55) {
+          const kx = rnd() * 1024, ky = r * rh + rh * (0.3 + rnd() * 0.4);
+          const kr = 2.5 + rnd() * 3.5;
+          const rad = g.createRadialGradient(kx, ky, 0.5, kx, ky, kr);
+          rad.addColorStop(0, 'rgba(52,32,14,0.55)'); rad.addColorStop(1, 'rgba(52,32,14,0)');
+          g.fillStyle = rad; g.beginPath(); g.arc(kx, ky, kr, 0, Math.PI * 2); g.fill();
+        }
+        g.fillStyle = 'rgba(30,18,8,0.85)';
+        g.fillRect(0, r * rh - 1, 1024, 2);
+        /* butt joints, staggered per row */
+        const jx = ((r * 397) % 1024);
+        g.fillRect(jx, r * rh, 2, rh);
+      }
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = MAX_ANISO;
+      return t;
+    })();
     const soffit = new THREE.Mesh(new THREE.PlaneGeometry(8.06, 8.06),
-      new THREE.MeshBasicMaterial({ color: 0xd8c9a8, side: THREE.DoubleSide }));
+      new THREE.MeshStandardMaterial({ map: soffitTex, bumpMap: soffitTex, bumpScale: 0.6, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
     soffit.rotation.x = Math.PI / 2;
     soffit.position.set(7.90, 4.27, -4.90);
     scene.add(soffit);
     const beam = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.30, 8.06),
-      new THREE.MeshBasicMaterial({ color: 0x6e5233, fog: true }));
+      new THREE.MeshStandardMaterial({ map: soffitTex, color: 0x9a7a54, roughness: 0.85, metalness: 0, fog: true }));
     beam.position.set(5.42, 4.12, -4.90);
     scene.add(beam);
   }
@@ -1104,7 +1247,13 @@ const HOME = {
      arrival, one drag away. The trade-off is recorded in
      REPORT-FIDELITY-DISC.md §4. */
   pos: new THREE.Vector3(4.30, 1.56, -5.20),
-  focus: new THREE.Vector3(9.45, 1.10, -5.95),
+  /* the aim follows the craft to the yard (staging ruling,
+     2026-12-11 12:14): the seat is unchanged — the room's south
+     walkway — and the UFO still stands dead ahead, now across
+     the porch on the grass, ~10 m out: smaller in frame than its
+     porch berth but the clear hero of the view, with the terrace
+     and valley opening around it. */
+  focus: new THREE.Vector3(14.60, 0.75, -6.60),
 };
 const view = { pos: HOME.pos.clone(), focus: HOME.focus.clone(), state: 'room', glide: null };
 let centred = null, atStation = null, hostActive = false, disposed = false;
@@ -1139,16 +1288,15 @@ function stCamPos(id) {
     case 'visionpro': return f.clone().add(new THREE.Vector3(-0.70, 0.70, 1.40));
     case 'frequency': return f.clone().add(new THREE.Vector3(0.15, 0.95, 1.60));
     case 'threads': return f.clone().add(new THREE.Vector3(-0.30, 0.95, 1.80));
-    /* Slice 1: the station eye stands ON THE DECK, west-northwest
-       of the craft. Two earlier seats failed on evidence: the
-       shipped one (4.70, 1.85, -3.30) sat inside the porch
-       structure's personal space (the brown blur in Johnny's
-       recording), and the next (4.90, 1.66, -1.95) stood inside
-       the room against its east wood wall — its frame was the
-       wall itself (gate probe diag6, seat A). From the deck the
-       sight line to the craft crosses no wall; the terrace dining
-       table sits low in the mid-ground, as in the photograph. */
-    case 'universe': return new THREE.Vector3(6.55, 1.62, -2.45);
+    /* The station eye stands ON THE LAWN, south-west of the
+       craft, on the walk out from the house (staging ruling,
+       2026-12-11: the Disc sits in the yard now, not on the
+       porch). Eye height is the terrain's own there (-0.25) plus
+       a standing eye; the craft fills the station frame at the
+       same ~4.5 m the porch seat kept, with the valley falling
+       away behind it. (History: the Slice 1 deck seat at
+       (6.55, 1.62, -2.45) served the porch berth.) */
+    case 'universe': return new THREE.Vector3(11.30, 1.31, -4.20);
     /* the kart's seat (Slice 1): west of the kart at its own
        latitude, on the deck's west end — the old relative offset
        put the eye over the island with the desk squarely between
@@ -1427,7 +1575,10 @@ function hostReset() {
    Disc, on the deck — at model scale he stood inside the tabletop
    craft's footprint; at life size he stands clear of the hull,
    2.1 m from its centre, where a visitor can walk up to him. */
-const STAR_SEAT = new THREE.Vector3(8.1, 0.0, -4.35);
+/* the Starman's parked seat: on the grass between the house and
+   the Disc (staging ruling, 2026-12-11) — he waits by the ship in
+   the yard. y is the terrain's own height there. */
+const STAR_SEAT = new THREE.Vector3(12.60, -0.12, -4.60);
 const FLIGHT_DUR = 5600;
 let flight = null;
 /* the away hold (Fidelity DISC): after the Universe flight ends,
@@ -1826,18 +1977,19 @@ function wireCanvas(c) {
   c.style.webkitUserSelect = 'none';
   c.style.userSelect = 'none';
   c.addEventListener('pointerdown', e => {
-    /* ONE-FINGER NAVIGATION (Johnny, 2026-12-10 19:24 — the
-       two-finger scheme was too hard: "holding the little pad
-       with one finger while guiding with the other"). One finger
-       does each job: a touch that lands on the room's FLOOR AREA
-       (the lower half of the screen, where the floor is) becomes
-       a floating stick — its base is wherever the thumb lands,
-       the drag vector from there is the walk velocity — and a
-       drag in the UPPER view area turns the view, exactly the
-       settled drag-look. The two are tracked by pointer id, so a
-       second finger can still look while the first walks; neither
-       job ever requires both. The bottom-right pad is retired. */
-    if (view.state === 'room' && !flight && !stick && e.clientY > innerHeight * 0.52) {
+    /* TWO-THUMB NAVIGATION (Johnny's pick, 2026-12-11 08:57 ET):
+       the screen splits by thumb, the way the big mobile games
+       do it. A touch in the LEFT half becomes the floating walk
+       stick — its base is wherever the left thumb lands, and the
+       drag vector from there is the walk velocity (camera-relative;
+       the stick never turns the player). A touch in the RIGHT half
+       is a look drag. The two are tracked by pointer id and run
+       SIMULTANEOUSLY: walk with the left thumb while the right
+       thumb pivots the view — that combined motion is the point
+       of the scheme. Supersedes the same morning's one-finger
+       routing (lower-half stick / upper-area look) and its
+       steering-stick semantics, neither of which reached a phone. */
+    if (view.state === 'room' && !flight && !stick && e.clientX < innerWidth * 0.5) {
       stick = { id: e.pointerId, bx: e.clientX, by: e.clientY, moved: 0, t: performance.now() };
       stickShow(e.clientX, e.clientY);
       try { c.setPointerCapture(e.pointerId); } catch (err) { /* older engines */ }
@@ -1890,132 +2042,127 @@ function wireCanvas(c) {
 }
 wireCanvas(canvas);
 
-/* ---------------- Fidelity 2: terrace + garden, real form -------
-   Everything below is built in code at the GLB's own measured
-   places (the JS-built desk is the house precedent): the dining
-   chairs at their four seats, the topiary in its kept planters,
-   a real plant in the centrepiece's kept pot, and pines where
-   the removed placeholders stood, plus a loose stand along the
-   valley — the photograph's own pines are dark blue-green, and
-   these are coloured from it. Foliage is displaced sphere mass
-   with smooth normals and per-vertex colour variation — no
-   cones, no faceted blobs. The stone ring east of the deck was
-   judged in place (frames-f2-diag d06/d07): it is the Disc's
-   circular stone landing pad, real form, and it stays. */
-const FOLIAGE_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-const BARK_MAT = new THREE.MeshStandardMaterial({ color: 0x4c3a26, roughness: 1 });
-const CHAIR_METAL = new THREE.MeshStandardMaterial({ color: 0x35302a, metalness: 0.55, roughness: 0.45 });
-const CHAIR_WOOD = new THREE.MeshStandardMaterial({ color: 0x74522f, roughness: 0.8 });
-function foliageMesh(r, seed, colA, colB, squashY, rough) {
-  const g = new THREE.SphereGeometry(r, 26, 19);
-  const pos = g.attributes.position;
-  const v = new THREE.Vector3();
-  const cols = [];
-  const ca = new THREE.Color(colA), cb = new THREE.Color(colB), cc = new THREE.Color();
-  const rk = rough || 1;
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const n = Math.sin(v.x / r * 5.1 + seed) * Math.cos(v.z / r * 4.3 + seed * 1.7) * 0.13 * rk
-      + Math.sin(v.y / r * 8.2 + seed * 0.6) * 0.07 * rk;
-    v.multiplyScalar(1 + n);
-    v.y *= (squashY || 1);
-    pos.setXYZ(i, v.x, v.y, v.z);
-    const t = 0.5 + 0.5 * Math.sin(v.x * 12.9 + seed * 3.1) * Math.cos(v.z * 11.3 + seed);
-    cc.lerpColors(ca, cb, Math.max(0, Math.min(1, t)));
-    cols.push(cc.r, cc.g, cc.b);
-  }
-  g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-  g.computeVertexNormals();
-  return new THREE.Mesh(g, FOLIAGE_MAT);
+/* ---------------- real furniture (pipeline rebuild, 2026-12-11) --
+   The procedural furniture era is closed (Johnny, 2026-12-11
+   08:31: "copy what the best software does and do it"). Every
+   chair, table, sofa and plant in the room is now a real PBR
+   model from Poly Haven (CC0 — credited on the site's credits
+   page), shipped as glTF with Draco geometry compression and
+   KTX2 textures, at TRUE human scale — nothing is rescaled:
+     sofa_03          2.73 x 0.93 x 1.12 m   (the fire seat)
+     ArmChair_01      0.85 x 0.77 x 1.07 m   (west of the rug)
+     GreenChair_01    0.67 x 0.66 x 1.06 m   (east of the rug)
+     CoffeeTable_01   1.54 x 0.97 x 0.52 m   (rug centre)
+     bar_chair        0.48 x 0.49 x 0.75 m   (island stools x2)
+     dining_chair_02  0.43 x 0.58 x 0.97 m   (terrace pair)
+     round table 02   0.80 dia x 0.75 m      (terrace)
+     potted plant 02  0.70 x 0.66 x 0.84 m   (porch pair)
+     potted plant 04  0.17 x 0.10 x 0.27 m   (table centrepiece)
+   The layout is Johnny's ruling of 2026-12-11 08:30: a big room,
+   furniture zoned at the edges — the fire seating group on the
+   rug, the kitchen along its wall, the stations at their posts —
+   and the middle OPEN. Walk blocks below match these footprints. */
+function loadModel(file) {
+  return new Promise(res => {
+    makeGLTFLoader().load(new URL('./furniture/' + file, import.meta.url).href,
+      g => res(g.scene), undefined, () => res(null));
+  });
 }
-function buildChair(x, z, face) {
-  const grp = new THREE.Group();
-  for (let i = 0; i < 4; i++) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.03, 0.105), CHAIR_WOOD);
-    slat.position.set(0, 0.46, -0.18 + i * 0.12);
-    grp.add(slat);
-  }
-  for (const lx of [-0.22, 0.22]) for (const lz of [-0.20, 0.20]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.46, 0.04), CHAIR_METAL);
-    leg.position.set(lx, 0.23, lz);
-    grp.add(leg);
-  }
-  const bz = -face * 0.235;
-  for (const lx of [-0.22, 0.22]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.55, 0.04), CHAIR_METAL);
-    post.position.set(lx, 0.72, bz);
-    post.rotation.x = face * 0.10;
-    grp.add(post);
-  }
-  for (const hy of [0.80, 0.97]) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.09, 0.025), CHAIR_WOOD);
-    slat.position.set(0, hy, bz - face * (hy - 0.46) * 0.10);
-    slat.rotation.x = face * 0.10;
-    grp.add(slat);
-  }
-  grp.position.set(x, 0, z);
-  scene.add(grp);
+function placeModel(root, x, y, z, rotY) {
+  root.position.set(x, y, z);
+  if (rotY) root.rotation.y = rotY;
+  scene.add(root);
+  return root;
 }
-function buildTopiary(x, z, seed) {
-  const grp = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.042, 0.20, 7), BARK_MAT);
-  trunk.position.y = 0.70;
-  grp.add(trunk);
-  const ball = foliageMesh(0.26, seed, 0x2e4524, 0x4a6338, 0.94);
-  ball.position.y = 0.90;
-  grp.add(ball);
-  grp.position.set(x, 0, z);
-  scene.add(grp);
+/* a soft contact shadow under each piece — the same radial-blob
+   language the Disc and kart ground themselves with */
+function furnShadow(w, d, x, z, y, op) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
+    new THREE.MeshBasicMaterial({ map: radialTex('rgba(24,16,7,0.9)', 'rgba(24,16,7,0)'), transparent: true, opacity: op || 0.32, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x, y || 0.012, z);
+  m.renderOrder = 1;
+  scene.add(m);
 }
-function buildCentrepiece() {
-  const grp = new THREE.Group();
-  const puffs = [[0, 0.97, 0, 0.085], [0.06, 0.93, 0.03, 0.060], [-0.055, 0.94, -0.02, 0.065],
-    [0.01, 0.93, -0.055, 0.055], [-0.02, 0.92, 0.05, 0.050]];
-  for (let i = 0; i < puffs.length; i++) {
-    const m = foliageMesh(puffs[i][3], 40 + i * 3.7, 0x39512c, 0x5d7a42, 0.9);
-    m.position.set(puffs[i][0], puffs[i][1], puffs[i][2]);
-    grp.add(m);
-  }
-  grp.position.set(7.90, 0, -3.70);
-  scene.add(grp);
+function buildFurniture() {
+  /* the fire seating group, on the rug, facing the hearth */
+  loadModel('sofa_03.glb').then(m => { if (m) placeModel(m, -1.60, 0, -3.60, Math.PI); });
+  loadModel('armchair_01.glb').then(m => { if (m) placeModel(m, -3.90, 0, -4.62, 2.61); });
+  loadModel('greenchair_01.glb').then(m => { if (m) placeModel(m, 0.55, 0, -4.62, -2.61); });
+  /* the coffee table's top is seated at the old slab's height
+     (0.50 m), so the books and the Frequency Generator that stood
+     on the slab rest on it unchanged */
+  loadModel('coffee_table_01.glb').then(m => { if (m) placeModel(m, -1.60, -0.023, -4.95, 0); });
+  /* two stools at the island's south face */
+  loadModel('bar_chair_01.glb').then(m => {
+    if (!m) return;
+    placeModel(m, 2.15, 0, -3.35, Math.PI);
+    placeModel(m.clone(), 2.95, 0, -3.35, Math.PI);
+  });
+  /* the terrace café pair and the round table between them */
+  loadModel('round_table_02.glb').then(m => { if (m) placeModel(m, 7.90, 0, -3.95, 0); });
+  loadModel('dining_chair_02.glb').then(m => {
+    if (!m) return;
+    placeModel(m, 7.90, 0, -4.92, 0);
+    placeModel(m.clone(), 7.90, 0, -2.98, Math.PI);
+  });
+  loadModel('potted_plant_04.glb').then(m => { if (m) placeModel(m, 7.90, 0.746, -3.95, 0.7); });
+  /* the porch plants, where the topiary blobs stood */
+  loadModel('potted_plant_02.glb').then(m => {
+    if (!m) return;
+    placeModel(m, 10.00, 0, -5.90, 0.4);
+    placeModel(m.clone(), 10.00, 0, -3.40, 2.2);
+  });
+  furnShadow(3.15, 1.35, -1.60, -3.60, 0.034);
+  furnShadow(1.25, 1.15, -3.90, -4.62, 0.034);
+  furnShadow(1.05, 1.05, 0.55, -4.62, 0.034);
+  furnShadow(1.85, 1.30, -1.60, -4.95, 0.034);
+  furnShadow(0.66, 0.66, 2.15, -3.35);
+  furnShadow(0.66, 0.66, 2.95, -3.35);
+  furnShadow(1.10, 1.10, 7.90, -3.95);
+  furnShadow(0.62, 0.72, 7.90, -4.92);
+  furnShadow(0.62, 0.72, 7.90, -2.98);
+  furnShadow(0.85, 0.85, 10.00, -5.90);
+  furnShadow(0.85, 0.85, 10.00, -3.40);
 }
-function buildPine(x, z, s, seed) {
-  /* tiered like the photograph's own pines (first build read as
-     dark lollipops on the walked strip, w09/w11 — retuned
-     2026-12-10): flat wide tiers stepping in as they climb, a
-     ragged displacement, and the photo's lighter blue-green */
-  const grp = new THREE.Group();
-  const trunkH = 1.55 * s;
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.045 * s, 0.09 * s, trunkH, 7), BARK_MAT);
-  trunk.position.y = trunkH / 2;
-  grp.add(trunk);
-  const layers = [[1.70, 1.08, 0.55], [2.32, 0.84, 0.55], [2.88, 0.60, 0.60], [3.32, 0.36, 0.75]];
-  for (let i = 0; i < layers.length; i++) {
-    const m = foliageMesh(layers[i][1] * s, seed + i * 7.3, 0x39543f, 0x5f7a52, layers[i][2], 1.8);
-    m.position.y = layers[i][0] * s;
-    m.rotation.y = seed + i * 1.13;
-    grp.add(m);
+/* the valley firs: Poly Haven's fir_tree_01 photogrammetry stand
+   (three real firs in a row, 18.8 m tall as scanned), decimated
+   to phone weight. Instances vary in scale and heading the way a
+   real stand varies — the model's own proportions never change.
+   They stream in after the room is walkable: the first frame
+   looks at the porch, not the far lawn. */
+function buildFirs() {
+  const stands = [
+    { file: 'tree-fir.glb', x: 13.6, z: -10.4, rot: 0.50, s: 0.58 },
+    { file: 'tree-fir.glb', x: 17.2, z: 3.4, rot: 1.90, s: 0.48 },
+    { file: 'tree-fir-far.glb', x: 23.5, z: -12.0, rot: -0.60, s: 0.70 },
+    { file: 'tree-fir-far.glb', x: 27.0, z: 2.0, rot: 2.65, s: 0.55 },
+  ];
+  for (const st of stands) {
+    loadModel(st.file).then(m => {
+      if (!m) return;
+      m.position.set(st.x, terrainY(st.x, st.z) - 0.30, st.z);
+      m.rotation.y = st.rot;
+      m.scale.setScalar(st.s);
+      scene.add(m);
+      /* ground every tree of the stand on its OWN ground: the
+         scan is a row of three firs and the lawn falls away to
+         the east — a row set at one height would bury the near
+         tree and float the far one */
+      m.updateMatrixWorld(true);
+      const gy = terrainY(st.x, st.z);
+      for (const ch of m.children) {
+        const wp = ch.getWorldPosition(new THREE.Vector3());
+        const dy = (terrainY(wp.x, wp.z) - gy) / st.s;
+        if (Math.abs(dy) > 0.01) ch.position.y += dy;
+      }
+    });
   }
-  grp.position.set(x, terrainY(x, z), z);
-  grp.rotation.y = seed * 1.7;
-  scene.add(grp);
 }
 function buildTerrace() {
-  for (const s of CHAIR_SPOTS) buildChair(s.x, s.z, s.f);
-  buildTopiary(10.00, -5.90, 11.3);
-  buildTopiary(10.00, -3.40, 23.9);
-  buildCentrepiece();
-  /* the five originals (their placeholder positions, recorded in
-     F1's report) + a loose stand along the valley's edges */
-  buildPine(14.20, -7.80, 1.10, 3.1);
-  buildPine(14.60, -6.30, 0.95, 5.7);
-  buildPine(14.10, -2.40, 1.20, 8.2);
-  buildPine(15.00, -4.20, 1.00, 13.9);
-  buildPine(14.40, -9.00, 1.15, 17.4);
-  buildPine(18.50, -8.70, 1.25, 21.8);
-  buildPine(21.00, 0.60, 1.05, 26.3);
-  buildPine(24.50, -9.20, 1.20, 31.6);
-  buildPine(27.00, -2.60, 0.95, 36.1);
+  /* the fir stands stream in once the room stands (they are the
+     far lawn, not the first frame) */
+  buildFirs();
 }
 
 /* ---------------- the valley (Slice 1, 2026-12-10) ----------------
@@ -2337,9 +2484,11 @@ const WALK_DECK = { x0: 5.6, x1: 11.55, z0: -7.9, z1: -1.6 };
    walker who strays there is in a corner, not a trap. */
 const WALK_VALLEY = { x0: 8.3, x1: 30, z0: -9.5, z1: 1.5 };
 const WALK_BLOCKS = [
-  { x0: 1.70, x1: 3.40, z0: -6.30, z1: -2.80 },   /* the island */
-  { x0: -4.65, x1: -0.55, z0: -4.95, z1: -2.55 }, /* sofa + chairs */
-  { x0: -2.35, x1: -0.75, z0: -5.35, z1: -3.95 }, /* coffee table */
+  { x0: 1.80, x1: 3.30, z0: -5.32, z1: -3.78 },   /* the island (its real body — the old block ate 3.5 m of floor) */
+  { x0: -3.00, x1: -0.20, z0: -4.10, z1: -3.10 }, /* the sofa, at its true footprint */
+  { x0: -4.42, x1: -3.38, z0: -5.14, z1: -4.10 }, /* the west armchair */
+  { x0: 0.08, x1: 1.02, z0: -5.09, z1: -4.15 },   /* the east armchair */
+  { x0: -2.40, x1: -0.80, z0: -5.47, z1: -4.43 }, /* the coffee table */
   { x0: -2.30, x1: -0.80, z0: -6.30, z1: -5.95 }, /* fireplace breast */
   { x0: 5.05, x1: 7.25, z0: -6.50, z1: -5.55 },   /* the desk */
   { x0: -5.60, x1: -3.90, z0: -6.30, z1: -6.20 }, /* bookshelf wall, west */
@@ -2347,9 +2496,16 @@ const WALK_BLOCKS = [
 ];
 /* round obstacles: the life-size Disc and the kart (Slice 1) */
 const WALK_CIRCLES = [
-  { x: 9.45, z: -5.95, r: 1.78 },   /* the Disc, hull radius + a hand's breadth */
+  { x: 14.60, z: -6.60, r: 1.78 },   /* the Disc in the yard (staging ruling, 2026-12-11): hull radius + a hand's breadth */
   { x: 6.6, z: -6.9, r: 1.02 },   /* the kart (Slice 3: life-size — the circle is its footprint's half-diagonal) */
   { x: 10.55, z: -2.15, r: 0.62 },   /* the porch telescope (room phase): its tripod footprint + a hand's breadth */
+  { x: 2.15, z: -3.35, r: 0.30 },   /* island stool */
+  { x: 2.95, z: -3.35, r: 0.30 },   /* island stool */
+  { x: 7.90, z: -3.95, r: 0.48 },   /* the terrace round table */
+  { x: 7.90, z: -4.92, r: 0.30 },   /* terrace chair */
+  { x: 7.90, z: -2.98, r: 0.30 },   /* terrace chair */
+  { x: 10.00, z: -5.90, r: 0.38 },  /* porch plant */
+  { x: 10.00, z: -3.40, r: 0.38 },  /* porch plant */
 ];
 /* the walker's own radius (Slice 1): until now the collision test
    was the camera POINT, so the eye could press flat against a sofa
@@ -2386,11 +2542,18 @@ function floorY(x, z) {
 function stepWalk(dt) {
   if (view.state !== 'room' || view.glide || flight || atStation) return;
   let f = 0, r = 0;
-  /* the stick's drag vector IS the velocity — direction from
-     where the thumb landed, magnitude proportional with a
-     fine-control curve, so "just barely" creeps and a full push
-     walks at full pace. Push up = forward, down = back (the
-     reverse that unsticks you), sides = sidestep. */
+  /* TWO-THUMB NAVIGATION (Johnny's pick, 2026-12-11 08:57 ET —
+     the classic scheme of the big mobile games): the LEFT thumb's
+     stick is pure movement, camera-relative — push up walks where
+     you are looking, push down walks back (the reverse that
+     unsticks you), sides sidestep. The stick never turns the
+     player; turning is the RIGHT thumb's drag-look, and the two
+     run simultaneously, so a visitor walks and pivots in one
+     motion. (This restores the stick's original semantics: a
+     one-thumb steering variant shipped the same morning was
+     superseded by this ruling before it ever reached a phone.)
+     Magnitude keeps the fine-control curve — "just barely"
+     creeps, a full push walks at full pace. */
   const pm = Math.hypot(padVec.x, padVec.y);
   if (pm > 0.001) {
     const curved = Math.pow(Math.min(1, pm), 1.4) / pm;
@@ -2483,7 +2646,7 @@ let moveHintEl = document.getElementById('gr-movehint');
 if (!moveHintEl) {
   moveHintEl = document.createElement('div');
   moveHintEl.id = 'gr-movehint';
-  moveHintEl.textContent = 'Drag low to walk · drag high to look';
+  moveHintEl.textContent = 'Left thumb walks · right thumb looks';
   (document.getElementById('gr-room') || document.body).appendChild(moveHintEl);
 }
 function stickShow(x, y) {
