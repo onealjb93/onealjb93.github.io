@@ -5980,6 +5980,24 @@
       const d = await this.call("GET", "/messages/unread?device=" + encodeURIComponent(device));
       return d && d.unread || 0;
     }
+    // --- automatic device joining (2026-12-11) --------------------
+    // A new device leaves its public link payload with the relay;
+    // the member's anchor-holding devices fetch the waiting payloads,
+    // sign them, and clear them. Payloads are plain JSON text of
+    // public keys — the same code the linking door used to show.
+    async postLinkRequest(device, payload) {
+      await this.call("POST", "/messages/link-request", { device, payload });
+    }
+    async listLinkRequests() {
+      const d = await this.call("GET", "/messages/link-requests");
+      return d && d.requests || [];
+    }
+    async clearLinkRequest(device) {
+      await this.call("POST", "/messages/link-request/clear", { device });
+    }
+    async revokeDevice(device) {
+      await this.call("POST", "/messages/devices/revoke", { device });
+    }
     async putRecoveryBlob(member, blob) {
       await this.call("POST", "/messages/recovery", { blob: encVal(blob) });
     }
@@ -6121,18 +6139,63 @@
       d.kyberPair = kemKeyGen();
       for (let i = 0; i < 10; i++) d.oneTimePreKeys.set(d.nextOpkId++, x25519KeyPair());
       this.pendingLinkDevice = d;
-      const payload = {
+      return { device: d, payload: this.linkPayloadFor(d) };
+    }
+    // The link payload is a pure function of a device's public keys,
+    // so a device persisted while it waits to be signed can rebuild
+    // its payload byte-for-byte after a reload.
+    linkPayloadFor(d) {
+      return JSON.stringify({
         app: "jbo-messages-link",
         member: this.me,
-        device: deviceId,
+        device: d.deviceId,
         devicePub: hx(d.devicePair.pub),
         spkPub: hx(d.spkPair.pub),
         spkSig: hx(xeddsaSign(d.devicePair.priv, encodeKey(d.spkPair.pub))),
         kyberPub: hx(d.kyberPair.publicKey),
         kyberSig: hx(xeddsaSign(d.devicePair.priv, cat(Uint8Array.of(8), d.kyberPair.publicKey))),
         oneTimePreKeys: [...d.oneTimePreKeys.entries()].map(([id, kp]) => ({ id, pub: hx(kp.pub) }))
-      };
-      return { device: d, payload: JSON.stringify(payload) };
+      });
+    }
+    /* The waiting device persists like the identity does (§5), under
+       its own key: automatic joining spans page loads — the new
+       device leaves its payload with the relay, browses away, and
+       adopts its signed bundle whenever the fleet has signed it. */
+    async persistPendingLink() {
+      const d = this.pendingLinkDevice;
+      if (!d) return;
+      try {
+        await idbPut("identity", "pendingLink", {
+          memberId: d.memberId,
+          deviceId: d.deviceId,
+          devicePair: { priv: hx(d.devicePair.priv), pub: hx(d.devicePair.pub) },
+          spkPair: { priv: hx(d.spkPair.priv), pub: hx(d.spkPair.pub) },
+          kyber: { publicKey: hx(d.kyberPair.publicKey), secretKey: hx(d.kyberPair.secretKey) },
+          oneTimePreKeys: [...d.oneTimePreKeys.entries()].map(([id, kp]) => [id, { priv: hx(kp.priv), pub: hx(kp.pub) }]),
+          nextOpkId: d.nextOpkId
+        });
+      } catch (e) {
+      }
+    }
+    async loadPendingLink() {
+      if (this.pendingLinkDevice) return true;
+      const p = await idbGet("identity", "pendingLink");
+      if (!p || p.memberId !== this.me) return false;
+      const d = new Device(p.memberId, p.deviceId);
+      d.devicePair = { priv: ux(p.devicePair.priv), pub: ux(p.devicePair.pub) };
+      d.spkPair = { priv: ux(p.spkPair.priv), pub: ux(p.spkPair.pub) };
+      d.kyberPair = { publicKey: ux(p.kyber.publicKey), secretKey: ux(p.kyber.secretKey) };
+      d.oneTimePreKeys = new Map(p.oneTimePreKeys.map(([id, kp]) => [id, { priv: ux(kp.priv), pub: ux(kp.pub) }]));
+      d.nextOpkId = p.nextOpkId;
+      this.pendingLinkDevice = d;
+      return true;
+    }
+    async clearPendingLink() {
+      this.pendingLinkDevice = null;
+      try {
+        await idbPut("identity", "pendingLink", null);
+      } catch (e) {
+      }
     }
     async signInLinkDevice(payloadText) {
       let p;
@@ -6176,9 +6239,15 @@
       d.certCache = bundle.deviceCert;
       this.adoptDevice(d);
       await d.publish(this.relay);
-      this.pendingLinkDevice = null;
+      await this.clearPendingLink();
       await this.persist();
       return true;
+    }
+    /* Revoke one of my other devices: the relay drops its bundle and
+       its undelivered mail, so the fleet stops fanning out to it. */
+    async revokeDevice(deviceId) {
+      await this.relay.revokeDevice(deviceId);
+      await this.refreshMyDevices();
     }
     /* ---------- sending ---------- */
     async refreshMyDevices() {
@@ -6472,6 +6541,64 @@
     }
     return fn();
   }
+  async function settleAutoJoin(world) {
+    const relay = world.relay;
+    if (await world.loadPendingLink()) {
+      if (await world.adoptLinkedDevice()) return "ready";
+      try {
+        await relay.postLinkRequest(
+          world.pendingLinkDevice.deviceId,
+          world.linkPayloadFor(world.pendingLinkDevice)
+        );
+      } catch (e) {
+      }
+      return "joining";
+    }
+    const { payload } = await world.prepareLinkDevice();
+    await world.persistPendingLink();
+    try {
+      await relay.postLinkRequest(world.pendingLinkDevice.deviceId, payload);
+    } catch (e) {
+    }
+    return "joining";
+  }
+  async function signPendingLinks() {
+    const relay = new HttpRelay();
+    let me = null;
+    try {
+      me = await relay.me();
+    } catch (e) {
+      return 0;
+    }
+    if (!me || me.id == null) return 0;
+    let world = null;
+    try {
+      world = await World.restore(me, []);
+    } catch (e) {
+      return 0;
+    }
+    if (!world || !world.device || !world.device.anchorPriv) return 0;
+    let reqs = [];
+    try {
+      reqs = await relay.listLinkRequests();
+    } catch (e) {
+      return 0;
+    }
+    let signed = 0;
+    for (const r of reqs) {
+      if (!r || r.device === world.device.deviceId) continue;
+      try {
+        await world.signInLinkDevice(r.payload);
+        signed++;
+      } catch (e) {
+      }
+      try {
+        await relay.clearLinkRequest(r.device);
+      } catch (e) {
+      }
+    }
+    return signed;
+  }
   async function registerDevice() {
     const relay = new HttpRelay();
     let me = null;
@@ -6496,7 +6623,10 @@
           return "already";
         }
         const world = new World(me, []);
-        if (await world.hasRelayDevices()) return "join";
+        if (await world.hasRelayDevices()) {
+          const st = await settleAutoJoin(world);
+          return st === "ready" ? "registered" : "joining";
+        }
         await world.createFirstDevice();
         return "registered";
       });
@@ -6506,6 +6636,30 @@
   }
 
   // live-app/register-main.js
+  var signerArmed = false;
+  function armSigner() {
+    if (signerArmed) return;
+    signerArmed = true;
+    let running = false;
+    const tick = async () => {
+      if (running) return;
+      running = true;
+      try {
+        await signPendingLinks();
+      } catch (e) {
+      }
+      running = false;
+    };
+    tick();
+    setInterval(tick, 3e4);
+    try {
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) tick();
+      });
+      window.addEventListener("focus", tick);
+    } catch (e) {
+    }
+  }
   var run = null;
   window.__msgRegister = function() {
     if (!run) {
@@ -6520,7 +6674,9 @@
           }
         } catch (e) {
         }
-        return registerDevice();
+        const state = await registerDevice();
+        armSigner();
+        return state;
       })();
       run.then((state) => {
         if (state === "error") run = null;
