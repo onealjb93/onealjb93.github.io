@@ -5174,6 +5174,50 @@ def main():
                     if cutoff.isoformat() <= b[0] <= through_day.isoformat()]
             if not bars:
                 raise ValueError("no completed daily bars returned")
+            if bars[-1][0] < through_day.isoformat():
+                # Short-tail recovery (2026-12-11): the long-range
+                # response can END before the last completed
+                # session without nulling it — no timestamp for
+                # the day, so no hole, nothing for the fill to
+                # admit or the guard to see but a shrunken series
+                # (the VIX lost 2026-12-10 this way on two runs
+                # while CBOE already carried the day and FRED
+                # VIXCLS had not yet published it, so no fill
+                # could have admitted it either). Ask Yahoo again
+                # over a short window — the witness tier's
+                # standing remedy for long-range drops (SNDK,
+                # 2026-12-01) — and merge the tail it serves; a
+                # day it still lacks stands for the fill and the
+                # guard exactly as before.
+                _p1 = int(datetime.combine(
+                    date.fromisoformat(bars[-1][0])
+                    - timedelta(days=20),
+                    datetime.min.time(),
+                    tzinfo=timezone.utc).timestamp())
+                _p2 = int(datetime.combine(
+                    through_day + timedelta(days=2),
+                    datetime.min.time(),
+                    tzinfo=timezone.utc).timestamp())
+                try:
+                    _tb, _th = fetch_yahoo_daily_holed(symbol,
+                                                       _p1, _p2)
+                except Exception:
+                    _tb, _th = [], set()
+                _have = {b[0] for b in bars}
+                _added = [b for b in _tb
+                          if b[0] not in _have
+                          and cutoff.isoformat() <= b[0]
+                          <= through_day.isoformat()]
+                if _added:
+                    bars = sorted(bars + _added,
+                                  key=lambda b: b[0])
+                    log("  TAIL RECOVERED %s: the long-range "
+                        "response ended at %s; the short window "
+                        "served %d more bar(s) through %s"
+                        % (key, max(_have), len(_added),
+                           bars[-1][0]))
+                holes = holes | {h for h in _th
+                                 if h not in {b[0] for b in bars}}
             # Authoritative fill (2026-11-25): a day the feed
             # timestamped but returned no bar for is filled from
             # the exchange's official history before anything is
