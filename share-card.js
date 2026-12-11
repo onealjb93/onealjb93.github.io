@@ -303,7 +303,19 @@
             });
         }).then(function (blob) {
             var file = new File([blob], fileName, { type: 'image/jpeg' });
-            var data = { files: [file], title: o.title || o.kicker || '', url: o.url || '' };
+            /* The file ALONE, with its title — never a url beside it.
+               A url in the same payload unfurls into a second,
+               competing link bubble next to the card (Johnny's
+               recording, 2026-12-10: the Daily Quote share arrived
+               as the card PLUS a giant logo link preview, because
+               the stub's og:image was the logo and the platform
+               rendered the url as its own attachment). The card
+               carries the site's mark in its corner; the way back
+               is the thing's own link, whose stub now unfurls into
+               this same card (per-quote og:image, quote_card.py).
+               The url still travels on the paths that share a LINK:
+               the desktop save + copy below, and the fallback. */
+            var data = { files: [file], title: o.title || o.kicker || '' };
             if (navigator.canShare && navigator.canShare(data) && navigator.share) {
                 return navigator.share(data).then(function () { return 'shared'; },
                     function (err) {

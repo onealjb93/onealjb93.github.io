@@ -15,6 +15,8 @@ page-cards — from the CURRENT sources of truth in the repo checkout:
     media.html          book titles, authors, ratings
     random.html         the POOLS data (photo entries + stage URLs)
     quotes-data.js      quote texts and authors
+    qotd-photos.js      the Daily Quote's photo index (the pairing
+                        pool for the quote cards below)
     engineering-data.js engineering entry names, overviews and photos
     websites-data.js    website names, overviews and preview images
     scifi-data.js       sci-fi entry names, overviews and photos
@@ -42,6 +44,23 @@ other nights a book's cover is carried over from its existing stub. A
 brand-new book with no stub yet gets one fetch on any night — that is
 creating, not re-checking. A failed fetch never loses a cover: the
 previous value (or, for a new book, the JBO logo) is kept.
+
+Quote doorways (s/quote/<id>.html) carry the quote's own composed
+card — s/img/quote-<id>.jpg, made by quote_card.py in the share-card
+engine's design from the quote's words, author and credit, plus the
+photograph the pairing deals it where the quote has one (the glance
+classes the Daily Quote deal itself pairs; longer quotes take the
+typographic layout). og:title is the quote's own words and
+og:description its attribution, so a bare link to a quote unfurls
+into the quote itself — never the JBO logo, which was every quote
+stub's og:image until 2026-12-10 (Johnny's Sharing Principle). A
+card is recomposed only when its inputs change (the input hash is
+kept in share-refresh-state.json under "quote_cards"); a photo that
+cannot be fetched composes out to the typographic card for that run
+and is retried the next, never an empty frame and never a doorway
+pointed at a file that does not exist. If Pillow is unavailable,
+existing cards keep serving and new quotes fall back to the logo
+until a Pillow run composes them.
 
 Engineering doorways (s/engineering/<id>.html) carry the entry's own
 photo, derived exactly like the other photo pools (the entry's img run
@@ -89,6 +108,11 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+
+try:
+    import quote_card
+except Exception:               # Pillow missing or module broken:
+    quote_card = None           # quote cards degrade, never the run
 
 SITE = 'https://johnny-oneal.com'
 STATE_NAME = 'share-refresh-state.json'
@@ -385,6 +409,8 @@ class Refresher:
         self.class_failures = []  # derivation classes that wiped out
         self.derived_stubs = set()   # repo-relative stub paths derived
         self.counts = {}
+        self._photo_store = None     # quote_card.PhotoStore, lazy
+        self._quote_photo_failures = 0
 
     def path(self, *parts):
         return os.path.join(self.root, *parts)
@@ -602,9 +628,47 @@ class Refresher:
             self.log('covers: re-checked %d, fresh og:image on %d'
                      % (checked, found))
 
+    # ---- quote og cards -------------------------------------------------
+    def _quote_card_url(self, q, photos_sorted, state):
+        """Ensure s/img/quote-<id>.jpg holds this quote's composed og
+        card and return its URL — or None when no card can be ensured
+        (the caller then falls back to the logo, so a doorway never
+        points at a file that does not exist).
+
+        Recomposition is hash-gated on the card's inputs (kept in the
+        state file): an unchanged quote costs one hash and one stat.
+        A paired photo that cannot be fetched composes out to the
+        typographic card for this run and is NOT recorded, so the
+        next run retries the photo."""
+        rel = 'img/quote-%s.jpg' % q['id']
+        dest = self.path('s', 'img', 'quote-%s.jpg' % q['id'])
+        url = '%s/s/%s' % (SITE, rel)
+        if quote_card is None:
+            return url if os.path.exists(dest) else None
+        photo = quote_card.pairing(q, photos_sorted)
+        digest = quote_card.inputs_hash(q, photo)
+        cards = state.setdefault('quote_cards', {})
+        entry = cards.get(q['id'])
+        if entry and entry.get('h') == digest and os.path.exists(dest):
+            return url
+        photo_raw = None
+        photo_failed = False
+        if photo is not None:
+            if self._photo_store is None:
+                self._photo_store = quote_card.PhotoStore(self.root)
+            photo_raw = self._photo_store.bytes_for(photo)
+            if photo_raw is None:
+                photo_failed = True
+                self._quote_photo_failures += 1
+        raw, layout = quote_card.compose(q, photo, photo_raw)
+        write_if_changed(dest, raw, self.changes, 's/' + rel)
+        if not photo_failed:
+            cards[q['id']] = {'h': digest, 'layout': layout}
+        return url
+
     # ---- random pools, quotes, engineering, websites, sci-fi ---------
     def derive_random(self, random_src, quotes, eng_entries,
-                      web_entries, scifi_entries):
+                      web_entries, scifi_entries, qotd_photos, state):
         i = random_src.find('var POOLS = ')
         blob = random_src[i + len('var POOLS = '):
                           random_src.find('\n', i)].rstrip().rstrip(';')
@@ -628,14 +692,57 @@ class Refresher:
                 except Exception as ex:
                     self.problems.append('random %s: %s'
                                          % (e.get('id', '?'), ex))
+        photos_sorted = sorted(qotd_photos, key=lambda e: e.get('id', ''))
+        if quote_card is not None:
+            # Warm the photo cache for exactly the cards this run
+            # must (re)compose — the same hash gate _quote_card_url
+            # applies — so the compose loop never waits on the wire.
+            cards_state = state.get('quote_cards', {})
+            need = []
+            for q in quotes:
+                photo = quote_card.pairing(q, photos_sorted)
+                if photo is None:
+                    continue
+                entry = cards_state.get(q['id'])
+                dest = self.path('s', 'img', 'quote-%s.jpg' % q['id'])
+                if not (entry and entry.get('h') ==
+                        quote_card.inputs_hash(q, photo)
+                        and os.path.exists(dest)):
+                    need.append(photo)
+            if need:
+                if self._photo_store is None:
+                    self._photo_store = quote_card.PhotoStore(self.root)
+                self._photo_store.prefetch(need)
         for q in quotes:
             try:
-                desc, _ = trim_words(' '.join(q['quote'].split()))
-                self.emit('quote', 'quote/%s.html' % q['id'], q['name'],
-                          desc, LOGO,
-                          '%s/random.html#share/quotes/%s' % (SITE, q['id']))
+                # The doorway unfurls into the quote itself: the
+                # title carries the quote's own words, the
+                # description its attribution, and the image is the
+                # quote's own composed card (quote_card.py) — the
+                # logo only when no card can be ensured.
+                title, _ = trim_words(' '.join(q['quote'].split()))
+                desc = '\u2014 %s' % ' '.join(q['name'].split())
+                credit = ' '.join((q.get('credit') or '').split())
+                if credit:
+                    desc = '%s \u00b7 %s' % (desc, credit)
+                img = self._quote_card_url(q, photos_sorted, state)
+                if img:
+                    self.emit('quote', 'quote/%s.html' % q['id'], title,
+                              desc, img,
+                              '%s/random.html#share/quotes/%s'
+                              % (SITE, q['id']), img_wh=(1200, 630))
+                else:
+                    self.emit('quote', 'quote/%s.html' % q['id'], title,
+                              desc, LOGO,
+                              '%s/random.html#share/quotes/%s'
+                              % (SITE, q['id']))
             except Exception as ex:
                 self.problems.append('quote ?: %s' % ex)
+        if self._quote_photo_failures:
+            self.problems.append(
+                'quote cards: %d paired photo(s) could not be fetched '
+                '— those cards composed typographic this run and '
+                'retry the photo next run' % self._quote_photo_failures)
         for e in eng_entries:
             try:
                 desc = (e.get('overview') or e.get('sub')
@@ -823,6 +930,9 @@ class Refresher:
         random_src = self.read_source('random.html')
         qsrc = self.read_source('quotes-data.js')
         quotes = json.loads(qsrc[qsrc.index('['):qsrc.rindex(']') + 1])
+        psrc = self.read_source('qotd-photos.js')
+        qotd_photos = json.loads(psrc[psrc.index('['):
+                                      psrc.rindex(']') + 1])
         esrc = self.read_source('engineering-data.js')
         eng_entries = json.loads(esrc[esrc.index('['):
                                       esrc.rindex(']') + 1])
@@ -866,7 +976,8 @@ class Refresher:
         self._step('books', self.derive_books, media_doc, cover_check)
         carina_url = self._step('random', self.derive_random,
                                 random_src, quotes, eng_entries,
-                                web_entries, scifi_entries)
+                                web_entries, scifi_entries,
+                                qotd_photos, state)
         self._step('finance', self.derive_finance)
         self.refresh_cards(photos, sust_doc, carina_url, state)
         self.log_orphans()
