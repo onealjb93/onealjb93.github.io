@@ -2,7 +2,7 @@
 """Build insiders.json for the Finance chart's Insiders layer —
 open-market buys and sells (SEC Form 4 transaction codes P and S
 only) by officers, directors and 10% owners of the companies the
-page covers, trailing 12 months.
+page covers, trailing five years.
 
 Source: SEC EDGAR (free, public). Form 4 reports EXACT shares and
 prices — the opposite of Congress's statutory ranges — and the
@@ -40,7 +40,7 @@ Run: python3 insiders_build.py [--full]
   Default (CI) mode: if insiders.json already exists at OUT,
   pull only the last 60 days of filings and merge (dedupe on the
   full row), then prune trades older than the window. --full
-  (or no existing file) pulls the whole trailing 12 months.
+  (or no existing file) pulls the whole trailing five years.
 """
 import json
 import os
@@ -60,7 +60,9 @@ OUT = os.environ.get("INS_OUT", "insiders.json")
 # caches sit in the working directory.
 RAW = os.path.join(ROOT, "raw") if os.path.isdir(os.path.join(ROOT, "raw")) else "."
 CACHE = os.path.join(RAW, "insiders_cache")
-WINDOW_DAYS = 366
+WINDOW_DAYS = 1827  # five years, incl. a leap day (Johnny, 2026-12-10:
+# the Wire's people charts span five years, so the trade record
+# spans five years too — no unmarked territory inside the frame)
 MERGE_DAYS = 60
 NON_EQUITY = {"SPX", "IXIC", "RUT", "VIX", "TNX", "DOLLAR", "EURO", "GOLD",
               "SILVER", "COPPER", "OIL", "BRENT", "NATGAS", "CORN", "WHEAT",
@@ -201,7 +203,7 @@ def filing_list(cik, since_iso):
     stop = take(recent["form"], recent["filingDate"], recent["accessionNumber"], recent["primaryDocument"])
     shards = sub["filings"].get("files") or []
     n = 0
-    while not stop and n < len(shards) and n < 4:
+    while not stop and n < len(shards) and n < 24:
         shard = json.loads(fetch("https://data.sec.gov/submissions/" + shards[n]["name"]))
         stop = take(shard["form"], shard["filingDate"], shard["accessionNumber"], shard["primaryDocument"])
         n += 1

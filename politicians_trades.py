@@ -38,8 +38,8 @@ Honesty rules:
   unparseable, or its newest filing is more than 21 days old, the
   run FAILS and the previous politicians-trades.json is left
   untouched — stale trades are never published dressed as fresh.
-  The same if the combined trailing-12-month row count falls below
-  3,000 (a truncation tripwire; the real count is ~6,700).
+  The same if the combined five-year row count falls below
+  3,000 (a truncation tripwire, far below the real count).
 - Continuity guard (2026-11-29): the mirror parses only text-layer
   PDFs, so PTRs filed on paper (scanned, image-only) were silently
   absent — 52 House documents and 12 Senate documents in the
@@ -621,11 +621,14 @@ def main():
             log("shrink guard: previous file unreadable (%s) — "
                 "proceeding without a floor" % e)
     # Calendar-month anchor (shrink guard part 1): the first of
-    # the month twelve months before the newest filing's month.
-    # Anchoring to as_of - 365 days made the window start jump
-    # day-for-day with the newest filing, ejecting the trailing
-    # edge on every jump — the 2026-12-05 shrink.
-    anchor = as_of - timedelta(days=365)
+    # the month five years before the newest filing's month.
+    # (The span was twelve months until 2026-12-10, when Johnny
+    # ruled the Wire's people charts span five years and the
+    # trade record extends to meet the chart.) Anchoring to
+    # as_of - N days made the window start jump day-for-day with
+    # the newest filing, ejecting the trailing edge on every
+    # jump — the 2026-12-05 shrink.
+    anchor = as_of - timedelta(days=1827)
     window_start = date(anchor.year, anchor.month, 1)
     if prev_window and prev_window < window_start:
         log("shrink guard: window start %s would eject the trailing "
@@ -635,7 +638,7 @@ def main():
     rows = [r for r in rows_all if r["filed"] >= window_start]
     log("window: filed %s .. %s — %d rows" % (window_start, as_of, len(rows)))
     if len(rows) < MIN_ROWS:
-        fail("only %d rows in the trailing-12-month window (tripwire %d) — refusing to publish a truncated file" % (len(rows), MIN_ROWS))
+        fail("only %d rows in the five-year window (tripwire %d) — refusing to publish a truncated file" % (len(rows), MIN_ROWS))
 
     # --- dedupe -------------------------------------------------------
     kept_by_key = {}
@@ -1034,9 +1037,9 @@ def main():
             "prices": "finance-chart-daily.json — this page's own price file",
         },
         "method": {
-            "leaderboard": "Members ranked by total disclosed volume over the trailing 12 months of filings, each trade counted at the midpoint of its disclosed range (an estimate — trades themselves are always shown as ranges); ties broken by trade count.",
+            "leaderboard": "Members ranked by total disclosed volume over the five years of filings in this file, each trade counted at the midpoint of its disclosed range (an estimate — trades themselves are always shown as ranges); ties broken by trade count.",
             "performance": "For each disclosed buy, the underlying stock's return from the trade date to the latest close in this page's price file, weighted by range midpoint. Only buys in stocks the price file covers are graded; the covered count is shown with every figure.",
-            "clusters": "A ticker appears when at least 3 different members bought it within one rolling 45-day window of trade dates; each cluster shows its strongest such window from the trailing 12 months of filings, with the window's dates. Disclosure lag means the most recent weeks are always incompletely filed, so clusters are not filtered to 'recent' ones.",
+            "clusters": "A ticker appears when at least 3 different members bought it within one rolling 45-day window of trade dates; each cluster shows its strongest such window from the five years of filings in this file, with the window's dates. Disclosure lag means the most recent weeks are always incompletely filed, so clusters are not filtered to 'recent' ones.",
             "curves": "A reconstruction from the disclosed trades, not the member's real account: each covered buy opens a position sized at its range midpoint at the trade date's close in this page's price file; sells close the oldest positions first; sales of positions opened before the window are left out, as are trades in stocks the price file does not cover. Indexed to 100 at the window's start, beside the S&P 500 over the same weeks.",
             "late": "The STOCK Act gives a member 45 days from a trade to disclose it. A filing that took longer is flagged with the number of days past the deadline — the dates themselves, stated plainly.",
             "committees": "A trade is marked when a committee the member sits on oversees the sector the traded stock belongs to — Armed Services and defense, Financial Services and banks, Energy and Commerce and energy, and the like, under a short explicit map. Appropriations is left out: it funds everything, so a match there would say nothing. The mark is jurisdiction context only; it claims nothing about why a trade happened.",
