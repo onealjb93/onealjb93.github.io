@@ -535,6 +535,31 @@ def check_daily(suite, doc, expected_through, fcd):
     return series
 
 
+# The treasury class (2026-12-10): MSTR and ASST are judged on
+# Bitcoin by the treasury formula, not by the general indicator.
+# Their stored buy/sell lists are the formula's, carved into the
+# file by carve_treasury_dots.py from treasury-dots.json — the
+# same lists the Finance page applies at load — and their
+# score_buys are empty (the class's score dots are suppressed).
+# The recompute below therefore verifies the class against
+# treasury-dots.json itself, not against the general functions:
+# the stored record and the page carry the same dots or the
+# publish is refused. A missing or unusable dots file means
+# empty expected lists — the page's fail-closed mirror.
+_TREASURY_CLASS_KEYS = {"MSTR", "ASST"}
+
+
+def _treasury_dots_expected(key):
+    try:
+        with open("treasury-dots.json", encoding="utf-8") as fh:
+            dots = json.load(fh)
+        entry = (dots.get("names") or {}).get(key) or {}
+        return (list(entry.get("buy") or []),
+                list(entry.get("sell") or []))
+    except Exception:
+        return [], []
+
+
 def check_recompute(suite, doc, series, fcd, prev_series):
     f = "finance-chart-daily.json"
     vix = (series.get("VIX") or {}).get("bars") or []
@@ -609,6 +634,29 @@ def check_recompute(suite, doc, series, fcd, prev_series):
         pub_score = entry.get("score_buys") or []
         if key not in held_keys:
             check_sentence(key, entry)
+        if key in _TREASURY_CLASS_KEYS:
+            # Treasury class: verified against treasury-dots.json
+            # (see _TREASURY_CLASS_KEYS above), never against the
+            # general recomputation — the general indicator does
+            # not govern these names, and for ASST it cannot fire
+            # at all (its history is shorter than the 1,000 closes
+            # the 200-week average needs), which is how its stored
+            # arrays stood empty while the page showed its buys.
+            exp_buy, exp_sell = _treasury_dots_expected(key)
+            if pub_buy == exp_buy and pub_sell == exp_sell \
+                    and pub_score == []:
+                exact += 1
+            else:
+                suite.fail("%s: series %s — treasury-class dots "
+                           "do not match treasury-dots.json "
+                           "(published %d buy / %d sell / %d "
+                           "score_buys, expected %d / %d / 0); "
+                           "the stored file must carry exactly "
+                           "what the Finance page computes"
+                           % (f, key, len(pub_buy), len(pub_sell),
+                              len(pub_score), len(exp_buy),
+                              len(exp_sell)))
+            continue
         # The one legitimate exception to fresh recomputation,
         # for ANY series (earnings universe included): the
         # builder's one-run P/E carry — the series had a P/E
