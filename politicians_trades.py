@@ -539,6 +539,22 @@ def main():
     # so those rows flow through the same dedupe and pricing as any
     # other row. See politicians_direct and the header docstring.
     legis_all = list(legis_current) + list(legis_historical)
+    # The reconciliation span (2026-12-10): the supplement
+    # and the continuity guard answer for the whole
+    # published window, so both official indexes are
+    # enumerated back to the window's floor — the first
+    # of the month five years before the feeds' newest
+    # filing (the floor the shrink-guard block below will
+    # compute from the final as_of, which can only be
+    # later, so this floor is a safe superset). At the
+    # twelve-month window the enumeration covered two
+    # House years and 400 Senate days, which between them
+    # covered the window; the first five-year run failed
+    # its guard on 12 House documents from the uncovered
+    # span — indexed, in-window, and never supplemented.
+    feed_as_of = max(r["filed"] for r in house_rows + senate_rows)
+    _wa = feed_as_of - timedelta(days=1827)
+    win_floor = date(_wa.year, _wa.month, 1)
     house_index_entries, senate_index_entries = [], []
     direct_house_acct, direct_senate_acct = {}, {}
     guard_active = True
@@ -557,8 +573,9 @@ def main():
         cache_path = os.environ.get("POL_CACHE") or os.path.join(
             os.path.dirname(os.path.abspath(OUT)), "politicians_doc_cache.json")
         try:
-            house_index_entries = direct.house_index([today.year - 1, today.year])
-            senate_index_entries = direct.senate_index(today - timedelta(days=400), today)
+            house_index_entries = direct.house_index(
+                list(range(win_floor.year, today.year + 1)))
+            senate_index_entries = direct.senate_index(win_floor, today)
         except Exception as e:  # noqa: BLE001
             fail("official index enumeration failed (%s) — refusing to publish unreconciled data" % e)
     cache = direct.load_cache(cache_path)
@@ -578,7 +595,7 @@ def main():
         book = direct.TickerBook(direct.feed_name_pairs())
         try:
             dh_rows, direct_house_acct = direct.supplement_house(
-                [e for e in house_index_entries if e["filed"] >= today - timedelta(days=400)],
+                [e for e in house_index_entries if e["filed"] >= win_floor],
                 feed_house_docs, legis_all, book, cache,
                 {r["name"].lower() for r in house_rows},
                 cache_saver=lambda: direct.save_cache(cache, cache_path))
