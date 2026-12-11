@@ -183,8 +183,37 @@ jobs:
           git add finance-context.json insider-purchases.json || true
           git add og-finance-*.jpg || true
           git commit -m "Automated daily financial data refresh via API [skip ci]" || exit 0
-          git pull --rebase origin main
-          git push
+          # update-btc-state.yml owns btc-state.json + og-bitcoin.jpg and
+          # its 23:30 UTC cron can deliver hours late (GitHub scheduler),
+          # landing a fresher pair of both files while this run builds.
+          # A bare rebase then conflicts on exactly those two files and
+          # the whole verified refresh is discarded (run 48772040888,
+          # 2026-12-11). Resolve ONLY that pair in origin's favour --
+          # its btc-state computation is the later one and the two files
+          # stay a consistent pair -- and retry the push race up to
+          # 3 times. Any other conflicted file still fails loudly.
+          pushed=0
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then
+              others=$(git diff --name-only --diff-filter=U | grep -vx -e btc-state.json -e og-bitcoin.jpg || true)
+              if [ -n "$others" ]; then
+                echo "Unresolvable rebase conflicts: $others" >&2
+                git rebase --abort
+                exit 1
+              fi
+              for f in $(git diff --name-only --diff-filter=U); do
+                git checkout --ours -- "$f"
+                git add "$f"
+              done
+              GIT_EDITOR=true git rebase --continue
+            fi
+            if git push; then pushed=1; break; fi
+            sleep 20
+          done
+          if [ "$pushed" != 1 ]; then
+            echo "push failed after 3 attempts" >&2
+            exit 1
+          fi
 
   # Declared holds (2026-11-29, freshness Phase 3): when a run
   # publishes with a series held, the hold is loud in a third
