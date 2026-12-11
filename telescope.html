@@ -85,6 +85,13 @@
         user-select: none;
         -webkit-user-select: none;
     }
+    /* Full screen (v2, 2026-12-10): the site's settled pattern — the
+       Fullscreen API where the browser offers it, and where it does
+       not (iPhone Safari) the stage pins itself over the page under
+       .tk-fs. Same DOM, same state; the stage fills the viewport and
+       every control lives inside it. */
+    .tk-stage:fullscreen, .tk-stage:-webkit-full-screen { width: 100%; height: 100%; border: none; border-radius: 0; }
+    .tk-stage.tk-fs { position: fixed; inset: 0; z-index: 1100; height: auto; border: none; border-radius: 0; }
     #gl, #gl canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
     #labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
     .tk-ring {
@@ -119,11 +126,19 @@
     }
     .tk-bar {
         position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6;
-        display: flex; gap: 8px; align-items: center;
+        width: max-content;
+        display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
         background: rgba(8,12,20,.55); border: 1px solid rgba(255,255,255,.14);
         -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
-        padding: 8px; border-radius: 999px; max-width: calc(100% - 20px);
+        padding: 8px; border-radius: 26px; max-width: calc(100% - 20px);
     }
+    /* the full-screen door is the chart's icon button — two glyphs,
+       swapped by aria-pressed like the site's other fs buttons */
+    .tk-btn.tk-fs-btn { width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+    .tk-fs-btn svg { width: 20px; height: 20px; display: block; }
+    .tk-fs-btn .tk-fs-exit { display: none; }
+    .tk-fs-btn[aria-pressed="true"] .tk-fs-exit { display: block; }
+    .tk-fs-btn[aria-pressed="true"] .tk-fs-enter { display: none; }
     .tk-btn {
         font: inherit; font-size: 14px; font-weight: 650; color: #eef3fc; cursor: pointer;
         background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10);
@@ -153,16 +168,18 @@
     .tk-find-sub { color: #a9bcd8; font-size: 0.82rem; margin-left: auto; text-align: right; }
     .tk-find-state { font-size: 0.72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8fd0a0; white-space: nowrap; }
     .tk-find-state.below { color: #93a5c0; }
-    #photoView {
-        position: absolute; inset: 0; z-index: 4; background: #000; opacity: 0;
-        pointer-events: none; transition: opacity .35s ease; display: flex; align-items: center; justify-content: center;
+    /* The deep-zoom caption (v2): the object's name and facts arrive
+       quietly at the top of the stage — never a card, never a
+       takeover. The photograph itself is in the sky; this only names
+       what you are looking at. */
+    #caption {
+        position: absolute; top: 64px; left: 12px; z-index: 5; max-width: min(78%, 340px);
+        pointer-events: none; opacity: 0; transition: opacity .35s ease;
+        text-shadow: 0 1px 10px rgba(0,0,0,.9), 0 0 2px rgba(0,0,0,.9);
     }
-    #photoView img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .tk-card-name { font-size: 1.3rem; font-weight: 700; margin: 0 4px 2px; }
-    .tk-card-sub { color: #c3d2e8; font-size: 0.92rem; margin: 0 4px; }
-    .tk-card-credit { color: #8496b3; font-size: 0.78rem; margin: 6px 4px 0; }
-    .tk-card-actions { display: flex; gap: 8px; margin-top: 12px; }
-    .tk-card-actions .tk-btn { flex: 1; }
+    .tk-cap-name { font-size: 1.08rem; font-weight: 700; color: #f2f6fd; margin: 0; }
+    .tk-cap-sub { color: #d7e2f2; font-size: 0.86rem; margin: 2px 0 0; }
+    .tk-cap-credit { color: #9db1cc; font-size: 0.72rem; margin: 3px 0 0; }
     .tk-fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #cfdcf0; padding: 24px; text-align: center; font-size: 0.95rem; }
     @media (max-width: 480px) {
         .tk-stage { height: calc(100dvh - 205px); border-radius: 20px; }
@@ -221,8 +238,8 @@
     <main>
     <div class="tk-stage" id="stage">
         <div id="gl"></div>
-        <div id="photoView"><img id="photoImg" alt=""></div>
         <div id="labels"></div>
+        <div id="caption" aria-live="polite"><p class="tk-cap-name" id="capName"></p><p class="tk-cap-sub" id="capSub"></p><p class="tk-cap-credit" id="capCredit"></p></div>
         <div class="tk-readout" id="readout"><span id="readoutText">Finding the sky…</span><button type="button" id="locateBtn">Use my location</button></div>
         <div class="tk-hint" id="hint">Drag to look around · pinch to zoom · tap a name to fly there</div>
         <div class="tk-bar" role="toolbar" aria-label="Telescope controls">
@@ -230,20 +247,12 @@
             <button type="button" class="tk-btn" id="sensorBtn" aria-pressed="false">Hold up</button>
             <button type="button" class="tk-btn" id="zoomOutBtn" aria-label="Zoom out">−</button>
             <button type="button" class="tk-btn" id="zoomInBtn" aria-label="Zoom in">+</button>
+            <button type="button" class="tk-btn tk-fs-btn" id="fsBtn" aria-pressed="false" aria-label="Full screen" title="Full screen"><svg class="tk-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg class="tk-fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M20 9h-4a1 1 0 0 1-1-1V4"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M4 15h4a1 1 0 0 1 1 1v4"/></svg></button>
             <button type="button" class="tk-btn earth" id="earthBtn" hidden>Back to Earth</button>
         </div>
         <div class="tk-sheet" id="findSheet" hidden>
             <h2>Fly to…</h2>
             <div id="findList"></div>
-        </div>
-        <div class="tk-sheet" id="objCard" hidden>
-            <p class="tk-card-name" id="cardName"></p>
-            <p class="tk-card-sub" id="cardSub"></p>
-            <p class="tk-card-credit" id="cardCredit"></p>
-            <div class="tk-card-actions">
-                <button type="button" class="tk-btn" id="cardKeep">Keep looking</button>
-                <button type="button" class="tk-btn earth" id="cardEarth">Back to Earth</button>
-            </div>
         </div>
     </div>
     </main>
@@ -523,14 +532,13 @@
         var readoutText = document.getElementById('readoutText');
         var locateBtn = document.getElementById('locateBtn');
         var hint = document.getElementById('hint');
-        var photoView = document.getElementById('photoView');
-        var photoImg = document.getElementById('photoImg');
+        var captionEl = document.getElementById('caption');
         var labelsEl = document.getElementById('labels');
         var findSheet = document.getElementById('findSheet');
         var findList = document.getElementById('findList');
-        var objCard = document.getElementById('objCard');
         var earthBtn = document.getElementById('earthBtn');
         var sensorBtn = document.getElementById('sensorBtn');
+        var fsBtn = document.getElementById('fsBtn');
 
         /* ---- where and when: Raleigh, NC until the visitor shares a location ---- */
         var loc = { lat: 35.7796, lon: -78.6382, name: 'Raleigh, NC', mine: false };
@@ -555,8 +563,10 @@
         var home = null;             // the wide view a flight returns from
         var anim = null;             // active flight
         var sensorOn = false;
-        var focused = null;          // object whose photograph fills the view
-        var cardObj = null;
+        var sensorHeld = false;      // a finger is down: the sensor waits, then resumes
+        var sensorRebase = true;     // next sensor frame re-anchors the offset (no snap)
+        var engaged = null;          // object the view is locked into at depth
+        var capObj = null;           // object named by the deep-zoom caption
 
         var renderer;
         try {
@@ -565,7 +575,12 @@
             document.getElementById('gl').innerHTML = '<div class="tk-fallback">This telescope needs WebGL, which this browser has off. The sky is still up there — try a browser with WebGL on.</div>';
             return;
         }
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        /* Pixel ratio (v2 correction): v1 capped this at 2, so on a
+           3x phone the whole sky was rendered small and stretched —
+           every star softer and dimmer than the display can show.
+           The cap is now the display's own ratio, to 3. */
+        var PR = Math.min(window.devicePixelRatio || 1, 3);
+        renderer.setPixelRatio(PR);
         if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
         document.getElementById('gl').appendChild(renderer.domElement);
 
@@ -591,9 +606,10 @@
            Hipparcos-2, Tycho-2 and Gaia DR2 catalogues. ---- */
         var panoTex = new THREE.TextureLoader().load('telescope-sky.jpg');
         if (THREE.sRGBEncoding) panoTex.encoding = THREE.sRGBEncoding;
+        var panoMat = new THREE.MeshBasicMaterial({ map: panoTex, side: THREE.BackSide, depthWrite: false, transparent: true });
         var pano = new THREE.Mesh(
             new THREE.SphereGeometry(R - 1, 64, 48),
-            new THREE.MeshBasicMaterial({ map: panoTex, side: THREE.BackSide, depthWrite: false })
+            panoMat
         );
         pano.renderOrder = -10;
         /* Orientation, derived from three's sphere UVs and the map's
@@ -636,9 +652,9 @@
             g.setAttribute('aSize', new THREE.BufferAttribute(siz, 1));
             g.setAttribute('aAlpha', new THREE.BufferAttribute(alp, 1));
             var m = new THREE.ShaderMaterial({
-                uniforms: { uPR: { value: Math.min(window.devicePixelRatio || 1, 2) }, uZoom: { value: 1 } },
-                vertexShader: 'attribute vec3 aColor; attribute float aSize; attribute float aAlpha; uniform float uPR; uniform float uZoom; varying vec3 vC; varying float vA;' +
-                    'void main(){ vC = aColor; vA = aAlpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uPR * uZoom; gl_Position = projectionMatrix * mv; }',
+                uniforms: { uPR: { value: PR }, uZoom: { value: 1 }, uBoost: { value: 1 } },
+                vertexShader: 'attribute vec3 aColor; attribute float aSize; attribute float aAlpha; uniform float uPR; uniform float uZoom; uniform float uBoost; varying vec3 vC; varying float vA;' +
+                    'void main(){ vC = aColor; vA = aAlpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = min(aSize * uPR * uZoom * uBoost, 15.0 * uPR); gl_Position = projectionMatrix * mv; }',
                 fragmentShader: 'varying vec3 vC; varying float vA;' +
                     'void main(){ vec2 q = gl_PointCoord - 0.5; float d = length(q); float a = smoothstep(0.5, 0.06, d) * vA; if (a < 0.01) discard; gl_FragColor = vec4(vC, a); }',
                 transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
@@ -647,12 +663,38 @@
             points.renderOrder = -5;
             spin.add(points);
             starMat = m;
+            resize();   /* the phone-width star sizing applies from the moment the catalog lands */
         }).catch(function () { /* the panorama still carries the sky */ });
         var starMat = null;
 
         /* ---- the pinned photographs: the Cosmos pool's own pictures,
            each at its object's published coordinates. ---- */
         var texLoader = new THREE.TextureLoader();
+        /* The feather (v2): every photograph's edges fade to the sky
+           over the outer ~14% of the frame, so the picture is never a
+           pasted rectangle — it melts into the star field around it,
+           and the zoom passes into it without an edge to cross. */
+        var featherTex = (function () {
+            var S = 256, cv = document.createElement('canvas');
+            cv.width = cv.height = S;
+            var g = cv.getContext('2d');
+            var img = g.createImageData(S, S);
+            for (var y = 0; y < S; y++) {
+                for (var x = 0; x < S; x++) {
+                    var u = x / (S - 1), v = y / (S - 1);
+                    var dEdge = Math.min(u, 1 - u, v, 1 - v);
+                    var t = Math.max(0, Math.min(1, dEdge / 0.14));
+                    var a = Math.round(255 * t * t * (3 - 2 * t));
+                    var i = (y * S + x) * 4;
+                    /* three reads an alphaMap's GREEN channel: the
+                       feather value rides in the colour channels. */
+                    img.data[i] = img.data[i + 1] = img.data[i + 2] = a;
+                    img.data[i + 3] = 255;
+                }
+            }
+            g.putImageData(img, 0, 0);
+            return new THREE.CanvasTexture(cv);
+        })();
         OBJECTS.forEach(function (o) {
             o.dir = eqDir(o.ra, o.dec);
             var wWorld = 2 * (R - 3) * Math.tan(o.size * D / 2);
@@ -660,7 +702,7 @@
             if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
             var quad = new THREE.Mesh(
                 new THREE.PlaneGeometry(wWorld, wWorld * o.ar),
-                new THREE.MeshBasicMaterial({ map: tex, depthWrite: false })
+                new THREE.MeshBasicMaterial({ map: tex, alphaMap: featherTex, transparent: true, depthWrite: false })
             );
             quad.position.copy(o.dir).multiplyScalar(R - 3);
             var zq = o.dir.clone().negate();
@@ -699,21 +741,36 @@
 
         /* ---- flights ---- */
         function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+        /* The field a flight lands on: the photograph's width spans
+           ~105% of the frame's width — the picture fills the view and
+           its feathered edges run just past the frame, so arrival is
+           already inside the photograph, with the pinch free to go
+           deeper. Computed from the stage's live aspect. */
+        function fitFov(o) {
+            var aspect = Math.max(0.3, stage.clientWidth / Math.max(1, stage.clientHeight));
+            var hAng = (o.size / 1.05) * D;
+            var v = 2 * Math.atan(Math.tan(hAng / 2) / aspect) / D;
+            v = Math.max(v, (o.size * o.ar) / 0.98);
+            return Math.max(0.55, Math.min(12, v));
+        }
         function flyTo(o) {
-            setSensor(false);
+            /* v2: a flight no longer kills Hold up. The sensor waits
+               out the flight and re-anchors on arrival (frame loop),
+               so tilt is alive the moment the flight lands. */
             if (!home) home = { az: view.az, alt: view.alt, fov: view.fov };
+            engaged = null;
             var aa = altAzOf(o.ra, o.dec, new Date());
-            var targetFov = Math.min(9, Math.max(0.65, o.size * 1.12));
             anim = {
                 t0: performance.now(), dur: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 900 : 3000,
                 fromQ: camera.quaternion.clone(), toQ: quatFor(aa.az, aa.alt),
-                fromFov: view.fov, toFov: targetFov, obj: o
+                fromFov: view.fov, toFov: fitFov(o), obj: o
             };
             hideSheets();
             hintGone();
         }
         function backToEarth() {
             var target = home || { az: 180, alt: 42, fov: 70 };
+            engaged = null;
             anim = {
                 t0: performance.now(), dur: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 900 : 2400,
                 fromQ: camera.quaternion.clone(), toQ: quatFor(target.az, target.alt),
@@ -723,17 +780,59 @@
             hideSheets();
         }
         earthBtn.addEventListener('click', backToEarth);
-        document.getElementById('cardEarth').addEventListener('click', backToEarth);
-        document.getElementById('cardKeep').addEventListener('click', function () { objCard.hidden = true; });
 
         /* ---- sheets ---- */
-        function hideSheets() { findSheet.hidden = true; objCard.hidden = true; }
+        function hideSheets() { findSheet.hidden = true; }
         document.getElementById('findBtn').addEventListener('click', function () {
             if (!findSheet.hidden) { findSheet.hidden = true; return; }
-            objCard.hidden = true;
             buildFindList();
             findSheet.hidden = false;
         });
+
+        /* ---- the lock (v2) ----
+           Once the view is deep in an object, the object holds it:
+           the view centre may roam the photograph freely, but past a
+           soft radius (85% of the object's width from its centre) a
+           drag meets rubber-band resistance — only a quarter of the
+           overshoot is granted — and on release the view settles
+           gently back to the boundary. The sensor path gets the same
+           clamp on its target every frame. Zooming back out past
+           ~4.2x the object's width releases the lock entirely, and
+           Back to Earth always works: the lock resists a casual
+           fling, it never traps. */
+        function softRadius(o) { return o.size * 0.85; }
+        function dirOf(az, alt) { return new THREE.Vector3(0, 0, -1).applyQuaternion(quatFor(az, alt)); }
+        function clampAngles(az, alt, o, grant) {
+            var aa = altAzOf(o.ra, o.dec, new Date());
+            var dir = dirOf(az, alt), oDir = dirOf(aa.az, aa.alt);
+            var ang = dir.angleTo(oDir) / D, soft = softRadius(o);
+            if (ang <= soft) return { az: az, alt: alt };
+            var allowed = soft + (ang - soft) * grant;
+            var q = quatFor(az, alt);
+            q.slerp(quatFor(aa.az, aa.alt), (ang - allowed) / ang);
+            return azAltFromQuat(q);
+        }
+        function clampCamera(o, grant) {
+            var aa = altAzOf(o.ra, o.dec, new Date());
+            var dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            var oDir = dirOf(aa.az, aa.alt);
+            var ang = dir.angleTo(oDir) / D, soft = softRadius(o);
+            if (ang <= soft) return;
+            var allowed = soft + (ang - soft) * grant;
+            camera.quaternion.slerp(quatFor(aa.az, aa.alt), (ang - allowed) / ang);
+            var vaa = azAltFromQuat(camera.quaternion);
+            view.az = vaa.az; view.alt = vaa.alt;
+        }
+        function settleLock() {
+            if (!engaged) return;
+            var c = clampAngles(view.az, view.alt, engaged, 0);
+            if (Math.abs(c.az - view.az) < 0.001 && Math.abs(c.alt - view.alt) < 0.001) return;
+            anim = {
+                t0: performance.now(), dur: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 320,
+                fromQ: camera.quaternion.clone(), toQ: quatFor(c.az, c.alt),
+                fromFov: view.fov, toFov: view.fov, obj: null
+            };
+        }
         function buildFindList() {
             findList.innerHTML = '';
             var now = new Date();
@@ -768,7 +867,10 @@
             }
             tapStart = { x: e.clientX, y: e.clientY, t: performance.now() };
             dragged = false;
-            if (sensorOn) setSensor(false);
+            /* v2: a touch no longer kills Hold up — the fingers take
+               over while they are down, and the sensor resumes,
+               re-anchored, when they lift. */
+            if (sensorOn) sensorHeld = true;
             anim = null;
             hintGone();
         });
@@ -789,13 +891,21 @@
             var scale = view.fov / stage.clientHeight;
             view.az -= dx * scale;
             view.alt = Math.max(-16, Math.min(92, view.alt + dy * scale));
+            if (engaged) {
+                var cl = clampAngles(view.az, view.alt, engaged, 0.25);
+                view.az = cl.az; view.alt = cl.alt;
+            }
             camera.quaternion.copy(quatFor(view.az, view.alt));
         });
         function endPointer(e) {
             pointers.delete(e.pointerId);
             if (pointers.size < 2) pinchDist = 0;
             if (!dragged && tapStart && performance.now() - tapStart.t < 350) handleTap(e);
-            if (pointers.size === 0) tapStart = null;
+            if (pointers.size === 0) {
+                tapStart = null;
+                if (sensorHeld) { sensorHeld = false; sensorRebase = true; }
+                settleLock();
+            }
         }
         el.addEventListener('pointerup', endPointer);
         el.addEventListener('pointercancel', endPointer);
@@ -809,7 +919,17 @@
             view.fov = Math.max(0.5, Math.min(70, f));
             camera.fov = view.fov;
             camera.updateProjectionMatrix();
-            if (starMat) starMat.uniforms.uZoom.value = Math.min(4, Math.sqrt(70 / view.fov));
+            /* stars stay star-like at depth (v2): the growth saturates
+               at 2.2x and the shader caps the drawn size — v1 let a
+               bright star swell into a huge soft blob at deep zoom,
+               a smudge on the lens the photo view used to hide. */
+            if (starMat) starMat.uniforms.uZoom.value = Math.min(2.2, Math.sqrt(70 / view.fov));
+            /* the deep map rests back at depth (v2): a whole-sky map
+               has ~11 px per degree, so past ~10 degrees of field its
+               own stars are all magnification smudge. It fades to a
+               third as the field narrows to 4 degrees, and the crisp
+               catalog points and the photographs carry the deep sky. */
+            panoMat.opacity = view.fov >= 10 ? 1 : view.fov <= 4 ? 0.35 : 0.35 + 0.65 * (view.fov - 4) / 6;
         }
         document.getElementById('zoomInBtn').addEventListener('click', function () { anim = null; setFov(view.fov / 1.7); });
         document.getElementById('zoomOutBtn').addEventListener('click', function () { anim = null; setFov(view.fov * 1.7); });
@@ -832,7 +952,15 @@
         var lastOrient = null;
         var zee = new THREE.Vector3(0, 0, 1);
         var q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
-        function onOrient(e) { lastOrient = e; }
+        function onOrient(e) {
+            /* a pose-less event (alpha null — the browser fires them
+               before the sensors wake, and headless browsers fire
+               nothing else) must never overwrite a real pose: in v2
+               it would also leave the re-anchor pending, and the
+               next genuine tilt would be swallowed as the new
+               anchor — the view answering a tilt with nothing. */
+            if (e && e.alpha !== null && e.alpha !== undefined) lastOrient = e;
+        }
         function setSensor(on) {
             if (on === sensorOn) return;
             if (!on) {
@@ -845,6 +973,7 @@
             }
             var start = function () {
                 sensorOn = true;
+                sensorRebase = true;
                 sensorBtn.setAttribute('aria-pressed', 'true');
                 window.addEventListener('deviceorientation', onOrient);
                 anim = null;
@@ -863,15 +992,41 @@
         }
         sensorBtn.addEventListener('click', function () { setSensor(!sensorOn); });
         var sensorQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpQ = new THREE.Quaternion();
+        var sensorOffset = new THREE.Quaternion(), sensorTarget = new THREE.Quaternion();
+        /* Tilt at every zoom (v2). v1 aimed the camera with a fixed
+           slerp of 0.4 per frame straight at the phone's absolute
+           pose, 1:1 at every field of view — at a 0.5° field a single
+           degree of hand movement is two whole screens, so the object
+           was gone before the movement registered as control. (And
+           the deeper failure: v1's arrival swapped the live view for
+           a static photo overlay and its flights switched the sensor
+           off, so at depth the tilt was steering a hidden camera —
+           see REPORT-V2.) Now the aim runs through an offset that
+           re-anchors whenever control returns to the sensor — the
+           view never snaps — and the approach rate scales with the
+           field of view: broad and direct when wide, fine and damped
+           when deep, with a catch-up boost when the target is far so
+           a big sweep still lands. The target stays the phone's true
+           pose, so the aim stays honest; only the gain changes. */
         function applySensor() {
-            if (!lastOrient || lastOrient.alpha === null) return;
+            if (sensorHeld || !lastOrient || lastOrient.alpha === null) return;
             var alpha = lastOrient.alpha * D, beta = lastOrient.beta * D, gamma = lastOrient.gamma * D;
             var orient = (window.orientation || 0) * D;
             tmpE.set(beta, alpha, -gamma, 'YXZ');
             sensorQ.setFromEuler(tmpE);
             sensorQ.multiply(q1);
             sensorQ.multiply(tmpQ.setFromAxisAngle(zee, -orient));
-            camera.quaternion.slerp(sensorQ, 0.4);
+            if (sensorRebase) {
+                sensorOffset.copy(camera.quaternion).multiply(tmpQ.copy(sensorQ).invert());
+                sensorRebase = false;
+            }
+            sensorTarget.copy(sensorOffset).multiply(sensorQ);
+            var angDeg = camera.quaternion.angleTo(sensorTarget) / D;
+            var gain = 0.45 * Math.pow(view.fov / 70, 0.6);
+            var boost = Math.max(1, Math.min(12, angDeg / (2.5 * view.fov)));
+            var step = Math.max(0.02, Math.min(0.6, gain * boost));
+            camera.quaternion.slerp(sensorTarget, step);
+            if (engaged) clampCamera(engaged, 0.15);
             var aa = azAltFromQuat(camera.quaternion);
             view.az = aa.az; view.alt = aa.alt;
         }
@@ -899,6 +1054,105 @@
         }
         setTimeout(hintGone, 14000);
 
+        /* ---- full screen (v2) ----
+           The site's settled pattern, as the chart carries it: the
+           Fullscreen API where the browser offers element
+           fullscreen, and where it does not (iPhone Safari) the
+           stage pins itself over the page under .tk-fs — same DOM,
+           same state, nothing reloaded. The button is the exit (its
+           words swap), Esc leaves too, page scroll locks under the
+           fallback only, and closing returns the page to the exact
+           scroll it left — the reader is never trapped (S180).
+           Every control already lives inside the stage, so all of
+           them — Find, Hold up, +/−, Back to Earth, the readout —
+           stay in reach in the mode. */
+        var fsOn = false, fsFallback = false, fsSaved = null, fsScrollY = null;
+        function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+        function syncFs() {
+            /* if native fullscreen engages after the pin stood in
+               for it, the pin stands down — the two mechanisms never
+               run at once */
+            if (fsElement() && fsFallback) {
+                fsFallback = false;
+                stage.classList.remove('tk-fs');
+                if (fsSaved) {
+                    document.documentElement.style.overflow = fsSaved.html;
+                    document.body.style.overflow = fsSaved.body;
+                    fsSaved = null;
+                }
+            }
+            var on = !!fsElement() || fsFallback;
+            fsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            fsBtn.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+            fsBtn.title = on ? 'Exit full screen' : 'Full screen';
+            if (on !== fsOn) {
+                fsOn = on;
+                if (!on && fsScrollY != null) {
+                    var y = fsScrollY; fsScrollY = null;
+                    requestAnimationFrame(function () { window.scrollTo(window.scrollX, y); });
+                    setTimeout(function () { window.scrollTo(window.scrollX, y); }, 250);
+                }
+            }
+            resize();
+        }
+        function enterFsFallback() {
+            /* never pin over a native fullscreen that has engaged —
+               its change event may simply not have been delivered
+               yet when the engagement check runs */
+            if (fsFallback || fsElement()) return;
+            fsFallback = true;
+            stage.classList.add('tk-fs');
+            fsSaved = { html: document.documentElement.style.overflow, body: document.body.style.overflow };
+            document.documentElement.style.overflow = 'hidden';
+            document.body.style.overflow = 'hidden';
+            syncFs();
+        }
+        function exitFsFallback() {
+            if (!fsFallback) return;
+            fsFallback = false;
+            stage.classList.remove('tk-fs');
+            if (fsSaved) {
+                document.documentElement.style.overflow = fsSaved.html;
+                document.body.style.overflow = fsSaved.body;
+                fsSaved = null;
+            }
+            syncFs();
+        }
+        function exitFs() {
+            /* leave by whichever mechanism is standing — both are
+               checked, so an exit can never strand the other */
+            if (fsFallback) exitFsFallback();
+            if (fsElement()) {
+                var exit = document.exitFullscreen || document.webkitExitFullscreen;
+                if (exit) {
+                    try { var xp = exit.call(document); if (xp && xp.catch) xp.catch(function () { /* the browser owns the exit */ }); } catch (err) { /* the browser owns the exit */ }
+                }
+            }
+        }
+        function toggleFs() {
+            if (fsOn) { exitFs(); return; }
+            if (fsScrollY == null) fsScrollY = window.scrollY;
+            var req = stage.requestFullscreen || stage.webkitRequestFullscreen;
+            if (req) {
+                try {
+                    var p = req.call(stage);
+                    if (p && p.catch) p.catch(function () { enterFsFallback(); });
+                    /* a browser may expose the call yet never engage
+                       it for a non-video element: if nothing has
+                       engaged shortly after, the pin is the mode */
+                    setTimeout(function () { if (!fsOn && !fsElement() && !fsFallback) enterFsFallback(); }, 400);
+                } catch (err) { enterFsFallback(); }
+            } else {
+                enterFsFallback();
+            }
+        }
+        fsBtn.addEventListener('click', toggleFs);
+        document.addEventListener('fullscreenchange', syncFs);
+        document.addEventListener('webkitfullscreenchange', syncFs);
+        document.addEventListener('keydown', function (e) {
+            if (fsOn && (e.key === 'Escape' || e.key === 'Esc')) exitFs();
+        });
+
         /* ---- readout ---- */
         var winds = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
         var lastReadout = 0;
@@ -911,7 +1165,7 @@
             readoutText.textContent = loc.name + ' · ' + time + ' · ' + w + ', ' + Math.round(view.alt) + '° up' + (view.alt < 0 ? ' · below the horizon' : '');
         }
 
-        /* ---- labels, focus, photo ---- */
+        /* ---- labels, engagement, caption ---- */
         var projV = new THREE.Vector3();
         function updateLabels() {
             var w = stage.clientWidth, h = stage.clientHeight;
@@ -925,6 +1179,9 @@
                 var sx = (projV.x * 0.5 + 0.5) * w, sy = (-projV.y * 0.5 + 0.5) * h;
                 var pxSize = (o.size / view.fov) * h;
                 var show = onScreen && (pxSize > 15 || view.fov < 26);
+                /* deep in an object, its label and ring stand down —
+                   the caption names it instead, over the photograph. */
+                if (o === engaged && view.fov < o.size * 2.9) show = false;
                 o.labelEl.style.display = show ? '' : 'none';
                 o.ringEl.style.display = show ? '' : 'none';
                 if (show) {
@@ -938,37 +1195,40 @@
                 }
                 o._ang = angToCam;
             });
-            /* focus: the object nearest the centre, when deep enough */
-            var best = null;
-            OBJECTS.forEach(function (o) {
-                if (o._ang < Math.max(1.4, o.size * 0.8) && view.fov < o.size * 3.4) {
-                    if (!best || o._ang < best._ang) best = o;
-                }
-            });
-            var target = 0;
-            if (best) {
-                target = Math.max(0, Math.min(1, (best.size * 3.4 - view.fov) / (best.size * 1.7)));
-                if (focused !== best) {
-                    focused = best;
-                    photoImg.src = best.img;
-                    photoImg.alt = best.name + ' — photograph';
-                }
-            } else if (view.fov > 12) {
-                focused = null;
+            /* Engagement (v2): the object the view is deep in — the
+               lock's object and the caption's subject. Hysteresis: it
+               takes hold below 3x the object's width with the object
+               near the centre, and lets go above 4.2x, or once the
+               view has wandered well past the photograph. There is no
+               photo view any more: the photograph is in the sky, the
+               camera never leaves it, and this only names it. */
+            if (engaged && (view.fov > engaged.size * 4.2 || engaged._ang > engaged.size * 1.6)) engaged = null;
+            if (!engaged) {
+                var near = null;
+                OBJECTS.forEach(function (o) {
+                    if (view.fov < o.size * 3.0 && o._ang < o.size * 0.9) {
+                        if (!near || o._ang < near._ang) near = o;
+                    }
+                });
+                engaged = near;
             }
-            photoView.style.opacity = target.toFixed(3);
-            var arrived = best && target > 0.85;
-            if (arrived && cardObj !== best) {
-                cardObj = best;
-                document.getElementById('cardName').textContent = best.name;
-                document.getElementById('cardSub').textContent = best.sub;
-                document.getElementById('cardCredit').textContent = best.credit ? 'Photograph: ' + best.credit : '';
-                objCard.hidden = false;
-            } else if (!arrived && cardObj) {
-                cardObj = null;
-                objCard.hidden = true;
+            var capT = 0;
+            if (engaged) {
+                capT = Math.max(0, Math.min(1, (engaged.size * 2.9 - view.fov) / engaged.size));
+                if (capObj !== engaged) {
+                    capObj = engaged;
+                    document.getElementById('capName').textContent = engaged.name;
+                    document.getElementById('capSub').textContent = engaged.sub;
+                    document.getElementById('capCredit').textContent = engaged.credit ? 'Photograph: ' + engaged.credit : '';
+                }
+            } else {
+                capObj = null;
             }
-            earthBtn.hidden = !(view.fov < 20 || home);
+            captionEl.style.opacity = capT.toFixed(3);
+            captionEl.style.visibility = capT > 0.02 ? 'visible' : 'hidden';
+            /* Back to Earth stands whenever the view is deep — flown
+               there or pinched there — not only after a flight. */
+            earthBtn.hidden = !(view.fov < 55 || engaged || home);
         }
 
         /* ---- main loop ---- */
@@ -977,6 +1237,11 @@
             renderer.setSize(w, h);
             camera.aspect = w / h;
             camera.updateProjectionMatrix();
+            /* Star-field correction (v2): at phone widths the catalog
+               points draw a step larger, so the naked-eye sky reads
+               as the rich field it is instead of scattered pinpricks
+               on black. Desktop widths keep v1's exact sizing. */
+            if (starMat) starMat.uniforms.uBoost.value = w < 700 ? 1.3 : 1.0;
         }
         window.addEventListener('resize', resize);
         resize();
@@ -995,6 +1260,9 @@
                     var aa = azAltFromQuat(camera.quaternion);
                     view.az = aa.az; view.alt = aa.alt;
                     anim = null;
+                    /* a flight hands the aim back to the sensor,
+                       re-anchored where the flight landed */
+                    if (sensorOn) sensorRebase = true;
                 }
             } else if (sensorOn) {
                 applySensor();
@@ -1009,11 +1277,13 @@
         window.__telescope = {
             flyTo: function (id) { var o = OBJECTS.filter(function (x) { return x.id === id; })[0]; if (o) flyTo(o); },
             backToEarth: backToEarth,
+            toggleFs: toggleFs,
+            setSensor: setSensor,
             setView: function (az, alt, fov) { anim = null; view.az = az; view.alt = alt; camera.quaternion.copy(quatFor(az, alt)); setFov(fov); },
             setLocation: function (lat, lon) { loc = { lat: lat, lon: lon, name: 'Test sky', mine: true }; },
             altAzOf: altAzOf,
-            state: function () { return { az: view.az, alt: view.alt, fov: view.fov, focused: focused ? focused.id : null, sensor: sensorOn }; },
-            objects: OBJECTS.map(function (o) { return { id: o.id, ra: o.ra, dec: o.dec }; })
+            state: function () { return { az: view.az, alt: view.alt, fov: view.fov, focused: engaged ? engaged.id : null, caption: capObj ? capObj.id : null, sensor: sensorOn, held: sensorHeld, fs: fsOn }; },
+            objects: OBJECTS.map(function (o) { return { id: o.id, ra: o.ra, dec: o.dec, size: o.size }; })
         };
     })();
     </script>
