@@ -1108,8 +1108,27 @@ def parse_senate_ptr_html(raw, meta, book):
                 % (asset[:70], atype, vals["Type"], owner, lo, hi, txn))
             continue
         else:
-            raise DocFail("senate ptr parse: unresolved asset %r (type %r)"
-                          % (asset[:60], atype))
+            # No ticker stated anywhere on the filing and
+            # the name is in neither dictionary: the feed's
+            # own standing rule for this exact situation is
+            # exclusion with a count (load_ziplime's
+            # no_ticker — 576 Senate records in the current
+            # feed), and the document stays accounted under
+            # the guard by that count. The case that forced
+            # the question (2026-12-10, the five-year
+            # supplement): Roy Blunt's PTR of 2022-11-08,
+            # whose only transaction names the asset "PMI"
+            # with ticker "--" — an abbreviation in neither
+            # the feed's pairs nor the SEC dictionary, and
+            # resolving it by inference would be a guess.
+            # The contradiction cases above (a stated ticker
+            # against the dictionary, an unreadable ticker
+            # cell) still fail the run: those are parser
+            # integrity, a different kind.
+            outcomes["no_ticker"] += 1
+            log("senate ptr: no_ticker — %s | %s | %s | owner %d | $%s-%s | txn %s"
+                % (asset[:70], atype, vals["Type"], owner, lo, hi, txn))
+            continue
         opt = ""
         if re.search(r"\bCALL\b", asset + " " + comment):
             opt = "C"
