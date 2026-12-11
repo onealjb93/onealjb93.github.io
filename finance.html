@@ -18845,53 +18845,6 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }
             linePath(v.ma50, YP, MA50_COLOR, 2);
             linePath(v.ma200, YP, MA200_COLOR, 3);
-            // Recency in the marker (2026-12-10 — the Wire's
-            // rule, which Johnny extended "similar for other
-            // alert dots on charts": one system, both surfaces).
-            // Per family, per ticker, the newest alert date
-            // draws FRESH — the family's own size, colour and
-            // fill, exactly as it has always drawn. Every older
-            // dot is CONTEXT: the same glyph on the same date at
-            // the same price — recency changes weight, never
-            // position, and each layer's centre clamp below
-            // still reckons on the family's FULL radius, so no
-            // centre moves — at radius × 0.62, its colour
-            // blended 45% toward the muted tone, its fill alpha
-            // roughly halved, its outline stepped down with it.
-            // What counts as newest is reckoned per family from
-            // the family's own data: for the indicator, the last
-            // bar carrying any of its three sets (for the two
-            // treasury names those sets ARE the treasury dots);
-            // for the trade layers, the latest date in the
-            // layer's own list for this ticker. Every dot on
-            // that newest date is fresh; all earlier are context.
-            function rgbOf(c) {
-                if (!c) return null;
-                c = String(c).trim();
-                if (c.charAt(0) === "#") {
-                    if (c.length === 4) c = "#" + c.charAt(1) + c.charAt(1) + c.charAt(2) + c.charAt(2) + c.charAt(3) + c.charAt(3);
-                    var n = parseInt(c.slice(1), 16);
-                    return isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : null;
-                }
-                var m = c.match(/\d+(?:\.\d+)?/g);
-                return (m && m.length >= 3) ? [+m[0], +m[1], +m[2]] : null;
-            }
-            var mutedRGB = rgbOf(subC);
-            function ctxBlend(c) {
-                var a = rgbOf(c);
-                if (!a || !mutedRGB) return c;
-                return "rgb(" + Math.round(a[0] + (mutedRGB[0] - a[0]) * 0.45) + "," + Math.round(a[1] + (mutedRGB[1] - a[1]) * 0.45) + "," + Math.round(a[2] + (mutedRGB[2] - a[2]) * 0.45) + ")";
-            }
-            var BUY_CTX = ctxBlend(BUY_COLOR), SELL_CTX = ctxBlend(SELL_COLOR);
-            var indFresh = -1;
-            if (indOn) {
-                var indSets = [v.buySet, v.sellSet, v.scoreSet], iset, ikey;
-                for (var isi = 0; isi < indSets.length; isi++) {
-                    iset = indSets[isi];
-                    if (!iset) continue;
-                    for (ikey in iset) { var ival = +ikey; if (ival > indFresh) indFresh = ival; }
-                }
-            }
             // Glyph legend glow (2026-12-01): while a row
             // glyph's glass bubble stands open, that mark's own
             // instances on the chart wear a soft halo in their
@@ -18914,16 +18867,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // or clears them and moves nothing else.
             if (indOn && (v.buySet || v.sellSet)) {
                 for (i = v.start; i <= v.end; i++) {
-                    var dbuy = !!(v.buySet && v.buySet[i]);
-                    var dc = dbuy ? BUY_COLOR : (v.sellSet && v.sellSet[i] ? SELL_COLOR : null);
+                    var dc = v.buySet && v.buySet[i] ? BUY_COLOR : (v.sellSet && v.sellSet[i] ? SELL_COLOR : null);
                     if (!dc) continue;
-                    var dfresh = (i === indFresh);
-                    var dr = dfresh ? 4 : 4 * 0.62;
-                    var dcol = dfresh ? dc : (dbuy ? BUY_CTX : SELL_CTX);
-                    ctx.beginPath(); ctx.arc(X(i), YP(v.closes[i]), dr, 0, Math.PI * 2);
-                    ctx.fillStyle = dcol; if (!dfresh) ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1;
-                    ctx.lineWidth = dfresh ? 1.5 : 1; ctx.strokeStyle = dfresh ? "rgba(255, 255, 255, 0.9)" : "rgba(255, 255, 255, 0.45)"; ctx.stroke();
-                    if (gGlow && gGlow.src === "ind" && ((gGlow.kind === "buy" && dc === BUY_COLOR) || (gGlow.kind === "sell" && dc === SELL_COLOR))) haloDot(X(i), YP(v.closes[i]), dr, dcol);
+                    ctx.beginPath(); ctx.arc(X(i), YP(v.closes[i]), 4, 0, Math.PI * 2);
+                    ctx.fillStyle = dc; ctx.fill();
+                    ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(255, 255, 255, 0.9)"; ctx.stroke();
+                    if (gGlow && gGlow.src === "ind" && ((gGlow.kind === "buy" && dc === BUY_COLOR) || (gGlow.kind === "sell" && dc === SELL_COLOR))) haloDot(X(i), YP(v.closes[i]), 4, dc);
                 }
             }
             // Score dots (2026-11-23): the >= 85 days that are
@@ -18934,14 +18883,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             // the filled dots; the pipeline keeps the two sets
             // disjoint, so a ring never overdraws a filled dot.
             if (indOn && v.scoreSet) {
+                ctx.lineWidth = 2; ctx.strokeStyle = BUY_COLOR;
                 for (i = v.start; i <= v.end; i++) {
                     if (!v.scoreSet[i]) continue;
-                    var sfresh = (i === indFresh);
-                    var sr = sfresh ? 4 : 4 * 0.62;
-                    var scol = sfresh ? BUY_COLOR : BUY_CTX;
-                    ctx.lineWidth = sfresh ? 2 : 1.5; ctx.strokeStyle = scol;
-                    ctx.beginPath(); ctx.arc(X(i), YP(v.closes[i]), sr, 0, Math.PI * 2); ctx.stroke();
-                    if (gGlow && gGlow.src === "ind" && gGlow.kind === "score") haloDot(X(i), YP(v.closes[i]), sr, scol);
+                    ctx.beginPath(); ctx.arc(X(i), YP(v.closes[i]), 4, 0, Math.PI * 2); ctx.stroke();
+                    if (gGlow && gGlow.src === "ind" && gGlow.kind === "score") haloDot(X(i), YP(v.closes[i]), 4, BUY_COLOR);
                 }
             }
             // ONE sizing law for both trade markers (2026-11-29,
@@ -18989,28 +18935,22 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     var bd = new Array(bars.length);
                     for (var bi = 0; bi < bars.length; bi++) { var bv = bars[bi][0]; bd[bi] = (typeof bv === "number") ? etClock(bv).date : bv; }
                     var bdA = bd[v.start], bdB = bd[v.end];
-                    var polFresh = "";
-                    for (var pfi = 0; pfi < pdots.length; pfi++) if (pdots[pfi].d > polFresh) polFresh = pdots[pfi].d;
+                    ctx.lineWidth = 2;
                     for (var pdi = 0; pdi < pdots.length; pdi++) {
                         var pd = pdots[pdi];
                         if (pd.d < bdA || pd.d > bdB) continue;
                         var blo = v.start, bhi = v.end, bidx = -1;
                         while (blo <= bhi) { var bmid = (blo + bhi) >> 1; if (bd[bmid] < pd.d) blo = bmid + 1; else { bidx = bmid; bhi = bmid - 1; } }
                         if (bidx < 0) continue;
-                        var prF = markerR(pd.m);
-                        var pfresh = (pd.d === polFresh);
-                        var pr = pfresh ? prF : prF * 0.62;
+                        var pr = markerR(pd.m);
                         var pcx = X(bidx);
-                        if (pcx < 6 + prF + 1) pcx = 6 + prF + 1; else if (pcx > 6 + plotW - prF - 1) pcx = 6 + plotW - prF - 1;
-                        var pcol = pd.s ? SELL_COLOR : BUY_COLOR;
-                        var pcolD = pfresh ? pcol : (pd.s ? SELL_CTX : BUY_CTX);
-                        ctx.lineWidth = pfresh ? 2 : 1.5;
+                        if (pcx < 6 + pr + 1) pcx = 6 + pr + 1; else if (pcx > 6 + plotW - pr - 1) pcx = 6 + plotW - pr - 1;
                         ctx.beginPath(); ctx.arc(pcx, YP(v.closes[bidx]), pr, 0, Math.PI * 2);
-                        ctx.strokeStyle = pcolD; ctx.stroke();
-                        ctx.globalAlpha = pfresh ? 0.15 : 0.08; ctx.fillStyle = pcolD; ctx.fill(); ctx.globalAlpha = 1;
-                        ctx.beginPath(); ctx.arc(pcx, YP(v.closes[bidx]), pfresh ? Math.max(2, pr * 0.45) : Math.max(1.2, pr * 0.45), 0, Math.PI * 2);
-                        ctx.fillStyle = pcolD; if (!pfresh) ctx.globalAlpha = 0.55; ctx.fill(); ctx.globalAlpha = 1;
-                        if (gGlow && gGlow.src === "pol" && gGlow.kind === (pd.s ? "sell" : "buy")) haloDot(pcx, YP(v.closes[bidx]), pr, pcolD);
+                        ctx.strokeStyle = pd.s ? SELL_COLOR : BUY_COLOR; ctx.stroke();
+                        ctx.globalAlpha = 0.15; ctx.fillStyle = pd.s ? SELL_COLOR : BUY_COLOR; ctx.fill(); ctx.globalAlpha = 1;
+                        ctx.beginPath(); ctx.arc(pcx, YP(v.closes[bidx]), Math.max(2, pr * 0.45), 0, Math.PI * 2);
+                        ctx.fillStyle = pd.s ? SELL_COLOR : BUY_COLOR; ctx.fill();
+                        if (gGlow && gGlow.src === "pol" && gGlow.kind === (pd.s ? "sell" : "buy")) haloDot(pcx, YP(v.closes[bidx]), pr, pd.s ? SELL_COLOR : BUY_COLOR);
                     }
                 }
             }
@@ -19030,31 +18970,25 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     var ibd = new Array(bars.length);
                     for (var ibi = 0; ibi < bars.length; ibi++) { var ibv = bars[ibi][0]; ibd[ibi] = (typeof ibv === "number") ? etClock(ibv).date : ibv; }
                     var ibdA = ibd[v.start], ibdB = ibd[v.end];
-                    var insFresh = "";
-                    for (var nfi = 0; nfi < idots.length; nfi++) if (idots[nfi].d > insFresh) insFresh = idots[nfi].d;
                     for (var idi = 0; idi < idots.length; idi++) {
                         var idd = idots[idi];
                         if (idd.d < ibdA || idd.d > ibdB) continue;
                         var ilo = v.start, ihi = v.end, iidx = -1;
                         while (ilo <= ihi) { var imid = (ilo + ihi) >> 1; if (ibd[imid] < idd.d) ilo = imid + 1; else { iidx = imid; ihi = imid - 1; } }
                         if (iidx < 0) continue;
-                        var irF = markerR(idd.v);
-                        var isFresh = (idd.d === insFresh);
-                        var ir = isFresh ? irF : irF * 0.62;
+                        var ir = markerR(idd.v);
                         var icx = X(iidx);
-                        if (icx < 6 + irF + 1) icx = 6 + irF + 1; else if (icx > 6 + plotW - irF - 1) icx = 6 + plotW - irF - 1;
+                        if (icx < 6 + ir + 1) icx = 6 + ir + 1; else if (icx > 6 + plotW - ir - 1) icx = 6 + plotW - ir - 1;
                         var icy = YP(v.closes[iidx]);
-                        var icol = idd.s ? SELL_COLOR : BUY_COLOR;
-                        var icolD = isFresh ? icol : (idd.s ? SELL_CTX : BUY_CTX);
                         ctx.beginPath();
                         ctx.moveTo(icx, icy - ir); ctx.lineTo(icx + ir, icy); ctx.lineTo(icx, icy + ir); ctx.lineTo(icx - ir, icy);
                         ctx.closePath();
-                        ctx.fillStyle = icolD; ctx.globalAlpha = isFresh ? 0.85 : 0.43; ctx.fill(); ctx.globalAlpha = 1;
-                        ctx.lineWidth = isFresh ? 1.5 : 1; ctx.strokeStyle = icolD; ctx.stroke();
+                        ctx.fillStyle = idd.s ? SELL_COLOR : BUY_COLOR; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
+                        ctx.lineWidth = 1.5; ctx.strokeStyle = idd.s ? SELL_COLOR : BUY_COLOR; ctx.stroke();
                         if (gGlow && gGlow.src === "ins" && gGlow.kind === (idd.s ? "sell" : "buy")) {
                             var ghr = ir + 3 + gPulse * 2.5;
                             ctx.beginPath(); ctx.moveTo(icx, icy - ghr); ctx.lineTo(icx + ghr, icy); ctx.lineTo(icx, icy + ghr); ctx.lineTo(icx - ghr, icy); ctx.closePath();
-                            ctx.strokeStyle = icolD; ctx.globalAlpha = 0.25 + gPulse * 0.45; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
+                            ctx.strokeStyle = idd.s ? SELL_COLOR : BUY_COLOR; ctx.globalAlpha = 0.25 + gPulse * 0.45; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
                         }
                     }
                 }
