@@ -4773,10 +4773,19 @@ body.fin-searching .gsr-door { display: none; }
 .gsr-door-gauge[hidden] { display: none; }
 .gsr-door-track { position: relative; display: flex; height: 10px; }
 .gsr-door-seg { height: 100%; }
-.gsr-door-seg.buy { flex: 0 0 25%; background: var(--pass-bg); border-radius: 999px 0 0 999px; }
-.gsr-door-seg.hold { flex: 1 1 auto; background: rgba(245, 158, 11, 0.18); }
+.gsr-door-seg.b3 { background: var(--pass-bg); background: color-mix(in srgb, var(--pass-text) 52%, transparent); border-radius: 999px 0 0 999px; }
+.gsr-door-seg.b2 { background: var(--pass-bg); background: color-mix(in srgb, var(--pass-text) 32%, transparent); }
+.gsr-door-seg.b1 { background: var(--pass-bg); }
+.gsr-door-seg.hold { background: rgba(245, 158, 11, 0.18); }
 body.light-mode .gsr-door-seg.hold { background: rgba(217, 119, 6, 0.16); }
-.gsr-door-seg.sell { flex: 0 0 25%; background: var(--fail-bg); border-radius: 0 999px 999px 0; }
+.gsr-door-seg.s1 { background: var(--fail-bg); }
+.gsr-door-seg.s2 { background: var(--fail-bg); background: color-mix(in srgb, var(--fail-text) 32%, transparent); }
+.gsr-door-seg.s3 { background: var(--fail-bg); background: color-mix(in srgb, var(--fail-text) 52%, transparent); border-radius: 0 999px 999px 0; }
+.gsr-door-bands { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 6px; margin-top: 7px; font-size: 0.6rem; color: var(--subtext-color); letter-spacing: 0.02em; }
+.gsr-door-bands .gb.on { text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
+.gsr-door-bands .gb.on-buy { color: var(--pass-text); }
+.gsr-door-bands .gb.on-sell { color: var(--fail-text); }
+.gsr-door-bands .gb.on-hold { color: var(--text-color); }
 .gsr-door-needle { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--card-solid, #161b22); box-shadow: 0 1px 5px rgba(0,0,0,0.4); }
 body.light-mode .gsr-door-needle { border-color: var(--card-solid, #f3eedf); }
 .gsr-door-needle.buy { background: var(--pass-text); }
@@ -5010,9 +5019,10 @@ body.light-mode .gsr-zone-chip.here.hold { background: rgba(217, 119, 6, 0.16); 
         </div>
         <div class="gsr-door-gauge" id="gsrDoorGauge" hidden>
             <div class="gsr-door-track">
-                <span class="gsr-door-seg buy"></span><span class="gsr-door-seg hold"></span><span class="gsr-door-seg sell"></span>
+                <span class="gsr-door-seg b3"></span><span class="gsr-door-seg b2"></span><span class="gsr-door-seg b1"></span><span class="gsr-door-seg hold"></span><span class="gsr-door-seg s1"></span><span class="gsr-door-seg s2"></span><span class="gsr-door-seg s3"></span>
                 <span class="gsr-door-needle" id="gsrDoorNeedle"></span>
             </div>
+            <div class="gsr-door-bands" id="gsrDoorBands"></div>
             <div class="gsr-door-glabels"><span class="gl-buy"><button type="button" class="gsr-zone-chip buy" id="gsrZoneBuy" aria-haspopup="dialog" aria-expanded="false"><span class="zc-t">BUY ZONE &middot; <span class="zc-n" id="gsrZoneBuyN">&ndash;</span></span><span class="zc-chev" aria-hidden="true">&#9662;</span></button></span><span class="gl-hold"><button type="button" class="gsr-zone-chip hold" id="gsrZoneHold" aria-haspopup="dialog" aria-expanded="false"><span class="zc-t">HOLD &middot; <span class="zc-n" id="gsrZoneHoldN">&ndash;</span></span><span class="zc-chev" aria-hidden="true">&#9662;</span></button></span><span class="gl-sell"><button type="button" class="gsr-zone-chip sell" id="gsrZoneSell" aria-haspopup="dialog" aria-expanded="false"><span class="zc-t">SELL ZONE &middot; <span class="zc-n" id="gsrZoneSellN">&ndash;</span></span><span class="zc-chev" aria-hidden="true">&#9662;</span></button></span></div>
             <p class="gsr-door-gread" id="gsrDoorGread"></p>
         </div>
@@ -41984,7 +41994,22 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     var tickerEl = $('gsrDoorTicker'), nameEl = $('gsrDoorName'),
         priceEl = $('gsrDoorPrice'), chgEl = $('gsrDoorChg'), dateEl = $('gsrDoorDate'),
         gaugeEl = $('gsrDoorGauge'), needleEl = $('gsrDoorNeedle'), greadEl = $('gsrDoorGread'),
-        verdictEl = $('gsrDoorVerdict'), supportEl = $('gsrDoorSupport'), openBtn = $('gsrDoorOpen');
+        verdictEl = $('gsrDoorVerdict'), supportEl = $('gsrDoorSupport'), openBtn = $('gsrDoorOpen'),
+        bandsEl = $('gsrDoorBands');
+    var segEls = gaugeEl ? gaugeEl.querySelectorAll('.gsr-door-seg') : [];
+    // The graded scale's band names, cheapest end first (Johnny,
+    // 2026-12-11: "super good buy, medium buy, medium hold"). One
+    // ladder line under the track; the band the needle stands in is
+    // lit. Built once; render() only moves the light.
+    var BANDS = ["Super buy", "Strong buy", "Buy", "Hold", "Sell", "Strong sell", "Super sell"];
+    var bandEls = [];
+    if (bandsEl) {
+        BANDS.forEach(function (nm, i) {
+            if (i) { var sep = document.createElement('span'); sep.textContent = "\u00b7"; bandsEl.appendChild(sep); }
+            var sp = document.createElement('span'); sp.className = "gb"; sp.textContent = nm;
+            bandsEl.appendChild(sp); bandEls.push(sp);
+        });
+    }
     var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     var universe = null, daily = null, current = null;
 
@@ -42038,16 +42063,78 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     // than today stands below its own. One computation, shared by
     // the card's support line and the zone lists' rarity lines, so
     // the two can never print two numbers for it.
-    function cheapShare(bars) {
+    function ddSeries(bars) {
         var closes = bars.map(function (b) { return b[4]; });
-        var dds = closes.map(function (c, i) {
+        return closes.map(function (c, i) {
             var h = 0, j0 = Math.max(0, i - 249);
             for (var j = j0; j <= i; j++) if (closes[j] > h) h = closes[j];
             return h ? c / h - 1 : 0;
         });
+    }
+    function cheapShare(bars) {
+        var dds = ddSeries(bars);
         var win = dds.slice(-1250), todayDd = dds[dds.length - 1], below = 0;
         win.forEach(function (x) { if (x < todayDd - 0.0005) below++; });
         return { p: win.length ? Math.round(100 * below / win.length) : 0, days: win.length };
+    }
+    // One day's cheapness percentile against the same trailing
+    // window cheapShare reads: 100 minus the share of window days
+    // that stood further below their high than that day stood below
+    // its own. Unrounded — the gauge's geometry works in it; the
+    // printed whole percent is its rounding.
+    function cheapPct(dds, ddVal) {
+        var win = dds.slice(-1250), below = 0;
+        win.forEach(function (x) { if (x < ddVal - 0.0005) below++; });
+        return win.length ? 100 - 100 * below / win.length : 0;
+    }
+    // The graded scale (Johnny, 2026-12-11). The axis is the stock's
+    // own cheapness percentile: 100 = as cheap as it has ever stood
+    // in five years, 0 = the priciest. The bar's buy region runs
+    // from the cheapest percentile any of the stock's own buy-signal
+    // days reached up to 100; its sell region runs from 0 up to the
+    // priciest percentile any sell-signal day reached. The card's
+    // standing verdict is part of the scale: a buy verdict stretches
+    // the buy region down to today's percentile, a sell verdict
+    // stretches the sell region up to it — so the needle's band can
+    // never contradict the verdict line. If the two regions would
+    // crowd within 4 points, the region the verdict is NOT in
+    // yields. Each region is graded in thirds — Buy / Strong buy /
+    // Super buy from the inner edge out, mirrored on the sell side;
+    // what lies between is Hold. A side with no signal day on record
+    // keeps a nominal region (buy from 90, sell to 10). Widths drawn
+    // are the true widths, except each end region keeps at least 3
+    // points of track, borrowed from Hold; the band is always read
+    // from the true edges, never from the drawn minimums.
+    function gaugeScale(s, a) {
+        var bars = s.bars || [], dds = ddSeries(bars), idx = {}, i;
+        for (i = 0; i < bars.length; i++) idx[bars[i][0]] = i;
+        var c = cheapPct(dds, dds[dds.length - 1]);
+        var B = null, S = null;
+        (s.buy || []).forEach(function (d) {
+            if (idx[d] === undefined) return;
+            var v = cheapPct(dds, dds[idx[d]]);
+            if (B === null || v < B) B = v;
+        });
+        (s.sell || []).forEach(function (d) {
+            if (idx[d] === undefined) return;
+            var v = cheapPct(dds, dds[idx[d]]);
+            if (S === null || v > S) S = v;
+        });
+        if (B === null) B = 90;
+        if (S === null) S = 10;
+        if (a.side === "buy") { if (c < B) B = c; } else { if (c > S) S = c; }
+        if (S > B - 4) {
+            if (a.side === "buy") S = Math.max(0, B - 4); else B = Math.min(100, S + 4);
+        }
+        var band;
+        if (c >= B) { var t = (100 - B) / 3; band = c >= B + 2 * t ? "Super buy" : c >= B + t ? "Strong buy" : "Buy"; }
+        else if (c <= S) { var u = S / 3; band = c <= u ? "Super sell" : c <= 2 * u ? "Strong sell" : "Sell"; }
+        else band = "Hold";
+        var bw = 100 - B, sw = S, hw = B - S;
+        if (bw < 3) { var needB = 3 - bw; bw = 3; hw -= needB; }
+        if (sw < 3) { var needS = 3 - sw; sw = 3; hw -= needS; }
+        if (hw < 0) { var tot = bw + sw; bw = bw / tot * 100; sw = sw / tot * 100; hw = 0; }
+        return { c: c, B: B, S: S, band: band, widths: [bw / 3, bw / 3, bw / 3, hw, sw / 3, sw / 3, sw / 3] };
     }
 
     function render() {
@@ -42072,7 +42159,14 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         } else {
             gaugeEl.hidden = false;
             needleEl.className = "gsr-door-needle " + a.side;
-            needleEl.style.left = a.side === "buy" ? "12.5%" : "87.5%";
+            var gs = gaugeScale(s, a);
+            var nx = 100 - gs.c;
+            needleEl.style.left = Math.max(2.6, Math.min(97.4, nx)) + "%";
+            for (var si = 0; si < segEls.length; si++) segEls[si].style.flex = "0 0 " + gs.widths[si] + "%";
+            bandEls.forEach(function (el, bi) {
+                el.className = "gb" + (BANDS[bi] === gs.band
+                    ? " on " + (gs.band === "Hold" ? "on-hold" : gs.band.indexOf("sell") >= 0 || gs.band.indexOf("Sell") >= 0 ? "on-sell" : "on-buy") : "");
+            });
             syncZoneChips(a.side);
             var word = a.side === "buy" ? "Buy" : "Sell";
             // The cheaper-than-today share, computed exactly as the
