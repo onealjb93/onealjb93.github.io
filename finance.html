@@ -6220,6 +6220,7 @@ body.light-mode .gsr-door-needle { border-color: var(--card-solid, #f3eedf); }
                     <button type="button" class="filter-pill" id="sigModeJohnnys" aria-pressed="false">Johnny&rsquo;s stocks</button>
                     <button type="button" class="filter-pill" id="sigModeAll" aria-pressed="false">All alerts</button>
                     <button type="button" class="filter-pill" id="sigModeBlue" aria-pressed="false">Blue chips</button>
+                    <button type="button" class="filter-pill" id="sigModeIndexes" aria-pressed="false">Indexes</button>
                     <button type="button" class="filter-pill active" id="sigModeOwn" aria-pressed="true">Custom</button>
                 </div>
                 <p class="sig-study-note">Run on every stock it has ever signalled, the indicator made money on 147 of 161 names since 2005. Fifteen names made money in both halves of that record. The signals do the work &mdash; the selection adds a little.</p>
@@ -6286,7 +6287,7 @@ body.light-mode .gsr-door-needle { border-color: var(--card-solid, #f3eedf); }
             <p style="font-size: 0.85rem; color: var(--subtext-color);">Every green dot buys the Buy amount of that name at that day&rsquo;s close; every red dot sells the Sell amount, never more than the position holds. Fractional shares, the way the big platforms allow them. The dots and the prices are the same ones the chart above draws, from the same daily file, so this portfolio can never disagree with the chart.</p>
             <p style="font-size: 0.85rem; color: var(--subtext-color);">Prices are split-adjusted, so stock splits are already in the numbers. The prices exclude dividends, and this run counts them nowhere &mdash; every line is price only, so a stock&rsquo;s value here dips on its ex-dividend day exactly as its price does.</p>
             <p style="font-size: 0.85rem; color: var(--subtext-color);">The comparison is one line, set by the three controls above it. Compare against picks what it holds &mdash; the S&amp;P 500, the Nasdaq, Gold, Bitcoin, Cash, or the two indexes half and half. It buys picks when its money goes in: the Amount on each of your buy-signal days, the Amount on the first trading day of each month or each week, or the whole Amount on the run&rsquo;s first day. It never sells. Cash just piles its amounts up on the same schedule, and its gain is always zero &mdash; this page counts gains and losses, not purchasing power.</p>
-            <p style="font-size: 0.85rem; color: var(--subtext-color);">Five ways to choose the names, on the switch at the top. <b>Johnny&rsquo;s stocks</b> runs his twenty-two names. <b>All alerts</b> runs every name the indicator prints dots for &mdash; the whole file, no picking. <b>Blue chips</b> runs the Dow Jones Industrial Average names the indicator prints dots for. <b>Custom</b> runs the names ticked in the Names sheet &mdash; ticking or unticking a name there makes the run your own, and your names are remembered on this device for next time. The fifteen names under the switch load as a Custom set on the study&rsquo;s own terms &mdash; Netflix and Gilead Sciences on buy dots only, as the study ran them. The trades never change; only which names are in.</p>
+            <p style="font-size: 0.85rem; color: var(--subtext-color);">Six ways to choose the names, on the switch at the top. <b>Johnny&rsquo;s stocks</b> runs his twenty-two names. <b>All alerts</b> runs every name the indicator prints dots for &mdash; the whole file, no picking. <b>Blue chips</b> runs the Dow Jones Industrial Average names the indicator prints dots for. <b>Indexes</b> runs the headline benchmarks the indicator prints dots for &mdash; the S&amp;P 500, the Nasdaq Composite, the Russell 2000, the Dow Jones Industrial Average and QQQ. <b>Custom</b> runs the names ticked in the Names sheet &mdash; ticking or unticking a name there makes the run your own, and your names are remembered on this device for next time. The fifteen names under the switch load as a Custom set on the study&rsquo;s own terms &mdash; Netflix and Gilead Sciences on buy dots only, as the study ran them. The trades never change; only which names are in.</p>
             <p class="sig-assumptions">Trades execute at the close on the day the dot prints &middot; no commissions or slippage &middot; figures are before taxes &middot; cash earns no interest.</p>
               </div>
             </details>
@@ -13527,6 +13528,18 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         // while the study arrangement stands (state.f15).
         var SIG_FIFTEEN = ["NVDA", "WDC", "AAOI", "STX", "MU", "FLEX", "WAB", "MAR", "BKR", "LRCX", "C", "GS", "LLY", "NFLX", "GILD"];
         var SIG_FIFTEEN_BUY_ONLY = { NFLX: 1, GILD: 1 };
+        // Indexes (the framework switch, 2026-12-11): the five
+        // headline benchmarks Johnny named — the S&P 500 (SPX),
+        // the Nasdaq Composite (IXIC), the Russell 2000 (RUT),
+        // the Dow Jones Industrial Average (DOW, a band series
+        // carried since 2026-11-22) and QQQ (a covered
+        // instrument added 2026-12-11 for this framework). The
+        // framework is computed at load: these five intersected
+        // with the series the file carries dots for, and the
+        // count the pill states is read from the file then,
+        // never written down here.
+        var SIG_INDEX_WANT = ["SPX", "IXIC", "RUT", "DOW", "QQQ"];
+        var SIG_INDEXES = [];    // filled at load: the benchmarks with dots
         // The comparisons are independent toggles, in the order
         // their cards and lines appear.
         var SIG_BENCHES = [
@@ -13569,7 +13582,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var raw = window.localStorage.getItem(SIG_STORE_KEY);
                 if (!raw) return;
                 var p = JSON.parse(raw);
-                if (p && (p.mode === "own" || p.mode === "johnnys" || p.mode === "all" || p.mode === "blue")) state.mode = p.mode;
+                if (p && (p.mode === "own" || p.mode === "johnnys" || p.mode === "all" || p.mode === "blue" || p.mode === "indexes")) state.mode = p.mode;
                 if (p && p.f15 === true) state.f15 = true;
                 if (p && Object.prototype.toString.call(p.own) === "[object Array]") {
                     state.own = p.own.filter(function (s) { return typeof s === "string"; });
@@ -13677,7 +13690,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             SIG_PICKABLE.forEach(function (n) { state.inc[n] = !!keep[n]; });
         }
         function sigSyncModePills() {
-            var map = { johnnys: "sigModeJohnnys", all: "sigModeAll", blue: "sigModeBlue", own: "sigModeOwn" };
+            var map = { johnnys: "sigModeJohnnys", all: "sigModeAll", blue: "sigModeBlue", indexes: "sigModeIndexes", own: "sigModeOwn" };
             Object.keys(map).forEach(function (m) {
                 var b = el(map[m]);
                 if (b) setPill(b, state.mode === m);
@@ -13692,6 +13705,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (mode === "johnnys") sigSetInc(SIG_JOHNNYS);
             else if (mode === "all") sigSetInc(SIG_ALL);
             else if (mode === "blue") sigSetInc(SIG_BLUE);
+            else if (mode === "indexes") sigSetInc(SIG_INDEXES);
             else {
                 if (!state.own || !state.own.length) state.own = SIG_NAMES.slice();
                 sigSetInc(state.own);
@@ -14619,7 +14633,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
         function bindControls() {
             var tog = el("sigToggle");
             tog.addEventListener("click", function () { state.on = !state.on; setPill(tog, state.on); run(); });
-            [["sigModeJohnnys", "johnnys"], ["sigModeAll", "all"], ["sigModeBlue", "blue"], ["sigModeOwn", "own"]].forEach(function (pair) {
+            [["sigModeJohnnys", "johnnys"], ["sigModeAll", "all"], ["sigModeBlue", "blue"], ["sigModeIndexes", "indexes"], ["sigModeOwn", "own"]].forEach(function (pair) {
                 var mb = el(pair[0]);
                 if (mb) mb.addEventListener("click", function () { if (state.mode !== pair[1]) sigApplyMode(pair[1]); });
             });
@@ -14907,6 +14921,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 SIG_BLUE = SIG_DOW30.filter(function (n) { return dotted[n]; }).sort();
                 var bluePill = el("sigModeBlue");
                 if (bluePill) bluePill.textContent = "Blue chips · " + SIG_BLUE.length + " of 30";
+                SIG_INDEXES = SIG_INDEX_WANT.filter(function (n) { return dotted[n]; }).sort();
+                var indexesPill = el("sigModeIndexes");
+                if (indexesPill) indexesPill.textContent = "Indexes · " + SIG_INDEXES.length;
                 sigApplyMode(state.mode, true);
                 state.ready = true;
                 el("sigLoading").hidden = true;
