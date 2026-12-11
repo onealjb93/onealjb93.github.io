@@ -1199,6 +1199,15 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
     }
     .venn-stage:active { cursor: grabbing; }
     .venn-stage canvas { display: block; width: 100%; height: 100%; }
+    /* Living bubbles (2026-12-10): while a bubble is held, the
+       canvas leaves the stage and covers the viewport, so the
+       bubble can roam the whole page above the content; it docks
+       back into the stage when the bubble springs home. The roam
+       layer carries the held bubble's name label with it. */
+    .venn-stage canvas.venn-roam-canvas { position: fixed; left: 0; top: 0;
+        width: 100vw; height: 100vh; z-index: 4000; }
+    #vennRoamLayer { position: fixed; inset: 0; z-index: 4001; pointer-events: none; }
+    #vennRoamLayer .venn-label { position: absolute; }
 
     /* Labels are DOM text in SCREEN SPACE — unchanged law from V1:
        never rotated, never facing-faded. Names ride at opacity 1;
@@ -1286,7 +1295,7 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
                         <div class="venn-label" id="lbl1"><span class="lbl-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4"/><path d="M4 20h16"/><path d="M8 16v-5"/><path d="M12 16V8"/><path d="M16 16v-8"/></svg></span>Economy</div>
                         <div class="venn-label" id="lbl2"><span class="lbl-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16"/><path d="M12 20h-5"/><path d="M12 20h5"/><path d="M12 6H5"/><path d="M12 6h7"/><path d="M5 6l-2.2 5a3.4 3.4 0 0 0 4.4 0L5 6Z"/><path d="M19 6l-2.2 5a3.4 3.4 0 0 0 4.4 0L19 6Z"/></svg></span>Equity</div>
                         <div class="venn-label venn-center" id="vennCenter">SUSTAINABILITY</div>
-                        <div class="venn-hint" aria-hidden="true">Drag to turn · Hold to preview · Tap to select — try the middle</div>
+                        <div class="venn-hint" aria-hidden="true">Drag a bubble anywhere · Hold to preview · Tap to select — try the middle</div>
                         <div class="ees-face" id="vennFace" aria-hidden="true"><div class="ees-face-inner" id="vennFaceInner"></div></div>
                         <button type="button" class="venn-hit" id="hit0" data-e="0" aria-pressed="false" aria-label="Environment bubble — tap to select, hold to preview"></button>
                         <button type="button" class="venn-hit" id="hit1" data-e="1" aria-pressed="false" aria-label="Economy bubble — tap to select, hold to preview"></button>
@@ -1436,13 +1445,26 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
     var locked = -1, preview = -1, lastOpen = -1;
     var openE = 0, openTargets = null;
     var pull = { i: -1, tx: 0, ty: 0, ox: 0, oy: 0 };
+    /* Living bubbles (2026-12-10): the composed figure is fitted
+       inside its frame (FIT0) so no bubble ever touches the canvas
+       edge at rest, through the entrance swing, or in its idle
+       breathing; enterFit is the entrance's own extra ease, 1 at
+       rest. Roam state: while a bubble is held from the closed
+       diagram, physics runs in viewport space and the canvas
+       covers the screen (see enterRoam/exitRoam). */
+    var FIT0 = 0.92, enterFit = 1;
+    function fitNow() { return FIT0 * enterFit; }
+    var roam = { on: false, i: -1 };
+    var roamLayer = null, labelHome = null;
+    function liveOrg() { var r = stage.getBoundingClientRect(); return { x: r.left, y: r.top }; }
     var timeS = 0, lastT = 0, inView = true;
     var fpsFrames = 0, fpsStart = 0, fpsVal = 0;
     var kindle = 1, kindleTarget = 1;
 
     var bubbles = HOME.map(function (h, i) {
         return { x: 0, y: 0, vx: 0, vy: 0, s: 1, sv: 0, alpha: 1,
-                 wz: 0, ds: 1, phase: i * 2.13, rotX: 0, rotY: 0, dX: 0, dY: 0 };
+                 wz: 0, ds: 1, phase: i * 2.13, rotX: 0, rotY: 0, dX: 0, dY: 0,
+                 lift: 0, fade: 1, stepping: 0 };
     });
 
     function u2px() { return W / 720; }
@@ -1455,11 +1477,12 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
         var p = POL[i], ct = Math.cos(theta), st = Math.sin(theta);
         var wx = p.dx * ct - p.dz * st, wz = p.dx * st + p.dz * ct;
         var squash = SQUASH0 + pitch * 0.35;
-        return { x: (CX + wx) * u2px(), y: (CY + wz * squash) * u2px(), wz: wz };
+        var f = fitNow();
+        return { x: (CX + wx * f) * u2px(), y: (CY + wz * squash * f) * u2px(), wz: wz };
     }
     function rNow(i) {
         var b = bubbles[i];
-        return HOME[i].r * u2px() * b.s * b.ds;
+        return HOME[i].r * fitNow() * u2px() * b.s * b.ds;
     }
 
     /* ===== Physics: one spring per bubble, each in its own register,
@@ -1483,28 +1506,48 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
         if (openE > 0 || Math.abs(Hcur - H0) > 0.5) stage.style.height = Hcur + 'px';
         else if (stage.style.height) stage.style.height = '';
 
+        var orgX = 0, orgY = 0;
+        if (roam.on) { var lo = liveOrg(); orgX = lo.x; orgY = lo.y; }
         var oth = open >= 0 ? (open === 3 ? { x: W / 2, y: Hcur / 2 } : turnedHome(open)) : null;
         var worst = 0;
         for (var i = 0; i < 3; i++) {
             var b = bubbles[i], P = PHYS[i], th = turnedHome(i);
             b.wz = th.wz;
             b.ds = 1 + clamp(th.wz / POL[i].R, -1, 1) * 0.025;
-            var tx = th.x, ty = th.y, ts = 1, ta = 1;
+            var hx = th.x + orgX, hy = th.y + orgY;
+            var tx = hx, ty = hy, ts = 1, ta = 1;
             if (open >= 0 && openTargets) {
                 var T = openTargets[open];
                 if (i === open) {
-                    tx = lerp(th.x, W / 2, openE);
-                    ty = lerp(th.y, Hcur / 2, openE);
+                    tx = lerp(hx, W / 2, openE);
+                    ty = lerp(hy, Hcur / 2, openE);
                     ts = lerp(1, T.scale, openE);
                 } else {
-                    var dx = th.x - oth.x, dy = th.y - oth.y, m = Math.hypot(dx, dy) || 1;
-                    tx = th.x + (dx / m) * 85 * u2px() * openE;
-                    ty = th.y + (dy / m) * 85 * u2px() * openE;
+                    var dx = hx - oth.x, dy = hy - oth.y, m = Math.hypot(dx, dy) || 1;
+                    tx = hx + (dx / m) * 85 * u2px() * openE;
+                    ty = hy + (dy / m) * 85 * u2px() * openE;
                     ts = lerp(1, 0.5, openE);
                     ta = lerp(1, 0.30, openE);
                 }
             }
             if (pull.i === i) { tx = pull.tx; ty = pull.ty; }
+            // the held bubble lifts toward the hand: a touch larger,
+            // riding in front (the lift itself is applied in render)
+            b.lift += (((pull.i === i) ? 1 : 0) - b.lift) * (1 - Math.exp(-dt * 10));
+            if (pull.i === i && !REDUCED) ts *= 1 + 0.05 * b.lift;
+            // reduced motion: a released roaming bubble steps home
+            // through a plain fade, never a flight
+            if (b.stepping) {
+                b.vx = 0; b.vy = 0;
+                if (b.stepping === 1) {
+                    b.fade *= Math.exp(-dt * 9);
+                    if (b.fade < 0.04) { b.fade = 0; b.x = hx; b.y = hy; b.stepping = 2; }
+                } else {
+                    b.fade += (1 - b.fade) * (1 - Math.exp(-dt * 9));
+                    if (b.fade > 0.96) { b.fade = 1; b.stepping = 0; }
+                }
+                tx = b.x; ty = b.y;
+            }
             var breath = 1;
             if (!REDUCED && open < 0 && pull.i !== i) {
                 breath = 1 + P.breath * Math.sin(timeS * 0.85 + b.phase * 2.3);
@@ -1538,7 +1581,7 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             // emergence: distance from the true Venn, in radii —
             // the worst-separated E governs (remove one, all dims)
             if (open < 0) {
-                var sep = Math.hypot(b.x - th.x, b.y - th.y) / Math.max(1, rNow(i));
+                var sep = Math.hypot(b.x - hx, b.y - hy) / Math.max(1, rNow(i));
                 if (sep > worst) worst = sep;
             }
         }
@@ -1570,7 +1613,7 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
     var filmMatF = [], filmMatB = [];
     var seamMesh = [], seamCur = [0, 0, 0], seamState = [{ vis: false, op: 0 }, { vis: false, op: 0 }, { vis: false, op: 0 }];
     var SEAM_PAIRS = [[0, 1], [0, 2], [1, 2]];
-    var glowHalo = null, glowCore = null, shadowPlane = null;
+    var glowHalo = null, glowCore = null, shadowPlane = null, shadowPlane2 = null;
     var glowCool = null, glowWarm = null, glowCol = null;
     var rendererW = 0, rendererH = 0, glOK = false;
     var filmTime = 0;
@@ -1769,6 +1812,12 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.3, depthWrite: false }));
         shadowPlane.renderOrder = 1;
         scene.add(shadowPlane);
+        // the roaming bubble carries its own soft shadow with it
+        shadowPlane2 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+            new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.3, depthWrite: false }));
+        shadowPlane2.renderOrder = 1;
+        shadowPlane2.visible = false;
+        scene.add(shadowPlane2);
         glowCool = new THREE.Color(0.42, 0.50, 0.64);
         glowWarm = new THREE.Color(1.0, 0.79, 0.47);
         glowCol = new THREE.Color();
@@ -1786,35 +1835,56 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
     function render3D(dt) {
         if (!glOK) return;
         filmTime += dt * (REDUCED ? 0.12 : 1);
-        var bh = Math.round(Hcur);
-        if (rendererW !== W || rendererH !== bh) {
-            rendererW = W; rendererH = bh;
-            renderer.setSize(W, bh, false);
+        // the render surface: the stage normally; the whole viewport
+        // while a bubble roams, so the held bubble can travel the page
+        var RW = roam.on ? window.innerWidth : W;
+        var RH = roam.on ? window.innerHeight : Math.round(Hcur);
+        if (rendererW !== RW || rendererH !== RH) {
+            rendererW = RW; rendererH = RH;
+            renderer.setSize(RW, RH, false);
             // perspective, framed so the page plane (z = 0) maps 1:1
             // to CSS pixels — the cluster floats in front of it
-            var D = bh * 1.35;
-            camera.aspect = W / bh;
-            camera.position.set(W / 2, -bh / 2, D);
-            camera.lookAt(W / 2, -bh / 2, 0);
+            var D = RH * 1.35;
+            camera.aspect = RW / RH;
+            camera.position.set(RW / 2, -RH / 2, D);
+            camera.lookAt(RW / 2, -RH / 2, 0);
             camera.updateProjectionMatrix();
         }
         var light = document.body.classList.contains('light-mode');
-        // soft contact shadow under the cluster (V1's bounds, kept)
-        var minX = 1e9, maxX = -1e9, maxY = -1e9, sumR = 0;
+        // soft contact shadow under the cluster (V1's bounds, kept);
+        // while a bubble roams, the home shadow is the stayers'
+        // bounds and the roamer carries its own (below)
+        var minX = 1e9, maxX = -1e9, maxY = -1e9, sumR = 0, nB = 0;
         for (var i = 0; i < 3; i++) {
-            var r = rNow(i); sumR += r;
+            if (roam.on && i === roam.i) continue;
+            var r = rNow(i); sumR += r; nB++;
             minX = Math.min(minX, bubbles[i].x - r);
             maxX = Math.max(maxX, bubbles[i].x + r);
             maxY = Math.max(maxY, bubbles[i].y + r);
         }
-        var avgR = sumR / 3;
+        var avgR = sumR / Math.max(1, nB);
         shadowPlane.position.set((minX + maxX) / 2, -(maxY + 10), -40);
         shadowPlane.scale.set((maxX - minX) * 1.02, (maxX - minX) * 0.20, 1);
         shadowPlane.material.opacity = light ? 0.24 : 0.30;
+        if (shadowPlane2) {
+            if (roam.on) {
+                var rb = bubbles[roam.i], rr2 = rNow(roam.i);
+                shadowPlane2.visible = true;
+                shadowPlane2.position.set(rb.x, -(rb.y + rr2 + 10), -40);
+                shadowPlane2.scale.set(rr2 * 2 * 1.02, rr2 * 2 * 0.20, 1);
+                shadowPlane2.material.opacity = (light ? 0.24 : 0.30) * rb.fade;
+            } else shadowPlane2.visible = false;
+        }
         // the emergence light: gathers in the triple lens, warm when
-        // kindled, cool and thin when an E is pulled away
+        // kindled, cool and thin when an E is pulled away. While a
+        // bubble roams, the light stays at the middle's home.
         var cx = (bubbles[0].x + bubbles[1].x + bubbles[2].x) / 3;
         var cy = (bubbles[0].y + bubbles[1].y + bubbles[2].y) / 3;
+        if (roam.on) {
+            var thG = turnedHome(roam.i), loG = liveOrg();
+            cx += (thG.x + loG.x - bubbles[roam.i].x) / 3;
+            cy += (thG.y + loG.y - bubbles[roam.i].y) / 3;
+        }
         glowCol.lerpColors(glowCool, glowWarm, kindle);
         var gVis = 1 - openE;
         glowHalo.position.set(cx, -cy, 40);
@@ -1833,8 +1903,8 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             var base = 10 + j * 10, parts = root.userData.parts;
             parts.back.renderOrder = base;
             parts.front.renderOrder = base + 4;
-            root.position.set(b.x, -b.y, b.wz * 0.22);
-            root.visible = b.alpha > 0.01;
+            root.position.set(b.x, -b.y, b.wz * 0.22 + b.lift * 90);
+            root.visible = b.alpha > 0.01 && b.fade > 0.01;
             var sp = Math.hypot(b.vx, b.vy);
             var el = Math.min(0.15, sp * 0.00012 * P.elong);
             if (el > 0.01) {
@@ -1844,7 +1914,7 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             ballUnit[i2].scale.setScalar(Math.max(1, rNow(i2)));
             ballTilt[i2].rotation.y = b.rotY;
             ballTilt[i2].rotation.x = b.rotX;
-            var am = 0.35 + 0.65 * b.alpha;
+            var am = (0.35 + 0.65 * b.alpha) * b.fade;
             filmMatF[i2].uniforms.uTime.value = filmTime;
             filmMatF[i2].uniforms.uAlphaMul.value = am;
             filmMatF[i2].uniforms.uLight.value = light ? 1 : 0;
@@ -1896,9 +1966,21 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
     }
     function placeLabels() {
         var open = openIdx();
+        // physics space is stage space at rest, viewport space while
+        // roaming; stage-resident DOM is placed at physics − org, and
+        // the centre word stays at the middle's home while a bubble
+        // roams (it dims there — the truth mechanic — rather than
+        // chasing the wanderer)
+        var orgX = 0, orgY = 0;
+        if (roam.on) { var lo = liveOrg(); orgX = lo.x; orgY = lo.y; }
         var cx = (bubbles[0].x + bubbles[1].x + bubbles[2].x) / 3;
         var cy = (bubbles[0].y + bubbles[1].y + bubbles[2].y) / 3;
-        centerEl.style.transform = 'translate(-50%, -50%) translate(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px)';
+        if (roam.on) {
+            var thC = turnedHome(roam.i);
+            cx += (thC.x + orgX - bubbles[roam.i].x) / 3;
+            cy += (thC.y + orgY - bubbles[roam.i].y) / 3;
+        }
+        centerEl.style.transform = 'translate(-50%, -50%) translate(' + (cx - orgX).toFixed(1) + 'px,' + (cy - orgY).toFixed(1) + 'px)';
         centerEl.style.opacity = ((1 - openE) * (0.30 + 0.70 * kindle)).toFixed(3);
         centerEl.style.textShadow = '0 0 5px var(--ees-halo), 0 0 10px var(--ees-halo), 0 0 ' +
             (Math.round((12 + 30 * kindle) / 4) * 4) + 'px rgba(255,196,96,' +
@@ -1910,7 +1992,7 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             var r0 = rNow(i);
             pos.push({ x: bubbles[i].x + NAME_OFF[i].x * r0, y: bubbles[i].y + NAME_OFF[i].y * r0 });
         }
-        if (openE < 0.05) {
+        if (openE < 0.05 && !roam.on) {
             var obs = [{ x: cx, y: cy, w: centerSize.w, h: centerSize.h }];
             for (var pass = 0; pass < 3; pass++) {
                 for (var a = 0; a < 3; a++) {
@@ -1934,15 +2016,19 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             }
         }
         for (var j = 0; j < 3; j++) {
-            labels[j].style.transform = 'translate(-50%, -50%) translate(' + pos[j].x.toFixed(1) + 'px,' + pos[j].y.toFixed(1) + 'px)';
+            // the roaming bubble's label rides in the fixed roam layer
+            // (viewport coords); every other label lives in the stage
+            var lx = pos[j].x - ((roam.on && j === roam.i) ? 0 : orgX);
+            var ly = pos[j].y - ((roam.on && j === roam.i) ? 0 : orgY);
+            labels[j].style.transform = 'translate(-50%, -50%) translate(' + lx.toFixed(1) + 'px,' + ly.toFixed(1) + 'px)';
             labels[j].style.opacity = (1 - openE).toFixed(3);
             var bj = bubbles[j], rj = rNow(j), btn = hits[j];
-            btn.style.transform = 'translate(' + (bj.x - rj).toFixed(1) + 'px,' +
-                (bj.y - rj).toFixed(1) + 'px) scale(' + (rj / 50).toFixed(3) + ')';
+            btn.style.transform = 'translate(' + (bj.x - orgX - rj).toFixed(1) + 'px,' +
+                (bj.y - orgY - rj).toFixed(1) + 'px) scale(' + (rj / 50).toFixed(3) + ')';
         }
         var rC = (rNow(0) + rNow(1) + rNow(2)) / 3 * 0.42;
-        hitC.style.transform = 'translate(' + (cx - rC).toFixed(1) + 'px,' +
-            (cy - rC).toFixed(1) + 'px) scale(' + (rC / 50).toFixed(3) + ')';
+        hitC.style.transform = 'translate(' + (cx - orgX - rC).toFixed(1) + 'px,' +
+            (cy - orgY - rC).toFixed(1) + 'px) scale(' + (rC / 50).toFixed(3) + ')';
         if (open >= 0 && openTargets) {
             var T = openTargets[open];
             if (open === 3) { face.style.left = (W / 2) + 'px'; face.style.top = (Hcur / 2) + 'px'; }
@@ -1974,7 +2060,7 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             }
             var D = Math.ceil(2 * (best.bound + 13));
             out.push({ D: D, w: best.w, h: best.h,
-                       scale: Math.round((D / 2) / (HOME[i].r * u2px()) * 1000) / 1000,
+                       scale: Math.round((D / 2) / (HOME[i].r * fitNow() * u2px()) * 1000) / 1000,
                        H1: D + 48 });
         }
         (function () {
@@ -1999,6 +2085,66 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
         }
     }
 
+    /* ===== Roam: the held bubble leaves the panel =====
+       On the first pull from the closed diagram, every bubble's
+       physics position shifts by the stage's viewport offset (the
+       picture does not move a pixel), the canvas takes the whole
+       viewport, and the held bubble's label moves into the fixed
+       roam layer. The bubble is clamped so it always stays at
+       least partly on screen, springs home on release, and when
+       every bubble is home and quiet the canvas docks back into
+       the stage (positions shift back by the then-current offset
+       — again, not a pixel moves). */
+    function ensureRoamLayer() {
+        if (roamLayer) return;
+        roamLayer = document.createElement('div');
+        roamLayer.id = 'vennRoamLayer';
+        roamLayer.setAttribute('aria-hidden', 'true');
+        roamLayer.style.display = 'none';
+        document.body.appendChild(roamLayer);
+    }
+    function moveLabelOut(i) {
+        ensureRoamLayer();
+        var cs = window.getComputedStyle(labels[i]);
+        labelHome = { el: labels[i], next: labels[i].nextSibling };
+        labels[i].style.fontSize = cs.fontSize;
+        labels[i].style.color = cs.color;
+        roamLayer.style.setProperty('--ees-halo', window.getComputedStyle(wrap).getPropertyValue('--ees-halo'));
+        roamLayer.appendChild(labels[i]);
+    }
+    function moveLabelBack() {
+        if (!labelHome) return;
+        labelHome.el.style.fontSize = '';
+        labelHome.el.style.color = '';
+        stage.insertBefore(labelHome.el, labelHome.next);
+        labelHome = null;
+    }
+    function enterRoam(i) {
+        ensureRoamLayer();
+        var org = liveOrg();
+        roam.on = true; roam.i = i;
+        for (var j = 0; j < 3; j++) { bubbles[j].x += org.x; bubbles[j].y += org.y; }
+        canvas.classList.add('venn-roam-canvas');
+        roamLayer.style.display = '';
+        moveLabelOut(i);
+    }
+    function swapRoamBubble(i) {
+        if (roam.i === i) return;
+        moveLabelBack();
+        roam.i = i;
+        moveLabelOut(i);
+    }
+    function exitRoam() {
+        if (!roam.on) return;
+        var org = liveOrg();
+        for (var j = 0; j < 3; j++) { bubbles[j].x -= org.x; bubbles[j].y -= org.y; }
+        roam.on = false; roam.i = -1;
+        canvas.classList.remove('venn-roam-canvas');
+        if (roamLayer) roamLayer.style.display = 'none';
+        moveLabelBack();
+    }
+    window.addEventListener('resize', function () { if (roam.on) exitRoam(); });
+
     /* ===== The gesture state machine (the live model, ported from
        V1 unchanged): drag empty space = turn · drag a bubble =
        pull it · hold 250ms = preview · tap = lock ===== */
@@ -2008,6 +2154,12 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
         if (oi < 0 || oi === 3) {
             var ccx = (bubbles[0].x + bubbles[1].x + bubbles[2].x) / 3;
             var ccy = (bubbles[0].y + bubbles[1].y + bubbles[2].y) / 3;
+            if (roam.on) {
+                // the middle is its home, not the wanderer's centroid
+                var thH = turnedHome(roam.i), loH = liveOrg();
+                ccx += (thH.x + loH.x - bubbles[roam.i].x) / 3;
+                ccy += (thH.y + loH.y - bubbles[roam.i].y) / 3;
+            }
             var rrC = (rNow(0) + rNow(1) + rNow(2)) / 3 * 0.42;
             if (Math.hypot(x - ccx, y - ccy) <= rrC) return 3;
         }
@@ -2019,6 +2171,10 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
         return best;
     }
     function syncOpen() {
+        // opening a face always happens in the stage: if a bubble
+        // is still flying home from a roam, dock first (the flight
+        // continues in stage space, not a pixel moves)
+        if (roam.on) exitRoam();
         hits.forEach(function (btn, i) { btn.setAttribute('aria-pressed', locked === i ? 'true' : 'false'); });
         hitC.setAttribute('aria-pressed', locked === 3 ? 'true' : 'false');
         var open = openIdx();
@@ -2031,11 +2187,16 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
     function onDown(e) {
         if (g) return;
         if (e.target && e.target.closest && e.target.closest('.prow')) return;
-        var rect = stage.getBoundingClientRect();
-        var cand = hitTest(e.clientX - rect.left, e.clientY - rect.top);
+        var x, y;
+        if (roam.on) { x = e.clientX; y = e.clientY; }
+        else { var rect = stage.getBoundingClientRect(); x = e.clientX - rect.left; y = e.clientY - rect.top; }
+        var cand = hitTest(x, y);
+        try { stage.setPointerCapture(e.pointerId); } catch (err) { }
+        if (cand >= 0 && cand < 3) stage.style.touchAction = 'none';
         g = { id: e.pointerId, cand: cand, sx: e.clientX, sy: e.clientY,
               lx: e.clientX, ly: e.clientY, mode: 'pending',
-              touch: e.pointerType === 'touch', timer: null };
+              touch: e.pointerType === 'touch', timer: null,
+              trail: [{ t: performance.now(), x: e.clientX, y: e.clientY }] };
         g.timer = setTimeout(function () {
             if (g && g.mode === 'pending') {
                 g.mode = 'preview';
@@ -2049,24 +2210,51 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
         pull.ox = b.x - x; pull.oy = b.y - y;
         pull.tx = b.x; pull.ty = b.y;
     }
+    function beginPull(e, x, y) {
+        g.mode = 'pull';
+        // from the closed diagram, a pull becomes a roam: the
+        // bubble leaves the panel and can travel the whole page.
+        // With a face open, the pull stays in the stage, as before.
+        if (openIdx() < 0 && g.cand >= 0 && g.cand < 3) {
+            if (!roam.on) enterRoam(g.cand);
+            else if (roam.i !== g.cand) swapRoamBubble(g.cand);
+            // the grip point is where the finger landed
+            // (pointerdown), not where the drag crossed its
+            // threshold — the bubble keeps that exact grip
+            grabPull(g.sx, g.sy);
+        } else {
+            var rect = stage.getBoundingClientRect();
+            grabPull(g.sx - rect.left, g.sy - rect.top);
+        }
+    }
     function onMove(e) {
         if (!g || e.pointerId !== g.id) return;
-        var rect = stage.getBoundingClientRect();
-        var x = e.clientX - rect.left, y = e.clientY - rect.top;
+        var x, y;
+        if (roam.on) { x = e.clientX; y = e.clientY; }
+        else { var rect = stage.getBoundingClientRect(); x = e.clientX - rect.left; y = e.clientY - rect.top; }
         var dx = e.clientX - g.lx, dy = e.clientY - g.ly;
         var tdx = e.clientX - g.sx, tdy = e.clientY - g.sy;
         g.lx = e.clientX; g.ly = e.clientY;
+        g.trail.push({ t: performance.now(), x: e.clientX, y: e.clientY });
+        if (g.trail.length > 8) g.trail.shift();
         if (g.mode === 'pending' && Math.hypot(tdx, tdy) >= MOVE_T) {
             clearTimeout(g.timer);
-            if (g.cand >= 0 && g.cand < 3) { g.mode = 'pull'; grabPull(x, y); }
+            if (g.cand >= 0 && g.cand < 3) beginPull(e, x, y);
             else g.mode = 'turn';
         } else if (g.mode === 'preview' && Math.hypot(tdx, tdy) >= MOVE_T) {
             preview = -1; syncOpen();
-            if (g.cand >= 0 && g.cand < 3) { g.mode = 'pull'; grabPull(x, y); }
+            if (g.cand >= 0 && g.cand < 3) beginPull(e, x, y);
             else g.mode = 'turn';
         } else if (g.mode === 'pull') {
-            pull.tx = clamp(x + pull.ox, -50, W + 50);
-            pull.ty = clamp(y + pull.oy, -50, Hcur + 50);
+            if (roam.on) {
+                var rr = rNow(g.cand);
+                pull.tx = clamp(x + pull.ox, -rr * 0.35, window.innerWidth + rr * 0.35);
+                pull.ty = clamp(y + pull.oy, -rr * 0.35, window.innerHeight + rr * 0.35);
+            } else {
+                var rr2 = rNow(g.cand);
+                pull.tx = clamp(x + pull.ox, rr2 * 0.35, W - rr2 * 0.35);
+                pull.ty = clamp(y + pull.oy, rr2 * 0.35, Hcur - rr2 * 0.35);
+            }
         } else if (g.mode === 'turn') {
             var dth = dx * 0.0075;
             theta += dth;
@@ -2077,15 +2265,57 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
     function endGesture(commit) {
         if (!g) return;
         clearTimeout(g.timer);
+        stage.style.touchAction = '';
         if (g.mode === 'preview') { preview = -1; syncOpen(); }
         else if (g.mode === 'pending' && commit && g.cand >= 0) {
             locked = locked === g.cand ? -1 : g.cand;
             syncOpen();
         }
-        if (g.mode === 'pull') pull.i = -1;
+        if (g.mode === 'pull') {
+            var b = bubbles[g.cand];
+            if (REDUCED) {
+                // no momentum under reduced motion: a roaming
+                // bubble steps home through its fade instead
+                b.vx = 0; b.vy = 0;
+                if (roam.on && roam.i === g.cand && commit) b.stepping = 1;
+            } else if (commit && g.trail.length > 1) {
+                // the flick: the hand's own velocity over its last
+                // ~120 ms, blended over the bubble's, so a throw
+                // carries visibly before the spring home takes it
+                var t2 = g.trail[g.trail.length - 1], t1 = t2;
+                for (var ti = g.trail.length - 1; ti >= 0; ti--) {
+                    if (t2.t - g.trail[ti].t > 120) break;
+                    t1 = g.trail[ti];
+                }
+                var dtm = (t2.t - t1.t) / 1000;
+                if (dtm > 0.02) {
+                    var pvx = clamp((t2.x - t1.x) / dtm, -3800, 3800);
+                    var pvy = clamp((t2.y - t1.y) / dtm, -3800, 3800);
+                    b.vx = b.vx * 0.35 + pvx * 0.85;
+                    b.vy = b.vy * 0.35 + pvy * 0.85;
+                }
+            }
+            pull.i = -1;
+        }
         g = null;
     }
     stage.addEventListener('pointerdown', onDown);
+    // a bubble drag owns its gesture: touch scrolling must never
+    // steal it mid-flight (the stage's pan-y would otherwise take
+    // every vertical drag for the page)
+    stage.addEventListener('touchmove', function (e) {
+        if (g && g.cand >= 0 && g.cand < 3 && g.mode !== 'turn') e.preventDefault();
+    }, { passive: false });
+    stage.addEventListener('touchstart', function (e) {
+        if (e.target && e.target.closest && e.target.closest('.prow')) return;
+        var t = e.changedTouches && e.changedTouches[0];
+        if (!t) return;
+        var x, y;
+        if (roam.on) { x = t.clientX; y = t.clientY; }
+        else { var rect = stage.getBoundingClientRect(); x = t.clientX - rect.left; y = t.clientY - rect.top; }
+        var cand = hitTest(x, y);
+        if (cand >= 0 && cand < 3) e.preventDefault();
+    }, { passive: false });
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', function (e) { if (g && e.pointerId === g.id) endGesture(true); });
     window.addEventListener('pointercancel', function (e) { if (g && e.pointerId === g.id) endGesture(false); });
@@ -2104,6 +2334,18 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
     function resize() {
         var w = wrap.clientWidth;
         if (!w || w === W) return;
+        // a width change rescales the living figure into the new
+        // space at once (positions seeded at parse time can sit in
+        // a transient width; without this they would spring across
+        // the correction the first time the stage is viewed)
+        if (W && !roam.on && bubbles[0].x) {
+            var sc = w / W;
+            for (var r = 0; r < 3; r++) {
+                bubbles[r].x *= sc; bubbles[r].y *= sc;
+                bubbles[r].vx *= sc; bubbles[r].vy *= sc;
+            }
+            if (pull.i >= 0) { pull.tx *= sc; pull.ty *= sc; }
+        }
         W = w;
         H0 = Math.round(W * 643 / 720);
         if (openE === 0) Hcur = H0;
@@ -2136,8 +2378,21 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             fpsVal = Math.round(fpsFrames * 1000 / (now - fpsStart));
             fpsFrames = 0; fpsStart = now;
         }
-        if (!inView || !W) return;
+        if ((!inView && !roam.on) || !W) return;
         step(dt); render3D(dt); placeLabels();
+        // dock: when a roam is over and every bubble is home and
+        // quiet, the canvas returns to the stage
+        if (roam.on && !g && pull.i < 0) {
+            var org = liveOrg(), allHome = true;
+            for (var i = 0; i < 3; i++) {
+                var th = turnedHome(i), bb = bubbles[i];
+                // home means home: the idle drift wanders ±4.2px
+                // around the turned home, so within 7px and slow
+                if (Math.hypot(bb.x - (th.x + org.x), bb.y - (th.y + org.y)) > 7 ||
+                    Math.hypot(bb.vx, bb.vy) > 30) { allHome = false; break; }
+            }
+            if (allHome) exitRoam();
+        }
     }
     buildGL();
     resize();
@@ -2155,6 +2410,7 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
                 kindle: Math.round(kindle * 1000) / 1000,
                 kindleTarget: Math.round(kindleTarget * 1000) / 1000,
                 glOK: glOK, filmReady: [glOK, glOK, glOK],
+                roam: roam.on, roamI: roam.i, fit: Math.round(fitNow() * 1000) / 1000,
                 seams: seamState.map(function (s) { return { vis: s.vis, op: s.op }; }),
                 stageH: stage.clientHeight, restH: H0, reduced: REDUCED,
                 centers: bubbles.map(function (b, i) {
@@ -2172,6 +2428,17 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
         },
         fps: function () { return fpsVal; },
         setTheta: function (t) { theta = t; thetaVel = 0; },
+        setEnterScale: function (v) { enterFit = v; },
+        snapHome: function () {
+            // compose the figure exactly at its current turned homes
+            // (the entrance arms this at its turned start, so the
+            // swing is a smooth chase, never a whip across the frame)
+            for (var i = 0; i < 3; i++) {
+                var th = turnedHome(i);
+                bubbles[i].x = th.x; bubbles[i].y = th.y;
+                bubbles[i].vx = 0; bubbles[i].vy = 0;
+            }
+        },
         pullTo: function (i, x, y) { pull.i = i; pull.ox = 0; pull.oy = 0; pull.tx = x; pull.ty = y; },
         releasePull: function () { pull.i = -1; },
         targets: function () { return openTargets; },
@@ -2198,7 +2465,7 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             if (reduce && reduce.matches) return;
             var START = -0.55, done = false, def = null;
             function getDef() { if (!def) def = document.getElementById('eesDef'); return def; }
-            try { window.__venn.setTheta(START); } catch (e) { return; }
+            try { window.__venn.setTheta(START); window.__venn.setEnterScale(0.73); window.__venn.snapHome(); } catch (e) { return; }
             wrap.style.opacity = '0';
             wrap.style.transform = 'translateY(26px)';
             wrap.style.willChange = 'transform, opacity';
@@ -2211,6 +2478,7 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
             function finish() {
                 if (done) return; done = true;
                 try { window.__venn.setTheta(0); } catch (e) { }
+                try { window.__venn.setEnterScale(1); } catch (e) { }
                 wrap.style.opacity = ''; wrap.style.transform = ''; wrap.style.willChange = '';
                 var d = getDef();
                 if (d) { d.style.opacity = ''; d.style.transform = ''; }
@@ -2224,6 +2492,10 @@ body.light-mode .explainer-wrapper[id]:has(> .door-photo) > .info-toggle.entry-t
                     if (!t0) t0 = ts;
                     var t = Math.min(1, (ts - t0) / DUR), e = ease(t);
                     try { window.__venn.setTheta(START * (1 - e)); } catch (err) { }
+                    /* the swing rides a touch smaller and grows into
+                       its settled size, so no frame of the entrance
+                       ever puts a bubble past the canvas edge */
+                    try { window.__venn.setEnterScale(1 - 0.27 * (1 - e)); } catch (err) { }
                     wrap.style.opacity = String(Math.min(1, t / 0.35));
                     wrap.style.transform = 'translateY(' + (26 * (1 - e)).toFixed(1) + 'px)';
                     var d = getDef();
