@@ -8,7 +8,7 @@
    bytes — a page opened before a push heals itself instead of
    running stale code inside the HTTP cache's freshness window. */
 (function () {
-    var BUILD_ID = 'wl2-fede75602c5b';
+    var BUILD_ID = 'wl2-cd1852335b7f';
     window.__jboBuild = { build: BUILD_ID, widget: BUILD_ID };
     var base = '';
     try {
@@ -11970,7 +11970,10 @@ var SunlightC = (function () {
         if (psrGuide) return psrGuide;
         var g = lsGet(GUIDE_LS);
         psrGuide = {
-            open: !!(g && g.open),
+            open: false,   // a new visit always meets the door, never the
+                   // wizard standing open (Johnny, 2026-12-11:
+                   // "Instructions take over the dashboard"). The
+                   // step below is what "this card remembers" means.
             step: (g && g.step) || 1,
             done: !!(g && g.done),
         };
