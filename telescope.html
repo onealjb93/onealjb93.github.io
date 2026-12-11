@@ -244,7 +244,7 @@
         <div class="tk-hint" id="hint">Drag to look around · pinch to zoom · tap a name to fly there</div>
         <div class="tk-bar" role="toolbar" aria-label="Telescope controls">
             <button type="button" class="tk-btn" id="findBtn">Find</button>
-            <button type="button" class="tk-btn" id="sensorBtn" aria-pressed="false">Hold up</button>
+            <button type="button" class="tk-btn" id="sensorBtn" aria-pressed="false">Point at a star</button>
             <button type="button" class="tk-btn" id="zoomOutBtn" aria-label="Zoom out">−</button>
             <button type="button" class="tk-btn" id="zoomInBtn" aria-label="Zoom in">+</button>
             <button type="button" class="tk-btn tk-fs-btn" id="fsBtn" aria-pressed="false" aria-label="Full screen" title="Full screen"><svg class="tk-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/><path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg class="tk-fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M20 9h-4a1 1 0 0 1-1-1V4"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M4 15h4a1 1 0 0 1 1 1v4"/></svg></button>
@@ -670,39 +670,125 @@
         /* ---- the pinned photographs: the Cosmos pool's own pictures,
            each at its object's published coordinates. ---- */
         var texLoader = new THREE.TextureLoader();
-        /* The feather (v2): every photograph's edges fade to the sky
-           over the outer ~14% of the frame, so the picture is never a
-           pasted rectangle — it melts into the star field around it,
-           and the zoom passes into it without an edge to cross. */
-        var featherTex = (function () {
-            var S = 256, cv = document.createElement('canvas');
-            cv.width = cv.height = S;
-            var g = cv.getContext('2d');
-            var img = g.createImageData(S, S);
-            for (var y = 0; y < S; y++) {
-                for (var x = 0; x < S; x++) {
-                    var u = x / (S - 1), v = y / (S - 1);
-                    var dEdge = Math.min(u, 1 - u, v, 1 - v);
-                    var t = Math.max(0, Math.min(1, dEdge / 0.14));
-                    var a = Math.round(255 * t * t * (3 - 2 * t));
-                    var i = (y * S + x) * 4;
-                    /* three reads an alphaMap's GREEN channel: the
-                       feather value rides in the colour channels. */
-                    img.data[i] = img.data[i + 1] = img.data[i + 2] = a;
-                    img.data[i + 3] = 255;
-                }
-            }
-            g.putImageData(img, 0, 0);
-            return new THREE.CanvasTexture(cv);
-        })();
+        /* The blend (v3): a photograph must DISSOLVE into the sky, not
+           sit in it as a softened rectangle. v2's feather faded alpha
+           over the outer 14% of each edge, and the sandbox gate called
+           it melted — but on Johnny's phone the rectangle still read
+           (his verdict, 2026-12-10 23:19 ET). The diagnosis, measured:
+           the panorama's own background sits at luminance ~1 of 255
+           almost everywhere, while the photographs' border regions
+           run 8–54 — so each picture's content ends along four
+           straight lines against near-black, and a 14% fade only
+           rounds that step; it does not remove it. At approach fields
+           the step is a handful of screen pixels wide, so it reads as
+           an edge, not a gradient. The v3 blend, injected into the
+           photo material's own shader, attacks the step three ways
+           at once:
+           · a WIDE feather — the outer ~34% of the half-frame, and
+             never narrower than ~110 screen pixels: the width is
+             measured per-pixel from the UV gradient (fwidth), so the
+             blend zone holds its screen width as the zoom changes
+             instead of collapsing to a line at approach fields;
+           · a RADIAL falloff laid over it, so the blend's contours
+             curve everywhere — no straight segment survives for the
+             eye to catch;
+           · EDGE GRADING — inside the blend zone the photograph's
+             colours are pulled toward the local sky tone: the
+             panorama's per-channel median sampled from a ring around
+             the object's true position (below), re-based every time
+             the panorama itself fades at depth, so what fades out is
+             already nearly the colour of what shows through.
+           The centre is untouched: grading and both falloffs reach
+           strength only in the outer zone, so the photograph's
+           detail and brightness at its heart are exactly what they
+           were. The blend lives at the borders. */
+        var skyToneDefault = new THREE.Color(0.004, 0.006, 0.012);
+        function refreshSkyEff() {
+            var op = panoMat.opacity;
+            OBJECTS.forEach(function (o) {
+                if (!o.skyEff || !o.skyTone) return;
+                o.skyEff.setRGB(
+                    o.skyTone.r * op + skyToneDefault.r * (1 - op),
+                    o.skyTone.g * op + skyToneDefault.g * (1 - op),
+                    o.skyTone.b * op + skyToneDefault.b * (1 - op));
+            });
+        }
+        function sampleSkyTones() {
+            var img = new Image();
+            img.onload = function () {
+                var W = 2048, H = 1024;
+                var cv = document.createElement('canvas');
+                cv.width = W; cv.height = H;
+                var g = cv.getContext('2d');
+                g.drawImage(img, 0, 0, W, H);
+                var data;
+                try { data = g.getImageData(0, 0, W, H).data; } catch (e) { return; }
+                OBJECTS.forEach(function (o) {
+                    /* the panorama is plate carrée in the same
+                       equatorial frame the quads hang in — u = RA/360,
+                       v from the north pole, the mapping its mesh
+                       basis encodes. Sample a ring just outside the
+                       photograph's footprint and take the per-channel
+                       median, which individual stars cannot skew. */
+                    var cx = o.ra / 360 * W, cy = (90 - o.dec) / 180 * H;
+                    var hx = (o.size / 2) / 360 * W, hy = (o.size * o.ar / 2) / 180 * H;
+                    var rs = [[], [], []];
+                    [1.35, 1.8].forEach(function (s) {
+                        for (var k = 0; k < 72; k++) {
+                            var a = k / 72 * Math.PI * 2;
+                            var x = Math.round((cx + Math.cos(a) * hx * s) % W);
+                            if (x < 0) x += W;
+                            var y = Math.max(0, Math.min(H - 1, Math.round(cy + Math.sin(a) * hy * s)));
+                            var i = (y * W + x) * 4;
+                            rs[0].push(data[i]); rs[1].push(data[i + 1]); rs[2].push(data[i + 2]);
+                        }
+                    });
+                    var med = rs.map(function (ch) {
+                        ch.sort(function (p, q) { return p - q; });
+                        return ch[ch.length >> 1] / 255;
+                    });
+                    o.skySRGB = med;
+                    var c = new THREE.Color(med[0], med[1], med[2]);
+                    if (c.convertSRGBToLinear) c.convertSRGBToLinear();
+                    o.skyTone.copy(c);
+                    o.skyReady = true;
+                });
+                refreshSkyEff();
+            };
+            img.src = 'telescope-sky.jpg';
+        }
+        sampleSkyTones();
         OBJECTS.forEach(function (o) {
             o.dir = eqDir(o.ra, o.dec);
+            o.skyTone = skyToneDefault.clone();
+            o.skyEff = skyToneDefault.clone();
+            o.skyReady = false;
             var wWorld = 2 * (R - 3) * Math.tan(o.size * D / 2);
             var tex = texLoader.load(o.img);
             if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+            var mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+            mat.extensions = { derivatives: true };
+            mat.userData.uSky = { value: o.skyEff };
+            mat.onBeforeCompile = function (shader) {
+                shader.uniforms.uSky = mat.userData.uSky;
+                shader.fragmentShader = shader.fragmentShader
+                    .replace('#include <common>', '#include <common>\nuniform vec3 uSky;')
+                    .replace('#include <map_fragment>', '#include <map_fragment>\n' +
+                        '{\n' +
+                        '  float tkDEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));\n' +
+                        '  float tkUvPx = max(fwidth(vUv.x), 1e-5);\n' +
+                        '  float tkW = clamp(max(0.17, 110.0 * tkUvPx), 0.17, 0.46);\n' +
+                        '  float tkAEdge = smoothstep(0.0, tkW, tkDEdge);\n' +
+                        '  float tkARad = 1.0 - smoothstep(0.52, 1.06, length((vUv - 0.5) * 2.0));\n' +
+                        '  float tkG = smoothstep(0.0, tkW * 1.6, tkDEdge);\n' +
+                        '  diffuseColor.rgb = mix(uSky, diffuseColor.rgb, mix(0.18, 1.0, tkG));\n' +
+                        '  diffuseColor.a *= min(tkAEdge, tkARad);\n' +
+                        '}\n');
+            };
+            mat.customProgramCacheKey = function () { return 'tk-photo-blend-v3'; };
             var quad = new THREE.Mesh(
                 new THREE.PlaneGeometry(wWorld, wWorld * o.ar),
-                new THREE.MeshBasicMaterial({ map: tex, alphaMap: featherTex, transparent: true, depthWrite: false })
+                mat
             );
             quad.position.copy(o.dir).multiplyScalar(R - 3);
             var zq = o.dir.clone().negate();
@@ -743,7 +829,7 @@
         function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
         /* The field a flight lands on: the photograph's width spans
            ~105% of the frame's width — the picture fills the view and
-           its feathered edges run just past the frame, so arrival is
+           its blended edges run just past the frame, so arrival is
            already inside the photograph, with the pinch free to go
            deeper. Computed from the stage's live aspect. */
         function fitFov(o) {
@@ -754,7 +840,7 @@
             return Math.max(0.55, Math.min(12, v));
         }
         function flyTo(o) {
-            /* v2: a flight no longer kills Hold up. The sensor waits
+            /* v2: a flight no longer kills Point at a star. The sensor waits
                out the flight and re-anchors on arrival (frame loop),
                so tilt is alive the moment the flight lands. */
             if (!home) home = { az: view.az, alt: view.alt, fov: view.fov };
@@ -867,7 +953,7 @@
             }
             tapStart = { x: e.clientX, y: e.clientY, t: performance.now() };
             dragged = false;
-            /* v2: a touch no longer kills Hold up — the fingers take
+            /* v2: a touch no longer kills Point at a star — the fingers take
                over while they are down, and the sensor resumes,
                re-anchored, when they lift. */
             if (sensorOn) sensorHeld = true;
@@ -930,6 +1016,10 @@
                third as the field narrows to 4 degrees, and the crisp
                catalog points and the photographs carry the deep sky. */
             panoMat.opacity = view.fov >= 10 ? 1 : view.fov <= 4 ? 0.35 : 0.35 + 0.65 * (view.fov - 4) / 6;
+            /* the photographs' edge grading tracks the backdrop it
+               actually fades into (v3): as the map rests back, the
+               tone each border is graded toward rests with it. */
+            refreshSkyEff();
         }
         document.getElementById('zoomInBtn').addEventListener('click', function () { anim = null; setFov(view.fov / 1.7); });
         document.getElementById('zoomOutBtn').addEventListener('click', function () { anim = null; setFov(view.fov * 1.7); });
@@ -1064,7 +1154,7 @@
            fallback only, and closing returns the page to the exact
            scroll it left — the reader is never trapped (S180).
            Every control already lives inside the stage, so all of
-           them — Find, Hold up, +/−, Back to Earth, the readout —
+           them — Find, Point at a star, +/−, Back to Earth, the readout —
            stay in reach in the mode. */
         var fsOn = false, fsFallback = false, fsSaved = null, fsScrollY = null;
         function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
@@ -1283,6 +1373,7 @@
             setLocation: function (lat, lon) { loc = { lat: lat, lon: lon, name: 'Test sky', mine: true }; },
             altAzOf: altAzOf,
             state: function () { return { az: view.az, alt: view.alt, fov: view.fov, focused: engaged ? engaged.id : null, caption: capObj ? capObj.id : null, sensor: sensorOn, held: sensorHeld, fs: fsOn }; },
+            blendInfo: function () { return OBJECTS.map(function (o) { return { id: o.id, ready: !!o.skyReady, sky: o.skySRGB || null }; }); },
             objects: OBJECTS.map(function (o) { return { id: o.id, ra: o.ra, dec: o.dec, size: o.size }; })
         };
     })();
