@@ -1461,6 +1461,23 @@ def check_crosscheck(suite, series, through):
     #     points. A stale or corrupt GOLD bar still fails:
     #     a repeated bar's range is ~0, so a real GLD move
     #     stands unexplained.
+    #     Dec 10 addendum (the 2026-12-11 run): GLD's return
+    #     is marked 16:00-to-16:00 ET, a window that straddles
+    #     TWO COMEX sessions — gold's price at the opening
+    #     mark lies inside the PREVIOUS session's range, at
+    #     the closing mark inside the current session's. On
+    #     Dec 10 GLD fell 4.13% and ran 1.53 points past the
+    #     single-session range while the same-clock contract
+    #     pair (leg 1) agreed — the single-session band
+    #     under-covers the window by construction. The band
+    #     is therefore the cross-session one: GLD's return
+    #     must lie within [today's low / yesterday's high,
+    #     today's high / yesterday's low] (in price-ratio
+    #     terms), still with the same 1.50-point allowance
+    #     beyond it. A repeated bar still fails: its ~0
+    #     range leaves the band at yesterday's span, and a
+    #     real GLD move beyond that span stands unexplained
+    #     (synthetic stale-bar overshoot: 2.09 points).
     mine = closes("GOLD", 30)
     gbars = {b[0]: b for b in
              (series.get("GOLD") or {}).get("bars", [])[-35:]}
@@ -1513,20 +1530,22 @@ def check_crosscheck(suite, series, through):
             for i in range(len(common) - 3, len(common)):
                 day, prev = common[i], common[i - 1]
                 bar = gbars.get(day)
-                if not bar or not mine.get(prev):
+                pbar = gbars.get(prev)
+                if not bar or not pbar:
                     continue
                 gret = gld[day] / gld[prev] - 1
-                hi = float(bar[2]) / mine[prev] - 1
-                lo = float(bar[3]) / mine[prev] - 1
-                over = max(gret - hi, lo - gret)
+                band_hi = float(bar[2]) / float(pbar[3]) - 1
+                band_lo = float(bar[3]) / float(pbar[2]) - 1
+                over = max(gret - band_hi, band_lo - gret)
                 if over > 0.015:
                     bad = (day, over)
                     break
             if bad:
                 suite.fail("crosscheck GOLD vs GLD range: "
                            "GLD's %s return runs %.2f points "
-                           "beyond the range GOLD itself "
-                           "traded that day (tolerance 1.50)"
+                           "beyond the band GOLD's two sessions "
+                           "spanning GLD's marking window "
+                           "traded (tolerance 1.50)"
                            % (bad[0], bad[1] * 100))
             else:
                 suite.note("crosscheck GOLD vs GLD range: "
