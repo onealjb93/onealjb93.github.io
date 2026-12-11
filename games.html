@@ -218,6 +218,9 @@
         #gr-btc { position: fixed; inset: 0; z-index: 2500; background: #171310; }
         #gr-btc[hidden] { display: none; }
         #gr-btc iframe { display: block; width: 100%; height: 100%; border: 0; }
+        #gr-scope { position: fixed; inset: 0; z-index: 2500; background: #0d1526; }
+        #gr-scope[hidden] { display: none; }
+        #gr-scope iframe { display: block; width: 100%; height: 100%; border: 0; }
         /* the Finance Room's framefade tint: the room's own warm
            wall colour, so stepping through a monitor reads as
            walking into the next room, never a flash */
@@ -704,6 +707,10 @@
             color: #eef4fb; font-size: 0.92rem; line-height: 1.45;
             text-align: center; pointer-events: none;
             display: flex; align-items: flex-start; gap: 10px;
+            /* a caption change breathes (Fidelity DISC, D9): the
+               card fades out and in over a quarter second instead
+               of swapping inside one frame */
+            transition: opacity .26s ease;
         }
         .uv-caption-text { flex: 1 1 auto; }
         /* The caption is a brief visitor, never a fixture (Johnny,
@@ -711,7 +718,8 @@
            player's first input, or on this close button. Off means
            fully out of the way — invisible, untappable, no tab stop —
            and the stage never resizes: the card floats over it. */
-        .uv-caption.uv-cap-off { opacity: 0; visibility: hidden; }
+        .uv-caption.uv-cap-off { opacity: 0; visibility: hidden;
+            transition: opacity .26s ease, visibility 0s linear .26s; }
         .uv-caption-close {
             flex: 0 0 auto; width: 40px; height: 40px; margin: -4px -6px 0 0;
             display: flex; align-items: center; justify-content: center;
@@ -1666,6 +1674,7 @@
 <div id="gr-thr" hidden><iframe id="gr-thr-iframe" title="AR World" allow="camera; microphone; accelerometer; gyroscope"></iframe></div>
 <div id="gr-jv" hidden><iframe id="gr-jv-iframe" title="View the World" allowfullscreen allow="fullscreen"></iframe></div>
 <div id="gr-btc" hidden><iframe id="gr-btc-iframe" title="Bitcoin"></iframe></div>
+<div id="gr-scope" hidden><iframe id="gr-scope-iframe" title="Porch Telescope"></iframe></div>
 <button id="gr-frame-exit" type="button" hidden>← The room</button>
 <div id="gr-framefade" aria-hidden="true"></div>
 <!-- The Finance Room (Stage 1, 2026-12-01): through the great-room
@@ -1705,15 +1714,15 @@
                 <button class="site-nav-toggle" id="nav-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="nav-menu">Explore pages ▾</button>
                 <div class="site-nav-dropdown" id="nav-menu" role="menu">
                     <a href="/" role="menuitem">Home</a>
-                    <a href="health.html" role="menuitem">Healthy Living</a>
-                    <a href="recipes.html" role="menuitem">Cooking</a>
                     <a href="finance.html" role="menuitem">Investing</a>
                     <a href="bitcoin.html" role="menuitem">Bitcoin</a>
+                    <a href="recipes.html" role="menuitem">Cooking</a>
+                    <a href="health.html" role="menuitem">Healthy Living</a>
+                    <a href="messages.html" role="menuitem">Messages</a>
                     <a href="sustainability.html" role="menuitem">Sustainable Abundance</a>
-                    <a href="media.html" role="menuitem">Books and Podcasts</a>
                     <a href="games.html" role="menuitem">Game House</a>
                     <a href="random.html" role="menuitem">View the World</a>
-                    <a href="messages.html" role="menuitem">Messages</a>
+                    <a href="media.html" role="menuitem">Books and Podcasts</a>
                 </div>
             </div>
             <div class="theme-switch-wrapper">
@@ -10254,6 +10263,28 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
             })();
         });
     }
+    /* the Disc handover's readiness: not merely booted, but
+       CLIMBING — the takeoff has fired, which (per the gate in
+       universe.js) means the Earth stack has settled and its
+       blend completed behind this dissolve. A fallback showing,
+       or the bound expiring, also resolves: the dissolve reveals
+       whatever the game honestly has rather than trapping the
+       visitor in the room's drift. */
+    function waitUvClimb(timeout) {
+        return new Promise(function (res) {
+            var t0 = Date.now();
+            (function poll() {
+                var climbing = false;
+                try {
+                    var st = window.__uv && window.__uv.getState && window.__uv.getState();
+                    climbing = !!(st && st.ready && st.mode === 'jump');
+                } catch (e) { /* not up yet */ }
+                var fb = document.querySelector('.uv-fallback');
+                if (climbing || (fb && !fb.hidden) || Date.now() - t0 > timeout) { res(); return; }
+                window.setTimeout(poll, 200);
+            })();
+        });
+    }
     function waitFgReady() {
         return new Promise(function (res) {
             var t0 = Date.now();
@@ -10446,6 +10477,51 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
         if (btcIframe) btcIframe.src = 'about:blank';
         if (btcLayer) btcLayer.hidden = true;
     }
+
+    /* ===== the porch telescope (room phase, 2026-12-10) =====
+       TELESCOPE-PORCH.md (Johnny, 2026-12-10 19:03): the walk-up
+       → eyepiece → playing path carries NO whiteout, NO
+       blackout, NO fade — the room's eyepiece push is the whole
+       transition. So this door never touches the frame fade:
+       the page preloads from the press (preEnter below, called
+       by the room at approach), and when the push lands the
+       layer simply replaces the room — the room's last frame is
+       the view through the tube, the page's first is its own
+       eyepiece view. Exit is the same instant swap back, and
+       the room's hostReturn lands the visitor at the telescope
+       station, the exact spot they left. */
+    var scopeLayer = document.getElementById('gr-scope');
+    var scopeIframe = document.getElementById('gr-scope-iframe');
+    var scopeLoaded = false;
+    function scopePreload() {
+        if (scopeLoaded || !scopeIframe) return;
+        scopeLoaded = true;
+        scopeIframe.src = 'telescope.html';
+    }
+    function scopeEnter() {
+        frameGame = 'telescope';
+        pageScroll = window.scrollY;
+        scopePreload();
+        hideRoom(true);
+        if (scopeLayer) scopeLayer.hidden = false;
+        showFrameExit(true);
+    }
+    function scopeTeardown() {
+        if (scopeIframe) scopeIframe.src = 'about:blank';
+        scopeLoaded = false;
+        if (scopeLayer) scopeLayer.hidden = true;
+    }
+    function scopeExit() {
+        showFrameExit(false);
+        scopeTeardown();
+        frameGame = null;
+        overlay.hidden = false;
+        roomOpen = true;
+        document.documentElement.classList.add('gr-lock');
+        overlay.style.opacity = '';
+        overlay.style.transition = '';
+        if (roomApi) { roomApi.setHostActive(true); roomApi.refit(); roomApi.hostReturn(); }
+    }
     function btcExit() {
         showFrameExit(false);
         if (framefade) framefade.className = 'tint-deep';
@@ -10615,6 +10691,7 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
         if (frameGame === 'threads') { thrExit(); return; }
         if (frameGame === 'painting') { jvExit(); return; }
         if (frameGame === 'deskbtc') { btcExit(); return; }
+        if (frameGame === 'telescope') { scopeExit(); return; }
         var name = frameGame;
         if (name === 'universe') {
             window.__uvTakeoffArm = false;   /* an unconsumed takeoff arm never leaks into a later direct opening */
@@ -10654,7 +10731,11 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
 
     window.__roomHost = {
         /* the room's start has finished its motion: hand over */
+        preEnter: function (roomId) {
+            if (roomId === 'telescope') scopePreload();
+        },
         enterGame: function (roomId, craft) {
+            if (roomId === 'telescope') { scopeEnter(); return; }
             if (roomId === 'threads') { thrEnter(); return; }
             if (roomId === 'visionpro') { thrEnter(); return; }
             if (roomId === 'painting') { jvEnter(); return; }
@@ -10666,31 +10747,65 @@ return { setActive: tkSetActive, openScores: function () { openScores('view'); }
             frameGame = name;
             pageScroll = window.scrollY;
             if (roomId === 'universe') {
-                /* THE HANDOFF, inside the frame: the room's flight
-                   fade is already at full white when its start
-                   finishes, so the frame fade takes over in the
-                   same colour and the room releases its context
-                   behind it (two resident heavy contexts killed
-                   the page on Johnny's iPhone, 2026-11-27 00:52 —
-                   the release still happens FIRST). The Universe
-                   then assembles edge-to-edge in the same frame,
-                   and the fade lifts only when its first real
-                   frames exist: climb → cloud → orbit, one motion.
-                   The room rebuilds fresh on the way back — see
-                   the return observer below */
+                /* THE HANDOFF, SEAMLESS (Johnny, 2026-12-10 15:58:
+                   "no white out, blackout or anything — we just
+                   fly away; we're in the universe and we keep
+                   flying"). The old path ran under the frame fade
+                   at full white — the room released its context
+                   behind the white and the Universe assembled
+                   behind it too. Now nothing is covered, ever:
+                   the Universe's section enters the frame at
+                   opacity 0 over the room, which keeps rendering
+                   beneath it — the craft holding in its away
+                   drift, still flying — while the Universe
+                   assembles invisibly. Only when its arrival
+                   climb is actually running (mode 'jump': the
+                   Earth dressed, the blend already complete —
+                   see the takeoff gate in universe.js) does the
+                   section dissolve in over the room across 1.1 s,
+                   both sides in motion the whole way. The room's
+                   context is released AFTER the dissolve lands:
+                   the two heavy contexts are co-resident only
+                   for the dissolve itself (the 2026-11-27 iPhone
+                   crash was two contexts resident for a whole
+                   visit, not for a second). The frame fade is
+                   never touched on this path. The room rebuilds
+                   fresh on the way back — see the return
+                   observer below. */
                 disposedReturn = roomId;
-                ffSnap('');
                 window.__uvTakeoffArm = true;   /* the Universe opens mid-climb, continuing the room's departure — never already in orbit (Johnny, 2026-12-09) */
-                if (roomApi && roomApi.disposeForGame) roomApi.disposeForGame();
-                roomApi = null;
-                roomPromise = null;
-                hideRoom(true);
+                var uvSec = document.querySelector('.uv-section');
+                if (uvSec) {
+                    uvSec.style.transition = 'none';
+                    uvSec.style.opacity = '0';
+                    uvSec.style.pointerEvents = 'none';
+                }
+                overlay.style.pointerEvents = 'none';
                 window.__gamesFrame.enter('universe');
                 startUvShipSync(craft);
-                waitUvReady(9000).then(function () {
-                    if (frameGame !== 'universe') return;
-                    showFrameExit(true);
-                    ffTo(0, 900);
+                waitUvClimb(9000).then(function () {
+                    var settleRoom = function () {
+                        if (uvSec) {
+                            uvSec.style.transition = '';
+                            uvSec.style.opacity = '';
+                            uvSec.style.pointerEvents = '';
+                        }
+                        overlay.style.pointerEvents = '';
+                    };
+                    if (frameGame !== 'universe') { settleRoom(); return; }
+                    if (uvSec) {
+                        uvSec.style.transition = 'opacity 1100ms ease';
+                        uvSec.style.opacity = '1';
+                    }
+                    window.setTimeout(function () {
+                        settleRoom();
+                        if (frameGame !== 'universe') return;
+                        if (roomApi && roomApi.disposeForGame) roomApi.disposeForGame();
+                        roomApi = null;
+                        roomPromise = null;
+                        hideRoom(true);
+                        showFrameExit(true);
+                    }, 1200);
                 });
                 return;
             }

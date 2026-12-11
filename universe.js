@@ -929,7 +929,7 @@ export function initUniverse(stage) {
     var prevCamPos = null, velViewSm = new THREE.Vector3();
     var solarGroup = null, solarBodies = null;
     var earthSys = null;   /* Earth texture-stack refs (set in buildSolarSystem) */
-    var earthStackState = { started: false, ready: false, blend: 0 };
+    var earthStackState = { started: false, ready: false, failed: false, blend: 0 };
     var sysSurf = Infinity, sysRad = 0;   /* nearest solar-body surface distance + that body's radius */
     var sysBodyPos = null;                /* nearest solar body's centre (approach governor) */
     var govTmp = new THREE.Vector3();
@@ -948,6 +948,7 @@ export function initUniverse(stage) {
     var nearestName = '', nearestDist = Infinity, nearestBi = -1;
     var flyAnim = null;        /* jump-to flight */
     var takeoffArmed = false;  /* the room's boarding arms the flown arrival (see startTakeoff) */
+    var takeoffArmAt = 0;      /* when the arm landed — the readiness gate's bounded wait runs from here */
     /* ROLL + LEVEL (Johnny, 2026-11-28): the third attitude axis.
        His flight recording showed the craft banked ~45 degrees
        against Earth's surface on close passes with no way to
@@ -1213,6 +1214,25 @@ export function initUniverse(stage) {
            shortcut here once swallowed exactly that re-presentation) */
         if (captionTextEl && captionTextEl.textContent !== text) captionTextEl.textContent = text;
         if (present !== false) presentCaption();
+    }
+    var capSwapTimer = null;
+    function swapCaption(text, claim) {
+        /* the arrival handover (gap D9, Fidelity DISC): one seat,
+           one message. A caption change on the flight path leaves
+           through the empty seat — the standing card dismisses,
+           the seat sits empty a beat, then the new card presents —
+           so two messages never swap inside one frame (the garbled
+           banner at the handover in Johnny's 2026-12-10 video).
+           A change onto an empty seat presents at once. */
+        if (capSwapTimer) { clearTimeout(capSwapTimer); capSwapTimer = null; }
+        var standing = captionEl && !captionEl.classList.contains('uv-cap-off');
+        if (!standing) { captionClaim = claim; setCaption(text); return; }
+        dismissCaption();
+        capSwapTimer = setTimeout(function () {
+            capSwapTimer = null;
+            captionClaim = claim;
+            setCaption(text);
+        }, 280);
     }
     var EARTH_CAP = 'You are at Earth \u2014 home. Every light around you is a real star at its true position. Drag to look \u00B7 hold Fly (or press W) to fly anywhere \u00B7 scroll for speed. The tour is there when you want it.';
     var CONTROLS_CAP = 'You have the controls. Drag to look around; hold Fly \u2014 or press W \u2014 to move.';
@@ -2551,6 +2571,11 @@ export function initUniverse(stage) {
                 earthStackState.ready = true;
                 earthSys.uniforms.uHasStack.value = 1;
                 earthSys.cloudMesh.visible = true;
+            } else if (settled === 5) {
+                /* a stack that can never complete: the flown
+                   arrival's readiness gate must be able to tell
+                   "still loading" from "never coming" */
+                earthStackState.failed = true;
             }
         }
         /* Phase 2: the maps are FETCHED together (they were
@@ -2803,6 +2828,7 @@ export function initUniverse(stage) {
         if (earthSys.cloudMesh) earthSys.cloudMesh.visible = false;
         earthStackState.started = false;
         earthStackState.ready = false;
+        earthStackState.failed = false;
         earthStackState.blend = 0;
     }
     function bodyTexService(now) {
@@ -5092,10 +5118,27 @@ export function initUniverse(stage) {
            what it is: flying away from her. */
         var low = earth.clone().add(dir.multiplyScalar(eb.r * 2.9 / full));
         camPos.copy(low);
+        /* the Earth must be DRESSED before she is seen (gap D8,
+           Fidelity DISC): the arm's readiness gate (frame loop)
+           starts this climb only once the five-map stack has
+           settled, and the blend — the 1.6 s crossfade from the
+           plain map to the full day/night/cloud stack — completes
+           HERE, behind the host's dissolve, instead of stepping
+           mid-climb in front of the visitor (the darkening lurch
+           in Johnny's 2026-12-10 video). If the stack could not
+           complete (its day map failed), Earth keeps her plain
+           map: blend stays 0 and nothing steps, ever. */
+        if (earthStackState.ready && earthStackState.blend < 1) {
+            earthStackState.blend = 1;
+            if (earthSys) {
+                earthSys.uniforms.uBlend.value = 1;
+                earthSys.cloudUniforms.uBlend.value = 1;
+            }
+        }
         flyAnim = { from: low, to: dest.clone(), target: earth.clone(), t: 0, dur: 5.5, arrival: true };
         ctrl.mode = 'jump';
-        markedName = 'Earth'; captionClaim = null;
-        setCaption('Climbing to orbit\u2026 grab the view to take over.');
+        markedName = 'Earth';
+        swapCaption('Climbing to orbit\u2026 grab the view to take over.', null);
     }
     /* The flown homecoming (Johnny, 2026-12-09, Slice 2): leaving
        the Universe for the room is a flight too — the arrival
@@ -5145,9 +5188,10 @@ export function initUniverse(stage) {
             if (wasArrival) {
                 /* the climb lands on the game's opening state: the
                    boot card and its Earth claim, exactly as a direct
-                   opening presents them */
-                captionClaim = { kind: 'earth' };
-                setCaption(EARTH_CAP);
+                   opening presents them — handed over through the
+                   empty seat (D9), never swapped in place over the
+                   climb's own card */
+                swapCaption(EARTH_CAP, { kind: 'earth' });
                 return;
             }
             setCaption('You are looking at the marked object. Drag to look around; hold Fly \u2014 or press W \u2014 to move.');
@@ -5412,9 +5456,26 @@ export function initUniverse(stage) {
         }
         /* TAKEOFF ARRIVAL: the host's room boarding leaves
            window.__uvTakeoffArm set; the opening's first frames
-           consume it and start the climb (see startTakeoff). */
-        if (window.__uvTakeoffArm) { window.__uvTakeoffArm = false; takeoffArmed = true; }
-        if (takeoffArmed && !flyAnim && !tour.on) { takeoffArmed = false; startTakeoff(); }
+           consume it and start the climb (see startTakeoff). The
+           climb now waits until the Earth is DRESSED (gap D8,
+           Fidelity DISC): the stack is kicked off the moment the
+           arm lands, and the takeoff fires only when the stack
+           has settled (blend snapped complete inside startTakeoff,
+           behind the host's dissolve) or provably cannot (day map
+           failed — Earth keeps her plain map), or, as the bounded
+           last resort, when the plain map is up and 6 s have
+           passed. The visitor never watches the surface step. */
+        if (window.__uvTakeoffArm) { window.__uvTakeoffArm = false; takeoffArmed = true; takeoffArmAt = performance.now(); }
+        if (takeoffArmed && !flyAnim && !tour.on) {
+            var dressed = false;
+            if (earthSys) {
+                if (!earthStackState.started) startEarthStack();
+                var lowUp = earthSys.uniforms.uHasLow.value > 0.5;
+                dressed = lowUp && (earthStackState.ready || earthStackState.failed ||
+                    (takeoffArmAt && performance.now() - takeoffArmAt > 6000));
+            }
+            if (dressed) { takeoffArmed = false; startTakeoff(); }
+        }
         var mSteps = Math.max(1, Math.ceil(dt / (1 / 30)));
         var mDt = dt / mSteps;
         for (var mStep = 0; mStep < mSteps; mStep++) {
@@ -5513,7 +5574,11 @@ export function initUniverse(stage) {
            the shared sun position for Earth's two shaders */
         if (earthSys) {
             if (!earthStackState.started && (alt < 2e-4 || camPos.distanceTo(earthSys.pos) < 2e-6)) startEarthStack();
-            if (earthStackState.ready && earthStackState.blend < 1) {
+            if (earthStackState.ready && earthStackState.blend < 1 && !flyAnim) {
+                /* never mid-flight (D8): a blend that becomes ready
+                   while any flight is running holds until the
+                   flight lands — Earth's surface never steps
+                   under a moving camera */
                 earthStackState.blend = Math.min(1, earthStackState.blend + dt / 1.6);
                 var eb = earthStackState.blend;
                 eb = eb * eb * (3 - 2 * eb);
@@ -6760,8 +6825,15 @@ export function initUniverse(stage) {
            critical path alone (catalog + code + Earth's maps) */
         setTimeout(function () { startPanoLoad(); startHeroLoad(); }, 0);
         lastInputT = performance.now();
-        setCaption(EARTH_CAP);
-        captionClaim = { kind: 'earth' };
+        /* a flown arrival owns the first caption: the climb's card
+           is the first message presented, and the Earth card
+           returns through swapCaption when the climb lands (D9 —
+           presenting the boot card here and swapping it a frame
+           later was half of the handover garble) */
+        if (!window.__uvTakeoffArm) {
+            setCaption(EARTH_CAP);
+            captionClaim = { kind: 'earth' };
+        }
         updateNearest();
         if (ctrl.active) { lastT = performance.now(); rafId = requestAnimationFrame(frame); }
         /* the demo (games.html) finds a drawn label's screen

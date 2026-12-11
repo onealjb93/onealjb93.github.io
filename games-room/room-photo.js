@@ -16,6 +16,7 @@
    edge, noses to the lake, ready for liftoff. */
 import * as THREE from 'three';
 import { GLTFLoader } from './loaders/GLTFLoader.js';
+import { makePorchTelescope } from './telescope.js';
 
 const params = new URLSearchParams(location.search);
 const STILL = params.has('still');
@@ -263,7 +264,7 @@ new THREE.TextureLoader().load(new URL('./valley-vista.jpg', import.meta.url).hr
    topiary and the interior tree (x <= 10) are untouched, as is
    every other mesh. Walk areas never referenced the trees, so
    walk integrity is unchanged. */
-function killValleyPlaceholders(o) {
+function sinkWhere(o, test) {
   const geo = o.geometry;
   if (!geo || !geo.attributes.position) return;
   const pos = geo.attributes.position;
@@ -279,18 +280,49 @@ function killValleyPlaceholders(o) {
     b.fromBufferAttribute(pos, getI(t * 3 + 1)).applyMatrix4(o.matrixWorld);
     c.fromBufferAttribute(pos, getI(t * 3 + 2)).applyMatrix4(o.matrixWorld);
     cen.copy(a).add(b).add(c).multiplyScalar(1 / 3);
-    if (cen.x <= 11.5) continue;
+    if (!test(cen)) continue;
     sinkLocal.set(cen.x, -9, cen.z).applyMatrix4(inv);
     for (let k = 0; k < 3; k++) pos.setXYZ(getI(t * 3 + k), sinkLocal.x, sinkLocal.y, sinkLocal.z);
     killed++;
   }
   if (killed) { pos.needsUpdate = true; geo.computeBoundingSphere(); }
 }
+function killValleyPlaceholders(o) { sinkWhere(o, cen => cen.x > 11.5); }
+
+/* Fidelity 2 (2026-12-10): the terrace and garden placeholders go
+   the same way — the four dining chairs were flat IronAll slabs
+   (a seat plate and a back plate, no legs: at walking distance
+   they read as black wedges, gap D4), the two porch topiary were
+   faceted blobs in stone planters, and the table's centrepiece
+   was a green blob in a ceramic pot. The sinks are tight and
+   local (the four chair spots, two spheres at the topiary, one
+   small sphere at the centrepiece); the planters and the pot
+   stay. Real forms are built in code below (buildTerrace). */
+const CHAIR_SPOTS = [
+  { x: 7.30, z: -4.45, f: 1 }, { x: 8.50, z: -4.45, f: 1 },
+  { x: 7.30, z: -2.95, f: -1 }, { x: 8.50, z: -2.95, f: -1 },
+];
+function sinkChairSlabs(o) {
+  sinkWhere(o, cen => {
+    if (cen.y < 0.35 || cen.y > 1.05) return false;
+    for (const s of CHAIR_SPOTS) if (Math.abs(cen.x - s.x) < 0.36 && Math.abs(cen.z - s.z) < 0.36) return true;
+    return false;
+  });
+}
+function sinkGardenBlobs(o) {
+  sinkWhere(o, cen => {
+    const d1 = (cen.x - 10) ** 2 + (cen.y - 0.74) ** 2 + (cen.z + 5.90) ** 2;
+    const d2 = (cen.x - 10) ** 2 + (cen.y - 0.74) ** 2 + (cen.z + 3.40) ** 2;
+    const d3 = (cen.x - 7.90) ** 2 + (cen.y - 0.94) ** 2 + (cen.z + 3.70) ** 2;
+    return d1 < 0.13 || d2 < 0.13 || d3 < 0.029;
+  });
+}
 
 /* ---------------- the room ---------------- */
 const A = {};            // anchors (three-space positions from the GLB)
 const byName = {};
 let discGroup, starGroup, kartGroup, ringMat, kartGlowMats = [], ledMat;
+let scopeGroup = null, scopeApi = null;
 let vpGlassMat, ipadScreenMat, freqScreenMat, thrScreenMat;
 let flameMats = [], washMat, shimmerMat, discShadow, kartShadow, starShadow;
 let roomReadyFired = false;
@@ -646,7 +678,11 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
     if (o.name && (o.name.startsWith('Anchor') || o.name === 'FireAnchor')) A[o.name] = o.position.clone();
     if (!o.isMesh) return;
     const n = o.name, m = o.material;
-    if (n === 'Auto_LeafGreen' || n === 'Auto_LeafGreen2' || n === 'Auto_Bark') killValleyPlaceholders(o);
+    if (n === 'Auto_LeafGreen' || n === 'Auto_LeafGreen2' || n === 'Auto_Bark') {
+      killValleyPlaceholders(o);
+      if (n !== 'Auto_Bark') sinkGardenBlobs(o);
+    }
+    if (n === 'IronAll') sinkChairSlabs(o);
     if (!m) return;
     if (n === 'TreeRidge') {
       o.visible = false;   /* the vista's own treeline carries it — the box read as a floating beam */
@@ -774,7 +810,26 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
     const dOff = discGroup.position.clone().sub(dc);
     for (const ch of discGroup.children) ch.position.add(dOff);
     discGroup.scale.setScalar(4.22);
+    /* Fidelity DISC (2026-12-10): the GLB's shells are retired in
+       favour of a craft built in code at the same measured boxes —
+       see buildDiscCraft below. The group, its scale, its anchor
+       and every consumer (flight, station rect, swap, hover) are
+       untouched; only the surfaces change. */
+    buildDiscCraft();
   }
+  /* Fidelity 2: the terrace and garden rebuilt in code at the
+     GLB's measured places (chairs, topiary, centrepiece, pines) */
+  buildTerrace();
+  /* The porch telescope (room phase, 2026-12-10): the prep
+     lane's brass refractor (games-room/telescope.js), seated on
+     the deck's north-east reach in its rest pose — tube east,
+     up 44°, over the valley. Its station anchor rides at the
+     tube's heart height. */
+  scopeGroup = makePorchTelescope(renderer);
+  scopeGroup.position.set(10.55, 0, -2.15);
+  scene.add(scopeGroup);
+  scopeApi = scopeGroup.userData.api;
+  A.AnchorScope = new THREE.Vector3(10.55, 0.95, -2.15);
   starGroup = groupAt('AnchorDisc', ['StStarHelmet', 'StStarVisor', 'StStarTorso', 'StStarPack',
     'StStarArm-1', 'StStarArm1', 'StStarLeg-1', 'StStarLeg1', 'StStarBoot-1', 'StStarBoot1', 'StStarBelt']);
   /* the Starman keeps his own deck-level seat (STAR_SEAT), beside
@@ -1005,17 +1060,51 @@ new GLTFLoader().load(new URL('./room.glb', import.meta.url).href, gltf => {
 
 /* ---------------- view, stations, look ---------------- */
 const HOME = {
-  pos: new THREE.Vector3(4.00, 1.56, -0.20),
-  /* REPAIR 2026-12-01 — Johnny's device verdict: "I can't see all the
-     games from where I'm standing." The 2026-11-28 entry aim (the
-     photo's fireplace axis) put the porch stations ~65° off-axis,
-     outside the phone's ±52° half-field: nothing announced the games.
-     The entry viewpoint steps back toward the room's south edge and
-     aims down the room's length, so the station bearings span
-     -50°..+44° — every station inside the first phone frame, fireplace
-     left, island centre, porch and desk right, the photo's left-right
-     order preserved. The FOV LAW above is untouched. */
-  focus: new THREE.Vector3(3.69, 1.10, -5.79),
+  /* THE ARRIVAL (Johnny, 2026-12-10 17:43): "when you go into the
+     game room, I don't want to stand in the back corner and not
+     see any games. I want to be standing with a beautiful view —
+     see the UFO hovering straight ahead like you're supposed to
+     go up and get in it — but also to your sides you can see some
+     other games that you're kind of tempted to go play."
+     The old seat (4.00, 1.56, -0.20) could not serve this at any
+     aim: its sightline to the Disc crosses the room's solid east
+     wall — proven by a yaw sweep from the seat (2026-12-10): at
+     the Disc's own bearing the frame is wall, at every yaw the
+     craft never appears. A west-end seat (-0.60, -1.80) put every
+     rect in frame but the craft itself a far sliver behind the
+     desk line — measured and rejected the same day. The seat
+     that serves it stands in the room's south walkway, in the
+     gap between the island's east end and the desk's west end,
+     ~5 m from the craft, AIMED AT THE CRAFT: the Disc dead
+     ahead, big, hovering over the porch; the kart and the desk
+     monitors ~20-28° to the left; the terrace and the valley
+     opening to the right. The island games (iPad, Vision Pro)
+     and the west-end games are behind the arrival — a turn or a
+     short walk reaches them; the arrival sells the Disc first,
+     exactly as briefed. The seat stands on open floor inside
+     WALK_MAIN, clear of every block. The 2026-12-01 aim this
+     replaces (down the room from the north seat, every station
+     in frame, the Disc at the edge) is superseded by Johnny's
+     word above. The FOV LAW is untouched.
+     THE 19:10 SHARPENING (Johnny, 2026-12-10): the arrival
+     should also hold the kitchen and the fire, like the
+     Healthy Living hero photograph. Measured the same evening:
+     a north seat (-1.50, 0.00, aimed 30° south) puts all nine
+     station rects in frame — but the frame is empty floor in
+     the foreground, the Disc a 110x54 px shape lost against
+     the desk line 12.5 m away, and the hearth hidden behind
+     the sofa's back from every north seat. The fire (west
+     wall) and the Disc (east porch) stand ~11 m apart on the
+     same wall line; from every seat where the Disc is close
+     enough to invite, the two are more than a frame apart
+     (opposite directions from this seat). No seat composes
+     the whole shed with the Disc inviting, so this seat
+     keeps the headline — the UFO ahead, games at its sides —
+     and the kitchen and fire are a half-turn behind the
+     arrival, one drag away. The trade-off is recorded in
+     REPORT-FIDELITY-DISC.md §4. */
+  pos: new THREE.Vector3(4.30, 1.56, -5.20),
+  focus: new THREE.Vector3(9.45, 1.10, -5.95),
 };
 const view = { pos: HOME.pos.clone(), focus: HOME.focus.clone(), state: 'room', glide: null };
 let centred = null, atStation = null, hostActive = false, disposed = false;
@@ -1031,6 +1120,12 @@ const STATIONS = {
   painting:   { name: "View the World", anchor: 'AnchorPainting', objs: ['PaintingCanvas'] },
   deskfin:    { name: 'Finance', anchor: 'AnchorDeskFin', objs: ['ScrDeskFin'] },
   deskbtc:    { name: 'Bitcoin', anchor: 'AnchorDeskBtc', objs: ['ScrDeskBtc'] },
+  /* the porch telescope (room phase, 2026-12-10): a procedural
+     brass refractor (games-room/telescope.js, the prep lane's
+     build) standing on the deck's north-east reach. Its anchor
+     is set in code at placement; its tap rect comes from the
+     group's own box (see stationRect). */
+  telescope:  { name: 'Porch Telescope', anchor: 'AnchorScope', objs: [] },
 };
 function stFocus(id) {
   const a = A[STATIONS[id].anchor];
@@ -1074,10 +1169,28 @@ function stCamPos(id) {
     case 'thumbdrive': return f.clone().add(new THREE.Vector3(3.9, 1.88, -4.9));
     case 'deskfin': return f.clone().add(new THREE.Vector3(-0.18, 0.22, 1.50));
     case 'deskbtc': return f.clone().add(new THREE.Vector3(0.18, 0.22, 1.50));
+    /* the telescope's station eye: standing west of the
+       instrument at a natural height, the scope whole in frame
+       against the valley it aims at */
+    case 'telescope': return new THREE.Vector3(9.30, 1.50, -2.30);
   }
   return HOME.pos.clone();
 }
 function stPush(id) {
+  if (id === 'telescope') {
+    /* THE EYEPIECE PUSH (TELESCOPE-PORCH.md, Johnny 2026-12-10
+       19:03): the press glides the camera from the station eye
+       INTO the eyepiece's own viewing point, looking through
+       the tube out of the objective at the sky — one continuous
+       rendered move, no cover of any kind; the host swaps to
+       telescope.html only when this push lands (openGame), with
+       the page preloaded since the press (preEnter). */
+    if (!scopeApi) return null;
+    const ep = scopeApi.eyepiece.getWorldPosition(new THREE.Vector3());
+    const ob = scopeApi.objective.getWorldPosition(new THREE.Vector3());
+    const through = ep.clone().sub(ob).normalize();   /* objective -> eyepiece, extended = where the eye sits */
+    return { pos: ep.clone().add(through.multiplyScalar(0.02)), focus: ob.clone().add(ob.clone().sub(ep).multiplyScalar(4)) };
+  }
   if (id !== 'linerider') return null;
   const f = stFocus(id);
   return { pos: f.clone().add(new THREE.Vector3(-0.30, 0.38, 0.55)), focus: f };
@@ -1105,6 +1218,21 @@ function clampLook() {
 }
 const _fwd = new THREE.Vector3(), _rgt = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 function applyLook() {
+  /* THE FLIGHT OWNS THE CAMERA (restored 2026-12-10, Fidelity
+     DISC — the regression Johnny named at 17:45). In the room's
+     first live build (room.js, eb5c45eb, 2026-11-26) the flight
+     pose wrote the camera directly and applyLook stood down in
+     every state but the seat: drag-look existed only at the home
+     seat, so a boarded flight COULD NOT inherit a yaw — the
+     screen stayed locked on the craft by construction. The
+     modelled-room rewrite (365dd5eb, 2026-11-28) rebuilt the
+     camera as view.pos/view.focus + a universal applyLook, and
+     Slice-era station drag-look let a visitor's yaw at the
+     station persist into the flight — the view that "looked
+     away" in Johnny's 2026-12-10 video. The guard restores the
+     original construction in today's terms: while a flight runs,
+     the camera takes the flight pose exactly, unrotated. */
+  if (flight) { camera.position.copy(view.pos); camera.lookAt(view.focus); return; }
   const L = LIM();
   _fwd.subVectors(view.focus, view.pos).normalize();
   _rgt.crossVectors(_fwd, _up).normalize();
@@ -1191,8 +1319,19 @@ const PILL_SUB = {
   painting: () => 'Open',
   deskfin: () => 'Step in',
   deskbtc: () => 'Step in',
+  telescope: () => 'Look through',
 };
+/* the move hint's state lives up here (refreshChrome runs long
+   before the stick block below); its element is found lazily */
+let hasWalked = false, moveHintElCache = null;
+function moveHintTick() {
+  if (!moveHintElCache) moveHintElCache = document.getElementById('gr-movehint');
+  if (!moveHintElCache) return;
+  const show = !hasWalked && hostActive && view.state === 'room' && !flight && !centred && !atStation;
+  moveHintElCache.classList.toggle('on', !!show);
+}
 function refreshChrome() {
+  moveHintTick();
   const showPill = !!centred && (view.state === 'room' || view.state === 'station');
   if (pillEl) {
     pillEl.style.display = showPill ? '' : 'none';
@@ -1233,6 +1372,11 @@ function approach(id) {
   if (!A.AnchorDisc) return;
   hideHint();
   centred = id;
+  /* the telescope's page preloads from the press, so its load
+     rides under the walk-up and the eyepiece push — by the time
+     the push lands, the eyepiece view is already built (the
+     no-seam rule: nothing loads at the moment of the swap) */
+  if (id === 'telescope' && window.__roomHost && window.__roomHost.preEnter) window.__roomHost.preEnter('telescope');
   if (id === 'universe' || id === 'thumbdrive') { startFlight(id); refreshChrome(); return; }
   const push = stPush(id);
   view.state = 'glide';
@@ -1267,6 +1411,7 @@ function hostReturn() {
 function hostReset() {
   atStation = null;
   centred = null;
+  awayPose = null;
   view.pos.copy(HOME.pos);
   view.focus.copy(HOME.focus);
   view.glide = null;
@@ -1285,6 +1430,25 @@ function hostReset() {
 const STAR_SEAT = new THREE.Vector3(8.1, 0.0, -4.35);
 const FLIGHT_DUR = 5600;
 let flight = null;
+/* the away hold (Fidelity DISC): after the Universe flight ends,
+   the host dissolves the Universe in over the still-rendering
+   room; until it disposes this instance, the craft holds here —
+   drifting on, away and up, the camera riding its final chase
+   offset — so no frame of the handover is a frozen room or a
+   covered switch. Set at the flight's completion, cleared by
+   hostReset / reviveForReturn. */
+let awayPose = null;
+const _awayUp = new THREE.Vector3(0, 0.05, 0);
+/* the camera's focus lead for a flight: a short step ahead of the
+   craft along its own line of travel — the craft stays centred in
+   the frame instead of drifting toward its edge (the old fixed
+   +1.5 m x-offset presumed one departure direction and one craft) */
+function flightLead(P) {
+  const lead = P.out.clone();
+  if (P.out2) lead.add(P.out2);
+  lead.y *= 0.35;
+  return lead.normalize();
+}
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function flightPath(id, craft) {
   if (id === 'universe') {
@@ -1317,7 +1481,15 @@ function startFlight(id) {
     setTimeout(() => { openGame(id); if (fadeEl) fadeEl.style.opacity = '0'; }, 420);
     return;
   }
-  flight = { id, craft, t: 0, dir: 1, ...P, base: P.group.position.clone(), camFrom: view.pos.clone() };
+  /* the press takes the screen back: any look the visitor
+     dragged up at the station is cleared as the flight begins —
+     the original build's guarantee (no look state existed at a
+     station to inherit), kept as an explicit reset because
+     station drag-look is a feature now. With applyLook standing
+     down for the whole flight, the craft is never lost. */
+  look.x = 0; look.pitch = 0;
+  flight = { id, craft, t: 0, dir: 1, ...P, base: P.group.position.clone(), camFrom: view.pos.clone(),
+    lead: flightLead(P) };
   view.state = 'flight';
   fovMode = 'home';   /* the flight camera is the room camera (tick eases the fov) */
   refreshChrome();
@@ -1336,6 +1508,13 @@ function applyFlightPose() {
   pos.add(new THREE.Vector3(0, lift * 0.55 + Math.sin(t * Math.PI) * 0.35, 0));
   F.group.position.copy(pos);
   F.group.rotation.y = F.spin * outK;
+  /* saucer character, restored from the first build (room.js,
+     eb5c45eb): the craft rises flat, then TILTS into the
+     departure and zips — the modelled-room rewrite kept only
+     the yaw spin, and the takeoff read as a slide. The tilt
+     runs off the pose t, so the homecoming runs it backwards
+     and lands flat. The kart keeps its own level dart. */
+  F.group.rotation.x = F.id === 'universe' ? -0.30 * sstep(0.25, 0.80, t) : 0;
   if (F.shadow) F.shadow.material.opacity = 0.42 * (1 - lift * 0.9);
   const camHome = 1 - sstep(0, 0.22, t);
   /* REPAIR 2026-12-04 — the flight corridor. The old chase offset
@@ -1376,16 +1555,28 @@ function applyFlightPose() {
   const chasePos = pos.clone().add(chaseOff);
   view.pos.lerpVectors(chasePos, F.id === 'universe' && F.camFrom ? F.camFrom : HOME.pos, camHome);
   if (F.id === 'universe' && view.pos.x < 12.2 && view.pos.y > 3.0) view.pos.y = 3.0;
-  view.focus.lerpVectors(pos.clone().add(new THREE.Vector3(1.5, 0.2, 0)), F.id === 'universe' && F.camFrom ? stFocus(F.id) : HOME.focus, camHome);
-  /* the universe fade used to span t 0.74–0.97: the last quarter of
-     the flight dissolved into white before the game even opened,
-     and the game then opened already in orbit — the "fade straight
-     to orbit" of Johnny's 2026-12-09 recording. The flight now stays
-     visible to its end; only the final climb into the sky's glare
-     brightens (t 0.93–1.0), where the host's same-coloured frame
-     fade carries the context switch and lifts on the Universe's
-     own climb, already moving. */
-  if (fadeEl) fadeEl.style.opacity = String(F.id === 'universe' ? sstep(0.93, 1.0, t) : sstep(0.55, 0.85, t));
+  /* Ground clearance (Johnny's phone video, 2026-12-10 19:08:
+     walking out onto the falling lawn east of the deck and pressing
+     Board from there let the flight's opening seconds skim the
+     grass — two seconds of lawn filling the screen). The flight
+     camera never rides lower than 1.05 m above the ground under
+     it: the deck top inside the deck box, the terrain elsewhere.
+     The station departure never comes near the floor; a press from
+     low ground rises smoothly over the slope instead of through
+     it, in both directions (this pose runs the homecoming too). */
+  const gY = Math.max(terrainY(view.pos.x, view.pos.z),
+    (view.pos.x >= 5.6 && view.pos.x <= 11.55 && view.pos.z >= -7.9 && view.pos.z <= -1.6) ? 0 : -Infinity);
+  if (view.pos.y < gY + 1.05) view.pos.y = gY + 1.05;
+  view.focus.lerpVectors(pos.clone().addScaledVector(F.lead || new THREE.Vector3(1, 0.1, 0), 0.55).add(new THREE.Vector3(0, 0.05, 0)), F.id === 'universe' && F.camFrom ? stFocus(F.id) : HOME.focus, camHome);
+  /* NO FADE on the Universe path (Johnny, 2026-12-10 15:58: "no
+     white out, blackout or anything — we just fly away"). The old
+     line brightened the last climb into the sky's glare (t
+     0.93–1.0) and the host's frame fade carried the switch; both
+     are gone. The flight stays visible to its end, the craft
+     holds in the away drift, and the host dissolves the Universe
+     in over the live room once its own climb is running. The
+     kart's fade is its own game's, untouched. */
+  if (fadeEl) fadeEl.style.opacity = String(F.id === 'universe' ? 0 : sstep(0.55, 0.85, t));
 }
 function stepFlight(dt) {
   const F = flight;
@@ -1394,12 +1585,22 @@ function stepFlight(dt) {
   if (F.t >= 1) {
     if (F.dir > 0) {
       const id = F.id;
+      /* the away hold: the craft's final pose + the camera's
+         actual final offset from it, held and drifted in tick
+         until the host's dissolve lands (Universe only) */
+      if (id === 'universe') {
+        awayPose = {
+          group: F.group, lead: F.lead || new THREE.Vector3(1, 0.1, 0),
+          chaseOff: view.pos.clone().sub(F.group.position), driftMs: 0
+        };
+      }
       flight = null;
       if (fadeEl) fadeEl.style.opacity = '0';
       openGame(id);
     } else {
       F.group.position.copy(F.base);
       F.group.rotation.y = 0;
+      F.group.rotation.x = 0;
       if (F.shadow) F.shadow.material.opacity = 0.42;
       flight = null;
       view.state = 'room';
@@ -1419,7 +1620,9 @@ function startFlightBack() {
   const P = flightPath(id, craft);
   atStation = null;
   if (REDUCED) { view.state = 'room'; centred = id; fovMode = 'station'; fitFov(); refreshChrome(); return; }
-  flight = { id, craft, t: 0, dir: -1, ...P, base: (id === 'universe' ? (craft === 'starman' ? STAR_SEAT : A.AnchorDisc) : A.AnchorKart).clone(), camFrom: view.pos.clone() };
+  look.x = 0; look.pitch = 0;
+  flight = { id, craft, t: 0, dir: -1, ...P, base: (id === 'universe' ? (craft === 'starman' ? STAR_SEAT : A.AnchorDisc) : A.AnchorKart).clone(), camFrom: view.pos.clone(),
+    lead: flightLead(P) };
   applyFlightPose();   /* dir -1 at t 0 poses the craft at the far end */
   view.state = 'flightback';
   refreshChrome();
@@ -1432,6 +1635,7 @@ function stationRect(id) {
   let objs = st.objs.map(n => byName[n]).filter(Boolean);
   if (id === 'universe') objs = [parkedCraft === 'disc' ? discGroup : starGroup].filter(Boolean);
   if (id === 'thumbdrive') objs = [kartGroup].filter(Boolean);
+  if (id === 'telescope') objs = [scopeGroup].filter(Boolean);
   if (!objs.length) return null;
   _box.makeEmpty();
   for (const o of objs) _box.expandByObject(o);
@@ -1616,16 +1820,42 @@ function stepSwap(dt) {
    2026-12-09): the listeners belong to the element, not the module,
    and a revived room on an unwired canvas would take no input. */
 let drag = null;
+let stick = null;
 function wireCanvas(c) {
   c.style.webkitTouchCallout = 'none';
   c.style.webkitUserSelect = 'none';
   c.style.userSelect = 'none';
   c.addEventListener('pointerdown', e => {
-    drag = { x: e.clientX, y: e.clientY, lx: look.x, lp: look.pitch, moved: 0, t: performance.now() };
-    c.setPointerCapture(e.pointerId);
+    /* ONE-FINGER NAVIGATION (Johnny, 2026-12-10 19:24 — the
+       two-finger scheme was too hard: "holding the little pad
+       with one finger while guiding with the other"). One finger
+       does each job: a touch that lands on the room's FLOOR AREA
+       (the lower half of the screen, where the floor is) becomes
+       a floating stick — its base is wherever the thumb lands,
+       the drag vector from there is the walk velocity — and a
+       drag in the UPPER view area turns the view, exactly the
+       settled drag-look. The two are tracked by pointer id, so a
+       second finger can still look while the first walks; neither
+       job ever requires both. The bottom-right pad is retired. */
+    if (view.state === 'room' && !flight && !stick && e.clientY > innerHeight * 0.52) {
+      stick = { id: e.pointerId, bx: e.clientX, by: e.clientY, moved: 0, t: performance.now() };
+      stickShow(e.clientX, e.clientY);
+      try { c.setPointerCapture(e.pointerId); } catch (err) { /* older engines */ }
+      return;
+    }
+    if (!drag) {
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: look.x, lp: look.pitch, moved: 0, t: performance.now() };
+      try { c.setPointerCapture(e.pointerId); } catch (err) { /* older engines */ }
+    }
   });
   c.addEventListener('pointermove', e => {
-    if (!drag) return;
+    if (stick && e.pointerId === stick.id) {
+      const dx = e.clientX - stick.bx, dy = e.clientY - stick.by;
+      stick.moved = Math.max(stick.moved, Math.hypot(dx, dy));
+      stickSet(dx, dy);
+      return;
+    }
+    if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
     if (view.state === 'room' && !flight) {
@@ -1635,7 +1865,17 @@ function wireCanvas(c) {
     }
   });
   c.addEventListener('pointerup', e => {
-    if (!drag) return;
+    if (stick && e.pointerId === stick.id) {
+      const wasTap = stick.moved < 9 && performance.now() - stick.t < 450;
+      stick = null;
+      stickEnd();
+      if (!wasTap || !hostActive) return;
+      if (view.state === 'flight' && flight) { flight.t = Math.max(flight.t, 0.999); return; }
+      if (view.state !== 'room') return;
+      tapStation(stationAtPoint(e.clientX, e.clientY));
+      return;
+    }
+    if (!drag || e.pointerId !== drag.id) return;
     const wasTap = drag.moved < 9 && performance.now() - drag.t < 450;
     drag = null;
     if (!wasTap || !hostActive) return;
@@ -1643,9 +1883,140 @@ function wireCanvas(c) {
     if (view.state !== 'room') return;
     tapStation(stationAtPoint(e.clientX, e.clientY));
   });
-  c.addEventListener('pointercancel', () => { drag = null; });
+  c.addEventListener('pointercancel', e => {
+    if (stick && e.pointerId === stick.id) { stick = null; stickEnd(); }
+    if (drag && e.pointerId === drag.id) drag = null;
+  });
 }
 wireCanvas(canvas);
+
+/* ---------------- Fidelity 2: terrace + garden, real form -------
+   Everything below is built in code at the GLB's own measured
+   places (the JS-built desk is the house precedent): the dining
+   chairs at their four seats, the topiary in its kept planters,
+   a real plant in the centrepiece's kept pot, and pines where
+   the removed placeholders stood, plus a loose stand along the
+   valley — the photograph's own pines are dark blue-green, and
+   these are coloured from it. Foliage is displaced sphere mass
+   with smooth normals and per-vertex colour variation — no
+   cones, no faceted blobs. The stone ring east of the deck was
+   judged in place (frames-f2-diag d06/d07): it is the Disc's
+   circular stone landing pad, real form, and it stays. */
+const FOLIAGE_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+const BARK_MAT = new THREE.MeshStandardMaterial({ color: 0x4c3a26, roughness: 1 });
+const CHAIR_METAL = new THREE.MeshStandardMaterial({ color: 0x35302a, metalness: 0.55, roughness: 0.45 });
+const CHAIR_WOOD = new THREE.MeshStandardMaterial({ color: 0x74522f, roughness: 0.8 });
+function foliageMesh(r, seed, colA, colB, squashY, rough) {
+  const g = new THREE.SphereGeometry(r, 26, 19);
+  const pos = g.attributes.position;
+  const v = new THREE.Vector3();
+  const cols = [];
+  const ca = new THREE.Color(colA), cb = new THREE.Color(colB), cc = new THREE.Color();
+  const rk = rough || 1;
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = Math.sin(v.x / r * 5.1 + seed) * Math.cos(v.z / r * 4.3 + seed * 1.7) * 0.13 * rk
+      + Math.sin(v.y / r * 8.2 + seed * 0.6) * 0.07 * rk;
+    v.multiplyScalar(1 + n);
+    v.y *= (squashY || 1);
+    pos.setXYZ(i, v.x, v.y, v.z);
+    const t = 0.5 + 0.5 * Math.sin(v.x * 12.9 + seed * 3.1) * Math.cos(v.z * 11.3 + seed);
+    cc.lerpColors(ca, cb, Math.max(0, Math.min(1, t)));
+    cols.push(cc.r, cc.g, cc.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, FOLIAGE_MAT);
+}
+function buildChair(x, z, face) {
+  const grp = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.03, 0.105), CHAIR_WOOD);
+    slat.position.set(0, 0.46, -0.18 + i * 0.12);
+    grp.add(slat);
+  }
+  for (const lx of [-0.22, 0.22]) for (const lz of [-0.20, 0.20]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.46, 0.04), CHAIR_METAL);
+    leg.position.set(lx, 0.23, lz);
+    grp.add(leg);
+  }
+  const bz = -face * 0.235;
+  for (const lx of [-0.22, 0.22]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.55, 0.04), CHAIR_METAL);
+    post.position.set(lx, 0.72, bz);
+    post.rotation.x = face * 0.10;
+    grp.add(post);
+  }
+  for (const hy of [0.80, 0.97]) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.09, 0.025), CHAIR_WOOD);
+    slat.position.set(0, hy, bz - face * (hy - 0.46) * 0.10);
+    slat.rotation.x = face * 0.10;
+    grp.add(slat);
+  }
+  grp.position.set(x, 0, z);
+  scene.add(grp);
+}
+function buildTopiary(x, z, seed) {
+  const grp = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.042, 0.20, 7), BARK_MAT);
+  trunk.position.y = 0.70;
+  grp.add(trunk);
+  const ball = foliageMesh(0.26, seed, 0x2e4524, 0x4a6338, 0.94);
+  ball.position.y = 0.90;
+  grp.add(ball);
+  grp.position.set(x, 0, z);
+  scene.add(grp);
+}
+function buildCentrepiece() {
+  const grp = new THREE.Group();
+  const puffs = [[0, 0.97, 0, 0.085], [0.06, 0.93, 0.03, 0.060], [-0.055, 0.94, -0.02, 0.065],
+    [0.01, 0.93, -0.055, 0.055], [-0.02, 0.92, 0.05, 0.050]];
+  for (let i = 0; i < puffs.length; i++) {
+    const m = foliageMesh(puffs[i][3], 40 + i * 3.7, 0x39512c, 0x5d7a42, 0.9);
+    m.position.set(puffs[i][0], puffs[i][1], puffs[i][2]);
+    grp.add(m);
+  }
+  grp.position.set(7.90, 0, -3.70);
+  scene.add(grp);
+}
+function buildPine(x, z, s, seed) {
+  /* tiered like the photograph's own pines (first build read as
+     dark lollipops on the walked strip, w09/w11 — retuned
+     2026-12-10): flat wide tiers stepping in as they climb, a
+     ragged displacement, and the photo's lighter blue-green */
+  const grp = new THREE.Group();
+  const trunkH = 1.55 * s;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.045 * s, 0.09 * s, trunkH, 7), BARK_MAT);
+  trunk.position.y = trunkH / 2;
+  grp.add(trunk);
+  const layers = [[1.70, 1.08, 0.55], [2.32, 0.84, 0.55], [2.88, 0.60, 0.60], [3.32, 0.36, 0.75]];
+  for (let i = 0; i < layers.length; i++) {
+    const m = foliageMesh(layers[i][1] * s, seed + i * 7.3, 0x39543f, 0x5f7a52, layers[i][2], 1.8);
+    m.position.y = layers[i][0] * s;
+    m.rotation.y = seed + i * 1.13;
+    grp.add(m);
+  }
+  grp.position.set(x, terrainY(x, z), z);
+  grp.rotation.y = seed * 1.7;
+  scene.add(grp);
+}
+function buildTerrace() {
+  for (const s of CHAIR_SPOTS) buildChair(s.x, s.z, s.f);
+  buildTopiary(10.00, -5.90, 11.3);
+  buildTopiary(10.00, -3.40, 23.9);
+  buildCentrepiece();
+  /* the five originals (their placeholder positions, recorded in
+     F1's report) + a loose stand along the valley's edges */
+  buildPine(14.20, -7.80, 1.10, 3.1);
+  buildPine(14.60, -6.30, 0.95, 5.7);
+  buildPine(14.10, -2.40, 1.20, 8.2);
+  buildPine(15.00, -4.20, 1.00, 13.9);
+  buildPine(14.40, -9.00, 1.15, 17.4);
+  buildPine(18.50, -8.70, 1.25, 21.8);
+  buildPine(21.00, 0.60, 1.05, 26.3);
+  buildPine(24.50, -9.20, 1.20, 31.6);
+  buildPine(27.00, -2.60, 0.95, 36.1);
+}
 
 /* ---------------- the valley (Slice 1, 2026-12-10) ----------------
    The porch used to end at a flat green sheet floating in the void
@@ -1656,6 +2027,179 @@ wireCanvas(canvas);
    shapes the mesh and carries the walker's eye (floorY, below), so
    the ground you see is the ground you stand on. Its skin is ground
    cover generated in the hero photograph's own ground palette. */
+/* ---------------- the Disc, rebuilt in code (Fidelity DISC) --------
+   The GLB's Disc is a 16-segment lathe: at its parked ×4.22 scale
+   the facets ARE the surface (gap D5 — "the size landed; the object
+   did not"). Johnny: "a real big UFO sitting on the porch ready to
+   go." So the three shells and the ring are rebuilt procedurally at
+   the GLB's own measured boxes — same centre, same extents, same
+   group, same scale — with a 96-segment lathe hull (panel grooves
+   in the profile, a two-tone vertex-colour break at the rim), a
+   glass dome over a ribbed inner structure with seats and a lit
+   console, a domed belly with an engine glow, and a porthole band
+   whose material takes over the ring's pulse (ringMat). A small
+   painted equirect environment gives the metal something real to
+   reflect — the module's flat lightmap traverse left standard
+   materials with nothing to reflect, which read as plastic. The
+   GLB shells are hidden, never deleted: the swap, the hover, the
+   station rect and the flight all drive discGroup as before. */
+function discEnvTexture() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const g = cv.getContext('2d');
+  const sky = g.createLinearGradient(0, 0, 0, 150);
+  sky.addColorStop(0, '#5d8abd'); sky.addColorStop(0.62, '#a9c0d5'); sky.addColorStop(1, '#dde2e4');
+  g.fillStyle = sky; g.fillRect(0, 0, 512, 150);
+  const sun = g.createRadialGradient(302, 90, 2, 302, 90, 46);
+  sun.addColorStop(0, 'rgba(255,246,218,0.98)'); sun.addColorStop(0.35, 'rgba(255,240,200,0.55)'); sun.addColorStop(1, 'rgba(255,240,200,0)');
+  g.fillStyle = sun; g.fillRect(0, 0, 512, 200);
+  g.fillStyle = 'rgba(242,245,240,0.55)'; g.fillRect(0, 143, 512, 12);
+  const gnd = g.createLinearGradient(0, 150, 0, 256);
+  gnd.addColorStop(0, '#67754f'); gnd.addColorStop(0.4, '#43513b'); gnd.addColorStop(1, '#2b3423');
+  g.fillStyle = gnd; g.fillRect(0, 150, 512, 106);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function latheFromProfile(profile, rScale, yScale, segments) {
+  const pts = profile.map(p => new THREE.Vector2(Math.max(0.0008, p[0] * rScale), p[1] * yScale));
+  return new THREE.LatheGeometry(pts, segments || 96);
+}
+function buildDiscCraft() {
+  const hull = byName['StDiscHull'], dome = byName['StDiscDome'],
+        belly = byName['StDiscBelly'], ring = byName['DiscRing'];
+  if (!discGroup || !hull || !dome || !belly) return;
+  discGroup.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(discGroup.matrixWorld).invert();
+  const localBox = o => {
+    const b = new THREE.Box3().setFromObject(o);
+    b.min.applyMatrix4(inv); b.max.applyMatrix4(inv);
+    return { c: b.getCenter(new THREE.Vector3()), s: b.getSize(new THREE.Vector3()) };
+  };
+  const hb = localBox(hull), db = localBox(dome), bb = localBox(belly), rb = localBox(ring);
+  const env = discEnvTexture();
+  const craft = new THREE.Group();
+  /* hull: a lathe with two panel grooves pressed into the upper
+     shell and a two-tone break at the rim line */
+  const R = hb.s.x / 2, hh = hb.s.y / 2;
+  const hullProfile = [
+    [0.004, -0.97], [0.21, -0.95], [0.36, -0.90], [0.51, -0.81], [0.67, -0.67],
+    [0.81, -0.49], [0.92, -0.28], [0.99, -0.06], [1.008, 0.05], [0.998, 0.16],
+    [0.945, 0.33], [0.856, 0.46], [0.838, 0.51], [0.856, 0.56], [0.728, 0.67],
+    [0.598, 0.755], [0.581, 0.80], [0.598, 0.845], [0.487, 0.90], [0.440, 0.96], [0.436, 0.99]
+  ];
+  const hullGeo = latheFromProfile(hullProfile, R, hh);
+  {
+    const pos = hullGeo.attributes.position, colors = new Float32Array(pos.count * 3);
+    const top = [0.82, 0.78, 0.70], band = [0.30, 0.315, 0.345];
+    for (let i = 0; i < pos.count; i++) {
+      const k = THREE.MathUtils.clamp((pos.getY(i) / hh + 0.02) / 0.10, 0, 1);
+      colors[i * 3] = band[0] + (top[0] - band[0]) * k;
+      colors[i * 3 + 1] = band[1] + (top[1] - band[1]) * k;
+      colors[i * 3 + 2] = band[2] + (top[2] - band[2]) * k;
+    }
+    hullGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+  const hullMesh = new THREE.Mesh(hullGeo, new THREE.MeshStandardMaterial({
+    vertexColors: true, metalness: 0.82, roughness: 0.36, envMap: env, envMapIntensity: 0.9
+  }));
+  hullMesh.position.copy(hb.c); hullMesh.castShadow = true;
+  craft.add(hullMesh);
+  /* belly: a shallow dome under the hull, with the engine glow */
+  const Rb = bb.s.x / 2, bellyDepth = bb.s.y * 0.92;
+  const bellyMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(Rb, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x2c2f34, metalness: 0.75, roughness: 0.42, envMap: env, envMapIntensity: 0.7 }));
+  bellyMesh.rotation.x = Math.PI;
+  bellyMesh.scale.y = bellyDepth / Rb;
+  bellyMesh.position.set(bb.c.x, bb.c.y + bb.s.y / 2 - 0.004, bb.c.z);
+  bellyMesh.castShadow = true;
+  craft.add(bellyMesh);
+  /* the engine emitter: a short puck mounted into the belly's
+     pole, its underside lit — hardware, not a floating decal */
+  const poleY = bb.c.y + bb.s.y / 2 - 0.004 - bellyDepth;
+  const puck = new THREE.Mesh(new THREE.CylinderGeometry(Rb * 0.30, Rb * 0.35, 0.016, 32),
+    new THREE.MeshStandardMaterial({ color: 0x22252a, metalness: 0.8, roughness: 0.35, envMap: env, envMapIntensity: 0.7 }));
+  puck.position.set(bb.c.x, poleY + 0.004, bb.c.z);
+  craft.add(puck);
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(Rb * 0.30, 32),
+    new THREE.MeshBasicMaterial({ color: 0xcfeaff }));
+  glow.rotation.x = Math.PI / 2;
+  glow.position.set(bb.c.x, poleY - 0.0042, bb.c.z);
+  craft.add(glow);
+  /* the dome: glass over a ribbed inner structure — seats, a hub
+     and a lit console read through it as silhouettes */
+  const Rd = db.s.x / 2, Hd = db.s.y, domeBaseY = db.c.y - Hd / 2;
+  const domeProfile = [
+    [1.0, 0.0], [0.985, 0.12], [0.955, 0.26], [0.90, 0.42], [0.815, 0.58],
+    [0.70, 0.72], [0.555, 0.84], [0.39, 0.93], [0.20, 0.985], [0.004, 1.0]
+  ];
+  const innerShell = new THREE.Mesh(
+    latheFromProfile(domeProfile, Rd * 0.88, Hd * 0.94, 64),
+    new THREE.MeshStandardMaterial({ color: 0x222931, metalness: 0.25, roughness: 0.88 }));
+  innerShell.position.set(db.c.x, domeBaseY, db.c.z);
+  craft.add(innerShell);
+  const ribMat = new THREE.MeshStandardMaterial({ color: 0x3b424b, metalness: 0.8, roughness: 0.4, envMap: env, envMapIntensity: 0.8 });
+  for (let i = 0; i < 3; i++) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(Rd * 0.90, 0.0075, 8, 48, Math.PI), ribMat);
+    rib.position.set(db.c.x, domeBaseY + 0.002, db.c.z);
+    rib.rotation.y = i * Math.PI / 3;
+    craft.add(rib);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.023, 0.03, 24),
+    new THREE.MeshStandardMaterial({ color: 0x30363e, metalness: 0.7, roughness: 0.45 }));
+  hub.position.set(db.c.x, domeBaseY + Hd * 0.80, db.c.z);
+  craft.add(hub);
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x14171c, metalness: 0.05, roughness: 0.95 });
+  for (const dz of [-0.048, 0.048]) {
+    const seat = new THREE.Mesh(new THREE.SphereGeometry(0.034, 24, 18), seatMat);
+    seat.scale.set(1, 1.3, 0.85);
+    seat.position.set(db.c.x - 0.045, domeBaseY + 0.032, db.c.z + dz);
+    craft.add(seat);
+  }
+  const console_ = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.078),
+    new THREE.MeshStandardMaterial({ color: 0x1b2026, metalness: 0.4, roughness: 0.6 }));
+  console_.position.set(db.c.x + 0.052, domeBaseY + 0.016, db.c.z);
+  craft.add(console_);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.055, 0.016),
+    new THREE.MeshBasicMaterial({ color: 0x5f9ec4 }));
+  screen.rotation.x = -Math.PI / 2 + 0.35;
+  screen.position.set(db.c.x + 0.049, domeBaseY + 0.0285, db.c.z);
+  craft.add(screen);
+  const glass = new THREE.Mesh(
+    latheFromProfile(domeProfile, Rd, Hd, 96),
+    new THREE.MeshStandardMaterial({
+      color: 0x151b22, metalness: 0.85, roughness: 0.07, transparent: true, opacity: 0.58,
+      envMap: env, envMapIntensity: 1.6, depthWrite: false
+    }));
+  glass.position.set(db.c.x, domeBaseY, db.c.z);
+  glass.renderOrder = 3;
+  craft.add(glass);
+  /* the rim band: a dark strip with a row of lit portholes; its
+     material becomes ringMat, so the hint pulse and the Universe
+     warm light play on it exactly as they did on the GLB ring */
+  const bandCv = document.createElement('canvas'); bandCv.width = 1024; bandCv.height = 64;
+  {
+    const g = bandCv.getContext('2d');
+    g.fillStyle = '#10151c'; g.fillRect(0, 0, 1024, 64);
+    g.fillStyle = 'rgba(159,216,255,0.5)'; g.fillRect(0, 7, 1024, 3); g.fillRect(0, 54, 1024, 3);
+    g.shadowColor = '#9fd8ff'; g.shadowBlur = 10; g.fillStyle = '#e2f3ff';
+    for (let i = 0; i < 28; i++) {
+      g.beginPath(); g.arc((i + 0.5) * (1024 / 28), 32, 6.5, 0, Math.PI * 2); g.fill();
+    }
+  }
+  const bandTex = new THREE.CanvasTexture(bandCv);
+  bandTex.colorSpace = THREE.SRGBColorSpace;
+  bandTex.anisotropy = 4;
+  const bandMat = new THREE.MeshBasicMaterial({ map: bandTex, transparent: true });
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(rb.s.x / 2, rb.s.x / 2, rb.s.y, 96, 1, true), bandMat);
+  band.position.copy(rb.c);
+  craft.add(band);
+  discGroup.add(craft);
+  for (const o of [hull, dome, belly, ring]) if (o) o.visible = false;
+  ringMat = bandMat;
+}
+
 function terrainY(x, z) {
   const fall = sstep(12.4, 27.0, x);
   let y = -0.25 * (1 - sstep(11.9, 13.2, x)) - 3.55 * fall;
@@ -1805,6 +2349,7 @@ const WALK_BLOCKS = [
 const WALK_CIRCLES = [
   { x: 9.45, z: -5.95, r: 1.78 },   /* the Disc, hull radius + a hand's breadth */
   { x: 6.6, z: -6.9, r: 1.02 },   /* the kart (Slice 3: life-size — the circle is its footprint's half-diagonal) */
+  { x: 10.55, z: -2.15, r: 0.62 },   /* the porch telescope (room phase): its tripod footprint + a hand's breadth */
 ];
 /* the walker's own radius (Slice 1): until now the collision test
    was the camera POINT, so the eye could press flat against a sofa
@@ -1841,10 +2386,10 @@ function floorY(x, z) {
 function stepWalk(dt) {
   if (view.state !== 'room' || view.glide || flight || atStation) return;
   let f = 0, r = 0;
-  /* the touchpad (Slice 1): the drag vector IS the velocity —
-     direction from where the touch began, magnitude proportional
-     with a fine-control curve, so "just barely" creeps and a full
-     drag walks at full pace. Drag up = forward, down = back (the
+  /* the stick's drag vector IS the velocity — direction from
+     where the thumb landed, magnitude proportional with a
+     fine-control curve, so "just barely" creeps and a full push
+     walks at full pace. Push up = forward, down = back (the
      reverse that unsticks you), sides = sidestep. */
   const pm = Math.hypot(padVec.x, padVec.y);
   if (pm > 0.001) {
@@ -1890,47 +2435,67 @@ function stepWalk(dt) {
 }
 /* the control itself — module-created (like the pill children), so
    games.html needs no new markup; it lives inside #gr-room and hides
-   with it. touch-action:none + preventDefault on its own handlers:
-   the room never scrolls or zooms off a pad touch. */
-/* THE TOUCHPAD (Slice 1, Johnny 2026-12-09 21:06): "instead of hold
-   to walk, it's more like a touchpad — I hold it and go forward,
-   move my finger just barely to the right to go right, little left
-   to go left, and backward backward." One thumb: touch and hold,
-   drag in any direction from where the touch began; the drag vector
-   is the velocity (stepWalk applies the fine-control curve).
-   Reverse is exactly as easy as forward — the couch/porch trap of
-   his recording is the failure this replaces. The nub follows the
-   finger at a reduced throw so the hand sees its own input. A mouse
-   drives it the same way on desktop; WASD/arrows stay as the
-   secondary path. */
-const padVec = { x: 0, y: 0 };
-let padPointer = null, padCentre = null;
-let walkPad = document.getElementById('gr-pad');
-if (!walkPad) {
+   with it. The canvas carries touch-action:none, so the room never
+   scrolls or zooms off a stick touch. History: the control began
+   as hold-to-walk (2026-12-01), became a fixed bottom-right
+   touchpad (Slice 1, Johnny 2026-12-09), and is now the floating
+   one-finger stick (Johnny 2026-12-10 19:24) — the fixed pad is
+   retired; a mouse drives the stick the same way; WASD/arrows
+   stay as the desktop secondary path. */
+const padVec = { x: 0, y: 0 };   /* the walk velocity the stick feeds (stepWalk's input) */
+/* THE FLOATING STICK (one-finger navigation, Johnny 2026-12-10
+   19:24): no fixed pad to find or hold — the stick's base is
+   wherever the thumb lands in the floor area (wireCanvas makes
+   the call), drawn there in the room's glass language while the
+   touch lasts: a ring for the base, a nub that follows the drag
+   at a reduced throw so the hand sees its own input. Release
+   stops the walk. The vector math is the retired pad's own:
+   dead zone first (a resting thumb is not an input), then the
+   leftover travel renormalised — push further, walk faster. */
+let stickEl = document.getElementById('gr-stick');
+if (!stickEl) {
   const st = document.createElement('style');
-  st.textContent = '#gr-pad { position:absolute; right:16px; bottom:calc(18px + env(safe-area-inset-bottom)); z-index:29;'
-    + ' width:112px; height:112px; border-radius:50%; border:1px solid rgba(255,255,255,.22);'
-    + ' background:rgba(20,16,10,.45); color:#fff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);'
-    + ' font:600 12px -apple-system,"SF Pro Text",sans-serif; touch-action:none;'
-    + ' -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; cursor:pointer; }'
-    + ' #gr-pad .nub { position:absolute; left:50%; top:50%; width:36px; height:36px; margin:-18px 0 0 -18px;'
-    + ' border-radius:50%; background:rgba(255,255,255,.20); border:1px solid rgba(255,255,255,.35);'
-    + ' display:flex; align-items:center; justify-content:center; pointer-events:none; }'
-    + ' #gr-pad .cap { position:absolute; left:0; right:0; bottom:9px; text-align:center; font-weight:400;'
-    + ' font-size:10px; letter-spacing:.05em; opacity:.75; pointer-events:none; }'
-    + ' #gr-pad.on { background:rgba(47,111,208,.45); }';
+  st.textContent = '#gr-stick { position:absolute; z-index:29; width:112px; height:112px; margin:-56px 0 0 -56px;'
+    + ' border-radius:50%; border:1px solid rgba(255,255,255,.22); background:rgba(20,16,10,.38);'
+    + ' backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); pointer-events:none;'
+    + ' opacity:0; transition:opacity .18s ease; }'
+    + ' #gr-stick.on { opacity:1; background:rgba(47,111,208,.38); }'
+    + ' #gr-stick .nub { position:absolute; left:50%; top:50%; width:36px; height:36px; margin:-18px 0 0 -18px;'
+    + ' border-radius:50%; background:rgba(255,255,255,.20); border:1px solid rgba(255,255,255,.35); pointer-events:none; }'
+    + ' #gr-movehint { position:absolute; left:50%; transform:translateX(-50%); z-index:29;'
+    + ' bottom:calc(20px + env(safe-area-inset-bottom)); padding:7px 14px; border-radius:999px;'
+    + ' border:1px solid rgba(255,255,255,.18); background:rgba(20,16,10,.42); color:rgba(255,255,255,.85);'
+    + ' backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); pointer-events:none;'
+    + ' font:400 12px -apple-system,"SF Pro Text",sans-serif; letter-spacing:.02em; white-space:nowrap;'
+    + ' opacity:0; transition:opacity .4s ease; }'
+    + ' #gr-movehint.on { opacity:1; }';
   document.head.appendChild(st);
-  walkPad = document.createElement('div');
-  walkPad.id = 'gr-pad';
-  walkPad.setAttribute('role', 'button');
-  walkPad.setAttribute('aria-label', 'Move — drag like a touchpad');
-  walkPad.innerHTML = '<div class="nub"></div><div class="cap">drag to move</div>';
-  (document.getElementById('gr-room') || document.body).appendChild(walkPad);
+  stickEl = document.createElement('div');
+  stickEl.id = 'gr-stick';
+  stickEl.innerHTML = '<div class="nub"></div>';
+  (document.getElementById('gr-room') || document.body).appendChild(stickEl);
 }
-const padNub = walkPad.querySelector('.nub');
-function padSet(dx, dy) {
-  /* drag vector in pad radii: dead zone first (a resting thumb is
-     not an input), then the leftover travel renormalised */
+const stickNub = stickEl.querySelector('.nub');
+/* the one-line teacher, in place of the retired pad's caption:
+   shown on arrival until the visitor's first real walk input,
+   then never again this visit */
+let moveHintEl = document.getElementById('gr-movehint');
+if (!moveHintEl) {
+  moveHintEl = document.createElement('div');
+  moveHintEl.id = 'gr-movehint';
+  moveHintEl.textContent = 'Drag low to walk · drag high to look';
+  (document.getElementById('gr-room') || document.body).appendChild(moveHintEl);
+}
+function stickShow(x, y) {
+  const host = document.getElementById('gr-room');
+  if (!host) return;
+  const rc = host.getBoundingClientRect();
+  stickEl.style.left = (x - rc.left) + 'px';
+  stickEl.style.top = (y - rc.top) + 'px';
+  stickEl.classList.add('on');
+  walkHeld = true;
+}
+function stickSet(dx, dy) {
   const R = 46, DEAD = 5;
   const len = Math.hypot(dx, dy);
   if (len <= DEAD) { padVec.x = 0; padVec.y = 0; }
@@ -1938,34 +2503,17 @@ function padSet(dx, dy) {
     const mag = Math.min(1, (len - DEAD) / (R - DEAD));
     padVec.x = dx / len * mag;
     padVec.y = dy / len * mag;
+    if (!hasWalked) { hasWalked = true; moveHintTick(); }
   }
   const nx = Math.max(-R, Math.min(R, dx)) * 0.55, ny = Math.max(-R, Math.min(R, dy)) * 0.55;
-  if (padNub) padNub.style.transform = 'translate(' + nx.toFixed(1) + 'px,' + ny.toFixed(1) + 'px)';
+  if (stickNub) stickNub.style.transform = 'translate(' + nx.toFixed(1) + 'px,' + ny.toFixed(1) + 'px)';
 }
-function padEnd() {
-  padPointer = null;
+function stickEnd() {
   padVec.x = 0; padVec.y = 0;
   walkHeld = false;
-  walkPad.classList.remove('on');
-  if (padNub) padNub.style.transform = '';
+  stickEl.classList.remove('on');
+  if (stickNub) stickNub.style.transform = '';
 }
-walkPad.addEventListener('pointerdown', e => {
-  e.preventDefault();
-  const rc = walkPad.getBoundingClientRect();
-  padCentre = { x: rc.left + rc.width / 2, y: rc.top + rc.height / 2 };
-  padPointer = e.pointerId;
-  try { walkPad.setPointerCapture(e.pointerId); } catch (err) { /* older engines */ }
-  walkHeld = true;
-  walkPad.classList.add('on');
-  padSet(e.clientX - padCentre.x, e.clientY - padCentre.y);
-});
-walkPad.addEventListener('pointermove', e => {
-  if (padPointer !== e.pointerId || !padCentre) return;
-  padSet(e.clientX - padCentre.x, e.clientY - padCentre.y);
-});
-walkPad.addEventListener('pointerup', e => { if (padPointer === e.pointerId) padEnd(); });
-walkPad.addEventListener('pointercancel', e => { if (padPointer === e.pointerId) padEnd(); });
-walkPad.addEventListener('lostpointercapture', () => { if (padPointer !== null) padEnd(); });
 addEventListener('keydown', e => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   walkKeys[e.key.toLowerCase()] = true;
@@ -1997,6 +2545,7 @@ function tick(now) {
   stepFlight(dt);
   stepSwap(dt);
   stepWalk(dt);
+  if (scopeApi) scopeApi.update(now / 1000);   /* the objective's idle gleam */
   /* fov follows the mode when no glide is carrying it (flights, and
      any mode change that didn't come with a glide) */
   if (!view.glide) {
@@ -2008,9 +2557,34 @@ function tick(now) {
   }
   /* idle life: Disc hover bob, ring pulse, fire flicker, screens */
   const tt = now / 1000;
-  if (discGroup && !flight && parkedCraft === 'disc') {
-    const bob = REDUCED || STILL ? 0 : Math.sin(tt * 0.9) * 0.018;
+  /* the away hold: the departed craft keeps flying — a slow climb
+     on its own line of travel, the camera riding the flight's
+     final offset — for as long as this instance lives under the
+     host's dissolve (capped: the host resolves or times out long
+     before the cap) */
+  if (awayPose && view.state === 'open' && awayPose.group) {
+    const ap = awayPose;
+    ap.driftMs += dt;
+    if (ap.driftMs < 9000) {
+      ap.group.position.addScaledVector(ap.lead, dt / 1000 * 0.55);
+      ap.group.position.y += dt / 1000 * 0.30;
+    }
+    view.focus.copy(ap.group.position).addScaledVector(ap.lead, 0.55).add(_awayUp);
+    view.pos.copy(ap.group.position).add(ap.chaseOff);
+    if (ringMat && !applyWarm._universe) ringMat.opacity = 0.62 + 0.18 * Math.sin(tt * 1.7);
+  }
+  if (discGroup && !flight && parkedCraft === 'disc' && !awayPose) {
+    /* the hover, restored to the first build's measure (room.js,
+       eb5c45eb): a slow 5 cm float on an ~8.7 s breath, with the
+       ground shadow breathing against it — the craft sinks, the
+       shadow deepens; the craft rises, the shadow thins. The
+       modelled-room rewrite shrank the float to 1.8 cm and froze
+       the shadow, and the parked craft read as sitting, not
+       hovering (Johnny, 2026-12-10 17:45: "hovering so nicely
+       on the porch"). */
+    const bob = REDUCED || STILL ? 0 : Math.sin(tt * 0.72) * 0.05;
     discGroup.position.y = (A.AnchorDisc ? A.AnchorDisc.y : 0) + bob + hintWarm.universe * 0.05;
+    if (discShadow) discShadow.material.opacity = THREE.MathUtils.clamp(0.96 - bob * 0.8, 0.88, 1);
     if (ringMat && !applyWarm._universe) ringMat.opacity = 0.62 + 0.18 * Math.sin(tt * 1.7);
   }
   if (fireLight && A.FireAnchor) {
@@ -2149,6 +2723,7 @@ window.__room = {
          stand (the state checks passed; the filmstrip caught it).
          Restore the parked scene the station view expects. */
       flight = null;
+      awayPose = null;
       if (discGroup && A.AnchorDisc) { discGroup.position.copy(A.AnchorDisc); discGroup.rotation.set(0, 0, 0); }
       if (starGroup) { starGroup.position.copy(STAR_SEAT); starGroup.rotation.set(0, 0, 0); }
       if (kartGroup && A.AnchorKart) { kartGroup.position.copy(A.AnchorKart); kartGroup.rotation.set(0, 0, 0); }
