@@ -987,7 +987,11 @@ def parse_senate_ptr_html(raw, meta, book):
     if filed != meta["filed"]:
         raise DocFail("senate ptr parse: viewer filed date %s != index %s"
                       % (filed, meta["filed"]))
-    ms = re.search(r"\((\d+) transactions total\)", page)
+    # The viewer pluralises by count: a one-transaction
+    # filing reads "(1 transaction total)" — Thomas R
+    # Carper's PTR of 2025-01-02, the first such page the
+    # five-year supplement reached (2026-12-10).
+    ms = re.search(r"\((\d+) transactions? total\)", page)
     if not ms:
         raise DocFail("senate ptr parse: no transaction total on the viewer page")
     stated_total = int(ms.group(1))
