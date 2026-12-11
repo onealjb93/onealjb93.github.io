@@ -1322,8 +1322,21 @@
         }
 
         /* ---- main loop ---- */
+        /* Sizing heals itself. The porch opens this page inside the room's
+           hidden scope layer (it preloads there), so the page can boot at
+           0x0: the renderer must never be sized to zero — that poisons the
+           camera with a NaN aspect — and recovery must not hang on the
+           window resize event alone. Inside an iframe, that event is not
+           reliably delivered when a parent overlay unhides (iOS Safari is
+           the known case): the canvas would stay 0x0 and the sky would
+           never arrive. A ResizeObserver on the stage, a visibility
+           re-check, and a size reconciliation in the frame loop each heal
+           the size on their own; any one of them is enough. */
+        var sizedW = 0, sizedH = 0;
         function resize() {
             var w = stage.clientWidth, h = stage.clientHeight;
+            if (!w || !h) return;
+            sizedW = w; sizedH = h;
             renderer.setSize(w, h);
             camera.aspect = w / h;
             camera.updateProjectionMatrix();
@@ -1334,11 +1347,15 @@
             if (starMat) starMat.uniforms.uBoost.value = w < 700 ? 1.3 : 1.0;
         }
         window.addEventListener('resize', resize);
+        if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) resize(); });
+        window.addEventListener('pageshow', resize);
         resize();
         setFov(70);
 
         function frame(now) {
             requestAnimationFrame(frame);
+            if (stage.clientWidth !== sizedW || stage.clientHeight !== sizedH) resize();
             tilt.rotation.y = (loc.lat - 90) * D;
             spin.rotation.z = -lstDeg(new Date()) * D;
             if (anim) {
@@ -1374,7 +1391,9 @@
             altAzOf: altAzOf,
             state: function () { return { az: view.az, alt: view.alt, fov: view.fov, focused: engaged ? engaged.id : null, caption: capObj ? capObj.id : null, sensor: sensorOn, held: sensorHeld, fs: fsOn }; },
             blendInfo: function () { return OBJECTS.map(function (o) { return { id: o.id, ready: !!o.skyReady, sky: o.skySRGB || null }; }); },
-            objects: OBJECTS.map(function (o) { return { id: o.id, ra: o.ra, dec: o.dec, size: o.size }; })
+            objects: OBJECTS.map(function (o) { return { id: o.id, ra: o.ra, dec: o.dec, size: o.size }; }),
+            resizeNow: resize,
+            sizeState: function () { var c = renderer.domElement; return { sizedW: sizedW, sizedH: sizedH, canvasW: c.width, canvasH: c.height, aspect: camera.aspect }; }
         };
     })();
     </script>
