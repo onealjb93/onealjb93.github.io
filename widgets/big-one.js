@@ -85,6 +85,28 @@ async function fetchPool(url) {
   const a = txt.indexOf("["), b = txt.lastIndexOf("]");
   return JSON.parse(txt.slice(a, b + 1));
 }
+// One transient failure must not become the widget's face for hours:
+// iOS decides when this script next runs, so a read that fails once
+// is retried inside the same run before anything falls back to cache.
+async function tryThrice(fn) {
+  let err = null;
+  for (let i = 0; i < 3; i++) { try { return await fn(); } catch (e) { err = e; } }
+  throw err;
+}
+// The honest name of a cached day: "Yesterday's" when it is literally
+// yesterday (ET), else "Last good · <Mon D>". It never promises the
+// quote deals some other way — this widget deals the quote itself,
+// read-only, and a stale showing means a read failed, nothing more.
+function staleDayLabel(dayStr, todayStr) {
+  if (!dayStr) return "Last good";
+  const [y, m, d] = todayStr.split("-").map(Number);
+  const prev = new Date(Date.UTC(y, m - 1, d) - 86400000).toISOString().slice(0, 10);
+  if (dayStr === prev) return "Yesterday's";
+  const MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const parts = dayStr.split("-").map(Number);
+  return "Last good · " + MN[parts[1] - 1] + " " + parts[2];
+}
 
 // ---------- the gauge: the score on its true scale ----------
 function gaugeImage(score, width, P) {
@@ -190,11 +212,15 @@ async function build() {
   w.setPadding(14, 16, 12, 16);
   const cache = loadCache("big-one.json") || {};
   const hasKey = !!OWNER_KEY && OWNER_KEY.indexOf("PASTE-") !== 0;
+  // any block that had to fall back marks the run degraded, and a
+  // degraded run asks iOS for the soonest refresh instead of the
+  // usual one — a fallback is a state to leave, not to rest in
+  let degraded = false;
 
   // ----- data: one account read serves the stocks and quote blocks -----
   let acct = null;
   if (hasKey) {
-    try { acct = await fetchJSON(ACCOUNT_URL, { "Authorization": "Bearer " + OWNER_KEY, "X-Comments-Request": "1" }); }
+    try { acct = await tryThrice(() => fetchJSON(ACCOUNT_URL, { "Authorization": "Bearer " + OWNER_KEY, "X-Comments-Request": "1" })); }
     catch (e) { acct = null; }
   }
   const ns = (acct && acct.namespaces) || {};
@@ -209,6 +235,7 @@ async function build() {
     } catch (e) {
       if (cache.btc && cache.btc.state) { state = cache.btc.state; stale = true; }
     }
+    if (stale || !state) degraded = true;
     const top = btcBlock.addStack(); top.layoutHorizontally(); top.centerAlignContent();
     const lab = top.addText("BITCOIN — JOHNNY'S INDICATOR"); lab.font = Font.semiboldSystemFont(10); lab.textColor = P.mut;
     top.addSpacer();
@@ -262,6 +289,7 @@ async function build() {
         try { snap = await fetchJSON(SNAP_URL); cache.stocks = { at: Date.now(), watch, snap }; saveCache("big-one.json", cache); }
         catch (e) { if (cache.stocks && cache.stocks.snap) { snap = cache.stocks.snap; stale = true; } }
       } else if (cache.stocks && cache.stocks.watch) { watch = cache.stocks.watch; snap = cache.stocks.snap; stale = true; }
+      if (stale || !watch) degraded = true;
       if (!watch) {
         head(null);
         stBlock.addSpacer(4);
@@ -324,21 +352,22 @@ async function build() {
       const today = etToday();
       try {
         if (!st) throw new Error("no qotd state");
-        const pool = await fetchPool(QUOTES_URL);
+        const pool = await tryThrice(() => fetchPool(QUOTES_URL));
         const eligible = pool.filter(e => e && typeof e.id === "string" &&
           typeof e.quote === "string" && e.quote.length <= MAXLEN);
         // the photo index is fetched only when a photo must be resolved
         // or dealt — the dealt-today fast path needs it for its pairing
         let photos = null;
-        try { photos = await fetchPool(PHOTOS_URL); } catch (e) { photos = null; }
+        try { photos = await tryThrice(() => fetchPool(PHOTOS_URL)); } catch (e) { photos = null; }
         const dealt = dealReadOnly(st, eligible, photos, today);
         if (dealt && dealt.entry) { entry = dealt.entry; photo = dealt.photo; }
         if (entry) { cache.quote = { day: today, entry, photo }; saveCache("big-one.json", cache); }
-        else if (cache.quote && cache.quote.entry) { entry = cache.quote.entry; photo = cache.quote.photo; staleDay = true; }
+        else if (cache.quote && cache.quote.entry) { entry = cache.quote.entry; photo = cache.quote.photo; staleDay = cache.quote.day !== today; }
       } catch (e) {
         failed = true;
         if (cache.quote && cache.quote.entry) { entry = cache.quote.entry; photo = cache.quote.photo; staleDay = cache.quote.day !== today; }
       }
+      if (failed || staleDay || !entry) degraded = true;
       if (!entry) {
         head(qBlock);
         qBlock.addSpacer(4);
@@ -361,7 +390,7 @@ async function build() {
           a.font = Font.semiboldSystemFont(11); a.textColor = P.mut; a.lineLimit = 1;
           if (staleDay) {
             parent.addSpacer(2);
-            const s = parent.addText("Yesterday's — today's deals when your profile opens");
+            const s = parent.addText(staleDayLabel(cache.quote && cache.quote.day, today));
             s.font = Font.systemFont(9); s.textColor = P.mut; s.lineLimit = 1;
           }
         };
@@ -385,11 +414,14 @@ async function build() {
   }
 
   // refresh: 30 minutes, or just after the ET midnight deal turns over,
-  // whichever comes first (floored at 15 minutes; iOS owns the cadence)
+  // whichever comes first (floored at 15 minutes; iOS owns the cadence).
+  // A run that fell back anywhere asks for the 15-minute floor instead:
+  // the fallback is retried at the first chance iOS allows, not rested in.
   const p = etParts(new Date());
   const secsToday = (parseInt(p.hour, 10) % 24) * 3600 + parseInt(p.minute, 10) * 60;
   const untilMidnight = (86400 - secsToday + 300) * 1000;
-  w.refreshAfterDate = new Date(Date.now() + Math.min(30 * 60000, Math.max(untilMidnight, 15 * 60000)));
+  w.refreshAfterDate = new Date(Date.now() + (degraded ? 15 * 60000
+    : Math.min(30 * 60000, Math.max(untilMidnight, 15 * 60000))));
   return w;
 }
 
