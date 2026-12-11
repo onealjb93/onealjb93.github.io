@@ -4516,14 +4516,14 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
 .gsr-entry-btn { font-size: 0.95rem; padding: 8px 16px; cursor: pointer; }
 .gsr-entry-btn[hidden] { display: none; }
 #gsrShell[hidden] { display: none; }
-#gsrShell { background: var(--bg-color); color: var(--text-color); }
+#gsrShell { position: fixed; inset: 0; z-index: 1200; display: flex; flex-direction: column; width: 100vw; width: 100dvw; height: 100vh; height: 100dvh; margin: 0; box-sizing: border-box; background: var(--bg-color); color: var(--text-color); }
 #gsrShell:fullscreen, #gsrShell:-webkit-full-screen { display: flex; flex-direction: column; height: 100%; width: 100%; margin: 0; box-sizing: border-box; background: var(--bg-color); }
 #gsrShell.gsr-fs { position: fixed; inset: 0; z-index: 1200; display: flex; flex-direction: column; width: 100vw; width: 100dvw; height: 100vh; height: 100dvh; margin: 0; box-sizing: border-box; background: var(--bg-color); }
-.gsr-shell-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 0.6rem; flex: none; padding: calc(env(safe-area-inset-top, 0px) + 0.6rem) 0.6rem 0.5rem; background: var(--bg-color); border-bottom: 1px solid var(--border-color); }
+.gsr-shell-bar { display: flex; align-items: center; gap: 0.6rem; flex: none; padding: calc(env(safe-area-inset-top, 0px) + 0.6rem) 0.6rem 0.5rem; background: var(--bg-color); border-bottom: 1px solid var(--border-color); }
 .gsr-shell-title { font-family: Georgia, "Times New Roman", serif; font-size: 1.15rem; font-weight: 700; flex: 1 1 auto; min-width: 0; }
 .gsr-shell-stock { color: var(--subtext-color); font-size: 0.9rem; flex: none; }
 .gsr-shell-close { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 6px 12px; flex: none; cursor: pointer; font-size: 1rem; }
-#gsrShell .gsr-panel { flex: 1 1 auto; min-height: 0; width: 100%; max-width: 680px; margin: 0 auto; max-height: none; border: none; border-radius: 0; box-shadow: none; position: relative; }
+#gsrShell .gsr-panel { flex: 1 1 auto; min-height: 0; width: 100%; max-width: 680px; margin: 0 auto; max-height: none; border: none; border-radius: 0; box-shadow: none; position: relative; background: var(--glass-bg-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .gsr-switch-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .gsr-switch-row label { font-size: 0.82rem; color: var(--subtext-color); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .gsr-select { font: inherit; font-size: 16px; color: var(--text-color); background: var(--hover-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 8px 14px; max-width: 100%; }
@@ -41830,32 +41830,52 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
 
     var fsOn = false, fsFallback = false, fsSaved = null, fsScrollY = null;
     function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+    // The scroll lock is the shell's own: showShell() takes it in
+    // the same tick as the unhide, so covering and locking never
+    // wait on the fullscreen engagement chain (which is now only
+    // an enhancement — the shell's own CSS covers whenever it is
+    // unhidden; see #gsrShell in gsrEntryStyle).
+    function lockScroll() {
+        if (fsSaved) return;
+        fsSaved = { html: document.documentElement.style.overflow, body: document.body.style.overflow };
+        document.documentElement.style.overflow = 'hidden';
+        document.body.style.overflow = 'hidden';
+    }
+    function unlockScroll() {
+        if (!fsSaved) return;
+        document.documentElement.style.overflow = fsSaved.html;
+        document.body.style.overflow = fsSaved.body;
+        fsSaved = null;
+    }
+    // The one close: release the lock, hide the shell, and restore
+    // the scroll position saved on open (S180). Every close path —
+    // bar Close, panel × (via __gsrExitShell), Esc, and a native
+    // fullscreen exit landing in syncFs — ends here.
+    function closeShell() {
+        unlockScroll();
+        fsOn = false;
+        shell.hidden = true;
+        if (fsScrollY != null) {
+            var y = fsScrollY; fsScrollY = null;
+            requestAnimationFrame(function () { window.scrollTo(window.scrollX, y); });
+        }
+    }
     function syncFs() {
         var on = (fsElement() === shell) || fsFallback;
         if (on === fsOn) return;
         fsOn = on;
-        if (!on) {
-            shell.hidden = true;
-            if (fsScrollY != null) {
-                var y = fsScrollY; fsScrollY = null;
-                requestAnimationFrame(function () { window.scrollTo(window.scrollX, y); });
-            }
-        }
+        if (!on) closeShell();
         window.dispatchEvent(new Event('resize'));
     }
     function enterFsFallback() {
         fsFallback = true;
         shell.classList.add('gsr-fs');
-        fsSaved = { html: document.documentElement.style.overflow, body: document.body.style.overflow };
-        document.documentElement.style.overflow = 'hidden';
-        document.body.style.overflow = 'hidden';
         syncFs();
     }
     function exitFsFallback() {
         if (!fsFallback) return;
         fsFallback = false;
         shell.classList.remove('gsr-fs');
-        if (fsSaved) { document.documentElement.style.overflow = fsSaved.html; document.body.style.overflow = fsSaved.body; fsSaved = null; }
         syncFs();
     }
     function exitFs() {
@@ -41865,12 +41885,12 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             if (exit) { try { var xp = exit.call(document); if (xp && xp.catch) xp.catch(function () {}); } catch (err) {} return; }
         }
         // No native fullscreen engaged (e.g. Esc already left it): just close.
-        fsOn = false; shell.hidden = true;
-        if (fsScrollY != null) { var y = fsScrollY; fsScrollY = null; requestAnimationFrame(function () { window.scrollTo(window.scrollX, y); }); }
+        closeShell();
     }
     function showShell() {
         if (fsScrollY == null) fsScrollY = window.scrollY;
         shell.hidden = false;
+        lockScroll();
         var req = shell.requestFullscreen || shell.webkitRequestFullscreen;
         if (req) {
             try {
@@ -41890,10 +41910,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         if (stockEl) stockEl.textContent = t || "";
         if (!window.__gsrLoad) return;
         window.__gsrLoad(t).then(function () {
-            if (shell.hidden) showShell();
+            showShell();
             if (window.__gsrRenderCurrent) window.__gsrRenderCurrent();
         }, function () {
-            if (shell.hidden) showShell();
+            showShell();
             var b = document.getElementById('gsrBody'), f = document.getElementById('gsrFoot');
             if (b) b.innerHTML = '<p class="gsr-load-note">The review data for ' + t + ' could not be loaded, so there is no review to show for it. Nothing has been filled in or guessed.</p>';
             if (f) f.innerHTML = "";
