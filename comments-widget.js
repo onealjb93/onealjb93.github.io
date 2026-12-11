@@ -17522,3 +17522,47 @@ var SunlightC = (function () {
     }
   })(0);
 })();
+
+/* Messages automatic setup (Johnny's ruling, 2026-12-10): signing
+   in sets up Private on this device — a member never has to open
+   Private first, so everyone who has signed in stands in the
+   person-picker. The first time a page settles with a member
+   signed in, this hook loads the small registration bundle once;
+   the bundle makes this device's keys and publishes the public
+   bundle to the relay, silently. Signed out, nothing loads. The
+   bundle itself is idempotent and holds the rest of the rules. */
+(function () {
+  var kicked = false;
+  function onUser(u) {
+    if (!u || kicked) return;
+    kicked = true;
+    var base = '/';
+    try {
+      var tags = document.getElementsByTagName('script');
+      for (var i = 0; i < tags.length; i++) {
+        var src = tags[i].getAttribute('src') || '';
+        if (src.indexOf('comments-widget.js') !== -1) { base = src.split('comments-widget.js')[0] || '/'; break; }
+      }
+    } catch (e) {}
+    var s = document.createElement('script');
+    s.src = base + 'messages-register.js';
+    s.async = true;
+    s.onload = function () {
+      if (window.__msgRegister) {
+        try { window.__msgRegister(); } catch (e) {}
+      }
+    };
+    (document.head || document.documentElement).appendChild(s);
+  }
+  (function watchAuth(tries) {
+    var A = window.__jboAuth;
+    if (A && A.on) {
+      A.on(onUser);
+      if (A.user !== undefined) onUser(A.user);
+      return;
+    }
+    if (tries < 50) {
+      window.setTimeout(function () { watchAuth(tries + 1); }, 200);
+    }
+  })(0);
+})();

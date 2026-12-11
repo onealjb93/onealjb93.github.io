@@ -8573,6 +8573,14 @@
     return who + " set disappearing messages to " + (names[seconds] || seconds + " seconds") + ". New messages vanish that long after they are read.";
   }
 
+  // live-app/register.js
+  async function withSetupLock(fn) {
+    if (typeof navigator !== "undefined" && navigator.locks && navigator.locks.request) {
+      return navigator.locks.request("jbo-msg-setup", fn);
+    }
+    return fn();
+  }
+
   // live-app/ui.js
   var import_qrcode = __toESM(require_browser());
   var $ = (s, r = document) => r.querySelector(s);
@@ -8859,9 +8867,20 @@
     document.body.classList.remove("sheet-open");
     if (openConv) renderThread();
   }
-  function sheetPeople() {
-    const rows = Object.values(people()).map((p) => `<button class="msg-person" data-person="${p.id}">${avatar(p, 40)}<span>${esc(p.name)}</span></button>`).join("");
-    openSheet(`<h3 class="sheet-h">New message</h3><p class="sheet-sub">Choose a person. Only the two of you can read what you send.</p>${rows}`);
+  async function sheetPeople() {
+    const members = Object.values(people());
+    openSheet(`<h3 class="sheet-h">New message</h3><p class="sheet-sub">Choose a person. Only the two of you can read what you send.</p><p class="sheet-sub">One moment\u2026</p>`);
+    const states = await Promise.all(members.map(async (p) => {
+      let ready = false;
+      try {
+        ready = (await world.relay.listDevices(String(p.id))).length > 0;
+      } catch (e) {
+      }
+      return { p, ready };
+    }));
+    if ($("#sheet").hidden) return;
+    const rows = states.map(({ p, ready }) => ready ? `<button class="msg-person" data-person="${p.id}">${avatar(p, 40)}<span>${esc(p.name)}</span></button>` : `<div class="msg-person static">${avatar(p, 40)}<span>${esc(p.name)}</span><span class="msg-device-state">Hasn\u2019t signed in yet</span></div>`).join("");
+    $("#sheet-body").innerHTML = `<h3 class="sheet-h">New message</h3><p class="sheet-sub">Choose a person. Only the two of you can read what you send.</p>${rows}`;
     $$("#sheet-body [data-person]").forEach((b) => b.addEventListener("click", () => {
       closeSheet();
       openConversation(b.dataset.person);
@@ -9100,14 +9119,22 @@
     const members = await relay.members();
     world = await World.restore(me, members);
     if (!world) {
-      world = new World(me, members);
-      if (await world.hasRelayDevices()) {
+      const outcome = await withSetupLock(async () => {
+        const again = await World.restore(me, members);
+        if (again) return { world: again };
+        const fresh = new World(me, members);
+        if (await fresh.hasRelayDevices()) return { join: fresh };
+        await fresh.createFirstDevice();
+        return { world: fresh };
+      });
+      if (outcome.join) {
+        world = outcome.join;
         window.__msg = { world, syncNow };
         showSetup();
         await wireSetup();
         return "setup";
       }
-      await world.createFirstDevice();
+      world = outcome.world;
     }
     window.__msg = { world, openConversation, closeConversation, syncNow };
     await startSurface();
