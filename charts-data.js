@@ -2,7 +2,9 @@
 // story each, told in three seconds: two centuries of classics in
 // the public domain, two charts drawn natively from Our World in
 // Data's open data (CC BY), one drawn from this site's own Bitcoin
-// data, and one rebuilt from the heartbeat-scaling literature.
+// data, one rebuilt from the heartbeat-scaling literature, and one
+// rebuilt from Kurzweil's computing dataset as updated by BCA
+// Research.
 // Loaded lazily by ensureCharts() in random.html the first time the
 // Fascinating Charts tab, a #charts link, or a Loved gallery
 // holding loved chart entries needs it; window.CHARTS_DATA mirrors
@@ -12,6 +14,8 @@
 // Lived, Zero to 6,473 Worlds, How Safe Is Your Bitcoin? and
 // Where Do You Land? (deck of ten). The Keeling Curve and The
 // Fifty-Year Doubling remain staged, unpicked.
+// 2026-12-10: The Line That Reached the Brain joined the deck on
+// Johnny's pick (deck of eleven).
 window.CHARTS_DATA = [
   {
     "id": "one-allowance-of-heartbeats",
@@ -162,5 +166,20 @@ window.CHARTS_DATA = [
     "source": "https://www.paradigm.xyz/research/compass/",
     "credit": "Paradigm — AI Compass (paradigm.xyz/compass); the Public figures map, captured from the live site, December 2026",
     "deep": "<p>The investment firm Paradigm built the AI Compass as an eighteen-question survey about AI's impact and development, scored on six measures and paired into three compasses: Prediction (how will things go?), Policy (what should we do?) and Power (who should decide?). Anyone can take the survey and land on the maps as a green marker. The Public figures map is the same instrument pointed at 56 people who were mostly never asked: their positions are estimated from their public comments, which the page states plainly underneath — 'Inferred from each figure's public statements, unless they have taken it themselves.'</p><p>The Prediction map is the one that travels, because its shape is the whole debate in one picture. The horizontal axis runs from Ordinary to Transformative, the vertical from Harmful to Beneficial, and the four corners carry faction names: Incrementalist, Optimist, Skeptic, Pessimist. The faces crowd the transformative edge in two camps that agree about the size of what is coming and disagree about everything else — Andreessen, Trump and Zuckerberg up the beneficial spine, Yudkowsky, Bannon and Leahy down the harmful one — while the ordinary half holds a sparse scatter of skeptics and incrementalists: Hanson, Kapoor, Narayanan, Marcus, Bender. The argument of our moment is not whether AI is big. On this map, that argument is already over.</p><p>One honest note about the dots, in the spirit of this deck: every placement is Paradigm's inference, an estimate drawn from speeches, posts and interviews — an argument, not a measurement, and the page says so itself. A few figures have since taken the survey and moved to their self-reported spots. Arguing with a placement is half the fun of the chart — and the arguing is the education.</p>"
+  },
+  {
+    "id": "the-line-that-reached-the-brain",
+    "name": "The Line That Reached the Brain",
+    "sub": "Computing power per $1,000, 1900–2024 — Kurzweil's chart, updated by BCA Research",
+    "overview": "In 1900, a thousand dollars of computing bought about one calculation a day — a mechanical engine, geared and slow. Since then the machines have been reinvented five times over — gears, relays, vacuum tubes, transistors, chips — and one thing has never changed: the computing a $1,000 buys has kept doubling, roughly every two years, for twelve decades. The line has crossed the estimated power of a mouse brain, and the newest machine on it — NVIDIA's B200 — sits just under the line drawn for a human brain.",
+    "details": [
+      "The two dashed lines are the chart's whole argument. Kurzweil estimated a mouse brain at about 10^11 calculations a second and a human brain at about 10^15; the machines crossed the mouse line in the early 2010s, and the B200 — about 5 × 10^14 calculations a second per $1,000 — is the first to come within a factor of two of the human one.",
+      "Each change of technology should have broken the line, and none did: when gears could go no faster, relays took over; when relays stalled, vacuum tubes; then transistors, then chips. Five eras, one slope — that unbroken line is the evidence behind Kurzweil's 'law of accelerating returns', the claim that computing progress feeds on itself.",
+      "Two honest cautions. The brain numbers are estimates, not measurements — Kurzweil's own book puts the human brain higher, at 2 × 10^16 calculations a second, counting every connection between its neurons; this chart draws the line where BCA's update puts it, at 10^15. And the modern points count a chip's simplest arithmetic at its peak rate — the measure the dataset has always used, applied generously to AI accelerators."
+    ],
+    "img": "charts-img/exponential-computing.png",
+    "source": "https://en.wikipedia.org/wiki/The_Singularity_Is_Near",
+    "credit": "Data: Ray Kurzweil, 'The Singularity Is Near' (2006); points after 2000 are BCA Research estimates (2026 update) — chart drawn for this page",
+    "deep": "<p>The chart is Ray Kurzweil's. He first published the dataset in 'The Age of Spiritual Machines' (1999) and expanded it in 'The Singularity Is Near' (2006, p. 67): more than a century of machines, each reduced to a single number — how many calculations a second a thousand dollars buys — and plotted on a logarithmic scale. BCA Research has kept redrawing it since, extending it past the book with its own estimates; the 2026 update, shared by BCA's Peter Berezin, is the version this drawing follows, and the points after 2000 are BCA's, drawn rust-red.</p><p>Read it by its measure. Because the scale is logarithmic, each gridline up multiplies power by ten, so a steady doubling draws as a straight rising line. And because the measure is power per $1,000 — not the fastest machine money can buy — the chart's heroes are the cheap ones: a DEC PDP-8 or an Altair 8800 beats a CDC 6600 or an IBM 360, because what a dollar buys is the progress ordinary buyers actually received. Five times the underlying technology was replaced outright — electromechanical gears, relays, vacuum tubes, transistors, integrated circuits — and the line does not bend at any of the joins. That is the whole of Kurzweil's argument, and it is why the chart keeps being redrawn: if the line holds through every change of machinery, it might hold through the next one too.</p><p>The two dashed lines are estimates of a different kind. Kurzweil reckoned a brain's computing power by counting its parts — neurons, the connections between them, how fast they fire. His book's own arithmetic for the human brain gives 2 × 10^16 calculations a second (some 10^11 neurons × 10^3 connections each × 200 firings a second); BCA's update draws the human line lower, at 10^15, and the mouse at 10^11. Either way the lines are yardsticks, not equivalences: a neuron is not a transistor, and matching a brain's raw arithmetic would not by itself reproduce what a brain does. The chart's power is simpler — it makes a century of progress and the size of a brain visible on one ruler, and lets you watch the one approach the other.</p><p>This version was drawn for this page from the dataset as published: every diamond's position was read from BCA's printed chart (to about ±0.15 of a gridline decade, ±1 year), and nothing was copied from their graphic itself. Two honest artefacts of the source survive: EDSAC and BINAC, both 1949 machines, share a single diamond in BCA's rendering, and share one here; and two diamonds in the source carry no name — they are drawn, unnamed, rather than dropped. The shaded band is a fit through the points themselves, and it is a gentle curve, not a ruler-straight line: the pace of the dataset itself quickens in the accelerator years, which is part of what the chart has to say.</p>"
   }
 ];
