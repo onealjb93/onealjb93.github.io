@@ -319,6 +319,23 @@ INSTRUMENTS = [
     # page's dropdown its home is the All stocks group (every
     # built name, A-Z).
     ("VTI", "VTI", "Vanguard Total Stock Market ETF"),
+    # Invesco QQQ Trust (added 2026-12-11, Johnny's direct
+    # instruction: the backtest's Indexes framework is the five
+    # headline benchmarks — SPX, IXIC, RUT, DOW and QQQ — and
+    # QQQ was the one benchmark with no series here). A covered
+    # instrument like VTI — full weekly and daily history,
+    # signals and score computed, its dots backfilled across
+    # the whole price history by this same run — but not one of
+    # Johnny's stocks: EARNINGS_KEYS, the backtest set, the
+    # scoreboard list and the alert watch list keep their own
+    # definitions and do not gain it. QQQ is an ETF tracking
+    # the Nasdaq-100, not a constituent of it: it files no
+    # EDGAR earnings-per-share record of its own, so its P/E
+    # builds honestly empty (the CNSWF/ANT rule — attempted,
+    # never required, never estimated), and it does not join
+    # NASDAQ100 below; in the page's dropdown its home is the
+    # All stocks group (every built name, A-Z).
+    ("QQQ", "QQQ", "Invesco QQQ Trust"),
     # SharonAI Holdings (added 2026-12-09, through the
     # ticker-submission path: submitted and approved by Johnny
     # the same day, submission id 2 — the first name to travel
