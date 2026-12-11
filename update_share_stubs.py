@@ -465,19 +465,29 @@ class Refresher:
 
     # ---- sustainability examples --------------------------------------
     def derive_examples(self, doc):
-        """Gallery markup (the 2026-11-25 gallery-first conversion):
-        each case is an <article class="story-case" id="<cid>"> that
-        carries its own example-name and example-hook, and its photos
-        live on the shelf card that opens the story — a
+        """Two markups, one derivation. The gallery markup (the
+        2026-11-25 gallery-first conversion): each case is an
+        <article class="story-case" id="<cid>"> that carries its own
+        example-name and example-hook, and its photos live on the
+        shelf card that opens the story — a
         <button class="gcard" data-story="<cid minus 'Card'>">.
         (The pre-gallery markup kept the name and hook on the chapter
         wrapper and the photos outside the card element; the wrapper
         lookup that derivation used finds no per-case toggle text in
-        the gallery markup and failed every case.) A case can appear
-        in two chapters (NEWater and Sundrop are told in Water
-        Security as well as at home), and each telling carries its
-        own share button — so each cid is derived once, from the
-        canonical article the button names."""
+        the gallery markup and failed every case.) The abundance
+        markup (2026-12-10, the r3 cases) keeps example-name on an
+        <article class="r3-case" id="<cid>"> but drops example-hook —
+        the case's lead fact, the first <li> of its r3-facts list,
+        is the share line — and carries its photos inside the case,
+        in its r3-photo figure(s); no shelf cards remain. Either way:
+        the name comes from example-name; the share line is
+        example-hook where the case carries one, else its lead fact;
+        the photo is the shelf card's where a shelf card exists,
+        else the case's own r3-photo. A case can appear in two
+        chapters (NEWater and Sundrop are told in Water Security as
+        well as at home), and each telling carries its own share
+        button — so each cid is derived once, from the canonical
+        article the button names."""
         gcards = {}
         for g in by_class(doc, 'gcard'):
             stem = g.get('data-story')
@@ -492,30 +502,53 @@ class Refresher:
                 done.add(cid)
                 card = by_id(doc, cid)
                 name = text_of(by_class(card, 'example-name')[0])
-                hook = text_of(by_class(card, 'example-hook')[0])
+                hooks = by_class(card, 'example-hook')
+                if hooks:
+                    hook = text_of(hooks[0])
+                else:
+                    facts = by_class(card, 'r3-facts')
+                    lis = ([e for e in iter_desc(facts[0])
+                            if e.tag == 'li'] if facts else [])
+                    hook = text_of(lis[0])
                 stem = cid[:-4] if cid.endswith('Card') else cid
                 img = LOGO
                 g = gcards.get(stem)
                 if g is not None:
                     imgs = [e for e in iter_desc(g) if e.tag == 'img']
-                    if imgs:
-                        # A before/after pair shares its "After:"
-                        # frame — the result is the case's picture
-                        # (the pre-gallery Loess special case, now
-                        # the general rule); anything else takes
-                        # the shelf card's first photo.
-                        pick = imgs[0]
-                        for i in imgs:
-                            if (i.get('alt') or '').startswith('After:'):
-                                pick = i
+                else:
+                    imgs = []
+                    for fig in by_class(card, 'r3-photo'):
+                        imgs.extend(e for e in iter_desc(fig)
+                                    if e.tag == 'img')
+                    if not imgs:
+                        # A case with no photo figure presents its
+                        # film's poster as its visual; carry that —
+                        # unless the poster is a bare YouTube frame
+                        # (a yt-<id>.jpg), which is the film's, not
+                        # the case's.
+                        for e in iter_desc(card):
+                            if e.tag == 'img' and e.get('src') and \
+                                    not re.search(r'(^|/)yt-[^/]+\.jpg$',
+                                                  e.get('src')):
+                                imgs = [e]
                                 break
-                        img = pick.get('src')
-                        if img and not img.startswith(
-                                ('http://', 'https://', 'data:')):
-                            # Shelf photos are local derivatives
-                            # beside the page; a doorway's og:image
-                            # must be the absolute URL.
-                            img = '%s/%s' % (SITE, img.lstrip('/'))
+                if imgs:
+                    # A before/after pair shares its "After:"
+                    # frame — the result is the case's picture
+                    # (the pre-gallery Loess special case, now
+                    # the general rule); anything else takes
+                    # the first photo.
+                    pick = imgs[0]
+                    for i in imgs:
+                        if (i.get('alt') or '').startswith('After:'):
+                            pick = i
+                            break
+                    img = pick.get('src')
+                    if img and not img.startswith(
+                            ('http://', 'https://', 'data:')):
+                        # Local photos sit beside the page; a
+                        # doorway's og:image must be the absolute URL.
+                        img = '%s/%s' % (SITE, img.lstrip('/'))
                 self.emit('example', 'example/%s.html' % cid, name, hook,
                           img, '%s/sustainability.html#%s' % (SITE, cid))
             except Exception as e:
