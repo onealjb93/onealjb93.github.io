@@ -31,6 +31,15 @@ Discipline, mirroring the politicians pipeline:
   purchase) or S (open-market sale) count. Grants (A), option
   exercises (M), gifts (G), tax withholding (F) and everything
   else are excluded by the code filter, never by guessing.
+- A transaction dated AFTER the build date cannot have
+  happened: a filer can type a wrong year on the Form 4 itself
+  (Deutsche Telekom's Form 4 filed 2024-05-28, accession
+  0001140361-24-027755, carries two sales dated 2028-05-24
+  against its own periodOfReport of 2024-05-24). Such rows are
+  EXCLUDED and counted, per filing and in the run summary —
+  never corrected to a guessed date. The output prune applies
+  the same ceiling to carried-forward rows, so a merge run
+  cleans a bad row it did not re-pull.
 - STRC and SATS are excluded from the universe: they are
   preferred shares of an issuer whose insiders file under the
   common stock's record, so per-ticker attribution would be
@@ -220,9 +229,16 @@ def text_of(node, path):
     return el.text.strip() if el.text else None
 
 
-def parse_form4(xml_text, win_start_iso):
+def parse_form4(xml_text, win_start_iso, today_iso=None, excluded=None):
     """Rows: [tradedDayNum, side, shares, price, name, role] for
     non-derivative P/S transactions inside the window.
+
+    A transaction dated after today_iso (default: the real
+    today) is a filer-entered date error on the Form 4 itself —
+    the transaction cannot have happened yet. It is excluded,
+    never corrected to a guessed date; when the caller passes
+    a list as `excluded`, each such date is appended to it so
+    the exclusion is counted and named in the run's log.
 
     Returns None when the document is not a parseable ownership
     XML at all — a fetch/parse FAILURE, counted separately by
@@ -266,6 +282,13 @@ def parse_form4(xml_text, win_start_iso):
         diso = text_of(txn, "transactionDate")
         if not diso or diso < win_start_iso:
             continue
+        if diso > (today_iso or date.today().isoformat()):
+            # Dated after the build day: a filer-entered error
+            # on the Form 4 itself. Excluded and counted via
+            # the caller's list — never corrected by guessing.
+            if excluded is not None:
+                excluded.append(diso)
+            continue
         try:
             shares = float(text_of(txn, "transactionAmounts/transactionShares/value"))
             price = float(text_of(txn, "transactionAmounts/transactionPricePerShare/value"))
@@ -307,6 +330,7 @@ def main():
     # are what the publish gate judges; a failure can never again
     # hide inside a zero-row count.
     stats = {"ok": 0, "fetch_fail": 0, "parse_fail": 0}
+    future_excl = [0]  # transactions excluded for a future date
     reasons = {}
     retry_queue = []  # (ticker, cik, accession, doc, kind) that failed pass 1
     consec_fail = [0]
@@ -362,7 +386,15 @@ def main():
             print("[insiders] %s %s fetch failed: %s" % (t, acc, reason), flush=True)
             note_reason("fetch", reason)
             return "fetch_fail", None
-        rows = parse_form4(xml_text, win_iso)
+        excl = []
+        rows = parse_form4(xml_text, win_iso, today.isoformat(), excl)
+        if excl:
+            future_excl[0] += len(excl)
+            print("[insiders] %s %s: excluded %d transaction(s) dated "
+                  "%s — after the build date %s (a filer-entered date "
+                  "error on the Form 4 itself; excluded, not corrected)"
+                  % (t, acc, len(excl), ", ".join(sorted(set(excl))),
+                     today.isoformat()), flush=True)
         if rows is None:
             reason = "document is not a parseable ownership XML (first bytes: %r)" % xml_text[:60]
             print("[insiders] %s %s parse failed: %s" % (t, acc, reason), flush=True)
@@ -414,15 +446,27 @@ def main():
                 recovered += 1
                 absorb(t, rows)
         print("[insiders] second-chance pass: recovered %d of %d" % (recovered, len(retry_queue)), flush=True)
-    # prune to the window and sort
+    # prune to the window and sort — the window has a ceiling
+    # as well as a floor: a carried-forward row dated after
+    # today came from a future-dated source filing and is
+    # dropped here too (counted), so a merge run cleans a bad
+    # row even when it did not re-pull the filing behind it.
     floor = epoch_day(win_iso)
+    ceiling = epoch_day(today.isoformat())
     out_tickers = {}
     n_rows = 0
+    n_pruned_future = 0
     for t, rows in data.items():
-        rows = sorted({tuple(r) for r in rows if r[0] >= floor})
+        n_pruned_future += sum(1 for r in rows if r[0] > ceiling)
+        rows = sorted({tuple(r) for r in rows if floor <= r[0] <= ceiling})
         if rows:
             out_tickers[t] = [list(r) for r in rows]
             n_rows += len(rows)
+    if future_excl[0] or n_pruned_future:
+        print("[insiders] future-dated transactions excluded: %d at "
+              "parse, %d carried row(s) pruned at output — the source "
+              "filings carry the wrong date; excluded, not corrected"
+              % (future_excl[0], n_pruned_future), flush=True)
     covered = len(tickers) - len(failed)
     attempted = stats["ok"] + stats["fetch_fail"] + stats["parse_fail"]
     bad = stats["fetch_fail"] + stats["parse_fail"]
