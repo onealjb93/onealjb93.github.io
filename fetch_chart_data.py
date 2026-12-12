@@ -5317,8 +5317,9 @@ def main():
                         "served %d more bar(s) through %s"
                         % (key, max(_have), len(_added),
                            bars[-1][0]))
-                holes = holes | {h for h in _th
-                                 if h not in {b[0] for b in bars}}
+                holes = sorted(
+                    set(holes) | {h for h in _th
+                                  if h not in {b[0] for b in bars}})
             # Authoritative fill (2026-11-25): a day the feed
             # timestamped but returned no bar for is filled from
             # the exchange's official history before anything is
