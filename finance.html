@@ -2068,6 +2068,7 @@ body.light-mode .pk-opt .pk-check{color:#2e7d4f}
        wrapping pill under it — one tap loads the fifteen as
        the visitor's own set and runs them. */
     .sig-study-note { font-size: 0.85rem; color: var(--subtext-color); margin: 0.15rem 0 0.45rem; max-width: 46rem; }
+    .sig-tax-note { font-size: 0.85rem; color: var(--subtext-color); margin: 0.45rem 0 0.2rem; max-width: 46rem; }
     .sig-controls-layer .sig-f15-btn { height: auto; white-space: normal; text-align: left; line-height: 1.4; justify-content: flex-start; }
         /* The backtest's time-frame slider (2026-11-30) — the
            site-wide span slider in the Finance chart's own anatomy,
@@ -6299,6 +6300,7 @@ body.light-mode .gsr-zone-chip.here.hold { background: rgba(217, 119, 6, 0.16); 
                 </div>
             </div>
             <div class="sig-totals" id="sigTotals"></div>
+            <p class="sig-tax-note" id="sigTaxNote" hidden></p>
             <p class="empty-state sig-empty" id="sigEmpty" hidden></p>
             <div class="chip-row sig-viewrow" id="sigViewRow" role="group" aria-label="Portfolio view">
                 <button type="button" class="filter-pill active" id="sigViewTable" aria-pressed="true">Table</button>
@@ -6306,6 +6308,10 @@ body.light-mode .gsr-zone-chip.here.hold { background: rgba(217, 119, 6, 0.16); 
                 <div class="sig-axis-toggle" role="group" aria-label="Amounts in dollars or percent">
                     <button type="button" class="filter-pill active" id="sigAxisUsd" aria-pressed="true">$</button>
                     <button type="button" class="filter-pill" id="sigAxisPct" aria-pressed="false">%</button>
+                </div>
+                <div class="sig-axis-toggle" role="group" aria-label="Figures before or after taxes">
+                    <button type="button" class="filter-pill active" id="sigTaxBefore" aria-pressed="true">Before taxes</button>
+                    <button type="button" class="filter-pill" id="sigTaxAfter" aria-pressed="false">After taxes</button>
                 </div>
             </div>
             <div class="sig-ctl-row sig-tf-wrap">
@@ -13625,7 +13631,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             buyAmt: 1000, sellAmt: 1000,
             inc: {}, bench: "SPX", benchTiming: "monthly", benchAmt: 100,
             view: "table", range: "ALL", rangeDays: null,
-            axisPct: false, mode: "own", own: null, f15: false
+            axisPct: false, mode: "own", own: null, f15: false, taxes: false
         };
         SIG_NAMES.forEach(function (n) { state.inc[n] = true; });
         var DATA = null;          // the daily file, parsed
@@ -13643,13 +13649,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 var p = JSON.parse(raw);
                 if (p && (p.mode === "own" || p.mode === "johnnys" || p.mode === "all" || p.mode === "blue" || p.mode === "indexes")) state.mode = p.mode;
                 if (p && p.f15 === true) state.f15 = true;
+                if (p && p.taxes === true) state.taxes = true;
                 if (p && Object.prototype.toString.call(p.own) === "[object Array]") {
                     state.own = p.own.filter(function (s) { return typeof s === "string"; });
                 }
             } catch (e) { /* storage refused: the default set stands */ }
         }
         function sigSavePrefs() {
-            try { window.localStorage.setItem(SIG_STORE_KEY, JSON.stringify({ mode: state.mode, own: state.own || [], f15: !!state.f15 })); } catch (e) {}
+            try { window.localStorage.setItem(SIG_STORE_KEY, JSON.stringify({ mode: state.mode, own: state.own || [], f15: !!state.f15, taxes: !!state.taxes })); } catch (e) {}
         }
         sigLoadPrefs();
         var PREP = {};            // sym -> {name, closes, dates, buy[], sell[]}
@@ -13869,17 +13876,57 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var legs = [];
             if (bDef) {
                 (bDef.legs || [bDef.sym]).forEach(function (s) {
-                    legs.push({ sym: s, fill: s === "CASH" ? null : makeFiller(PREP[s]), shares: 0 });
+                    legs.push({ sym: s, fill: s === "CASH" ? null : makeFiller(PREP[s]), shares: 0, lots: [] });
                 });
             }
             var bIn = 0, bPeak = 0, bMaxDD = 0, bLast = 0;
             var pos = {};
             names.forEach(function (n) { pos[n] = { shares: 0, basis: 0, buys: 0, proceeds: 0 }; });
             var cash = 0, moneyIn = 0;
+            // Taxes (the After taxes view): lots are tracked
+            // first-in, first-out per name, and every sale books
+            // its gain to the year it lands in — short-term when
+            // the shares were held a year or less, long-term when
+            // over a year. At each year-end the year's tax is
+            // settled and taken out of the cash: short-term gains
+            // at 32%, long-term at 15% (illustrative U.S. federal
+            // rates). Losses cancel gains — inside their own
+            // class first, then across — and a loss left over
+            // carries into the next year. At the end of the run
+            // everything still held is counted as sold and taxed
+            // the same way, so the final value is money that
+            // could actually be kept. Before taxes, none of this
+            // runs and every figure is the settled one.
+            var TAX = !!state.taxes;
+            var taxLots = {}, taxYr = null, taxSt = 0, taxLt = 0, taxCfSt = 0, taxCfLt = 0, taxPaid = 0;
+            if (TAX) names.forEach(function (n) { taxLots[n] = []; });
+            function taxAnniv(iso) {
+                var p = iso.split("-");
+                var y = +p[0] + 1, m = p[1], dd = p[2];
+                if (m === "02" && dd === "29") dd = "28";
+                return y + "-" + m + "-" + dd;
+            }
+            function taxBook(d, lotDate, gain) {
+                if (d > taxAnniv(lotDate)) taxLt += gain; else taxSt += gain;
+            }
+            function taxSettle() {
+                var st = taxSt + taxCfSt, lt = taxLt + taxCfLt, x;
+                if (st < 0 && lt > 0) { x = Math.min(-st, lt); st += x; lt -= x; }
+                if (lt < 0 && st > 0) { x = Math.min(-lt, st); lt += x; st -= x; }
+                var t = 0.32 * Math.max(st, 0) + 0.15 * Math.max(lt, 0);
+                taxCfSt = Math.min(st, 0); taxCfLt = Math.min(lt, 0);
+                taxSt = 0; taxLt = 0;
+                return t;
+            }
             var series = [], started = false;
             var peak = 0, maxDD = 0;
             for (var ci = 0; ci < cal.length; ci++) {
                 var d = cal[ci];
+                if (TAX) {
+                    var taxYrNow = d.slice(0, 4);
+                    if (taxYr === null) taxYr = taxYrNow;
+                    else if (taxYrNow !== taxYr) { var taxDue = taxSettle(); cash -= taxDue; taxPaid += taxDue; taxYr = taxYrNow; }
+                }
                 var px = {};
                 names.forEach(function (n) { px[n] = fill[n].at(d); });
                 var lPx = {};
@@ -13893,6 +13940,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                     var amt = Math.min(state.sellAmt, val);
                     if (amt <= 0) return;
                     var sh = amt / c;
+                    if (TAX) {
+                        var taxRem = sh, taxQ = taxLots[n];
+                        while (taxRem > 1e-12 && taxQ.length) {
+                            var taxLot = taxQ[0], taxTake = Math.min(taxLot.sh, taxRem);
+                            taxBook(d, taxLot.d, taxTake * (c - taxLot.px));
+                            taxLot.sh -= taxTake; taxRem -= taxTake;
+                            if (taxLot.sh <= 1e-12) taxQ.shift();
+                        }
+                    }
                     P.basis -= P.basis * (sh / P.shares);
                     P.shares -= sh; P.proceeds += amt; cash += amt;
                 });
@@ -13904,6 +13960,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                         pos[n].shares += state.buyAmt / px[n];
                         pos[n].basis += state.buyAmt; pos[n].buys += state.buyAmt;
                         moneyIn += state.buyAmt;
+                        if (TAX) taxLots[n].push({ d: d, sh: state.buyAmt / px[n], px: px[n] });
                     });
                 }
                 // 3) The comparison's buy, on its own schedule. It
@@ -13913,7 +13970,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 if (bBuy > 0) {
                     bIn += bBuy;
                     var per = bBuy / legs.length;
-                    legs.forEach(function (L) { if (lPx[L.sym]) L.shares += per / lPx[L.sym]; });
+                    legs.forEach(function (L) { if (lPx[L.sym]) { L.shares += per / lPx[L.sym]; if (TAX) L.lots.push({ d: d, sh: per / lPx[L.sym], px: lPx[L.sym] }); } });
                 }
                 if (!started) continue;
                 // 4) Value the day.
@@ -13931,6 +13988,39 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 series.push({ d: d, v: tot, b: bVals, in: moneyIn, bin: bIn });
                 if (tot > peak) peak = tot;
                 if (peak > 0 && (peak - tot) / peak > maxDD) maxDD = (peak - tot) / peak;
+            }
+            var benchTax = 0;
+            if (TAX) {
+                names.forEach(function (n) {
+                    var lcT = PREP[n].lastClose, qT = taxLots[n];
+                    for (var ti = 0; ti < qT.length; ti++) taxBook(endDate, qT[ti].d, qT[ti].sh * (lcT - qT[ti].px));
+                });
+                var dueEnd = taxSettle();
+                cash -= dueEnd; taxPaid += dueEnd;
+                if (series.length) {
+                    series[series.length - 1].v -= dueEnd;
+                    var lvT = series[series.length - 1].v;
+                    if (peak > 0 && (peak - lvT) / peak > maxDD) maxDD = (peak - lvT) / peak;
+                }
+                if (bDef && bDef.sym !== "CASH") {
+                    var bst = 0, blt = 0;
+                    legs.forEach(function (L) {
+                        var lcB = PREP[L.sym] ? PREP[L.sym].lastClose : null;
+                        if (!lcB) return;
+                        L.lots.forEach(function (lot) {
+                            var gB = lot.sh * (lcB - lot.px);
+                            if (endDate > taxAnniv(lot.d)) blt += gB; else bst += gB;
+                        });
+                    });
+                    if (bst < 0 && blt > 0) { var bx = Math.min(-bst, blt); bst += bx; blt -= bx; }
+                    if (blt < 0 && bst > 0) { var by = Math.min(-blt, bst); blt += by; bst -= by; }
+                    benchTax = 0.32 * Math.max(bst, 0) + 0.15 * Math.max(blt, 0);
+                    bLast -= benchTax;
+                    if (series.length) {
+                        var sbT = series[series.length - 1].b[bDef.sym];
+                        if (typeof sbT === "number") series[series.length - 1].b[bDef.sym] = sbT - benchTax;
+                    }
+                }
             }
             var rows = [];
             var totalValue = cash;
@@ -14015,6 +14105,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 gainPct: moneyIn > 0 ? (totalValue - moneyIn) / moneyIn * 100 : 0,
                 maxDD: maxDD * 100,
                 benches: benches,
+                taxPaid: taxPaid, benchTax: benchTax,
                 series: series
             };
         }
@@ -14059,6 +14150,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             if (fitBandRaf) return;
             fitBandRaf = requestAnimationFrame(function () { fitBandRaf = 0; fitBand(); });
         });
+
+        function taxNoteText(r) {
+            var h = "After taxes &mdash; an illustration with set rates, not your personal rate. Every sale is matched to the oldest shares first. Shares held a year or less are taxed at 32%, held over a year at 15% &mdash; illustrative U.S. federal rates. Losses cancel gains, first inside their own class, then across, and a loss left over carries into the next year. The tax is taken out of the cash at each year-end. At the end of the run, everything still held is counted as sold and taxed the same way, and the same rates apply to any benchmark shown &mdash; a benchmark never trades, so its tax comes at the end, on what it gained. Tax taken out of this run: " + fmtMoney(r.taxPaid || 0) + ".";
+            if (r.benchTax > 0) h += " The comparison&rsquo;s tax at the end: " + fmtMoney(r.benchTax) + ".";
+            return h;
+        }
 
         function renderTotals(r) {
             var t = el("sigTotals");
@@ -14384,6 +14481,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             var noNames = incCount === 0;
             var r = (state.on && !noNames) ? simulate() : null;
             lastResult = r;
+            var tn0 = el("sigTaxNote"); if (tn0) tn0.hidden = true;
             var noTrades = !noNames && state.on && r && (!r.series || !r.series.length);
             var emptyEl = el("sigEmpty");
             if (noNames || noTrades) {
@@ -14405,7 +14503,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
                 el("sigViewRow").hidden = false;
                 el("sigTableWrap").hidden = state.view !== "table";
                 el("sigChartWrap").hidden = state.view !== "chart";
-                if (r) { renderTotals(r); renderTable(r); renderWindow(r); if (state.view === "chart") renderChart(r); }
+                if (r) { renderTotals(r); renderTable(r); renderWindow(r); if (state.view === "chart") renderChart(r); var tn = el("sigTaxNote"); if (tn && state.taxes) { tn.innerHTML = taxNoteText(r); tn.hidden = false; } }
                 else {
                     renderTotals(null);
                     renderTable(null);
@@ -14797,6 +14895,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }
             vt.addEventListener("click", function () { setView("table"); });
             vc.addEventListener("click", function () { setView("chart"); });
+            var taxB = el("sigTaxBefore"), taxA = el("sigTaxAfter");
+            function syncTax() { setPill(taxB, !state.taxes); setPill(taxA, state.taxes); }
+            if (taxB && taxA) {
+                taxB.addEventListener("click", function () { if (state.taxes) { state.taxes = false; syncTax(); sigSavePrefs(); run(); } });
+                taxA.addEventListener("click", function () { if (!state.taxes) { state.taxes = true; syncTax(); sigSavePrefs(); run(); } });
+                syncTax();
+            }
             var canvas = el("sigChart");
             // One-finger arbitration (2026-11-30, the main chart's
             // convergence, carried to every chart the class
