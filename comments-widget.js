@@ -715,6 +715,57 @@
       '.jc-member-post-meta{display:block;font-size:.8rem;' +
       'margin-top:.2rem;' +
       'color:var(--subtext-color,#9a958a)}' +
+      // === THE EVIDENCE BUBBLE (2026-12-11) ====================
+      // One shared component for every page: a claim's proof —
+      // the graph redrawn from the published numbers, one
+      // sentence of verdict, and the study named with its
+      // caveat. Raised by any page's [data-evidence] button.
+      '.jc-bubble.jc-ev{position:relative;max-width:560px;' +
+      'text-align:left;padding:1.25rem 1.25rem 1.15rem;' +
+      'max-height:88vh;overflow-y:auto}' +
+      '.jc-ev-kicker{font-size:.7rem;font-weight:700;' +
+      'letter-spacing:.14em;text-transform:uppercase;' +
+      'color:var(--subtext-color,#9a958a);margin:0 0 .3rem}' +
+      '.jc-ev-title{font-size:1.18rem;font-weight:700;' +
+      'line-height:1.25;margin:0 2.2rem .75rem 0}' +
+      '.jc-ev-chart{display:block;width:100%;height:auto}' +
+      '.jc-ev-chart text{font-family:inherit;' +
+      'fill:var(--text-color,#e8e4da)}' +
+      '.jc-ev-chart .ev-sub{fill:var(--subtext-color,#9a958a)}' +
+      '.jc-ev-chart .ev-bar{fill:var(--link-color,#7db4e8)}' +
+      '.jc-ev-chart .ev-bar-mut{fill:var(--subtext-color,#9a958a);' +
+      'opacity:.55}' +
+      '.jc-ev-chart .ev-line{fill:none;' +
+      'stroke:var(--link-color,#7db4e8);stroke-width:2.5}' +
+      '.jc-ev-chart .ev-dot{fill:var(--link-color,#7db4e8)}' +
+      '.jc-ev-chart .ev-grid{' +
+      'stroke:var(--border-color,rgba(140,135,120,.4));' +
+      'stroke-width:1;opacity:.45}' +
+      '.jc-ev-chart .ev-axis{' +
+      'stroke:var(--border-color,rgba(140,135,120,.4));' +
+      'stroke-width:1}' +
+      '.jc-ev-cap{font-size:.78rem;line-height:1.4;' +
+      'color:var(--subtext-color,#9a958a);margin:.45rem 0 0}' +
+      '.jc-ev-big{display:flex;align-items:baseline;gap:.6rem;' +
+      'margin:.1rem 0 .35rem}' +
+      '.jc-ev-bignum{font-size:1.85rem;font-weight:750;' +
+      'line-height:1;flex:none}' +
+      '.jc-ev-biglab{font-size:.85rem;line-height:1.35;' +
+      'color:var(--subtext-color,#9a958a)}' +
+      '.jc-ev-verdict{font-size:.98rem;line-height:1.5;' +
+      'margin:.8rem 0 0}' +
+      '.jc-ev-source{font-size:.8rem;line-height:1.45;' +
+      'color:var(--subtext-color,#9a958a);margin:.55rem 0 0}' +
+      // The affordance on the page itself: a small pill standing
+      // in the claim's own line. The page's face is otherwise
+      // exactly as it was.
+      '.ev-btn{display:inline-flex;align-items:center;gap:.4rem;' +
+      'font:inherit;font-size:.8rem;font-weight:600;cursor:pointer;' +
+      'border-radius:999px;padding:.34rem .85rem;min-height:32px;' +
+      'border:1px solid var(--border-color,rgba(140,135,120,.4));' +
+      'background:var(--glass-bg,rgba(60,58,50,.35));' +
+      'color:var(--link-color,#7db4e8);vertical-align:middle}' +
+      '.ev-btn:hover{border-color:var(--link-color,#7db4e8)}' +
       // === THE SQUARE: the empty invitation, the pill, motion ===
       // Presence survives only as the empty square's invitation
       // (2026-12-06): with posts on the board the line restated
@@ -1989,6 +2040,292 @@
       closePhotoBubble();
     }
   });
+
+  // --- the evidence bubble (2026-12-11) ------------------------
+  // The impact-graphs programme: wherever a page makes a claim,
+  // the strongest published graph that proves it stands one tap
+  // behind the claim's own line. One shared component serves
+  // every page — the glass bubble carrying, in fixed order: the
+  // graph (redrawn from the published numbers, never a lifted
+  // chart image), one sentence of verdict, and the study named
+  // with its caveat. Every number below traces to the verified
+  // values in ~/workspace/impact-graphs/REPORT-IMPACT-GRAPHS.md.
+  // Exits are the site law: the ×, Esc, or a press on the scrim,
+  // and every exit returns the reader to the exact place they
+  // were reading (S180).
+  var EVIDENCE = {
+    fitness: {
+      title: 'The fitness ladder',
+      chart: {
+        kind: 'bars', max: 5.3,
+        bars: [
+          { v: 5.04, lab: '5.04\u00d7', name: ['Least', 'fit'] },
+          { v: 2.58, lab: '2.58\u00d7', name: ['Below', 'average'] },
+          { v: 1.83, lab: '1.83\u00d7', name: ['Above', 'average'] },
+          { v: 1.29, lab: '1.29\u00d7', name: ['High', ''] },
+          { v: 1.00, lab: '1\u00d7', name: ['Elite', ''], mut: true },
+        ],
+        cap: 'Risk of death by measured fitness group \u2014 ' +
+          'the fittest group counts as 1.',
+      },
+      verdict: 'The least-fit group died at five times the rate ' +
+        'of the fittest \u2014 a wider gap than smoking (1.41\u00d7) ' +
+        'or diabetes (1.40\u00d7) in the same study \u2014 and no ' +
+        'ceiling on the benefit was found.',
+      source: 'Mandsager et al., JAMA Network Open 2018 \u2014 ' +
+        '122,007 adults treadmill-tested at the Cleveland Clinic; ' +
+        'group risks recomputed against the fittest group from ' +
+        'the paper\u2019s published ratios. Observational: it ' +
+        'shows association, not proof of cause.',
+    },
+    solar: {
+      title: 'The solar cost curve',
+      chart: {
+        kind: 'line',
+        points: [
+          [2010, 0.460], [2011, 0.343], [2012, 0.256],
+          [2013, 0.197], [2014, 0.177], [2015, 0.132],
+          [2016, 0.116], [2017, 0.091], [2018, 0.077],
+          [2019, 0.067], [2020, 0.060], [2021, 0.052],
+          [2022, 0.050], [2023, 0.044],
+        ],
+        yMax: 0.48,
+        yTicks: [0, 0.15, 0.30, 0.45],
+        firstLab: '$0.460', lastLab: '$0.044',
+        cap: 'US dollars per kWh \u2014 the global weighted-average ' +
+          'cost of electricity from new utility-scale solar.',
+      },
+      verdict: 'Solar electricity cost 90% less in 2023 than in ' +
+        '2010 \u2014 from 414% more expensive than fossil ' +
+        'generation to 56% cheaper.',
+      source: 'IRENA, Renewable Power Generation Costs in 2023 ' +
+        '(2024) \u2014 global weighted-average LCOE for ' +
+        'utility-scale solar PV, in 2023 US dollars.',
+    },
+    food: {
+      title: 'The ultra-processed trial',
+      big: {
+        num: '+508 kcal',
+        lab: 'more eaten per day on the ultra-processed menu',
+      },
+      chart: {
+        kind: 'diverge', max: 1.05,
+        bars: [
+          { v: 0.9, lab: '+0.9 kg', name: ['Ultra-processed', 'menu'] },
+          { v: -0.9, lab: '\u22120.9 kg', name: ['Whole-food', 'menu'], mut: true },
+        ],
+        cap: 'Weight change over two weeks on each menu, ' +
+          'in kilograms.',
+      },
+      verdict: 'On the ultra-processed menu, people ate 508 ' +
+        'more calories a day without noticing and gained 0.9 kg ' +
+        'in two weeks; on the whole-food menu, they lost 0.9 kg.',
+      source: 'Hall et al., Cell Metabolism 2019 \u2014 20 adults ' +
+        'living in a metabolic ward; a randomised controlled ' +
+        'trial. The menus were matched for calories offered, ' +
+        'sugar, fat, fibre and protein, so the processing ' +
+        'itself drove the difference.',
+    },
+  };
+
+  function evEsc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  }
+
+  function evSvgBars(d) {
+    var W = 360, yB = 176, yT = 30, plotH = yB - yT;
+    var slot = 326 / d.bars.length, barW = 44;
+    var s = '<svg class="jc-ev-chart" viewBox="0 0 360 212" ' +
+      'role="img" aria-label="' + evEsc(d.cap) + '">';
+    d.bars.forEach(function (b, i) {
+      var h = b.v / d.max * plotH;
+      var x = 30 + i * slot + (slot - barW) / 2;
+      var cx = x + barW / 2;
+      s += '<rect class="' + (b.mut ? 'ev-bar-mut' : 'ev-bar') +
+        '" x="' + x.toFixed(1) + '" y="' + (yB - h).toFixed(1) +
+        '" width="' + barW + '" height="' + h.toFixed(1) +
+        '" rx="3"/>';
+      s += '<text x="' + cx + '" y="' + (yB - h - 7).toFixed(1) +
+        '" text-anchor="middle" font-size="12.5" ' +
+        'font-weight="700">' + evEsc(b.lab) + '</text>';
+      s += '<text class="ev-sub" x="' + cx + '" y="192" ' +
+        'text-anchor="middle" font-size="9.5">' +
+        evEsc(b.name[0]) + '</text>';
+      if (b.name[1]) {
+        s += '<text class="ev-sub" x="' + cx + '" y="205" ' +
+          'text-anchor="middle" font-size="9.5">' +
+          evEsc(b.name[1]) + '</text>';
+      }
+    });
+    s += '<line class="ev-axis" x1="24" y1="' + yB + '" x2="356" ' +
+      'y2="' + yB + '"/></svg>';
+    return s;
+  }
+
+  function evSvgDiverge(d) {
+    var W = 360, y0 = 92, scale = 58 / 0.9;
+    var s = '<svg class="jc-ev-chart" viewBox="0 0 360 202" ' +
+      'role="img" aria-label="' + evEsc(d.cap) + '">';
+    d.bars.forEach(function (b, i) {
+      var cx = i === 0 ? 95 : 265, barW = 96, x = cx - barW / 2;
+      var h = Math.abs(b.v) * scale;
+      var y = b.v >= 0 ? y0 - h : y0;
+      s += '<rect class="' + (b.mut ? 'ev-bar-mut' : 'ev-bar') +
+        '" x="' + x + '" y="' + y.toFixed(1) + '" width="' + barW +
+        '" height="' + h.toFixed(1) + '" rx="3"/>';
+      var ly = b.v >= 0 ? y - 7 : y + h + 16;
+      s += '<text x="' + cx + '" y="' + ly.toFixed(1) +
+        '" text-anchor="middle" font-size="12.5" ' +
+        'font-weight="700">' + evEsc(b.lab) + '</text>';
+      s += '<text class="ev-sub" x="' + cx + '" y="180" ' +
+        'text-anchor="middle" font-size="9.5">' +
+        evEsc(b.name[0]) + '</text>';
+      s += '<text class="ev-sub" x="' + cx + '" y="193" ' +
+        'text-anchor="middle" font-size="9.5">' +
+        evEsc(b.name[1]) + '</text>';
+    });
+    s += '<line class="ev-axis" x1="24" y1="' + y0 + '" x2="356" ' +
+      'y2="' + y0 + '"/></svg>';
+    return s;
+  }
+
+  function evSvgLine(d) {
+    var x0 = 38, x1 = 350, yB = 184, yT = 24;
+    function X(yr) { return x0 + (yr - 2010) * (x1 - x0) / 13; }
+    function Y(v) { return yB - v / d.yMax * (yB - yT); }
+    var s = '<svg class="jc-ev-chart" viewBox="0 0 360 212" ' +
+      'role="img" aria-label="' + evEsc(d.cap) + '">';
+    d.yTicks.forEach(function (t) {
+      var y = Y(t);
+      if (t > 0) {
+        s += '<line class="ev-grid" x1="' + x0 + '" y1="' +
+          y.toFixed(1) + '" x2="' + x1 + '" y2="' + y.toFixed(1) +
+          '"/>';
+      }
+      s += '<text class="ev-sub" x="' + (x0 - 5) + '" y="' +
+        (y + 3).toFixed(1) + '" text-anchor="end" ' +
+        'font-size="9.5">' + t.toFixed(2) + '</text>';
+    });
+    var pts = d.points.map(function (p) {
+      return X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1);
+    }).join(' ');
+    s += '<polyline class="ev-line" points="' + pts + '"/>';
+    d.points.forEach(function (p) {
+      s += '<circle class="ev-dot" cx="' + X(p[0]).toFixed(1) +
+        '" cy="' + Y(p[1]).toFixed(1) + '" r="2.6"/>';
+    });
+    var f = d.points[0], l = d.points[d.points.length - 1];
+    s += '<text x="' + (X(f[0]) + 4) + '" y="' + (Y(f[1]) - 9) +
+      '" font-size="12.5" font-weight="700">' +
+      evEsc(d.firstLab) + '</text>';
+    s += '<text x="' + (X(l[0]) - 4) + '" y="' + (Y(l[1]) - 9) +
+      '" text-anchor="end" font-size="12.5" font-weight="700">' +
+      evEsc(d.lastLab) + '</text>';
+    [2010, 2013, 2016, 2019, 2023].forEach(function (yr) {
+      var anch = yr === 2023 ? 'end' : 'middle';
+      s += '<text class="ev-sub" x="' + X(yr).toFixed(1) +
+        '" y="202" text-anchor="' + anch + '" font-size="9.5">' +
+        yr + '</text>';
+    });
+    s += '<line class="ev-axis" x1="' + x0 + '" y1="' + yB +
+      '" x2="' + x1 + '" y2="' + yB + '"/></svg>';
+    return s;
+  }
+
+  var evScrim = null;
+  var evReturn = null;
+
+  function closeEvidence() {
+    if (!evScrim) return;
+    var scrim = evScrim;
+    evScrim = null;
+    if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
+    var r = evReturn;
+    evReturn = null;
+    if (r) {
+      if (typeof r.y === 'number' &&
+          (window.scrollY || window.pageYOffset || 0) !== r.y) {
+        window.scrollTo(0, r.y);
+      }
+      if (r.el && document.contains(r.el) && r.el.focus) {
+        try { r.el.focus({ preventScroll: true }); }
+        catch (e) { try { r.el.focus(); } catch (e2) {} }
+      }
+    }
+  }
+
+  function openEvidence(id, opener) {
+    var d = EVIDENCE[id];
+    if (!d) return;
+    closeEvidence();
+    injectStyle();
+    evReturn = {
+      el: opener || null,
+      y: window.scrollY || window.pageYOffset || 0,
+    };
+    var scrim = el('div', 'jc-bubble-scrim');
+    var bubble = el('div', 'jc-bubble jc-ev');
+    bubble.setAttribute('role', 'dialog');
+    bubble.setAttribute('aria-modal', 'true');
+    bubble.setAttribute('aria-label', d.title);
+    var x = el('button', 'jc-member-x', '\u2715');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', closeEvidence);
+    bubble.appendChild(x);
+    bubble.appendChild(el('p', 'jc-ev-kicker', 'The evidence'));
+    bubble.appendChild(el('div', 'jc-ev-title', d.title));
+    if (d.big) {
+      var big = el('div', 'jc-ev-big');
+      big.appendChild(el('span', 'jc-ev-bignum', d.big.num));
+      big.appendChild(el('span', 'jc-ev-biglab', d.big.lab));
+      bubble.appendChild(big);
+    }
+    var holder = el('div', null);
+    holder.innerHTML = d.chart.kind === 'line'
+      ? evSvgLine(d.chart)
+      : d.chart.kind === 'diverge'
+        ? evSvgDiverge(d.chart)
+        : evSvgBars(d.chart);
+    bubble.appendChild(holder);
+    bubble.appendChild(el('p', 'jc-ev-cap', d.chart.cap));
+    bubble.appendChild(el('p', 'jc-ev-verdict', d.verdict));
+    bubble.appendChild(el('p', 'jc-ev-source', d.source));
+    scrim.appendChild(bubble);
+    scrim.addEventListener('pointerdown', function (ev) {
+      if (ev.target === scrim) closeEvidence();
+    });
+    document.body.appendChild(scrim);
+    evScrim = scrim;
+    if (x.focus) {
+      try { x.focus({ preventScroll: true }); } catch (e) {}
+    }
+  }
+
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    var b = t && t.closest ? t.closest('[data-evidence]') : null;
+    if (!b) return;
+    openEvidence(b.getAttribute('data-evidence'), b);
+  });
+
+  // Esc is handled in the capture phase: the evidence bubble can
+  // stand over another bubble (Healthy Living's tier bubble), and
+  // one Esc must close only the topmost — so while the evidence
+  // bubble stands, the event stops here and never reaches the
+  // bubble underneath.
+  document.addEventListener('keydown', function (ev) {
+    if (!evScrim) return;
+    if (ev.key === 'Escape' || ev.keyCode === 27) {
+      ev.stopPropagation();
+      closeEvidence();
+    }
+  }, true);
+
+  // The affordance pills carry no other widget surface on some
+  // pages, so make sure the shared style stands wherever a
+  // [data-evidence] button exists.
+  if (document.querySelector('[data-evidence]')) injectStyle();
 
   // The pressable identity on a board post: the picture and the
   // name both raise the member card, by click or by keyboard.
