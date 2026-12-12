@@ -55,6 +55,16 @@ Finance side (finance-chart-daily.json) — for EVERY series:
     $95 / Distress $85 entries with their re-arm closes). The VIX
     is aligned point-in-time (last VIX close on or before the
     series' own date) from the file's own VIX series.
+    Adopted package (2026-12-11): for every series outside the
+    builder's earnings universe (PACKAGE_HOLD_KEYS below), the
+    buy doors' VIX leg is >= 30 (not 25) and the sell is the
+    triggered X2 rule — arm on the first day of a run of closes
+    at or above 2.0x the 200-week average, fire on the first
+    close below the prior 10 bars' lowest low, the arm lapsing
+    after 63 bars or on a close back under 1.3x. The
+    transcription in compute_gate carries both forms exactly as
+    the builder does; the earnings universe keeps the settled
+    forms described above.
   * Both directions: a listed date that does not satisfy the rules
     and a rule-satisfying date that is not listed are both failures.
 
@@ -117,6 +127,13 @@ INDEX_KEYS = {"SPX", "IXIC"}
 EARNINGS_KEYS = ["GOOGL", "ASST", "CIFR", "SPCX", "NBIS", "IREN",
                  "AAOI", "NVDA", "AMD", "PLTR", "MU", "TSLA", "MSTR",
                  "TSM", "LLY", "WM", "COST", "JPM", "WMT"]
+# The builder's own EARNINGS_KEYS carries three more names than
+# the studied 19 above (CNSWF, CRWV, BRK.B). The adopted package
+# of 2026-12-11 holds the builder's whole earnings universe at
+# the settled gate and sell rule, so compute_gate's rule split
+# follows the builder's list; the partial-check treatment in
+# check_finance stays with the studied 19, exactly as before.
+PACKAGE_HOLD_KEYS = set(EARNINGS_KEYS) | {"CNSWF", "CRWV", "BRK.B"}
 PERSIST = 5
 SCORE_STRONG = 85
 
@@ -249,13 +266,48 @@ def _preferred_zone_buys(dates, closes):
     return sorted(out)
 
 
+def _x2_sell_indices(closes, lows, ma):
+    """The builder's _x2_sell_indices, verbatim: the triggered
+    sell rule (X2) adopted 2026-12-11 for every series outside
+    the earnings universe — arm on the first day of a run of
+    closes at or above 2.0x the 200-week average; while armed,
+    the arm lapses after 63 bars or on a close back under 1.3x
+    the average, and the dot fires on the first close below
+    the lowest low of the prior 10 bars."""
+    n = len(closes)
+    dots = []
+    armed_from = None
+    prev_arm = False
+    for i in range(n):
+        ext = None if ma[i] is None else closes[i] / ma[i]
+        arm = ext is not None and ext >= 2.0
+        if armed_from is not None:
+            if i - armed_from > 63 or (ext is not None
+                                       and ext < 1.3):
+                armed_from = None
+            elif i >= 10 and closes[i] < min(lows[i - 10:i]):
+                dots.append(i)
+                armed_from = None
+                continue
+        if armed_from is None and arm and not prev_arm:
+            armed_from = i
+        prev_arm = arm
+    return dots
+
+
 def compute_gate(key, bars, pe, vix_dates, vix_closes):
     """The builder's compute_indicator_signals WITHOUT the earn
     (B1/S4) and sector (R2) inputs — the base gate every series is
-    held to, and the exact gate for every non-earnings series."""
+    held to, and the exact gate for every non-earnings series.
+    Outside the earnings universe the adopted 2026-12-11 package
+    applies (panic leg VIX >= 30, triggered X2 sells); inside it,
+    the settled forms."""
     dates = [b[0] for b in bars]
     closes = [float(b[4]) for b in bars]
+    lows = [float(b[3]) for b in bars]
     n = len(closes)
+    pkg = key not in PACKAGE_HOLD_KEYS
+    vix_buy_min = 30 if pkg else 25
     zone_buy = _preferred_zone_buys(dates, closes) \
         if key in PREFERRED_KEYS else None
     ma = _sig_ma200w(closes)
@@ -276,7 +328,8 @@ def compute_gate(key, bars, pe, vix_dates, vix_closes):
         vix = vix_closes[j]
         if key in NO_PEG_KEYS:
             dd_line = -0.25 if key in INDEX_KEYS else -0.30
-            is_buy = rsi[i] <= 30 and vix >= 25 and dd[i] <= dd_line
+            is_buy = rsi[i] <= 30 and vix >= vix_buy_min \
+                and dd[i] <= dd_line
             is_sell = rsi[i] > 70 and vix < 15 and closes[i] >= ma[i] * 1.50
         else:
             if peg[i] is not None:
@@ -287,16 +340,18 @@ def compute_gate(key, bars, pe, vix_dates, vix_closes):
             else:
                 peg_ok = dd[i] <= -0.40
                 is_sell = False
-            is_buy = (rsi[i] <= 30 and vix >= 25 and dd[i] <= -0.30
-                      and peg_ok)
+            is_buy = (rsi[i] <= 30 and vix >= vix_buy_min
+                      and dd[i] <= -0.30 and peg_ok)
             if not is_buy and peg[i] is not None and peg[i] <= 2.0:
-                is_buy = (rsi[i] <= 30 and vix >= 25
+                is_buy = (rsi[i] <= 30 and vix >= vix_buy_min
                           and dd[i] <= -0.20 and closes[i] < ma[i])
         if is_buy:
             buy.append(dates[i])
         run = run + 1 if is_sell else 0
         if run >= PERSIST:
             sell_idx.append(i)
+    if pkg:
+        sell_idx = _x2_sell_indices(closes, lows, ma)
     if zone_buy is not None:
         buy = zone_buy
     return buy, [dates[i] for i in sell_idx], \

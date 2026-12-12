@@ -3038,6 +3038,40 @@ def earnings_daily_state(events, bar_dates):
 # The 200-week average is the mean of the last 1,000 closes including
 # today; RSI(14) is Wilder's; the VIX is aligned point-in-time (the
 # last VIX close on or before the series' own date).
+#
+# Adopted package (2026-12-11; Johnny's adoption of the indicator
+# improvement programme and the sell-side study of the same day):
+# for every series OUTSIDE the earnings universe (EARNINGS_KEYS),
+# two changes to the rules above —
+#   * the buy gate's panic leg rises from VIX >= 25 to VIX >= 30,
+#     in every door (the tournament's T3b: on the study's universe
+#     the stricter gate returned +2,156% per dollar against the
+#     base gate's +1,802%, passing in both halves of the history,
+#     and it improved every class of stock tested);
+#   * the SELL rule above is replaced by the triggered rule the
+#     sell study named X2: a series ARMS on the first day of a run
+#     of days whose close stands at or above 2.0x its 200-week
+#     average, and the sell dot fires on the first later close
+#     below the lowest low of the prior 10 bars — the first crack
+#     after the stretch. The arm lapses after 63 bars, or when
+#     the close falls back under 1.3x the average. On the study's
+#     universe X2 printed 657 sell days in 635 episodes and
+#     called 23.9% of tops (a fall of 20% or more within 126 bars
+#     before any 10% rise) against the rule above's 15.6% on 841
+#     days in 160 episodes.
+# The earnings universe (EARNINGS_KEYS — Johnny's 22) keeps the
+# rules above exactly: its dots also carry the B1 door and the
+# S4/R2 vetoes, whose inputs are not in this file, and every
+# programme measurement held those names at their served dots.
+# The score is untouched: the >= 85 score days are still drawn,
+# never traded (the programme's score-80 trading candidate was
+# NOT adopted), and a day the stricter gate no longer buys can
+# now appear among the score days — the score's standing
+# definition (85 or more, and not a gate buy day) applied to the
+# new gate, nothing more. The preferreds' sell side passes to
+# the triggered rule with everything else: their 200-week
+# average is still undefined, so no sell can fire on them
+# either way today.
 
 _SIGNAL_NO_PEG_KEYS = {"SPX", "IXIC", "GOLD", "BTC"} | BAND_KEYS \
     | PREFERRED_KEYS
@@ -3194,6 +3228,39 @@ def _episode_runs(idxs):
     return runs
 
 
+def _x2_sell_indices(closes, lows, ma):
+    """Sell-day indices under the triggered rule (X2) Johnny
+    adopted 2026-12-11 — see the Adopted package note above.
+    A literal port of the sell study's two-stage construction
+    (sells_combos.py's x2 over sells_run.py's two_stage, on
+    sells_features.py's features): arm on the first day of a
+    run of days whose close stands at or above 2.0x the
+    200-week average; while armed, the arm lapses after 63
+    bars or on a close back under 1.3x the average, and the
+    dot fires on the first close below the lowest low of the
+    prior 10 bars. Firing disarms; a fresh arm needs a fresh
+    run start."""
+    n = len(closes)
+    dots = []
+    armed_from = None
+    prev_arm = False
+    for i in range(n):
+        ext = None if ma[i] is None else closes[i] / ma[i]
+        arm = ext is not None and ext >= 2.0
+        if armed_from is not None:
+            if i - armed_from > 63 or (ext is not None
+                                       and ext < 1.3):
+                armed_from = None
+            elif i >= 10 and closes[i] < min(lows[i - 10:i]):
+                dots.append(i)
+                armed_from = None
+                continue
+        if armed_from is None and arm and not prev_arm:
+            armed_from = i
+        prev_arm = arm
+    return dots
+
+
 def _sector_rs_regimes(etf_dates, etf_adj, spx_dates, spx_closes):
     """{etf_date: "UP"/"DOWN"/"MIXED"/None} — sell study #2's
     sector regime, reproduced exactly (see the R2 note above).
@@ -3262,10 +3329,21 @@ def compute_indicator_signals(key, bars, pe, vix_dates, vix_closes,
     calendar and regime map: the adopted R2 rotation veto
     suppresses its sell episodes that open in an UP regime.
     Only the same 19 stocks — the study's mapped names — ever
-    receive one."""
+    receive one. Series outside EARNINGS_KEYS run the adopted
+    2026-12-11 package instead (see the Adopted package note
+    above): the gate's panic leg at VIX >= 30 and the
+    triggered X2 sell rule; the earnings universe keeps the
+    settled gate and sell rule whole."""
     dates = [b[0] for b in bars]
     closes = [float(b[4]) for b in bars]
+    lows = [float(b[3]) for b in bars]
     n = len(closes)
+    # The adopted package (2026-12-11 — see the note above):
+    # outside the earnings universe the panic leg is VIX >= 30
+    # and the sells are the triggered X2 rule; the earnings
+    # universe keeps the settled forms whole.
+    pkg = key not in EARNINGS_KEYS
+    vix_buy_min = 30 if pkg else 25
     # STRC/SATS: the preferred zone formula replaces the gate
     # on the buy side (see the Preferred zones note above).
     # The gate loop below still runs for them — their sell
@@ -3291,7 +3369,8 @@ def compute_indicator_signals(key, bars, pe, vix_dates, vix_closes,
         vix = vix_closes[j]
         if key in _SIGNAL_NO_PEG_KEYS:
             dd_line = -0.25 if key in _SIGNAL_INDEX_KEYS else -0.30
-            is_buy = rsi[i] <= 30 and vix >= 25 and dd[i] <= dd_line
+            is_buy = rsi[i] <= 30 and vix >= vix_buy_min \
+                and dd[i] <= dd_line
             is_sell = rsi[i] > 70 and vix < 15 and closes[i] >= ma[i] * 1.50
         else:
             if peg[i] is not None:
@@ -3306,8 +3385,8 @@ def compute_indicator_signals(key, bars, pe, vix_dates, vix_closes,
                 # no sell can fire or persist through this day.
                 peg_ok = dd[i] <= -0.40
                 is_sell = False
-            is_buy = (rsi[i] <= 30 and vix >= 25 and dd[i] <= -0.30
-                      and peg_ok)
+            is_buy = (rsi[i] <= 30 and vix >= vix_buy_min
+                      and dd[i] <= -0.30 and peg_ok)
             if not is_buy and peg[i] is not None and peg[i] <= 2.0:
                 # The quality door (see the formula notes above
                 # compute_indicator_signals): the same oversold
@@ -3316,13 +3395,18 @@ def compute_indicator_signals(key, bars, pe, vix_dates, vix_closes,
                 # PEG at or under Lynch's warning line of 2. A day
                 # whose PEG is undefined — the -40% stand-in days
                 # included — never opens this door.
-                is_buy = (rsi[i] <= 30 and vix >= 25
+                is_buy = (rsi[i] <= 30 and vix >= vix_buy_min
                           and dd[i] <= -0.20 and closes[i] < ma[i])
         if is_buy:
             buy.append(dates[i])
         run = run + 1 if is_sell else 0
         if run >= _SIGNAL_PERSIST:
             sell_idx.append(i)
+    if pkg:
+        # The triggered sell rule replaces the persistence run
+        # the loop just tracked (the loop's sell side is kept
+        # only because the earnings universe still sells by it).
+        sell_idx = _x2_sell_indices(closes, lows, ma)
     if earn is not None:
         # B1 good-print door: its own pass, exactly as studied —
         # no 200-week-average condition and no PEG leg, so it is
@@ -3340,7 +3424,7 @@ def compute_indicator_signals(key, bars, pe, vix_dates, vix_closes,
             if dd[i] > -0.20:
                 continue
             j = bisect.bisect_right(vix_dates, dates[i]) - 1
-            if j < 0 or vix_closes[j] < 25:
+            if j < 0 or vix_closes[j] < vix_buy_min:
                 continue
             buy_set.add(dates[i])
         buy = sorted(buy_set)
