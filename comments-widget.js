@@ -15187,6 +15187,15 @@ var SunlightC = (function () {
         'uppercase;color:var(--text-color,#e8e4da)}' +
         '.jc-admin-sec-line{color:var(--subtext-color,#9a958a);' +
         'font-size:.85rem;line-height:1.4;margin:0 0 .5rem}' +
+        '.jc-algo-h{font-weight:700;font-size:.92rem;' +
+        'margin:.85rem 0 .3rem;color:var(--text-color,#e8e4da)}' +
+        '.jc-algo-h:first-child{margin-top:.1rem}' +
+        '.jc-algo-p{font-size:.9rem;line-height:1.5;' +
+        'margin:0 0 .45rem;color:var(--text-color,#e8e4da)}' +
+        '.jc-algo-list{margin:0 0 .45rem;padding-left:1.3rem;' +
+        'font-size:.9rem;line-height:1.5;' +
+        'color:var(--text-color,#e8e4da)}' +
+        '.jc-algo-list li{margin-bottom:.2rem}' +
         '.jc-admin-empty{color:var(--subtext-color,#9a958a);' +
         'font-size:.9rem;margin:.1rem 0 .2rem}' +
         '.jc-admin-item{border:1px solid var(--border-color,' +
@@ -15621,6 +15630,7 @@ var SunlightC = (function () {
         gname: 'Changes' },
       { key: 'usage', label: 'Usage' },
       { key: 'notif', label: 'Notifications' },
+      { key: 'algo', label: "Johnny's Indicator — Algorithm" },
     ];
 
     function paintTabBadges() {
@@ -15855,6 +15865,85 @@ var SunlightC = (function () {
     // sets the icon badge from it. The state shown is this
     // device's own: the browser's permission and its live
     // subscription, read fresh on every open.
+    // The Algorithm panel: a static reference — the adopted
+    // indicator, written once, read whenever. No fetch, no
+    // counts; the copy is the commissioned text verbatim.
+    function fillAlgorithm(sec) {
+      sec.count = 0;
+      sec.head.textContent = sec.name;
+      sec.list.textContent = '';
+      function h(text) {
+        sec.list.appendChild(el('div', 'jc-algo-h', text));
+      }
+      function p(text) {
+        sec.list.appendChild(el('p', 'jc-algo-p', text));
+      }
+      function list(ordered, items) {
+        var ul = el(ordered ? 'ol' : 'ul', 'jc-algo-list');
+        items.forEach(function (t) {
+          ul.appendChild(el('li', null, t));
+        });
+        sec.list.appendChild(ul);
+      }
+      p('Idea: Buy only when a stock has been beaten down hard ' +
+        'and the whole market is frightened at the same time. ' +
+        'Sell only when a stock has run up to double its ' +
+        'long-term average and then cracks.');
+      h('The buy signal — a solid green dot');
+      p('All four true on the same day:');
+      list(true, [
+        'Sold off hard — RSI (a 0–100 gauge of the last two ' +
+          'weeks’ selling) at or below 30.',
+        'Fallen far — price at least 30% below its highest ' +
+          'close of the last two years.',
+        'Cheap for its growth — PEG (the price-to-earnings ' +
+          'ratio divided by the earnings growth rate) at or ' +
+          'below 1.',
+        'The market is frightened — the VIX (the market’s ' +
+          'fear gauge) at or above 30.'
+      ]);
+      p('Two side doors, same fear and selling legs, ' +
+        'lighter fall:');
+      list(false, [
+        'Quality door — down 20%, trading below its 200-week ' +
+          'average (its average price over roughly four ' +
+          'years), PEG at or below 2.',
+        'Earnings door — 22 studied names: down 20%, and a ' +
+          'company report inside the last 90 trading days ' +
+          'showing earnings and sales both growing.'
+      ]);
+      p('Indexes need a 25% fall instead of 30%. A stock with ' +
+        'no earnings record needs 40%.');
+      h('The sell signal — a solid red dot');
+      p('Two steps. Never on strength.');
+      list(true, [
+        'Arm — the price reaches at least double its 200-week ' +
+          'average. The rule starts watching. Nothing prints.',
+        'Fire — within the next 63 trading days, the first ' +
+          'close below the lowest point of the prior 10 days ' +
+          'prints the dot. One dot per run-up. If the price ' +
+          'cools below 1.3 times the average first, the watch ' +
+          'cancels.'
+      ]);
+      h('Also on the charts');
+      list(false, [
+        'Hollow rings — days scoring 85 or more of 100 on the ' +
+          'cheapness score. Very cheap. A reading to watch, ' +
+          'not the buy signal.',
+        'STRC and SATS — buy on their discounts under $100 ' +
+          'stated value.',
+        'MicroStrategy and Strive — follow their ' +
+          'Bitcoin-score and value rules.'
+      ]);
+      h('How to follow it');
+      p('Each green dot: put $1,000 in. Each red dot: take ' +
+        '$1,000 worth off. Every other day: nothing.');
+      p('The record: +$2,162 for every $100 put in across the ' +
+        'full history — +286% in the first half, +314% in ' +
+        'the second — from 2,502 buy dots and 657 sell dots. ' +
+        'Worst fall along the way: about 40%.');
+    }
+
     function fillNotifications(sec) {
       sec.count = 0;
       sec.head.textContent = '';
@@ -17147,6 +17236,8 @@ var SunlightC = (function () {
       tabPanels.usage.appendChild(secU.head);
       tabPanels.usage.appendChild(secU.list);
       var secN = section(tabPanels.notif, 'Notifications');
+      var secA = section(tabPanels.algo,
+        "Johnny's Indicator — Algorithm", 'Adopted Dec 11, 2026.');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
       // fetchCounts writes the subline the moment it lands.
@@ -17172,6 +17263,7 @@ var SunlightC = (function () {
       refreshUsage(secG);
       fillUsageToggle(secU);
       fillNotifications(secN);
+      fillAlgorithm(secA);
       if (subsTimer) clearInterval(subsTimer);
       subsTimer = setInterval(function () {
         refreshSubscribers();
