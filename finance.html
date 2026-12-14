@@ -4853,6 +4853,12 @@ body.light-mode .gsr-zone-chip.here.hold { background: rgba(217, 119, 6, 0.16); 
 .gsr-zone-x { flex: none; width: 36px; height: 36px; display: grid; place-items: center; background: none; border: none; border-radius: 50%; padding: 0; color: var(--subtext-color); font-size: 15px; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .gsr-zone-x:hover { color: var(--text-color); }
 .gsr-zone-x:focus-visible { outline: 2px solid var(--link-color); outline-offset: -2px; color: var(--text-color); }
+.gsr-zone-sortrow { flex: none; padding: 0 16px 10px; }
+.gsr-zone-seg { display: inline-flex; background: var(--badge-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 2px; }
+.gsr-zone-seg button { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--subtext-color); font: inherit; font-size: 0.76rem; font-weight: 600; line-height: 1; padding: 7px 12px; border-radius: 999px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.gsr-zone-seg button[aria-pressed="true"] { background: var(--card-bg); color: var(--text-color); box-shadow: 0 1px 5px rgba(0,0,0,.18); }
+.gsr-zone-seg button:active { transform: scale(0.96); }
+.gsr-zone-seg button:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
 .gsr-zone-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 10px 12px; }
 .gsr-zone-row { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 9px 8px; background: none; border: none; border-bottom: 1px solid var(--border-color); border-radius: 8px; font: inherit; text-align: left; color: var(--text-color); cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .gsr-zone-row:hover, .gsr-zone-row:active { background: var(--hover-bg); }
@@ -42490,6 +42496,66 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         sell: ["Sell zone", "Standing in the sell zone now, most recent signal first. The line beside each name says how much of its history today is pricier than. Press a stock to load it."],
         hold: ["Hold", "In neither live zone, most recent signal first. The line beside each name gives the gauge's last signal for that stock. Press a stock to load it."]
     };
+    /* Sort (Johnny, 2026-12-14): the buy and sell bubbles carry a
+       Most recent | Deepest toggle, in the site's segmented-control
+       language. Deepest puts the most extreme reading first — for
+       buy, the cheapest against its own history; for sell, the
+       priciest — with percentile ties falling back to most recent
+       first. Hold carries no toggle: there is no deep hold, and
+       its list keeps its settled order. The choice is shared by
+       the two bubbles and kept in localStorage as the visitor's
+       remembered state, read once here as the initial state, the
+       way the chart's own pane toggles are kept. */
+    var ZONE_DEEP = {
+        buy: "Standing in the buy zone now, deepest first. The line beside each name says how much of its history today is cheaper than. Press a stock to load it.",
+        sell: "Standing in the sell zone now, deepest first. The line beside each name says how much of its history today is pricier than. Press a stock to load it."
+    };
+    var ZONE_SORT_KEY = "jbo-gsr-zone-sort-v1";
+    var zoneSort = "recent";
+    try { if (window.localStorage.getItem(ZONE_SORT_KEY) === "deepest") zoneSort = "deepest"; } catch (e) { /* storage blocked: most recent stands */ }
+    function zoneByDeepest(a, b) {
+        if (a.pct !== b.pct) return b.pct - a.pct;
+        if (a.latest != null && b.latest != null && a.latest !== b.latest) return a.latest < b.latest ? 1 : -1;
+        return a.t < b.t ? -1 : a.t > b.t ? 1 : 0;
+    }
+    function zoneList(z, zone) {
+        var list = z[zone].slice();
+        if (zone !== "hold" && zoneSort === "deepest") list.sort(zoneByDeepest);
+        return list;
+    }
+    var zoneSubEl = null, zoneBodyEl = null, zoneSegBtns = [];
+    function fillZone(zone) {
+        var z = computeZones();
+        if (!z || !zoneBodyEl) return;
+        if (zoneSubEl) zoneSubEl.textContent = z[zone].length
+            ? (zone !== "hold" && zoneSort === "deepest" ? ZONE_DEEP[zone] : ZONE_HEAD[zone][1])
+            : ZONE_HEAD[zone][1].split('. ')[0] + '.';
+        zoneSegBtns.forEach(function (b) {
+            b.setAttribute('aria-pressed', b.getAttribute('data-sort') === zoneSort ? 'true' : 'false');
+        });
+        zoneBodyEl.innerHTML = '';
+        if (!z[zone].length) {
+            var empty = document.createElement('p'); empty.className = 'gsr-zone-empty';
+            empty.textContent = 'No stock stands in the ' + (zone === 'hold' ? 'hold zone' : zone + ' zone') + ' now.';
+            zoneBodyEl.appendChild(empty);
+        }
+        zoneList(z, zone).forEach(function (r) {
+            var row = document.createElement('button'); row.type = 'button'; row.className = 'gsr-zone-row';
+            var tt = document.createElement('span'); tt.className = 'zr-t'; tt.textContent = r.t;
+            var nn = document.createElement('span'); nn.className = 'zr-n'; nn.textContent = r.name;
+            var dd = document.createElement('span'); dd.className = 'zr-d' + (zone === 'hold' ? '' : ' ' + zone);
+            if (zone === 'hold') dd.textContent = r.latest == null ? 'no readings' : 'last signal: a ' + r.side + ', ' + fmtMY(r.latest);
+            else dd.textContent = (zone === 'buy' ? 'cheaper' : 'pricier') + ' than ' + r.pct + '% of its history';
+            row.appendChild(tt); row.appendChild(nn); row.appendChild(dd);
+            row.addEventListener('click', function () {
+                closeZone(false);
+                if (typeof window.jboLoadChartSymbol === 'function') window.jboLoadChartSymbol(r.t);
+                else document.dispatchEvent(new CustomEvent('jbo:chart-key', { detail: { key: r.t, band: false } }));
+            });
+            zoneBodyEl.appendChild(row);
+        });
+        zoneBodyEl.scrollTop = 0;
+    }
     function openZone(zone, chip) {
         var z = computeZones();
         if (!z) return;
@@ -42505,7 +42571,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         var title = document.createElement('div'); title.className = 'gsr-zone-title';
         title.textContent = ZONE_HEAD[zone][0] + ' \u00b7 ' + z[zone].length;
         var sub = document.createElement('div'); sub.className = 'gsr-zone-sub';
-        sub.textContent = z[zone].length ? ZONE_HEAD[zone][1] : ZONE_HEAD[zone][1].split('. ')[0] + '.';
+        zoneSubEl = sub;
         ht.appendChild(title); ht.appendChild(sub); head.appendChild(ht);
         var x = document.createElement('button'); x.type = 'button'; x.className = 'gsr-zone-x';
         x.setAttribute('aria-label', 'Close');
@@ -42513,28 +42579,32 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         x.addEventListener('click', function () { closeZone(true); });
         head.appendChild(x);
         zoneBubble.appendChild(head);
-        var bodyEl = document.createElement('div'); bodyEl.className = 'gsr-zone-body';
-        if (!z[zone].length) {
-            var empty = document.createElement('p'); empty.className = 'gsr-zone-empty';
-            empty.textContent = 'No stock stands in the ' + (zone === 'hold' ? 'hold zone' : zone + ' zone') + ' now.';
-            bodyEl.appendChild(empty);
-        }
-        z[zone].forEach(function (r) {
-            var row = document.createElement('button'); row.type = 'button'; row.className = 'gsr-zone-row';
-            var tt = document.createElement('span'); tt.className = 'zr-t'; tt.textContent = r.t;
-            var nn = document.createElement('span'); nn.className = 'zr-n'; nn.textContent = r.name;
-            var dd = document.createElement('span'); dd.className = 'zr-d' + (zone === 'hold' ? '' : ' ' + zone);
-            if (zone === 'hold') dd.textContent = r.latest == null ? 'no readings' : 'last signal: a ' + r.side + ', ' + fmtMY(r.latest);
-            else dd.textContent = (zone === 'buy' ? 'cheaper' : 'pricier') + ' than ' + r.pct + '% of its history';
-            row.appendChild(tt); row.appendChild(nn); row.appendChild(dd);
-            row.addEventListener('click', function () {
-                closeZone(false);
-                if (typeof window.jboLoadChartSymbol === 'function') window.jboLoadChartSymbol(r.t);
-                else document.dispatchEvent(new CustomEvent('jbo:chart-key', { detail: { key: r.t, band: false } }));
+        zoneSegBtns = [];
+        if (zone !== 'hold' && z[zone].length) {
+            var sortRow = document.createElement('div'); sortRow.className = 'gsr-zone-sortrow';
+            var seg = document.createElement('div'); seg.className = 'gsr-zone-seg';
+            seg.setAttribute('role', 'group');
+            seg.setAttribute('aria-label', 'Sort the list');
+            [['recent', 'Most recent'], ['deepest', 'Deepest']].forEach(function (pair) {
+                var sb = document.createElement('button'); sb.type = 'button';
+                sb.setAttribute('data-sort', pair[0]);
+                sb.setAttribute('aria-pressed', zoneSort === pair[0] ? 'true' : 'false');
+                sb.textContent = pair[1];
+                sb.addEventListener('click', function () {
+                    if (zoneSort === pair[0]) return;
+                    zoneSort = pair[0];
+                    try { window.localStorage.setItem(ZONE_SORT_KEY, zoneSort); } catch (e) { /* storage blocked: the choice lasts the visit */ }
+                    fillZone(zone);
+                });
+                seg.appendChild(sb); zoneSegBtns.push(sb);
             });
-            bodyEl.appendChild(row);
-        });
+            sortRow.appendChild(seg);
+            zoneBubble.appendChild(sortRow);
+        }
+        var bodyEl = document.createElement('div'); bodyEl.className = 'gsr-zone-body';
+        zoneBodyEl = bodyEl;
         zoneBubble.appendChild(bodyEl);
+        fillZone(zone);
         lockZoneScroll();
         zoneScrim.hidden = false;
         zoneBubble.hidden = false;
