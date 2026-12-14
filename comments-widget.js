@@ -16542,6 +16542,17 @@ var SunlightC = (function () {
           box.appendChild(el('div', 'jc-admin-subby',
             'Submitted by ' + rec.name));
         }
+        if (rec.incomplete && rec.incomplete.missing &&
+            rec.incomplete.missing.length) {
+          /* The completeness marker (Johnny's ruling,
+             2026-12-14): a draft missing a required element
+             says so on its face, naming what is missing —
+             it never stands in this list as a finished
+             draft. */
+          box.appendChild(el('div', 'jc-admin-subby',
+            'Incomplete — missing: ' +
+            rec.incomplete.missing.join(', ')));
+        }
         var clearCard = function () {
           if (adminCardOpen && adminCardOpen.box === box) {
             adminCardOpen = null;
