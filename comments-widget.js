@@ -15655,6 +15655,33 @@ var SunlightC = (function () {
         'color:var(--subtext-color,#9a958a);margin:-.02rem 0 .22rem}' +
         '.jc-use-journey{font-size:.92rem;line-height:1.55;' +
         'color:var(--text-color,#e8e4da);margin:.05rem 0 .3rem}' +
+        // The day-by-day table + CSV export (2026-12-14).
+        '.jc-use-tablewrap{max-height:240px;overflow-y:auto;' +
+        'margin-bottom:.5rem;border:1px solid ' +
+        'var(--border-color,rgba(140,135,120,.35));' +
+        'border-radius:14px;background:var(--card-bg,' +
+        'rgba(38,36,31,.6))}' +
+        '.jc-use-table{width:100%;border-collapse:collapse;' +
+        'font-size:.85rem;font-variant-numeric:tabular-nums;' +
+        'color:var(--text-color,#e8e4da)}' +
+        '.jc-use-table th{position:sticky;top:0;text-align:right;' +
+        'font-size:.7rem;letter-spacing:.05em;' +
+        'text-transform:uppercase;' +
+        'color:var(--subtext-color,#9a958a);' +
+        'background:var(--card-bg,rgba(38,36,31,.6));' +
+        'padding:.45rem .6rem}' +
+        '.jc-use-table th:first-child{text-align:left}' +
+        '.jc-use-table td{text-align:right;padding:.32rem .6rem;' +
+        'border-top:1px solid ' +
+        'var(--border-color,rgba(140,135,120,.18))}' +
+        '.jc-use-table td:first-child{text-align:left}' +
+        '.jc-use-csv{font:inherit;font-size:.85rem;font-weight:600;' +
+        'cursor:pointer;border:1px solid ' +
+        'var(--border-color,rgba(140,135,120,.4));' +
+        'border-radius:999px;padding:.34rem .8rem;' +
+        'background:var(--glass-bg,rgba(60,58,50,.35));' +
+        'color:var(--text-color,#e8e4da);margin-bottom:.65rem}' +
+        '.jc-use-csv:active{transform:scale(.96)}' +
         // The dashboard shell (2026-12-09): the tab row in the
         // profile sheet's .psr-cat language, one panel per
         // destination, a status line that renders only when
@@ -16987,13 +17014,16 @@ var SunlightC = (function () {
       home: 'Home', finance: 'Investing', bitcoin: 'Bitcoin',
       cooking: 'Cooking', board: 'Message Board', health: 'Healthy Living',
       world: 'View the World', games: 'Game House', books: 'Books',
-      podcasts: 'Podcasts', sustainability: 'Sustainable Abundance',
+      podcasts: 'Podcasts', media: 'Books & Podcasts',
+      sustainability: 'Sustainable Abundance',
       about: 'About', other: 'Other',
     };
     var USAGE_RANGES = [
       { key: 'today', label: 'Today' },
       { key: '7d', label: '7 days' },
       { key: '30d', label: '30 days' },
+      { key: '90d', label: '90 days' },
+      { key: '365d', label: '12 months' },
     ];
 
     function usagePageLabel(key) {
@@ -17051,6 +17081,8 @@ var SunlightC = (function () {
       var n = b.current.visitors;
       var when = b.range === 'today' ? 'today'
         : b.range === '7d' ? 'in the last 7 days'
+        : b.range === '90d' ? 'in the last 90 days'
+        : b.range === '365d' ? 'in the last 12 months'
         : 'in the last 30 days';
       if (!n) {
         return b.range === 'today' ? 'No visitors yet today.'
@@ -17114,6 +17146,47 @@ var SunlightC = (function () {
       return card;
     }
 
+    // The CSV export (2026-12-14): exactly what is on screen —
+    // the range header, the day-by-day rows, and the feature
+    // totals — built from the payload the section is already
+    // showing, downloaded inside Admin. Nothing is re-read and
+    // nothing is derived that the screen does not show.
+    function usageCsvCell(s) {
+      s = String(s == null ? '' : s);
+      return /[",\n]/.test(s)
+        ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+    function usageDownloadCsv(b, rangeDays) {
+      var lines = [];
+      lines.push('Range,From,To');
+      lines.push([b.range, b.from_day, b.to_day]
+        .map(usageCsvCell).join(','));
+      lines.push('');
+      lines.push('Day,Visitors,Visits,Page views');
+      rangeDays.forEach(function (d) {
+        lines.push([d.day, d.visitors, d.visits, d.page_views]
+          .map(usageCsvCell).join(','));
+      });
+      lines.push('');
+      lines.push('What they used,Count in range');
+      (b.features || []).forEach(function (f) {
+        lines.push([
+          USAGE_FEATURE_LABELS[f.event] || f.event, f.total,
+        ].map(usageCsvCell).join(','));
+      });
+      var blob = new Blob([lines.join('\n') + '\n'],
+        { type: 'text/csv' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'usage-' + b.range + '-' + b.to_day + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        URL.revokeObjectURL(a.href);
+        if (a.parentNode) a.parentNode.removeChild(a);
+      }, 400);
+    }
+
     // Delta line for a plain count card: shown only on the
     // multi-day ranges, and suppressed to "—" when the previous
     // period is under 10 (DESIGN §4.7 — no honest comparison
@@ -17129,9 +17202,10 @@ var SunlightC = (function () {
 
     // The feature taxonomy on the dashboard's face (DESIGN §2's
     // labels verbatim), grouped by area per §4.4. wire_subscribed
-    // and photo_hearted render from the route's unwired list
-    // until their home systems can be read — they are in the
-    // groups so their absence is visible, never silent.
+    // and photo_hearted are read from their home systems since
+    // 2026-12-14; they render from the route's unwired list only
+    // when a read fails — they are in the groups so an absence
+    // is visible, never silent.
     var USAGE_FEATURE_LABELS = {
       checklist_run: "Ran Johnny's Stock Checklist",
       guided_review_opened: 'Opened the Guided Review',
@@ -17221,7 +17295,9 @@ var SunlightC = (function () {
       sec.list.appendChild(seg);
 
       var periodLabel = b.range === 'today' ? 'today so far'
-        : b.range === '7d' ? 'last 7 days' : 'last 30 days';
+        : b.range === '7d' ? 'last 7 days'
+        : b.range === '90d' ? 'last 90 days'
+        : b.range === '365d' ? 'last 12 months' : 'last 30 days';
       var daily = b.daily || [];
       var series = function (key) {
         return daily.map(function (d) { return d[key]; });
@@ -17256,11 +17332,48 @@ var SunlightC = (function () {
         series('page_views')));
       sec.list.appendChild(kpis);
 
+      // Day by day (2026-12-14): the chosen range's own days,
+      // newest first, out of the payload's daily series — the
+      // same numbers the cards above sum, one row per day.
+      var rangeLen = b.range === 'today' ? 1
+        : b.range === '7d' ? 7
+        : b.range === '90d' ? 90
+        : b.range === '365d' ? 365 : 30;
+      var rangeDays = daily.slice(-rangeLen);
+      var tableWrap = el('div', 'jc-use-tablewrap');
+      var table = el('table', 'jc-use-table');
+      var thead = el('thead');
+      var thr = el('tr');
+      ['Day', 'Visitors', 'Visits', 'Views'].forEach(function (h) {
+        thr.appendChild(el('th', null, h));
+      });
+      thead.appendChild(thr);
+      table.appendChild(thead);
+      var tbody = el('tbody');
+      rangeDays.slice().reverse().forEach(function (d) {
+        var tr = el('tr');
+        tr.appendChild(el('td', null, usageDayLabel(d.day)));
+        tr.appendChild(el('td', null, String(d.visitors)));
+        tr.appendChild(el('td', null, String(d.visits)));
+        tr.appendChild(el('td', null, String(d.page_views)));
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+      sec.list.appendChild(tableWrap);
+      var csvBtn = el('button', 'jc-use-csv', 'Download CSV');
+      csvBtn.type = 'button';
+      csvBtn.addEventListener('click', function () {
+        usageDownloadCsv(b, rangeDays);
+      });
+      sec.list.appendChild(csvBtn);
+
       // The audience funnel (2026-12-09, Johnny's approval):
       // the section's three levels as one story. Level 1 is
       // the period's visitors — the Visitors card's own number
-      // — split new / returning by first sighting (the route
-      // computes it; nothing is derived here). Level 2 is the
+      // — split new / returning by the class each visitor-day
+      // was counted with (the route computes it; nothing is
+      // derived here). Level 2 is the
       // people who have signed in: an all-time count of real
       // accounts, the owner never counted, with the period's
       // new sign-ins beneath it. Level 3 is the Subscribers
@@ -17281,14 +17394,18 @@ var SunlightC = (function () {
         var splitLine = fn.visitors_new + ' new · ' +
           fn.visitors_returning + ' returning';
         if (fn.visitors_unsplit > 0) {
-          splitLine += ' · ' + fn.visitors_unsplit +
-            ' from folded days';
+          // Visitor-days counted before the class record
+          // existed (2026-12-14) cannot be split — carried as
+          // their own number, never guessed into either side.
+          splitLine += ' · ' + fn.visitors_unsplit + ' not split';
         }
         funnelRow('Visitors', String(fn.visitors), splitLine);
         funnelRow('Signed in', String(fn.members_total),
           'All time · ' + fn.members_new + ' new ' +
           (b.range === 'today' ? 'today'
             : b.range === '7d' ? 'in the last 7 days'
+            : b.range === '90d' ? 'in the last 90 days'
+            : b.range === '365d' ? 'in the last 12 months'
             : 'in the last 30 days'));
       } else {
         sec.list.appendChild(el('p', 'jc-admin-empty',
@@ -17321,6 +17438,62 @@ var SunlightC = (function () {
         bar.appendChild(fill);
         sec.list.appendChild(bar);
       });
+
+      // Which pages 'Other' was (2026-12-14): the raw paths the
+      // beacon recorded for the views that bucket into Other —
+      // the block appears only when there are any to show.
+      if (b.other_paths && b.other_paths.length) {
+        sec.list.appendChild(el('div', 'jc-sub-label',
+          'Other pages'));
+        (b.other_paths || []).forEach(function (op) {
+          var row = el('div', 'jc-sub-row');
+          row.appendChild(el('span', 'jc-sub-name', op.path));
+          row.appendChild(el('span', 'jc-sub-count',
+            String(op.views)));
+          sec.list.appendChild(row);
+          var bar = el('div', 'jc-use-bar');
+          var fill = el('i');
+          fill.style.width = b.other_views > 0
+            ? Math.max(2, Math.round(
+                (op.views / b.other_views) * 100)) + '%'
+            : '0%';
+          bar.appendChild(fill);
+          sec.list.appendChild(bar);
+        });
+      }
+
+      // Top sources (2026-12-14): where visits came from — the
+      // session-entry referrer's hostname, mapped to a source
+      // name and counted once per visit, the same exact way as
+      // everything else here. Counting started the day this
+      // shipped; the boundary is labelled under the block,
+      // never backfilled.
+      sec.list.appendChild(el('div', 'jc-sub-label', 'Top sources'));
+      if (!b.top_sources || !b.top_sources.length) {
+        sec.list.appendChild(el('p', 'jc-admin-empty',
+          'No sources counted yet.'));
+      }
+      (b.top_sources || []).forEach(function (ts) {
+        var row = el('div', 'jc-sub-row');
+        row.appendChild(el('span', 'jc-sub-name', ts.source));
+        row.appendChild(el('span', 'jc-sub-count',
+          String(ts.visits)));
+        sec.list.appendChild(row);
+        var bar = el('div', 'jc-use-bar');
+        var fill = el('i');
+        fill.style.width = b.sources_total > 0
+          ? Math.max(2, Math.round(
+              (ts.visits / b.sources_total) * 100)) + '%'
+          : '0%';
+        bar.appendChild(fill);
+        sec.list.appendChild(bar);
+      });
+      if (b.sources_since && b.from_day < b.sources_since) {
+        sec.list.appendChild(el('div', 'jc-use-dims',
+          'Counting sources since ' +
+          usageDayLabel(b.sources_since) +
+          ' — earlier visits have no source recorded.'));
+      }
 
       // What they used (DESIGN §4.4): the §2 feature events,
       // grouped by area, each row its label, its exact count in
@@ -17455,6 +17628,12 @@ var SunlightC = (function () {
       foot.appendChild(el('div', null,
         'Filtered today: ' + (fh.dropped_automation || 0) +
         ' automated · ' + (fh.dropped_bot || 0) + ' bots'));
+      if (fh.proof_sessions > 0) {
+        foot.appendChild(el('div', null,
+          fh.proof_sessions + (fh.proof_sessions === 1
+            ? ' proof session' : ' proof sessions') +
+          ' today — counted separately, in no number above'));
+      }
       if (fh.counting_since) {
         foot.appendChild(el('div', null,
           'Counting since ' + usageDayLabel(fh.counting_since) +

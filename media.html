@@ -3203,5 +3203,40 @@
 })();
 </script>
 
+<script>
+    // Usage counting (2026-12-14): a Books / Podcasts search counts
+    // when the typing SETTLES — an 800ms pause on a query of at
+    // least two characters — once per distinct query per field per
+    // page view. The three fields are the page's three searches:
+    // the book list's own field (kind 'books'), the episode list's
+    // own field ('podcasts'), and the top field that searches both
+    // lists at once ('both'). The query itself is never sent — only
+    // the kind. (The lists filter live as you type, so there is no
+    // submit moment to count; the settled pause is the search.)
+    (function () {
+        if (!window.jboUsage) return;
+        var fired = {};
+        function arm(id, kind) {
+            var input = document.getElementById(id);
+            if (!input) return;
+            var timer = null;
+            input.addEventListener('input', function () {
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(function () {
+                    var q = (input.value || '').trim().toLowerCase();
+                    if (q.length < 2) return;
+                    var key = kind + '|' + q;
+                    if (fired[key]) return;
+                    fired[key] = 1;
+                    window.jboUsage('search_run', kind);
+                }, 800);
+            });
+        }
+        arm('book-search', 'books');
+        arm('podcast-search', 'podcasts');
+        arm('mediaSearchInput', 'both');
+    })();
+</script>
+
 </body>
 </html>
