@@ -16519,7 +16519,11 @@ var SunlightC = (function () {
        in place under its row (toggleAdminCard, below): the
        deck's own machinery renders it in the Cooking page's
        held view, and Approve / Edit / Delete act from the
-       card itself, without the owner leaving Admin. */
+       card itself, without the owner leaving Admin. An
+       owner-placed draft (the inbox's /owner/draft door,
+       2026-12-14) carries its provenance on the same line
+       instead of a submitter: it was never submitted, and
+       the row says so plainly. */
 
     function fillRecipes(sec, items) {
       sec.count = items.length;
@@ -16531,7 +16535,10 @@ var SunlightC = (function () {
       items.forEach(function (rec) {
         var box = itemShell(rec.title || 'Untitled recipe',
           when(rec.ts));
-        if (rec.name) {
+        if (rec.origin && rec.origin.kind === 'admin-draft') {
+          box.appendChild(el('div', 'jc-admin-subby',
+            'Your draft — placed here for your approval'));
+        } else if (rec.name) {
           box.appendChild(el('div', 'jc-admin-subby',
             'Submitted by ' + rec.name));
         }
