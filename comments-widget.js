@@ -15604,9 +15604,10 @@ var SunlightC = (function () {
         'var(--border-color,rgba(140,135,120,.4));' +
         'border-radius:999px;padding:2px;margin-bottom:.65rem;' +
         'background:var(--glass-bg,rgba(60,58,50,.35))}' +
-        '.jc-use-seg button{flex:1;font:inherit;font-size:.85rem;' +
+        '.jc-use-seg button{flex:1;font:inherit;font-size:.78rem;' +
         'font-weight:600;cursor:pointer;border:none;' +
-        'border-radius:999px;padding:.34rem .4rem;background:none;' +
+        'white-space:nowrap;' +
+        'border-radius:999px;padding:.34rem .2rem;background:none;' +
         'color:var(--subtext-color,#9a958a)}' +
         '.jc-use-seg button[aria-pressed="true"]{' +
         'background:var(--card-bg,rgba(38,36,31,.85));' +
