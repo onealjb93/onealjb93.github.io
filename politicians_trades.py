@@ -54,6 +54,22 @@ Honesty rules:
   counts, by a dedupe twin that is itself accounted, or by an
   accounted superseding document. Any unexplained document FAILS
   the run and nothing is published.
+- Source-outage fallback (2026-12-15): the guard above made one
+  chamber's official index a single point of failure for BOTH
+  chambers — Senate eFD refusing the builders (403, in waves)
+  killed every run for days, the file went stale, and a Wire
+  edition closed unsent, even though the primary mirror's data
+  was loaded and fresh. The guard now degrades PER CHAMBER: if a
+  chamber's official index cannot be enumerated, or its
+  official-source supplement fails, that chamber publishes from
+  the primary mirror alone, the build log and the file's own
+  sources text say so in plain words, and a top-level
+  "reconciliation" field records the state. Reconciliation is
+  automatic catch-up, not lost ground: the supplement works from
+  the index rather than a since-date, so the next run where the
+  index answers reads whatever the mirror lacked. The freshness
+  guards are NOT relaxed — a chamber whose primary feed is
+  missing or more than 21 days stale still fails the run.
 - Shrink guard (2026-12-06): the window is anchored to the newest
   filing, so a jump in the newest filing date used to slide the
   window start forward by the same jump and silently eject every
@@ -558,6 +574,12 @@ def main():
     house_index_entries, senate_index_entries = [], []
     direct_house_acct, direct_senate_acct = {}, {}
     guard_active = True
+    # Per-chamber reconciliation state (2026-12-15 fallback):
+    # "reconciled" = the official index enumerated and the
+    # supplement completed; "fallback" = one of those failed and
+    # the chamber publishes from the primary mirror alone;
+    # "not-run" = local mode without index snapshots.
+    house_recon, senate_recon = "not-run", "not-run"
     if src:
         cache_path = os.path.join(src, "politicians_doc_cache.json")
         hip, sip = os.path.join(src, "house_index.json"), os.path.join(src, "senate_index.json")
@@ -566,18 +588,34 @@ def main():
                                    for e in json.load(open(hip))]
             senate_index_entries = [{**e, "filed": date.fromisoformat(e["filed"])}
                                     for e in json.load(open(sip))]
+            house_recon = senate_recon = "reconciled"
         else:
             guard_active = False
             log("POL_SRC_DIR without index snapshots — supplement and continuity guard skipped (local mode only)")
     else:
         cache_path = os.environ.get("POL_CACHE") or os.path.join(
             os.path.dirname(os.path.abspath(OUT)), "politicians_doc_cache.json")
+        # Each chamber's index is enumerated independently: one
+        # chamber's official source refusing (Senate eFD's 403s)
+        # degrades that chamber to the primary mirror instead of
+        # failing the whole build (2026-12-15 fallback).
         try:
             house_index_entries = direct.house_index(
                 list(range(win_floor.year, today.year + 1)))
-            senate_index_entries = direct.senate_index(win_floor, today)
+            house_recon = "reconciled"
         except Exception as e:  # noqa: BLE001
-            fail("official index enumeration failed (%s) — refusing to publish unreconciled data" % e)
+            house_recon = "fallback"
+            log("FALLBACK — House Clerk index enumeration failed (%s); "
+                "the House publishes from the primary mirror only on "
+                "this build, unreconciled" % e)
+        try:
+            senate_index_entries = direct.senate_index(win_floor, today)
+            senate_recon = "reconciled"
+        except Exception as e:  # noqa: BLE001
+            senate_recon = "fallback"
+            log("FALLBACK — Senate eFD index enumeration failed (%s); "
+                "the Senate publishes from the primary mirror only on "
+                "this build, unreconciled" % e)
     cache = direct.load_cache(cache_path)
     if guard_active:
         def _feed_ids(doc_stats, pattern):
@@ -593,18 +631,37 @@ def main():
         feed_house_docs = _feed_ids(house_doc_stats, r"/(\d+)\.pdf")
         feed_senate_docs = _feed_ids(senate_doc_stats, r"/(?:ptr|paper)/([0-9a-f-]{36})/")
         book = direct.TickerBook(direct.feed_name_pairs())
-        try:
-            dh_rows, direct_house_acct = direct.supplement_house(
-                [e for e in house_index_entries if e["filed"] >= win_floor],
-                feed_house_docs, legis_all, book, cache,
-                {r["name"].lower() for r in house_rows},
-                cache_saver=lambda: direct.save_cache(cache, cache_path))
-            ds_rows, direct_senate_acct = direct.supplement_senate(
-                senate_index_entries, feed_senate_docs, legis_all, book, cache,
-                cache_saver=lambda: direct.save_cache(cache, cache_path),
-                feed_member_names={r["name"].lower() for r in senate_rows})
-        except direct.DocFail as e:
-            fail("official-source supplement failed: %s" % e)
+        # Each chamber's supplement runs only if its index
+        # enumerated, and a supplement failure degrades that
+        # chamber to the primary mirror (its partial rows are
+        # dropped — half a supplement would be unaccountable)
+        # instead of failing the build (2026-12-15 fallback).
+        dh_rows, ds_rows = [], []
+        if house_recon == "reconciled":
+            try:
+                dh_rows, direct_house_acct = direct.supplement_house(
+                    [e for e in house_index_entries if e["filed"] >= win_floor],
+                    feed_house_docs, legis_all, book, cache,
+                    {r["name"].lower() for r in house_rows},
+                    cache_saver=lambda: direct.save_cache(cache, cache_path))
+            except direct.DocFail as e:
+                house_recon = "fallback"
+                dh_rows, direct_house_acct = [], {}
+                log("FALLBACK — House official-source supplement failed "
+                    "(%s); the House publishes from the primary mirror "
+                    "only on this build, unreconciled" % e)
+        if senate_recon == "reconciled":
+            try:
+                ds_rows, direct_senate_acct = direct.supplement_senate(
+                    senate_index_entries, feed_senate_docs, legis_all, book, cache,
+                    cache_saver=lambda: direct.save_cache(cache, cache_path),
+                    feed_member_names={r["name"].lower() for r in senate_rows})
+            except direct.DocFail as e:
+                senate_recon = "fallback"
+                ds_rows, direct_senate_acct = [], {}
+                log("FALLBACK — Senate official-source supplement failed "
+                    "(%s); the Senate publishes from the primary mirror "
+                    "only on this build, unreconciled" % e)
         if dh_rows or ds_rows:
             log("supplement: +%d House rows, +%d Senate rows from official sources"
                 % (len(dh_rows), len(ds_rows)))
@@ -721,18 +778,29 @@ def main():
             return False
 
         unaccounted = []
-        for e in house_index_entries:
-            if window_start <= e["filed"] <= as_of and not _accounted(
-                    e["doc"], served_house, stats_house, direct_house_acct, dupes_house):
-                unaccounted.append("H:" + e["doc"])
-        for e in senate_index_entries:
-            if window_start <= e["filed"] <= as_of and not _accounted(
-                    e["uuid"], served_senate, stats_senate, direct_senate_acct, dupes_senate):
-                unaccounted.append("S:" + e["uuid"])
+        if house_recon == "reconciled":
+            for e in house_index_entries:
+                if window_start <= e["filed"] <= as_of and not _accounted(
+                        e["doc"], served_house, stats_house, direct_house_acct, dupes_house):
+                    unaccounted.append("H:" + e["doc"])
+        else:
+            log("continuity guard: House reconciliation SKIPPED "
+                "(fallback) — the chamber publishes from the primary "
+                "mirror alone on this build")
+        if senate_recon == "reconciled":
+            for e in senate_index_entries:
+                if window_start <= e["filed"] <= as_of and not _accounted(
+                        e["uuid"], served_senate, stats_senate, direct_senate_acct, dupes_senate):
+                    unaccounted.append("S:" + e["uuid"])
+        else:
+            log("continuity guard: Senate reconciliation SKIPPED "
+                "(fallback) — the chamber publishes from the primary "
+                "mirror alone on this build")
         if unaccounted:
             fail("continuity guard: %d indexed documents unaccounted for: %s"
                  % (len(unaccounted), ", ".join(unaccounted[:20])))
-        log("continuity guard: every indexed document in the window is accounted for")
+        if house_recon == "reconciled" and senate_recon == "reconciled":
+            log("continuity guard: every indexed document in the window is accounted for")
 
     # --- committees (current members) ---------------------------------
     committee_names = {c["thomas_id"]: c["name"] for c in committees if c.get("thomas_id")}
@@ -1041,6 +1109,25 @@ def main():
         tags[str(i)] = tag_ids[t]
     log("committee tags: %d of %d rows tagged, %d distinct tags" % (len(tags), len(rows), len(tag_info)))
 
+    # Source attribution (2026-12-15 fallback): the published
+    # sources text states plainly when a chamber was published
+    # from the primary mirror without reconciliation on this
+    # build, and the "reconciliation" field below records the
+    # state machine-readably for the Wire and the page.
+    house_source = "House Clerk PTRs via ZipLime/congress-trading (primary); House Stock Watcher mirror cross-check; any document the mirror lacks is parsed from the House Clerk's own PDF (politicians_direct), and every indexed document is reconciled before publishing"
+    if house_recon == "fallback":
+        house_source = "House Clerk PTRs via ZipLime/congress-trading (primary mirror) — FALLBACK on this build: the House Clerk index could not be fully read, so this build was not reconciled against the official index and any document the mirror lacks is absent until the next reconciled build; reconciliation resumes automatically and reads what the mirror lacked from the Clerk's own PDFs"
+    senate_source = "Senate eFD PTRs via ZipLime/congress-trading (primary); any filing the mirror lacks is read from the Senate's own eFD record — paper filings from their filing images, electronic filings from the viewer page (politicians_direct) — and every indexed document is reconciled before publishing"
+    if senate_recon == "fallback":
+        senate_source = "Senate eFD PTRs via ZipLime/congress-trading (primary mirror) — FALLBACK on this build: the Senate eFD index could not be fully read, so this build was not reconciled against the official index and any filing the mirror lacks (including paper filings) is absent until the next reconciled build; reconciliation resumes automatically and reads what the mirror lacked from the Senate's own eFD record"
+
+    def _recon_text(state):
+        if state == "reconciled":
+            return "reconciled against the official index on this build"
+        if state == "fallback":
+            return "unreconciled on this build — official index unavailable; published from the primary mirror"
+        return "not run on this build"
+
     out = {
         "counts": {"rows": len(rows), "members": len(members)},
         "asOf": as_of.isoformat(),
@@ -1048,10 +1135,14 @@ def main():
         "windowFrom": window_start.isoformat(),
         "priceThrough": price_through,
         "sources": {
-            "house": "House Clerk PTRs via ZipLime/congress-trading (primary); House Stock Watcher mirror cross-check; any document the mirror lacks is parsed from the House Clerk's own PDF (politicians_direct), and every indexed document is reconciled before publishing",
-            "senate": "Senate eFD PTRs via ZipLime/congress-trading (primary); any filing the mirror lacks is read from the Senate's own eFD record — paper filings from their filing images, electronic filings from the viewer page (politicians_direct) — and every indexed document is reconciled before publishing",
+            "house": house_source,
+            "senate": senate_source,
             "committees": "unitedstates/congress-legislators (current members)",
             "prices": "finance-chart-daily.json — this page's own price file",
+        },
+        "reconciliation": {
+            "house": _recon_text(house_recon),
+            "senate": _recon_text(senate_recon),
         },
         "method": {
             "leaderboard": "Members ranked by total disclosed volume over the five years of filings in this file, each trade counted at the midpoint of its disclosed range (an estimate — trades themselves are always shown as ranges); ties broken by trade count.",
