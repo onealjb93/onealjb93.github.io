@@ -28520,11 +28520,31 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
             }
             return { key: key, label: label, mode: 'daily' };
         }
+        // The chart's share doorways (the Sharing Principle,
+        // 2026-12-14): s/finance/<KEY>.html carries that stock's
+        // own name and its own chart snapshot. The nightly
+        // refresher lists exactly the keys whose doorway AND
+        // chart image both exist in s/finance/index.json; the
+        // list is fetched once here, and a key not on it keeps
+        // the deep-link share below rather than pointing at a
+        // doorway that is not there.
+        var finDoorways = null;
+        try {
+            fetch(location.origin + '/s/finance/index.json')
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (d) {
+                    if (d && d.keys) finDoorways = new Set(d.keys);
+                })
+                .catch(function () {});
+        } catch (e) {}
         var finBtn = document.getElementById('chartShare');
         if (finBtn) {
             finBtn.addEventListener('click', function () {
                 var c = currentChart();
-                if (c.key) {
+                if (c.key && finDoorways && finDoorways.has(c.key)) {
+                    jboShareNow(c.label || c.key, c.label || c.key,
+                        location.origin + '/s/finance/' + encodeURIComponent(c.key) + '.html');
+                } else if (c.key) {
                     jboShareNow(document.title, c.label || c.key,
                         jboShareUrl('#chart=' + encodeURIComponent(c.key) + ':' + c.mode));
                 } else {

@@ -960,6 +960,7 @@ class Refresher:
                                  '— finance doorways skipped' % e)
             return
         series = chart.get('series') or {}
+        live_keys = []
         for key in sorted(series):
             entry = series[key] or {}
             if key in self._FIN_BENCH or entry.get('ndx') \
@@ -980,8 +981,108 @@ class Refresher:
                           '%s/og-finance-%s.jpg' % (SITE, key),
                           '%s/finance.html#chart=%s:weekly' % (SITE, key),
                           img_wh=(1200, 630))
+                # The chart share button may only send a visitor
+                # to a doorway whose chart image truly exists —
+                # a stub pointing at a missing image unfurls as a
+                # broken card. The index names exactly those keys.
+                if os.path.exists(self.path('og-finance-%s.jpg' % key)):
+                    live_keys.append(key)
             except Exception as ex:
                 self.problems.append('finance %s: %s' % (key, ex))
+        write_if_changed(self.path('s', 'finance', 'index.json'),
+                         (json.dumps({'keys': live_keys}, indent=1)
+                          + '\n').encode('utf-8'),
+                         self.changes, 's/finance/index.json')
+
+    # ---- bitcoin indicator -------------------------------------------
+    def derive_bitcoin(self):
+        """One doorway per Bitcoin chart view, carrying today's
+        reading — the score, its zone and the run's day count —
+        over the indicator's own chart, rendered here from
+        btc-state.json's score series (the same state file the
+        page reads). The reading changes daily, so the doorway
+        is re-derived nightly with the state; the share buttons
+        on bitcoin.html and the homepage point here instead of
+        at the page, whose generic card said nothing about the
+        reading. If Pillow is unavailable the previous chart
+        keeps serving and only the words refresh."""
+        try:
+            state = json.loads(self.read_source('btc-state.json'))
+            score = state['score']
+            value = float(score['value'])
+            band = score['band']
+            series = state.get('score_series') or []
+            as_of = (state.get('as_of') or '')[:10]
+        except Exception as e:
+            self.problems.append('bitcoin: state unreadable (%s) '
+                                 '\u2014 bitcoin doorways skipped' % e)
+            return
+        zone = {'buy': 'Buy zone', 'sell': 'Sell zone'}.get(
+            band, 'Hold')
+        day = 0
+        if band in ('buy', 'sell'):
+            lim = 7.79 if band == 'buy' else 92.91
+            in_band = (lambda v: v <= lim) if band == 'buy' \
+                else (lambda v: v >= lim)
+            for _date, v in reversed(series):
+                if in_band(float(v)):
+                    day += 1
+                else:
+                    break
+            if series and as_of > series[-1][0] and in_band(value):
+                day += 1
+        img_rel = 's/img/bitcoin-indicator.jpg'
+        img_path = self.path('s', 'img', 'bitcoin-indicator.jpg')
+        rendered = False
+        try:
+            from PIL import Image, ImageDraw
+            W, H = 1200, 630
+            im = Image.new('RGB', (W, H), (10, 14, 12))
+            dr = ImageDraw.Draw(im, 'RGBA')
+            top, bot = 46.0, H - 46.0
+            def Y(v):
+                return bot - (max(0.0, min(100.0, v)) / 100.0) \
+                    * (bot - top)
+            dr.rectangle([0, Y(7.79), W, bot], fill=(46, 160, 90, 70))
+            dr.rectangle([0, top, W, Y(92.91)], fill=(200, 70, 60, 70))
+            pts = series[-730:]
+            if len(pts) >= 2:
+                xy = [(int(i * (W - 40) / (len(pts) - 1)) + 20,
+                       Y(float(v))) for i, (_d, v) in enumerate(pts)]
+                dr.line(xy, fill=(240, 200, 90), width=3)
+                dr.ellipse([xy[-1][0] - 7, xy[-1][1] - 7,
+                            xy[-1][0] + 7, xy[-1][1] + 7],
+                           fill=(255, 225, 130))
+            buf = io.BytesIO()
+            im.save(buf, 'JPEG', quality=88)
+            write_if_changed(img_path, buf.getvalue(),
+                             self.changes, img_rel)
+            rendered = True
+        except Exception as e:
+            self.problems.append('bitcoin: chart render failed '
+                                 '(%s) — previous chart kept' % e)
+        if not rendered and not os.path.exists(img_path):
+            self.problems.append('bitcoin: no chart image exists '
+                                 '— doorways skipped')
+            return
+        if band in ('buy', 'sell') and day:
+            title = ('Johnny\u2019s Bitcoin Indicator \u2014 %s, '
+                     'day %d' % (zone, day))
+            desc = ('The indicator reads %.2f right now. '
+                    'The %s run reaches day %d. '
+                    '(7.79 or lower is the buy zone; 92.91 or '
+                    'higher is the sell zone.)'
+                    % (value, zone.lower(), day))
+        else:
+            title = 'Johnny\u2019s Bitcoin Indicator \u2014 %s' % zone
+            desc = ('The indicator reads %.2f right now \u2014 '
+                    'neither the buy zone (7.79 or lower) nor '
+                    'the sell zone (92.91 or higher).' % value)
+        for view in ('powerlaw', 'cost', 'mayer', 'mvrv'):
+            self.emit('bitcoin', 'bitcoin/%s.html' % view, title,
+                      desc, '%s/%s' % (SITE, img_rel),
+                      '%s/bitcoin.html#view=%s' % (SITE, view),
+                      img_wh=(1200, 630))
 
     # ---- the three photo page-cards ------------------------------------
     def refresh_cards(self, recipe_photos, sust_doc, carina_url, state):
@@ -1136,6 +1237,7 @@ class Refresher:
                                 web_entries, scifi_entries,
                                 qotd_photos, state)
         self._step('finance', self.derive_finance)
+        self._step('bitcoin', self.derive_bitcoin)
         self.refresh_cards(photos, sust_doc, carina_url, state)
         self.log_orphans()
 
