@@ -22361,10 +22361,22 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
     }
     function forgetMine(id) { saveMine(mine().filter(function (r) { return r.id !== id; })); }
 
+    /* A slugless record's fallback slug is memoised per record
+       (2026-12-14, the slugless-card repair): lightningSlug reads
+       the live DOM, so an unmemoised second call — registerCard
+       runs after fillCard has put the card in the document — came
+       back with a different slug (…2Recipe) than the card's own
+       id, and every surface keyed on the card id (the scorecard
+       door, the Cook ring, the Nutrition Score row) missed the
+       record entirely. The first computed slug is the record's
+       slug for the whole page load. */
+    var slugMemo = {};
     function slugFor(rec) {
         if (rec.slug) return rec.slug;
-        if (window.__jboSlug) return window.__jboSlug(rec.title || 'Recipe');
-        return 'liveRecipe';
+        if (rec.id && slugMemo[rec.id]) return slugMemo[rec.id];
+        var s = window.__jboSlug ? window.__jboSlug(rec.title || 'Recipe') : 'liveRecipe';
+        if (rec.id) slugMemo[rec.id] = s;
+        return s;
     }
     function cardOf(rec) {
         if (rec.card) return rec.card;
@@ -28660,10 +28672,18 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
+    /* The deck mirror's copy of the memoised fallback slug
+       (2026-12-14, the slugless-card repair — see the deck's
+       slugFor note): the first computed slug is the record's slug
+       for the whole page load, so the card and every surface
+       keyed on its id agree. */
+    var slugMemo = {};
     function slugFor(rec) {
         if (rec.slug) return rec.slug;
-        if (window.__jboSlug) return window.__jboSlug(rec.title || 'Recipe');
-        return 'liveRecipe';
+        if (rec.id && slugMemo[rec.id]) return slugMemo[rec.id];
+        var s = window.__jboSlug ? window.__jboSlug(rec.title || 'Recipe') : 'liveRecipe';
+        if (rec.id) slugMemo[rec.id] = s;
+        return s;
     }
     function subSlug(name) {
         return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -36761,11 +36781,18 @@ body.light-mode .sq-tone-bad{color:#dc2626}
     function mineList() {
         try { return JSON.parse(localStorage.getItem(MINE_LS) || '[]') || []; } catch (e) { return []; }
     }
+    var slugOfMemo = {};
     function slugOf(rec) {
         if (!rec) return '';
         if (rec.slug) return rec.slug;
-        try { if (window.__jboSlug) return window.__jboSlug(rec.title || 'Recipe'); } catch (e) {}
-        return 'liveRecipe';
+        /* Memoised per record (2026-12-14, the slugless-card
+           repair): the title-derived fallback must name the same
+           slug the deck gave the card, on every call. */
+        if (rec.id && slugOfMemo[rec.id]) return slugOfMemo[rec.id];
+        var s = 'liveRecipe';
+        try { if (window.__jboSlug) s = window.__jboSlug(rec.title || 'Recipe'); } catch (e) {}
+        if (rec.id) slugOfMemo[rec.id] = s;
+        return s;
     }
     function mineRecFor(id) {
         var list = mineList();
