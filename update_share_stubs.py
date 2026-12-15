@@ -11,6 +11,9 @@ page-cards — from the CURRENT sources of truth in the repo checkout:
     recipes.html        recipe titles + photos (data URIs, or the
                         images/ files the page references since the
                         2026-11-21 photo extraction)
+    the recipe inbox's  approved pipeline recipes (their own slugs,
+    /approved list     titles and cover thumbs) — the safety net
+                        for the doorways the build itself mints
     sustainability.html example names, hooks and photos
     media.html          book titles, authors, ratings
     random.html         the POOLS data (photo entries + stage URLs)
@@ -488,6 +491,158 @@ class Refresher:
             except Exception as e:
                 self.problems.append('recipe ?: %s' % e)
         return photos
+
+    # ---- pipeline recipes (the safety net, 2026-12-14) -------------
+    def derive_pipeline_recipes(self, doc):
+        """Approved pipeline recipes get the same doorways as the
+        built-in cards. The build itself mints each one at finish
+        (the pipeline's share_card.ensure_and_stamp — the share
+        card is part of the recipe build), so this derivation is
+        the nightly safety net: it re-derives every approved
+        record's doorway from the inbox's public /approved list
+        and rewrites only what drifted, byte-for-byte the way the
+        build minted it. Slug rule mirrors the build's: the
+        record's own slug when it carries one, else the page's
+        derived slug (lightningSlug, ported below), suffixed only
+        when a built-in card or a different dish's doorway already
+        holds the name."""
+        payload = None
+        last_err = None
+        for _attempt in (1, 2, 3):
+            try:
+                payload = json.loads(fetch_url(
+                    'https://recipe-inbox.johnbryantoneal.workers.dev'
+                    '/approved').decode('utf-8'))
+                break
+            except Exception as e:
+                last_err = e
+                time.sleep(2)
+        try:
+            if payload is None:
+                raise last_err
+            records = payload.get('recipes') or []
+        except Exception as e:
+            self.problems.append('pipeline recipes: /approved '
+                                 'unreadable (%s) — skipped' % e)
+            return
+        builtins = set()
+        for b in by_class(doc, 'recipe-share'):
+            rid = b.get('data-share-recipe')
+            if rid:
+                builtins.add(rid)
+        claimed = {}
+        for rec in records:
+            try:
+                title = (rec.get('title') or '').strip()
+                if not title:
+                    continue
+                slug = self._pipeline_slug(rec, builtins, claimed)
+                claimed[slug] = title
+                cover = rec.get('cover') or {}
+                if cover.get('kind') != 'photo':
+                    self.problems.append(
+                        'pipeline recipe %s: no photo cover — '
+                        'no doorway minted' % title)
+                    continue
+                raw = self._pipeline_cover_bytes(cover)
+                if raw is None:
+                    self.problems.append(
+                        'pipeline recipe %s: cover bytes '
+                        'unreadable' % title)
+                    continue
+                if raw[:2] != b'\xff\xd8':
+                    # The build stores JPEG bytes; a non-JPEG
+                    # thumb is converted the same way it does.
+                    try:
+                        from PIL import Image
+                        im = Image.open(io.BytesIO(raw))
+                        buf = io.BytesIO()
+                        im.convert('RGB').save(buf, 'JPEG',
+                                               quality=92)
+                        raw = buf.getvalue()
+                    except Exception:
+                        self.problems.append(
+                            'pipeline recipe %s: cover is not a '
+                            'JPEG and Pillow is unavailable' % title)
+                        continue
+                write_if_changed(self.path('s', 'img',
+                                           'recipe-%s.jpg' % slug),
+                                 raw, self.changes,
+                                 's/img/recipe-%s.jpg' % slug)
+                card = rec.get('card') or {}
+                meta = (card.get('meta') or '').strip()
+                tag = (card.get('tag') or '').strip()
+                if meta:
+                    desc = '%s \u2014 %s \u00b7 Johnny\u2019s Recipes' \
+                        % (title, meta)
+                elif tag:
+                    desc = '%s \u2014 %s \u00b7 Johnny\u2019s Recipes' \
+                        % (title, tag)
+                else:
+                    desc = '%s \u2014 Johnny\u2019s Recipes' % title
+                self.emit('pipeline recipe', 'recipe/%s.html' % slug,
+                          title, desc,
+                          '%s/s/img/recipe-%s.jpg' % (SITE, slug),
+                          '%s/recipes.html#%s' % (SITE, slug),
+                          img_wh=jpeg_size(raw))
+            except Exception as e:
+                self.problems.append('pipeline recipe ?: %s' % e)
+
+    def _pipeline_slug(self, rec, builtins, claimed):
+        own = (rec.get('slug') or '').strip()
+        title = (rec.get('title') or '').strip()
+        if own and own not in builtins \
+                and claimed.get(own) in (None, title):
+            return own
+        t = title.replace("'", '').replace('\u2019', '')
+        words = [w for w in re.split(r'[^A-Za-z0-9]+', t) if w]
+        base = ''.join(
+            w.lower() if i == 0 else w[0].upper() + w[1:]
+            for i, w in enumerate(words))[:48]
+        if not base:
+            base = 'recipe'
+        if base[0].isdigit():
+            base = 'recipe' + base[0].upper() + base[1:]
+        candidate = base + 'Recipe'
+        n = 2
+        while True:
+            taken = candidate in builtins \
+                or claimed.get(candidate) not in (None, title)
+            if not taken and candidate not in claimed:
+                other = existing_stub_image(
+                    self.path('s', 'recipe', candidate + '.html'))
+                if other is not None:
+                    stub = self.path('s', 'recipe',
+                                     candidate + '.html')
+                    try:
+                        text = read_bytes(stub).decode(
+                            'utf-8', 'replace')
+                        m = re.search(
+                            r'property="og:title" content="([^"]*)"',
+                            text)
+                        if m and html.unescape(m.group(1)) != title:
+                            taken = True
+                    except Exception:
+                        pass
+            if not taken:
+                return candidate
+            candidate = '%s%dRecipe' % (base, n)
+            n += 1
+
+    def _pipeline_cover_bytes(self, cover):
+        thumb = cover.get('thumb') or ''
+        if thumb.startswith('data:'):
+            try:
+                return base64.b64decode(thumb.split(',', 1)[1])
+            except Exception:
+                return None
+        src = cover.get('src') or thumb
+        if src.startswith('http'):
+            try:
+                return fetch_url(src)
+            except Exception:
+                return None
+        return None
 
     # ---- sustainability examples --------------------------------------
     def derive_examples(self, doc):
@@ -970,6 +1125,8 @@ class Refresher:
         state_before = json.dumps(state, sort_keys=True)
 
         photos = self._step('recipes', self.derive_recipes, recipes_doc)
+        self._step('pipeline recipes', self.derive_pipeline_recipes,
+                   recipes_doc)
         self._step('examples', self.derive_examples, sust_doc)
         monday = datetime.now(timezone.utc).weekday() == 0
         cover_check = self.force_covers or monday
