@@ -1008,25 +1008,36 @@ def check_rungs(suite, base_dir, daily_keys, through, allow_partial,
                                    % (rung, key, fday, through))
             elif sessions_between(fday, through) > 1:
                 # Declared rung hold (Johnny's ruling,
-                # 2026-12-05): this series' DAILY data is
-                # current — check_daily judged it above, and a
-                # daily lag on this same series fails there and
-                # fails the run regardless — but its intraday
-                # source served no bars past fday, so the fine
+                # 2026-12-05): this series' intraday source
+                # served no bars past fday, so the fine
                 # builder kept the previously published rung
-                # file untouched. Publishable only when the
+                # file untouched. (The series' daily layer is
+                # judged by check_daily above: current there,
+                # or itself a declared hold — either way this
+                # rung check's question is only whether the
+                # kept rung file is truly the previous
+                # publish.) Publishable only when the
                 # keep is PROVEN: the file on disk is
                 # byte-identical to the previously committed
                 # one. A lagging file that differs from the
                 # previous publish is a fresh write ending
                 # early — a wrong rung, not a hold — and fails
-                # below as it always has. A series already
-                # held at the daily layer (daily_held) is not
-                # this shape and is excluded.
-                prev = None
-                if key not in daily_held:
-                    prev = _prev_committed_bytes(
-                        base_dir, "%s/%s.json" % (rung, key))
+                # below as it always has. A series held at the
+                # daily layer (daily_held) is judged by the
+                # same proof: its rungs lag by the same cause
+                # as its daily series (the source served the
+                # series nothing newer at either layer), so
+                # excluding it made every daily hold fatal to
+                # the whole run — the two hold systems stopped
+                # composing (2026-12-14, runs 49392692327 and
+                # 49408392437: MAYS daily-held through 12-11,
+                # its kept rung files failed here and the
+                # verified build never committed). The proof
+                # is the guard in both shapes: byte-identical
+                # to the previous publish is a hold, declared
+                # below; anything else still fails.
+                prev = _prev_committed_bytes(
+                    base_dir, "%s/%s.json" % (rung, key))
                 cur = None
                 if prev is not None:
                     try:
