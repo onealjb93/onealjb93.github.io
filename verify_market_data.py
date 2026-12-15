@@ -121,6 +121,17 @@ Checks (each failure prints one plain line and fails the run):
              itself. A lag still fails, a lead past the run
              day still fails, and a daily file behind the last
              completed session still fails its calendar check.
+  EVENING    (2026-12-14): the weekday-evening form of the
+  OVERNIGHT  23/5 overnight shape. The intraday builder's
+             trade-date rule dates any bar at/after 21:00 ET
+             to the NEXT session, every day — so a run that
+             verifies on a session day at/after 21:00 ET finds
+             the intraday file carrying exactly the next
+             session past the daily through. Accepted only in
+             that exact shape (next session after both the run
+             day and the daily through, run verifiably at/after
+             21:00 ET); the Sunday form above and this one are
+             the same rule on different run days.
   HELD       (2026-11-29, freshness Phase 3): a non-headline
              series that ends before the session is publishable
              only as a DECLARED hold — named in the daily file's
@@ -155,9 +166,14 @@ Checks (each failure prints one plain line and fails the run):
              kept file's generated_at age are excused; every
              other rung check (schema, key mapping, bar order,
              internal through agreement) still runs on the
-             held file and still fails it. A series already
-             held at the DAILY layer is not this shape — its
-             daily data is not current — and its rung lag
+             held file and still fails it. A series held at
+             the DAILY layer composes with this shape since
+             2026-12-14: its rungs lag for the same cause as
+             its daily series (the source served no newer
+             data at either layer), so its kept rungs are
+             judged by the same byte-identity proof (see
+             check_rungs); a differing rung file for a daily-
+             held series is a fresh write ending early and
              still fails.
 
 Usage (workflow):  python verify_market_data.py
@@ -868,7 +884,36 @@ def _overnight_lead(day, through, run_day):
             and sessions_between(through, day) == 1)
 
 
-def check_intraday(suite, doc, through, run_day):
+OVERNIGHT_START_MIN = 21 * 60  # 21:00 ET — fetch_intraday.py's rule
+
+
+def _evening_overnight_lead(day, through, run_day, now_et):
+    """True only for the weekday-evening form of the same 23/5
+    shape (2026-12-14): the run happens on a SESSION day, at or
+    after the 21:00 ET overnight open, so the intraday builder's
+    trade-date rule (any bar at/after 21:00 ET belongs to the
+    next session — every day, not only Sundays) legitimately
+    dates the overnight bars to the NEXT session while the
+    daily file correctly ends at the run day's completed
+    session. `day` must be exactly the next session after both
+    the run day and the daily through, and the run must
+    actually be at/after 21:00 ET on the run day — a daytime
+    run claiming the overnight session is false data and still
+    fails. Mirrors fetch_intraday.py's trade-date rule, as
+    _overnight_lead does for the Sunday form. (First hit by
+    the 2026-12-14 evening heal dispatch, run 49453765883:
+    verify at 23:24 ET failed BTC/GOLD intraday leads that the
+    scheduled 17:00 ET run never produces.)"""
+    if now_et is None or now_et.date() != run_day:
+        return False
+    if now_et.hour * 60 + now_et.minute < OVERNIGHT_START_MIN:
+        return False
+    return (is_session(run_day)
+            and sessions_between(run_day, day) == 1
+            and sessions_between(through, day) == 1)
+
+
+def check_intraday(suite, doc, through, run_day, now_et=None):
     f = "finance-intraday.json"
     iday = d(doc.get("through") or "1970-01-01")
     if iday != through:
@@ -887,6 +932,14 @@ def check_intraday(suite, doc, through, run_day):
         elif _overnight_lead(iday, through, run_day):
             suite.note("%s: through %s is the overnight session "
                        "opened Sunday 21:00 ET (run day %s) past "
+                       "daily through %s — accepted under the "
+                       "23/5 trade-date rule; the daily file ends "
+                       "at the last completed session"
+                       % (f, iday, run_day, through))
+        elif _evening_overnight_lead(iday, through, run_day,
+                                     now_et):
+            suite.note("%s: through %s is the overnight session "
+                       "opened at 21:00 ET on session day %s past "
                        "daily through %s — accepted under the "
                        "23/5 trade-date rule; the daily file ends "
                        "at the last completed session"
@@ -917,6 +970,14 @@ def check_intraday(suite, doc, through, run_day):
                 suite.note("%s: headline series %s last session "
                            "%s is the overnight session opened "
                            "Sunday 21:00 ET (run day %s) past "
+                           "daily through %s — accepted under "
+                           "the 23/5 trade-date rule"
+                           % (f, key, last, run_day, through))
+            elif _evening_overnight_lead(last, through, run_day,
+                                         now_et):
+                suite.note("%s: headline series %s last session "
+                           "%s is the overnight session opened "
+                           "at 21:00 ET on session day %s past "
                            "daily through %s — accepted under "
                            "the 23/5 trade-date rule"
                            % (f, key, last, run_day, through))
@@ -1792,7 +1853,7 @@ def main():
     intra_path = os.path.join(base_dir, "finance-intraday.json")
     try:
         check_intraday(suite, load_json(intra_path), through,
-                       run_day)
+                       run_day, now_et=now_et)
     except Exception as exc:
         suite.fail("finance-intraday.json: does not parse (%s)"
                    % exc)
