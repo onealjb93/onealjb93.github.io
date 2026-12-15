@@ -346,8 +346,11 @@
         .cook-toggle.nudge-pulse { animation: cookTogglePulse 0.9s ease-in-out 2; }
         @keyframes cookTogglePulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); } }
         @media (prefers-reduced-motion: reduce) { .head-cook-btn.inviting, .cook-toggle.nudge-pulse { animation: none; } .head-cook-btn.inviting-out { animation: none; transition: none; } .head-cook-btn:active { transform: none; } }
-        #cookView { display: none; position: fixed; inset: 0; z-index: 1000; overflow: hidden; box-sizing: border-box; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px calc(12px + env(safe-area-inset-bottom, 0px)); background: rgba(4, 6, 10, 0.20); -webkit-backdrop-filter: none; backdrop-filter: none; }
-        body.light-mode #cookView { background: rgba(60, 50, 20, 0.14); }
+        /* The cook view's scrim is the site's standard scrim material
+           (.glass-scrim's own tokens), not a private weaker dim: the
+           sheet and its bubbles open over a page this layer has
+           already quieted (2026-12-14 stacked-bubble fix). */
+        #cookView { display: none; position: fixed; inset: 0; z-index: 1000; overflow: hidden; box-sizing: border-box; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--scrim-bg); -webkit-backdrop-filter: blur(var(--scrim-blur)) saturate(1.15); backdrop-filter: blur(var(--scrim-blur)) saturate(1.15); }
         @media (min-width: 700px) { #cookView { padding: 18px; } }
         .cook-sheet { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
         #cookView.open { display: flex; }
@@ -1520,9 +1523,19 @@
     .nutri-bubble > *, #cookView .cook-ing-bubble > *, .cook-pick-bubble > *, .cook-add-bubble > *, .filter-bubble > *, #cookScorePanel > * { position: relative; z-index: 1; }
     .cook-ing-bubble-body, .cook-pick-list, .cook-score-panel-body { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
     @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-        .nutri-bubble, #cookView .cook-ing-bubble, .cook-pick-bubble, .cook-add-bubble, .filter-bubble, #cookScorePanel { background: transparent; }
-        .nutri-bubble::after, #cookView .cook-ing-bubble::after, .cook-pick-bubble::after, .cook-add-bubble::after, .filter-bubble::after { background: var(--glass-bg); }
-        #cookScorePanel::after { background-color: var(--glass-bg); }
+        /* Quieting split (2026-12-14, stacked-bubble fix): the TINT
+           rides the element itself, where no filter sampling can
+           fail it away; the leaf ::after keeps only the blur, the
+           sheen and the shadows. The isolation design above stands —
+           the element carries no filter, so no scrolling repaint
+           passes through a filter group — but a bubble's face no
+           longer depends on its leaf painting at all: with the
+           strengthened --glass-bg the page behind is illegible even
+           if a nested backdrop-filter samples nothing (the failure
+           in Johnny's 2026-12-14 recording, three layers deep). */
+        .nutri-bubble, #cookView .cook-ing-bubble, .cook-pick-bubble, .cook-add-bubble, .filter-bubble, #cookScorePanel { background: var(--glass-bg); }
+        .nutri-bubble::after, #cookView .cook-ing-bubble::after, .cook-pick-bubble::after, .cook-add-bubble::after, .filter-bubble::after { background: transparent; }
+        #cookScorePanel::after { background-color: transparent; }
     }
     #cookScorePanel::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background-image: radial-gradient(115% 62% at var(--dx, 50%) var(--dy, 12%), rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.035) 46%, rgba(255, 255, 255, 0) 72%); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5); backdrop-filter: blur(var(--glass-blur)) saturate(1.5); box-shadow: var(--glass-shadow), 0 34px 55px -22px rgba(0, 0, 0, 0.65), 0 12px 22px -10px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -22px 34px -22px rgba(255, 255, 255, 0.10), inset 0 -2px 6px rgba(0, 0, 0, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
     body.light-mode #cookScorePanel::after { background-image: radial-gradient(115% 62% at var(--dx, 50%) var(--dy, 12%), rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.12) 46%, rgba(255, 255, 255, 0) 72%); box-shadow: var(--glass-shadow), 0 30px 50px -22px rgba(101, 78, 25, 0.42), 0 12px 22px -10px rgba(101, 78, 25, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -22px 34px -22px rgba(255, 255, 255, 0.55), inset 0 -2px 6px rgba(101, 78, 25, 0.10), inset 0 0 0 1px rgba(101, 78, 25, 0.06); }
@@ -2026,8 +2039,13 @@ html.embed-held #recipe-grid > *:not([data-embed-target]) { display: none !impor
 .sc-bubble > .sc-bubble-head, .sc-bubble > .sc-bubble-title, .sc-bubble > .sc-bubble-body { position: relative; z-index: 1; }
 .sc-bubble-body { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .sc-bubble.glass-bubble { background: transparent; }
-    .sc-bubble::after { background: var(--glass-bg);
+    /* Quieting split (2026-12-14): as with the bubble family above,
+       the tint rides the element and the leaf keeps the blur alone,
+       so a stacked bubble (the targets editor over the scorecard)
+       stays illegible behind even where a nested backdrop-filter
+       samples nothing. */
+    .sc-bubble.glass-bubble { background: var(--glass-bg); }
+    .sc-bubble::after { background: transparent;
         -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5); backdrop-filter: blur(var(--glass-blur)) saturate(1.5); }
 }
 .sc-bubble-head { flex: none; padding: 0.65rem 1rem 0.35rem; font-weight: 700; font-size: 0.95rem; }
