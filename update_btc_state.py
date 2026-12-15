@@ -1245,13 +1245,24 @@ def _bci_daily(name):
     return out
 
 
-def _fetch_cost_ratios(eff, sub):
+def _fetch_cost_ratios(eff, sub, fresh_prices=None):
     """{day: price / production cost} at daily resolution, day 592
     to the last day all three blockchain.info series have reached.
     Difficulty and fees are sampled on some stretches of the feed;
     the last reading stands until the next, as the mock-verified
     computation of 2026-11-29 established (68 of 5,945 days below
-    cost through Nov 26, 2026)."""
+    cost through Nov 26, 2026).
+
+    When the stated source stalls — blockchain.info's charts
+    published nothing after 2026-12-08/09 — the same carry-forward
+    extends the tail: fresh daily prices (the CoinMetrics series
+    the MVRV and power-law records already stand on) against the
+    last difficulty and fees the source published, each carried
+    forward exactly as the sampled stretches above carry them.
+    The frozen window's own computation is untouched, so its
+    count stands as published (80 of 5,957 days below cost
+    through 2026-12-08); the carried tail only adds the days the
+    source has not reached."""
     prices = _bci_daily("market-price")
     diffs = _bci_daily("difficulty")
     fees = _bci_daily("transaction-fees")
@@ -1270,6 +1281,14 @@ def _fetch_cost_ratios(eff, sub):
             c = cost_for(day, last_diff / 1e12, last_fees, eff, sub)
             if c > 0:
                 ratios[day] = prices[day] / c
+    if fresh_prices and last_diff is not None \
+            and last_fees is not None:
+        for day in range(end + 1, max(fresh_prices) + 1):
+            if day in fresh_prices:
+                c = cost_for(day, last_diff / 1e12, last_fees,
+                             eff, sub)
+                if c > 0:
+                    ratios[day] = fresh_prices[day] / c
     return ratios
 
 
@@ -1281,7 +1300,8 @@ def rarity_facts(today, raw, closes, mvrv_rows, cm_prices, inputs):
     out = {}
     # Production cost: the bright line, days below the cost.
     try:
-        ratios = _fetch_cost_ratios(inputs["eff"], inputs["sub"])
+        ratios = _fetch_cost_ratios(inputs["eff"], inputs["sub"],
+                                    cm_prices)
         e = _rarity_entry(ratios, lambda r: r < 1.0, 5000)
         if e is not None and today - e["last_day"] <= 3:
             if today - e["last_day"] > 1:
