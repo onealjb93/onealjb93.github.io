@@ -1470,7 +1470,7 @@ const PILL_SUB = {
   telescope: () => 'Look through',
 };
 /* the move hint's state lives up here (refreshChrome runs long
-   before the stick block below); its element is found lazily */
+   before the walk block below); its element is found lazily */
 let hasWalked = false, moveHintElCache = null;
 function moveHintTick() {
   if (!moveHintElCache) moveHintElCache = document.getElementById('gr-movehint');
@@ -1971,42 +1971,30 @@ function stepSwap(dt) {
    2026-12-09): the listeners belong to the element, not the module,
    and a revived room on an unwired canvas would take no input. */
 let drag = null;
-let stick = null;
 function wireCanvas(c) {
   c.style.webkitTouchCallout = 'none';
   c.style.webkitUserSelect = 'none';
   c.style.userSelect = 'none';
   c.addEventListener('pointerdown', e => {
-    /* TWO-THUMB NAVIGATION (Johnny's pick, 2026-12-11 08:57 ET):
-       the screen splits by thumb, the way the big mobile games
-       do it. A touch in the LEFT half becomes the floating walk
-       stick — its base is wherever the left thumb lands, and the
-       drag vector from there is the walk velocity (camera-relative;
-       the stick never turns the player). A touch in the RIGHT half
-       is a look drag. The two are tracked by pointer id and run
-       SIMULTANEOUSLY: walk with the left thumb while the right
-       thumb pivots the view — that combined motion is the point
-       of the scheme. Supersedes the same morning's one-finger
-       routing (lower-half stick / upper-area look) and its
-       steering-stick semantics, neither of which reached a phone. */
-    if (view.state === 'room' && !flight && !stick && e.clientX < innerWidth * 0.5) {
-      stick = { id: e.pointerId, bx: e.clientX, by: e.clientY, moved: 0, t: performance.now() };
-      stickShow(e.clientX, e.clientY);
-      try { c.setPointerCapture(e.pointerId); } catch (err) { /* older engines */ }
-      return;
-    }
+    /* HOLD-TO-WALK, RESTORED (Johnny's ruling, 2026-12-15 03:43 ET,
+       on his walked recording of the floating stick): the canvas is
+       single-purpose again, exactly as the control began on
+       2026-12-01 (commit 6e342de2) — every canvas touch is a look
+       drag (a short still touch is a tap). Walking lives on its own
+       dedicated button (the walk block below): hold it to walk
+       toward where you are looking, release to stop. Steering while
+       walking = drag the canvas with another finger; the two inputs
+       live on different elements, so they can never fight over one
+       touch. The floating stick (one-finger 2026-12-10, then the
+       left half of the two-thumb scheme 2026-12-11) is removed:
+       under it the room was hard to navigate — collisions, drift
+       out of the house, and the horizon rolling on turns. */
     if (!drag) {
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: look.x, lp: look.pitch, moved: 0, t: performance.now() };
       try { c.setPointerCapture(e.pointerId); } catch (err) { /* older engines */ }
     }
   });
   c.addEventListener('pointermove', e => {
-    if (stick && e.pointerId === stick.id) {
-      const dx = e.clientX - stick.bx, dy = e.clientY - stick.by;
-      stick.moved = Math.max(stick.moved, Math.hypot(dx, dy));
-      stickSet(dx, dy);
-      return;
-    }
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
@@ -2017,16 +2005,6 @@ function wireCanvas(c) {
     }
   });
   c.addEventListener('pointerup', e => {
-    if (stick && e.pointerId === stick.id) {
-      const wasTap = stick.moved < 9 && performance.now() - stick.t < 450;
-      stick = null;
-      stickEnd();
-      if (!wasTap || !hostActive) return;
-      if (view.state === 'flight' && flight) { flight.t = Math.max(flight.t, 0.999); return; }
-      if (view.state !== 'room') return;
-      tapStation(stationAtPoint(e.clientX, e.clientY));
-      return;
-    }
     if (!drag || e.pointerId !== drag.id) return;
     const wasTap = drag.moved < 9 && performance.now() - drag.t < 450;
     drag = null;
@@ -2036,7 +2014,6 @@ function wireCanvas(c) {
     tapStation(stationAtPoint(e.clientX, e.clientY));
   });
   c.addEventListener('pointercancel', e => {
-    if (stick && e.pointerId === stick.id) { stick = null; stickEnd(); }
     if (drag && e.pointerId === drag.id) drag = null;
   });
 }
@@ -2466,12 +2443,16 @@ function terrainY(x, z) {
    look; tap = centre) so look and walk can never fight over one
    touch: a dedicated walk control in the room's own chrome language
    (the pill's glass), bottom-right under the thumb. It began as
-   hold-to-walk (2026-12-01) and became a one-thumb TOUCHPAD on
-   Johnny's ruling of 2026-12-09 — drag direction and distance from
-   the touch point are the velocity, reverse as easy as forward.
-   Drag the canvas with another finger to steer while you walk.
-   Desktop: the pad takes a mouse; WASD / arrows remain.
-   Tap-a-station glides are untouched. */
+   hold-to-walk (2026-12-01), became a one-thumb TOUCHPAD on
+   Johnny's ruling of 2026-12-09, then the floating stick
+   (2026-12-10, folded into the two-thumb scheme 2026-12-11) —
+   and on Johnny's ruling of 2026-12-15 the ORIGINAL hold-to-walk
+   button is restored, word for word and number for number from
+   6e342de2 (its twin still stands in the Finance Room): hold the
+   button and you move toward where you are looking at the same
+   1.6 m/s; release and you stop. Drag the canvas with another
+   finger to steer while you walk. Desktop: the button takes a
+   mouse; WASD / arrows remain. Tap-a-station glides are untouched. */
 let walkHeld = false;
 const walkKeys = {};
 const WALK_MAIN = { x0: -5.2, x1: 6.2, z0: -6.3, z1: 0.1 };
@@ -2542,24 +2523,15 @@ function floorY(x, z) {
 function stepWalk(dt) {
   if (view.state !== 'room' || view.glide || flight || atStation) return;
   let f = 0, r = 0;
-  /* TWO-THUMB NAVIGATION (Johnny's pick, 2026-12-11 08:57 ET —
-     the classic scheme of the big mobile games): the LEFT thumb's
-     stick is pure movement, camera-relative — push up walks where
-     you are looking, push down walks back (the reverse that
-     unsticks you), sides sidestep. The stick never turns the
-     player; turning is the RIGHT thumb's drag-look, and the two
-     run simultaneously, so a visitor walks and pivots in one
-     motion. (This restores the stick's original semantics: a
-     one-thumb steering variant shipped the same morning was
-     superseded by this ruling before it ever reached a phone.)
-     Magnitude keeps the fine-control curve — "just barely"
-     creeps, a full push walks at full pace. */
-  const pm = Math.hypot(padVec.x, padVec.y);
-  if (pm > 0.001) {
-    const curved = Math.pow(Math.min(1, pm), 1.4) / pm;
-    f += -padVec.y * curved;
-    r += padVec.x * curved;
-  }
+  /* HOLD-TO-WALK (restored 2026-12-15 from 6e342de2, 2026-12-01):
+     while the Walk button is held, walk forward — toward where you
+     are looking, through the same look math below — at the
+     original's pace (the 1.6 factor in the speed line further down
+     is the 2026-12-01 number, unchanged through every scheme since).
+     Release stops. There is no stick vector any more: a held button
+     is a binary input, so the heading can only change by the
+     visitor's own drag-look, never by the walk control itself. */
+  if (walkHeld) f += 1;
   if (walkKeys.w || walkKeys.arrowup) f += 1;
   if (walkKeys.s || walkKeys.arrowdown) f -= 1;
   if (walkKeys.d || walkKeys.arrowright) r += 1;
@@ -2581,9 +2553,9 @@ function stepWalk(dt) {
   let mx = d.x * f + right.x * r, mz = d.z * f + right.z * r;
   const ml = Math.hypot(mx, mz);
   if (ml < 1e-6) return;
-  /* speed follows the input magnitude (capped at full pace):
-     the old code normalised every input to full speed, which is
-     what made small movements lurch */
+  /* the original's pace: 1.6 m/s at full input (6e342de2's number);
+     the magnitude factor is the later schemes' smoothing, inert for
+     the button's binary input (ml is 1 whenever only it drives) */
   const sp = 1.6 * dt / 1000 * Math.min(1, ml);
   mx = mx / ml * sp; mz = mz / ml * sp;
   const nx = view.pos.x + mx, nz = view.pos.z + mz;
@@ -2598,34 +2570,48 @@ function stepWalk(dt) {
 }
 /* the control itself — module-created (like the pill children), so
    games.html needs no new markup; it lives inside #gr-room and hides
-   with it. The canvas carries touch-action:none, so the room never
-   scrolls or zooms off a stick touch. History: the control began
-   as hold-to-walk (2026-12-01), became a fixed bottom-right
-   touchpad (Slice 1, Johnny 2026-12-09), and is now the floating
-   one-finger stick (Johnny 2026-12-10 19:24) — the fixed pad is
-   retired; a mouse drives the stick the same way; WASD/arrows
-   stay as the desktop secondary path. */
-const padVec = { x: 0, y: 0 };   /* the walk velocity the stick feeds (stepWalk's input) */
-/* THE FLOATING STICK (one-finger navigation, Johnny 2026-12-10
-   19:24): no fixed pad to find or hold — the stick's base is
-   wherever the thumb lands in the floor area (wireCanvas makes
-   the call), drawn there in the room's glass language while the
-   touch lasts: a ring for the base, a nub that follows the drag
-   at a reduced throw so the hand sees its own input. Release
-   stops the walk. The vector math is the retired pad's own:
-   dead zone first (a resting thumb is not an input), then the
-   leftover travel renormalised — push further, walk faster. */
-let stickEl = document.getElementById('gr-stick');
-if (!stickEl) {
+   with it. touch-action:none + preventDefault on its own handlers:
+   the room never scrolls or zooms off a walk press. The button below
+   is the 2026-12-01 original (6e342de2) restored verbatim — same
+   seat (bottom-right, 14px in, above the safe area), same size
+   (78x56 minimum, pill), same glass, same label ("Walk" over a
+   small "hold"), same handlers; its twin in finance-room.js never
+   changed. The floating stick element is gone. */
+let walkBtn = document.getElementById('gr-walk');
+if (!walkBtn) {
   const st = document.createElement('style');
-  st.textContent = '#gr-stick { position:absolute; z-index:29; width:112px; height:112px; margin:-56px 0 0 -56px;'
-    + ' border-radius:50%; border:1px solid rgba(255,255,255,.22); background:rgba(20,16,10,.38);'
-    + ' backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); pointer-events:none;'
-    + ' opacity:0; transition:opacity .18s ease; }'
-    + ' #gr-stick.on { opacity:1; background:rgba(47,111,208,.38); }'
-    + ' #gr-stick .nub { position:absolute; left:50%; top:50%; width:36px; height:36px; margin:-18px 0 0 -18px;'
-    + ' border-radius:50%; background:rgba(255,255,255,.20); border:1px solid rgba(255,255,255,.35); pointer-events:none; }'
-    + ' #gr-movehint { position:absolute; left:50%; transform:translateX(-50%); z-index:29;'
+  st.textContent = '#gr-walk { position:absolute; right:14px; bottom:calc(18px + env(safe-area-inset-bottom)); z-index:29;'
+    + ' min-width:78px; min-height:56px; padding:8px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.22);'
+    + ' background:rgba(20,16,10,.45); color:#fff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);'
+    + ' font:600 14px -apple-system,"SF Pro Text",sans-serif; text-align:center; touch-action:none;'
+    + ' -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; cursor:pointer; }'
+    + ' #gr-walk small { display:block; font-weight:400; font-size:11px; opacity:.75; letter-spacing:.04em; margin-top:1px; }'
+    + ' #gr-walk.on { background:rgba(47,111,208,.55); }';
+  document.head.appendChild(st);
+  walkBtn = document.createElement('button');
+  walkBtn.id = 'gr-walk';
+  walkBtn.type = 'button';
+  walkBtn.setAttribute('aria-label', 'Hold to walk');
+  walkBtn.innerHTML = 'Walk<small>hold</small>';
+  (document.getElementById('gr-room') || document.body).appendChild(walkBtn);
+}
+const walkOn = e => { if (e && e.preventDefault) e.preventDefault(); walkHeld = true; walkBtn.classList.add('on'); if (!hasWalked) { hasWalked = true; moveHintTick(); } };
+const walkOff = () => { walkHeld = false; walkBtn.classList.remove('on'); };
+walkBtn.addEventListener('pointerdown', walkOn);
+walkBtn.addEventListener('pointerup', walkOff);
+walkBtn.addEventListener('pointercancel', walkOff);
+walkBtn.addEventListener('lostpointercapture', walkOff);
+walkBtn.addEventListener('touchstart', walkOn, { passive: false });
+walkBtn.addEventListener('touchend', walkOff);
+walkBtn.addEventListener('touchcancel', walkOff);
+/* the one-line teacher: shown on arrival until the visitor's first
+   real walk input, then never again this visit (moveHintTick, above,
+   owns its visibility; the element is the stick era's, its line now
+   teaches the restored control) */
+let moveHintEl = document.getElementById('gr-movehint');
+if (!moveHintEl) {
+  const st = document.createElement('style');
+  st.textContent = '#gr-movehint { position:absolute; left:50%; transform:translateX(-50%); z-index:29;'
     + ' bottom:calc(20px + env(safe-area-inset-bottom)); padding:7px 14px; border-radius:999px;'
     + ' border:1px solid rgba(255,255,255,.18); background:rgba(20,16,10,.42); color:rgba(255,255,255,.85);'
     + ' backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); pointer-events:none;'
@@ -2633,49 +2619,10 @@ if (!stickEl) {
     + ' opacity:0; transition:opacity .4s ease; }'
     + ' #gr-movehint.on { opacity:1; }';
   document.head.appendChild(st);
-  stickEl = document.createElement('div');
-  stickEl.id = 'gr-stick';
-  stickEl.innerHTML = '<div class="nub"></div>';
-  (document.getElementById('gr-room') || document.body).appendChild(stickEl);
-}
-const stickNub = stickEl.querySelector('.nub');
-/* the one-line teacher, in place of the retired pad's caption:
-   shown on arrival until the visitor's first real walk input,
-   then never again this visit */
-let moveHintEl = document.getElementById('gr-movehint');
-if (!moveHintEl) {
   moveHintEl = document.createElement('div');
   moveHintEl.id = 'gr-movehint';
-  moveHintEl.textContent = 'Left thumb walks · right thumb looks';
+  moveHintEl.textContent = 'Hold Walk to walk \u00b7 drag to look';
   (document.getElementById('gr-room') || document.body).appendChild(moveHintEl);
-}
-function stickShow(x, y) {
-  const host = document.getElementById('gr-room');
-  if (!host) return;
-  const rc = host.getBoundingClientRect();
-  stickEl.style.left = (x - rc.left) + 'px';
-  stickEl.style.top = (y - rc.top) + 'px';
-  stickEl.classList.add('on');
-  walkHeld = true;
-}
-function stickSet(dx, dy) {
-  const R = 46, DEAD = 5;
-  const len = Math.hypot(dx, dy);
-  if (len <= DEAD) { padVec.x = 0; padVec.y = 0; }
-  else {
-    const mag = Math.min(1, (len - DEAD) / (R - DEAD));
-    padVec.x = dx / len * mag;
-    padVec.y = dy / len * mag;
-    if (!hasWalked) { hasWalked = true; moveHintTick(); }
-  }
-  const nx = Math.max(-R, Math.min(R, dx)) * 0.55, ny = Math.max(-R, Math.min(R, dy)) * 0.55;
-  if (stickNub) stickNub.style.transform = 'translate(' + nx.toFixed(1) + 'px,' + ny.toFixed(1) + 'px)';
-}
-function stickEnd() {
-  padVec.x = 0; padVec.y = 0;
-  walkHeld = false;
-  stickEl.classList.remove('on');
-  if (stickNub) stickNub.style.transform = '';
 }
 addEventListener('keydown', e => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
