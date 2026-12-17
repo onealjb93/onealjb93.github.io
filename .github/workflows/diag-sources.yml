@@ -1,0 +1,65 @@
+name: Diagnose cross-check sources
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Probe candidate sources
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error
+          UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                "Accept": "application/json, text/plain, */*"}
+          def probe(name, url, t=25):
+              try:
+                  req = urllib.request.Request(url, headers=UA)
+                  with urllib.request.urlopen(req, timeout=t) as r:
+                      body = r.read().decode("utf-8", "replace")
+                  print("PROBE %-28s OK len=%d head=%r" % (name, len(body), body[:160]))
+                  return body
+              except Exception as e:
+                  print("PROBE %-28s FAIL %s: %s" % (name, type(e).__name__, str(e)[:140]))
+                  return None
+          # Nasdaq historical (the failing source), two symbols
+          probe("nasdaq MLM", "https://api.nasdaq.com/api/quote/MLM/historical?assetclass=stocks&fromdate=2026-11-26&limit=9999")
+          probe("nasdaq AAPL", "https://api.nasdaq.com/api/quote/AAPL/historical?assetclass=stocks&fromdate=2026-11-26&limit=9999")
+          # CBOE delayed quotes historical JSON, stock + index forms
+          for u in ("https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/MLM.json",
+                    "https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/_MLM.json",
+                    "https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/AAPL.json"):
+              probe("cboe dq " + u.rsplit("/", 1)[-1], u)
+          # CBOE index CSV control (known good in production runs)
+          probe("cboe SPX csv", "https://cdn.cboe.com/api/global/us_indices/daily_prices/SPX_History.csv")
+          # FRED control (timed out all day)
+          probe("fred NASDAQCOM", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=NASDAQCOM&cosd=2026-11-01")
+          # Alpha Vantage with the project key: shape only, never the key
+          key = os.environ.get("API_KEY")
+          if key:
+              raw = probe("av MLM daily", "https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=MLM&outputsize=compact&apikey=" + key)
+              if raw:
+                  try:
+                      d = json.loads(raw)
+                      ts = d.get("Time Series (Daily)") or {}
+                      days = sorted(ts)
+                      print("PROBE av MLM parsed rows=%d newest=%s" % (len(days), days[-1] if days else None))
+                      if not ts:
+                          print("PROBE av MLM keys:", list(d)[:4])
+                  except Exception as e:
+                      print("PROBE av MLM parse FAIL:", e)
+          else:
+              print("PROBE av MLM skipped: no API_KEY in env")
+          # Stooq control (404s in production today)
+          probe("stooq MLM", "https://stooq.com/q/d/l/?s=mlm.us&i=d")
+          PYEOF
