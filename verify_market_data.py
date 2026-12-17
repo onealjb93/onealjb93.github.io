@@ -1258,7 +1258,8 @@ def _nasdaq_index(sym, through):
         raw = fetch_text(
             "https://api.nasdaq.com/api/quote/%s/"
             "historical?assetclass=index&fromdate=%s&limit=9999"
-            % (sym, (through - timedelta(days=45)).isoformat()))
+            % (sym, (through - timedelta(days=45)).isoformat()),
+            tries=2, timeout=30)
         rows = ((json.loads(raw).get("data") or {})
                 .get("tradesTable", {}).get("rows") or [])
         if rows:
@@ -1282,7 +1283,8 @@ def _nasdaq(sym, through):
                 "https://api.nasdaq.com/api/quote/%s/"
                 "historical?assetclass=%s&fromdate=%s&limit=9999"
                 % (sym, assetclass,
-                   (through - timedelta(days=20)).isoformat()))
+                   (through - timedelta(days=20)).isoformat()),
+                tries=2, timeout=30)
             rows = ((json.loads(raw).get("data") or {})
                     .get("tradesTable", {}).get("rows") or [])
             if rows:
@@ -1310,6 +1312,7 @@ def _ref_stale(ref, through):
 
 
 _AV_CACHE = {}
+_AV_LAST = [0.0]
 
 
 def _alphavantage(sym):
@@ -1337,23 +1340,45 @@ def _alphavantage(sym):
     ref = None
     key = os.environ.get("API_KEY")
     if key:
-        try:
-            raw = fetch_text(
-                "https://www.alphavantage.co/query?"
-                "function=TIME_SERIES_DAILY&symbol=%s"
-                "&outputsize=compact&apikey=%s"
-                % (urllib.parse.quote(sym), key))
-            data = json.loads(raw)
-            ts = data.get("Time Series (Daily)") or {}
-            out = {}
-            for day, row in ts.items():
-                try:
-                    out[day] = float(row["4. close"])
-                except (KeyError, TypeError, ValueError):
-                    pass
-            ref = out or None
-        except Exception:
-            ref = None
+        # Paced and throttle-aware (hardened the same day):
+        # the free key is shared with the updater step and
+        # Alpha Vantage answers bursts with a notice payload
+        # instead of data — in the first proving run GLD's
+        # call landed and the eight ticker calls behind it
+        # were all refused. Calls are spaced to the free
+        # tier's five-a-minute, and a notice payload (never
+        # an error, never data) is retried after a wait
+        # instead of being read as "no history". An invalid
+        # symbol still returns None at once, and a key that
+        # stays throttled through every retry fails closed.
+        for attempt in range(4):
+            wait = _AV_LAST[0] + 12 - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            _AV_LAST[0] = time.time()
+            try:
+                raw = fetch_text(
+                    "https://www.alphavantage.co/query?"
+                    "function=TIME_SERIES_DAILY&symbol=%s"
+                    "&outputsize=compact&apikey=%s"
+                    % (urllib.parse.quote(sym), key),
+                    tries=1, timeout=45)
+                data = json.loads(raw)
+            except Exception:
+                data = None
+            if data and (data.get("Time Series (Daily)")
+                         or "Error Message" in data):
+                ts = data.get("Time Series (Daily)") or {}
+                out = {}
+                for day, row in ts.items():
+                    try:
+                        out[day] = float(row["4. close"])
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                ref = out or None
+                break
+            if attempt < 3:
+                time.sleep((30, 60, 120)[attempt])
     _AV_CACHE[sym] = ref
     return ref
 
@@ -1518,6 +1543,48 @@ def check_crosscheck(suite, series, through):
             if key == "IXIC":
                 ref = _nasdaq_index("COMP", through)
                 if ref is None:
+                    # Second fallback (2026-12-17): with FRED
+                    # timing out and Nasdaq's API down in the
+                    # same runs, this leg had no living source.
+                    # ONEQ is the index ETF that tracks the
+                    # Nasdaq Composite itself; its LEVEL is not
+                    # the index's, so the comparison is on the
+                    # last 3 daily RETURNS at the leg's own
+                    # 0.35-point tolerance — the same returns
+                    # construction the GOLD legs use. It can
+                    # fail the leg; it cannot pass a leg whose
+                    # returns disagree.
+                    oneq = _alphavantage("ONEQ")
+                    mine = closes(key)
+                    common = (sorted(set(mine) & set(oneq))
+                              if oneq else [])
+                    ok = len(common) >= 4
+                    if ok:
+                        for i in range(len(common) - 3,
+                                       len(common)):
+                            day, prev = common[i], common[i - 1]
+                            diff = abs(
+                                (mine[day] / mine[prev] - 1)
+                                - (oneq[day] / oneq[prev] - 1))
+                            if diff > 0.0035:
+                                ok = False
+                                break
+                    if ok:
+                        suite.note(
+                            "crosscheck IXIC: FRED %s "
+                            "UNREACHABLE and Nasdaq COMP "
+                            "unavailable — this leg was "
+                            "verified against the SECOND "
+                            "FALLBACK, ONEQ (Nasdaq Composite "
+                            "index ETF) daily returns via "
+                            "Alpha Vantage: last 3 daily "
+                            "returns track within 0.35 points"
+                            % fid)
+                        VERIFY_SOURCES[key] = (
+                            "FALLBACK ONEQ returns via Alpha "
+                            "Vantage (FRED and Nasdaq both "
+                            "unreachable)")
+                        continue
                     raise RuntimeError("no COMP history returned")
                 src = "Nasdaq official index history (COMP)"
             else:
