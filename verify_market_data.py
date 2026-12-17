@@ -1298,6 +1298,66 @@ def _nasdaq(sym, through):
     return None
 
 
+def _ref_stale(ref, through):
+    """True when an independent series is missing or its newest
+    date sits more than 5 days behind `through` — the same
+    freshness demand _compare enforces, checked before the
+    comparison so a fallback source can be tried first."""
+    if not ref:
+        return True
+    newest = datetime.strptime(max(ref), "%Y-%m-%d").date()
+    return (through - newest).days > 5
+
+
+_AV_CACHE = {}
+
+
+def _alphavantage(sym):
+    """Alpha Vantage daily closes for one symbol, or None.
+
+    The named FALLBACK for the Nasdaq cross-checks (added
+    2026-12-17). Alpha Vantage is this project's own quote
+    provider (update_finance.py's API_KEY) and is independent
+    of both the build source (Yahoo) and Nasdaq. On 2026-12-17
+    Nasdaq's history endpoint first served per-symbol stale
+    caches (MLM and MNST stopped at 2026-12-04, MPWR at
+    2026-12-10) and then went unreachable from the run
+    entirely (0 of 8 sampled tickers answered), while the
+    gate rightly refused to certify unverified closes. The
+    fallback changes nothing about the comparison — same
+    closes, same tolerance, same freshness demand — it only
+    gives the gate a second independent source to compare
+    against when the first cannot speak, the same doctrine
+    as the FRED legs' CBOE/Nasdaq fallbacks above, and every
+    use is noted loudly in the report. Fails closed: no key,
+    an error, or a rate-limit notice all return None and the
+    Nasdaq comparison stands on its own."""
+    if sym in _AV_CACHE:
+        return _AV_CACHE[sym]
+    ref = None
+    key = os.environ.get("API_KEY")
+    if key:
+        try:
+            raw = fetch_text(
+                "https://www.alphavantage.co/query?"
+                "function=TIME_SERIES_DAILY&symbol=%s"
+                "&outputsize=compact&apikey=%s"
+                % (urllib.parse.quote(sym), key))
+            data = json.loads(raw)
+            ts = data.get("Time Series (Daily)") or {}
+            out = {}
+            for day, row in ts.items():
+                try:
+                    out[day] = float(row["4. close"])
+                except (KeyError, TypeError, ValueError):
+                    pass
+            ref = out or None
+        except Exception:
+            ref = None
+    _AV_CACHE[sym] = ref
+    return ref
+
+
 def _yahoo_chart_closes(sym):
     """Yahoo v8 chart daily closes for one symbol as
     {iso-date: close}, or None. Used for the COMEX contract
@@ -1588,9 +1648,19 @@ def check_crosscheck(suite, series, through):
                            "contract: last 3 daily returns "
                            "track within 1.50 points")
     gld = _nasdaq("GLD", through)
+    if _ref_stale(gld, through):
+        av_gld = _alphavantage("GLD")
+        if av_gld and not _ref_stale(av_gld, through):
+            suite.note("crosscheck GOLD: Nasdaq GLD history "
+                       "stale or unreachable — GLD verified "
+                       "against the FALLBACK source, Alpha "
+                       "Vantage daily history, NOT against "
+                       "Nasdaq")
+            gld = av_gld
     if gld is None:
-        suite.fail("crosscheck GOLD: independent source "
-                   "(Nasdaq GLD history) unreachable")
+        suite.fail("crosscheck GOLD: independent sources "
+                   "(Nasdaq GLD history, Alpha Vantage) "
+                   "unreachable")
     else:
         common = sorted(set(mine) & set(gld))
         if len(common) < 4:
@@ -1638,23 +1708,37 @@ def check_crosscheck(suite, series, through):
         for key in sample:
             sym = series[key]["symbol"]
             ref = _nasdaq(sym, through)
+            src_name = "Nasdaq"
+            if _ref_stale(ref, through):
+                av = _alphavantage(sym)
+                if av and not _ref_stale(av, through):
+                    suite.note("crosscheck %s: Nasdaq stale or "
+                               "unreachable for %s — verified "
+                               "against the FALLBACK source, "
+                               "Alpha Vantage daily history, "
+                               "NOT against Nasdaq" % (key, sym))
+                    ref = av
+                    src_name = "Alpha Vantage"
             if not ref:
                 suite.note("crosscheck %s: Nasdaq carries no "
                            "history for %s — noted, not failed"
                            % (key, sym))
                 continue
             found += 1
-            _compare(suite, "%s vs Nasdaq" % key, closes(key), ref,
-                     0.005, 2, 5, through)
+            _compare(suite, "%s vs %s" % (key, src_name),
+                     closes(key), ref, 0.005, 2, 5, through)
         VERIFY_SOURCES["tickers"] = ("Nasdaq official history "
-                                      "(rotating sample)")
+                                      "(rotating sample); Alpha "
+                                      "Vantage daily history as "
+                                      "named fallback")
         if found < 6:
             suite.fail("crosscheck tickers: only %d of the sampled "
-                       "8 tickers could be verified against Nasdaq "
-                       "(need 6)" % found)
+                       "8 tickers could be verified against an "
+                       "independent source (need 6)" % found)
         else:
             suite.note("crosscheck tickers: rotating sample of %d "
-                       "verified against Nasdaq" % found)
+                       "verified against independent sources"
+                       % found)
 
 
 _JOHNNY19_EXCLUDE = set()  # Johnny's stocks ARE eligible for sampling
