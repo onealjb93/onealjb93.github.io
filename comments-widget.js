@@ -16279,6 +16279,12 @@ var SunlightC = (function () {
       ]);
       p('Indexes need a 25% fall instead of 30%. A stock with ' +
         'no earnings record needs 40%.');
+      p('Where the dot sits — for stocks and commodities, the ' +
+        'dot settles onto the lowest close of the first 10 ' +
+        'trading days of the buy run. It prints on the day the ' +
+        'signal fires, then moves to that lowest close as the ' +
+        'days complete. Indexes and Bitcoin keep their dots on ' +
+        'the firing day.');
       h('The sell signal — a solid red dot');
       p('Two steps. Never on strength.');
       list(true, [
@@ -17772,7 +17778,7 @@ var SunlightC = (function () {
       tabPanels.usage.appendChild(secU.list);
       var secN = section(tabPanels.notif, 'Notifications');
       var secA = section(tabPanels.algo,
-        "Johnny's Indicator — Algorithm", 'Adopted Dec 11, 2026.');
+        "Johnny's Indicator — Algorithm", 'Adopted Dec 11, 2026 · Buy placement updated Dec 17, 2026.');
       // A fresh counts read on every open: the badges and the
       // subline repaint from the queues' own answer, and
       // fetchCounts writes the subline the moment it lands.
