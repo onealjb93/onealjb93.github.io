@@ -1163,6 +1163,7 @@ FILLS = []
 _STOOQ_CACHE = {}
 _FRED_CACHE = {}
 _CBOE_CACHE = {}
+_CBOE_DAILY_CACHE = {}
 _NASDAQ_CACHE = {}
 
 
@@ -1217,6 +1218,63 @@ def fetch_stooq_daily(symbol):
     if not out:
         raise ValueError("Stooq returned no bars for %s" % stooq)
     _STOOQ_CACHE[stooq] = out
+    return out
+
+
+def fetch_cboe_daily(symbol):
+    """CBOE delayed-quotes daily bars for one US-listed
+    symbol: {iso_date: [iso_date, o, h, l, c, v]} — the full
+    published history in one response.
+
+    Added 2026-12-18, when Nasdaq's API went unreachable
+    from the pipeline's runner (its edge resets or stalls
+    every request shape from that egress while answering
+    normally elsewhere) and Stooq stood behind a JavaScript
+    wall: the failover chain for US-listed names was left
+    with no living source, and on 2026-12-17 a night when
+    Yahoo's long-range response lagged the newest session
+    ended with ~70 series unfilled and the date guard
+    refusing the publish. CBOE — the exchange group whose
+    published histories already fill the VIX here and back
+    the verify step's SPX/VIX legs — republishes the
+    consolidated tape's daily bars for every US listing,
+    keyless; its CDN demands a Referer header (without it
+    the answer is 403) and redirects cdn.cboe.com to
+    cdn-api.cboe.com. Calibration on the day it was wired:
+    MLM 2026-12-17 close 537.23 against Yahoo's 537.2300.
+    Raises on any failure — a 403, a challenge page, an
+    empty table — so the caller treats CBOE as unreachable,
+    never as an empty history."""
+    if symbol in _CBOE_DAILY_CACHE:
+        return _CBOE_DAILY_CACHE[symbol]
+    resp = requests.get(
+        "https://cdn.cboe.com/api/global/delayed_quotes/"
+        "charts/historical/%s.json" % symbol,
+        headers={"User-Agent": HEADERS["User-Agent"],
+                 "Accept": "application/json",
+                 "Referer": "https://www.cboe.com/"},
+        timeout=30)
+    resp.raise_for_status()
+    data = resp.json()
+    out = {}
+    for row in (data or {}).get("data") or []:
+        try:
+            d = str(row["date"])[:10]
+            close = float(row["close"])
+            if close <= 0:
+                continue
+            open_ = float(row.get("open") or close)
+            high = float(row.get("high") or close)
+            low = float(row.get("low") or close)
+            vol = row.get("volume")
+            out[d] = [d, round(open_, 4), round(high, 4),
+                      round(low, 4), round(close, 4),
+                      int(float(vol)) if vol is not None else 0]
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not out:
+        raise ValueError("CBOE history empty for %s" % symbol)
+    _CBOE_DAILY_CACHE[symbol] = out
     return out
 
 
@@ -1425,7 +1483,10 @@ def _failover_candidate(key, symbol, day, merged, ctx):
                  then the instrument's primary source (the
                  issuer's own published history — see the
                  primary-source witness tier below) at the same
-                 0.5%
+                 0.5%. When Nasdaq cannot speak or cannot be
+                 admitted, CBOE delayed-quotes history
+                 (2026-12-18) is tried as the fill source under
+                 the same witnesses at the same 0.5%
       VIX        CBOE's own history, admitted when FRED VIXCLS
                  agrees within 1%
       TNX        FRED DGS10 x10, admitted when Stooq agrees
@@ -1449,50 +1510,72 @@ def _failover_candidate(key, symbol, day, merged, ctx):
     if _is_us_listed(symbol):
         nas = ctx.get("nas") or {}
         prim = ctx.get("prim") or {}
-        if day not in nas:
-            if day in prim:
-                return None, "no exchange bar for the day; " \
-                    "the primary source (%s) has it (close " \
-                    "%.4f) but a lone source cannot admit" \
-                    % (ctx.get("prim_label") or "issuer", prim[day]), \
-                    None
-            return None, "no source has the day", None
-        close = nas[day][4]
         yahoo = ctx.get("yahoo") or {}
-        if day in yahoo and _close_agrees(close, yahoo[day][4],
-                                          0.005):
-            return nas[day], "Nasdaq official history", \
-                "Yahoo close agreement (0.5%)"
         iwit = ctx.get("iwit") or {}
-        if day in iwit and _close_agrees(close, iwit[day],
-                                         0.005):
-            return nas[day], "Nasdaq official history", \
-                "Yahoo intraday close agreement (0.5%)"
         stq = ctx.get("stq")
-        if stq is not None and day in stq and \
-                _close_agrees(close, stq[day][4], 0.005):
-            return nas[day], "Nasdaq official history", \
-                "Stooq close agreement (0.5%)"
-        if day in prim and _close_agrees(close, prim[day],
-                                         0.005):
-            return nas[day], "Nasdaq official history", \
-                "%s close agreement (0.5%%)" \
-                % (ctx.get("prim_label") or "primary source")
-        bits = ["Yahoo %s" % ("close %.4f" % yahoo[day][4]
-                              if day in yahoo else "no bar"),
-                "Yahoo intraday %s" % (
-                    "close %.4f" % iwit[day] if day in iwit
-                    else "no bar"),
-                "Stooq %s" % ("close %.4f" % stq[day][4]
-                              if stq is not None and day in stq
-                              else "unreachable" if stq is None
-                              else "no bar"),
-                "primary source %s" % (
-                    "close %.4f" % prim[day] if day in prim
-                    else "browser-only (not polled)"
-                    if ctx.get("prim_entry") else "no bar")]
-        return None, "cross-check failed for Nasdaq close " \
-            "%.4f: %s" % (close, "; ".join(bits)), None
+        cboe = ctx.get("cboe")
+
+        def _witness_bits():
+            return ["Yahoo %s" % ("close %.4f" % yahoo[day][4]
+                                  if day in yahoo else "no bar"),
+                    "Yahoo intraday %s" % (
+                        "close %.4f" % iwit[day] if day in iwit
+                        else "no bar"),
+                    "Stooq %s" % ("close %.4f" % stq[day][4]
+                                  if stq is not None and day in stq
+                                  else "unreachable" if stq is None
+                                  else "no bar"),
+                    "primary source %s" % (
+                        "close %.4f" % prim[day] if day in prim
+                        else "browser-only (not polled)"
+                        if ctx.get("prim_entry") else "no bar")]
+
+        def _admit(bar, source):
+            close = bar[4]
+            if day in yahoo and _close_agrees(close, yahoo[day][4],
+                                              0.005):
+                return bar, source, "Yahoo close agreement (0.5%)"
+            if day in iwit and _close_agrees(close, iwit[day],
+                                             0.005):
+                return bar, source, \
+                    "Yahoo intraday close agreement (0.5%)"
+            if stq is not None and day in stq and \
+                    _close_agrees(close, stq[day][4], 0.005):
+                return bar, source, "Stooq close agreement (0.5%)"
+            if day in prim and _close_agrees(close, prim[day],
+                                             0.005):
+                return bar, source, \
+                    "%s close agreement (0.5%%)" \
+                    % (ctx.get("prim_label") or "primary source")
+            return None
+
+        nas_refusal = None
+        if day in nas:
+            admitted = _admit(nas[day], "Nasdaq official history")
+            if admitted is not None:
+                return admitted
+            nas_refusal = "cross-check failed for Nasdaq close " \
+                "%.4f: %s" % (nas[day][4], "; ".join(_witness_bits()))
+        if cboe is not None and day in cboe:
+            admitted = _admit(cboe[day],
+                              "CBOE delayed-quotes history")
+            if admitted is not None:
+                return admitted
+            refusal = "cross-check failed for CBOE close " \
+                "%.4f: %s" % (cboe[day][4],
+                              "; ".join(_witness_bits()))
+            if nas_refusal is not None:
+                refusal = refusal + "; " + nas_refusal
+            return None, refusal, None
+        if nas_refusal is not None:
+            return None, nas_refusal, None
+        if day in prim:
+            return None, "no exchange bar for the day; " \
+                "the primary source (%s) has it (close " \
+                "%.4f) but a lone source cannot admit" \
+                % (ctx.get("prim_label") or "issuer", prim[day]), \
+                None
+        return None, "no source has the day", None
     if key == "VIX":
         try:
             cboe = fetch_cboe_vix_daily()
@@ -1879,6 +1962,10 @@ def failover_fill(key, symbol, bars, want_dates, first_iso,
                 ctx["stq"] = fetch_stooq_daily(symbol)
             except Exception:
                 ctx["stq"] = None
+            try:
+                ctx["cboe"] = fetch_cboe_daily(symbol)
+            except Exception:
+                ctx["cboe"] = None
             # The cross-check's first witness is Yahoo itself,
             # asked again over a short window: the long-range
             # response is the one that nulls split-restated
