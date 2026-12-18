@@ -22,9 +22,9 @@ jobs:
           import json, os, urllib.request, urllib.error
           UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
                 "Accept": "application/json, text/plain, */*"}
-          def probe(name, url, t=25):
+          def probe(name, url, t=25, headers=None):
               try:
-                  req = urllib.request.Request(url, headers=UA)
+                  req = urllib.request.Request(url, headers=headers or UA)
                   with urllib.request.urlopen(req, timeout=t) as r:
                       body = r.read().decode("utf-8", "replace")
                   print("PROBE %-28s OK len=%d head=%r" % (name, len(body), body[:160]))
@@ -62,4 +62,35 @@ jobs:
               print("PROBE av MLM skipped: no API_KEY in env")
           # Stooq control (404s in production today)
           probe("stooq MLM", "https://stooq.com/q/d/l/?s=mlm.us&i=d")
+          PYEOF
+      - name: Probe alternate transports (2026-12-18)
+        run: |
+          UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+          echo "--- curl nasdaq MLM (browser headers, default http) ---"
+          curl -sS -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Accept-Language: en-US,en;q=0.9" -o /tmp/nq.out -w "http=%{http_code} time=%{time_total} size=%{size_download}\n" "https://api.nasdaq.com/api/quote/MLM/historical?assetclass=stocks&fromdate=2026-11-26&limit=9999" || echo "curl nasdaq exit=$?"
+          head -c 200 /tmp/nq.out 2>/dev/null; echo
+          echo "--- curl nasdaq MLM --http1.1 ---"
+          curl -sS --http1.1 -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -o /tmp/nq11.out -w "http=%{http_code} time=%{time_total} size=%{size_download}\n" "https://api.nasdaq.com/api/quote/MLM/historical?assetclass=stocks&fromdate=2026-11-26&limit=9999" || echo "curl nasdaq11 exit=$?"
+          head -c 200 /tmp/nq11.out 2>/dev/null; echo
+          echo "--- curl fred NASDAQCOM ---"
+          curl -sS -m 30 -A "$UA" -o /tmp/fred.out -w "http=%{http_code} time=%{time_total} size=%{size_download}\n" "https://fred.stlouisfed.org/graph/fredgraph.csv?id=NASDAQCOM&cosd=2026-11-01" || echo "curl fred exit=$?"
+          head -c 200 /tmp/fred.out 2>/dev/null; echo
+          echo "--- curl cboe delayed quotes MLM with Referer ---"
+          curl -sS -m 30 -A "$UA" -H "Referer: https://www.cboe.com/" -H "Accept: application/json" -o /tmp/cboe.out -w "http=%{http_code} time=%{time_total} size=%{size_download}\n" "https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/MLM.json" || echo "curl cboe exit=$?"
+          head -c 300 /tmp/cboe.out 2>/dev/null; echo
+          python3 - <<'PYEOF'
+          import urllib.request
+          # Nasdaq CHART endpoint (different path from historical)
+          UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                "Accept": "application/json, text/plain, */*", "Accept-Language": "en-US,en;q=0.9"}
+          for name, url in (
+              ("nasdaq chart MLM", "https://api.nasdaq.com/api/quote/MLM/chart?assetclass=stocks"),
+              ("nasdaq info MLM", "https://api.nasdaq.com/api/quote/MLM/info?assetclass=stocks")):
+              try:
+                  req = urllib.request.Request(url, headers=UA)
+                  with urllib.request.urlopen(req, timeout=25) as r:
+                      body = r.read().decode("utf-8", "replace")
+                  print("PROBE %-28s OK len=%d head=%r" % (name, len(body), body[:160]))
+              except Exception as e:
+                  print("PROBE %-28s FAIL %s: %s" % (name, type(e).__name__, str(e)[:140]))
           PYEOF
