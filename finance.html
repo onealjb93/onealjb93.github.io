@@ -4798,10 +4798,15 @@ tr.pf-strip-row .pf-strip{margin:2px 0 0;position:sticky;left:0;width:min(100%,c
    indicator gauge and the verdict, with the one way into the
    review. It follows the approved placement mock's door card.
    The futures band and the chart follow it unchanged. The card
-   stands only for a stock the review covers (review-data/
-   shared.json's tickers); for any other chart key it is hidden —
-   a door that cannot open does not stand. While the top search
-   stands, the door steps aside with the sections. */
+   ALWAYS stands (Johnny's ruling, 2026-12-16, restoring the
+   approved preview): with a stock the review covers loaded
+   (review-data/shared.json's tickers) it carries that stock in
+   full; for any other chart key it stands in its compact form —
+   kicker, title, the line and the Explore button — and Explore
+   (or the card's stock pill) opens the Switch stock search, so
+   the review can always be reached from the top of the page.
+   While the top search stands, the door steps aside with the
+   sections. */
 .gsr-door { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 16px; padding: 16px 18px 18px; margin: 0 0 14px; }
 .gsr-door[hidden] { display: none; }
 body.fin-searching .gsr-door { display: none; }
@@ -4913,6 +4918,20 @@ body.light-mode .gsr-zone-chip.here.hold { background: rgba(217, 119, 6, 0.16); 
 .gsr-door-open { display: inline-flex; align-items: center; gap: 9px; min-height: 46px; padding: 6px 20px; border-radius: 999px; border: 0; background: var(--accent-color); color: #fff; font: inherit; font-size: 0.92rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
 .gsr-door-open:active { transform: scale(0.96); }
 .gsr-door-hint { font-size: 0.78rem; color: var(--subtext-color); }
+/* The compact (no covered stock) form, 2026-12-16: the line the
+   approved preview carries stands under the head; the gauge, the
+   verdict, the support line, the step hint, the head's steps note
+   and the price block step aside — there is no stock to show them
+   for. The stock pill stays, reading "Pick a stock": it is the
+   door's way into the Switch stock search. */
+.gsr-door-line { margin: 12px 0 0; font-size: 0.92rem; line-height: 1.5; color: var(--subtext-color); }
+.gsr-door-line[hidden] { display: none; }
+.gsr-door.compact .gsr-door-steps { display: none; }
+.gsr-door.compact .gsr-door-price { display: none; }
+.gsr-door.compact .gsr-door-gauge { display: none; }
+.gsr-door.compact .gsr-door-verdict { display: none; }
+.gsr-door.compact .gsr-door-support { display: none; }
+.gsr-door.compact .gsr-door-hint { display: none; }
 @media (max-width: 430px) {
     .gsr-door { padding: 14px 14px 16px; }
     .gsr-door-steps { display: none; }
@@ -5129,17 +5148,22 @@ body.light-mode .bos-marker { border-color: var(--card-solid, #f3eedf); }
          2026-12-11): the review's one door, at the top of the page.
          It carries the loaded stock, Johnny's indicator gauge and
          the verdict, computed live from the published daily data by
-         the module beside the review's own scripts. It stands only
-         for a stock the review covers (review-data/shared.json's
-         tickers); for any other chart key it is hidden — a door
-         that cannot open does not stand. The futures band and the
-         chart follow it unchanged. -->
+         the module beside the review's own scripts. It ALWAYS
+         stands (Johnny's ruling, 2026-12-16, restoring the
+         approved preview): for a stock the review covers
+         (review-data/shared.json's tickers) it stands in full;
+         for any other chart key it stands in its compact form —
+         kicker, title, the line and the Explore button — and
+         Explore (or the card's stock pill) opens the Switch
+         stock search. The futures band and the chart follow it
+         unchanged. -->
     <div class="gsr-door" id="gsrDoor" hidden>
         <div class="gsr-door-head">
             <p class="gsr-door-kicker">A deeper look</p>
             <p class="gsr-door-title">Guided Stock Review</p>
             <span class="gsr-door-steps">Seven steps &middot; verdict first</span>
         </div>
+        <p class="gsr-door-line" id="gsrDoorLine" hidden>Follow a company through the existing seven-step review.</p>
         <div class="gsr-door-stock">
             <button type="button" class="gsr-door-who gsr-door-swbtn" id="gsrDoorSwitch" aria-haspopup="dialog" aria-expanded="false" aria-label="Switch the stock shown on this card">
                 <span class="gsr-door-pill"><span class="gsr-door-ticker" id="gsrDoorTicker"></span><span class="gsr-door-chev" aria-hidden="true">&#9662;</span></span>
@@ -42637,7 +42661,12 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         priceEl = $('gsrDoorPrice'), chgEl = $('gsrDoorChg'), dateEl = $('gsrDoorDate'),
         gaugeEl = $('gsrDoorGauge'), needleEl = $('gsrDoorNeedle'), greadEl = $('gsrDoorGread'),
         verdictEl = $('gsrDoorVerdict'), supportEl = $('gsrDoorSupport'), openBtn = $('gsrDoorOpen'),
-        bandsEl = $('gsrDoorBands');
+        bandsEl = $('gsrDoorBands'), lineEl = $('gsrDoorLine');
+    // The door stands in one of two forms: full (a covered stock
+    // is loaded — the form it has always taken) or compact (any
+    // other chart key, or the data still on its way). render()
+    // owns the choice; the CTA's click reads it.
+    var compact = true;
     var segEls = gaugeEl ? gaugeEl.querySelectorAll('.gsr-door-seg') : [];
     // The graded scale's band names, cheapest end first (Johnny,
     // 2026-12-11: "super good buy, medium buy, medium hold"). One
@@ -42779,10 +42808,33 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         return { c: c, B: B, S: S, band: band, widths: [bw / 3, bw / 3, bw / 3, hw, sw / 3, sw / 3, sw / 3] };
     }
 
+    // The compact form (Johnny's ruling, 2026-12-16, restoring the
+    // approved preview): the door stands at the top of the page
+    // for every chart key. Kicker, title, the line and the Explore
+    // button; the stock pill reads "Pick a stock" and — like
+    // Explore — opens the Switch stock search, the settled way a
+    // stock is chosen on this card. No gauge, verdict or price:
+    // there is no stock to show them for.
+    function renderCompact() {
+        compact = true;
+        door.classList.add('compact');
+        lineEl.hidden = false;
+        tickerEl.textContent = "Pick a stock";
+        nameEl.textContent = "";
+        gaugeEl.hidden = true;
+        verdictEl.textContent = "";
+        supportEl.textContent = "";
+        openBtn.innerHTML = "Explore the review <span aria-hidden=\"true\">&rarr;</span>";
+        door.hidden = false;
+    }
+
     function render() {
-        if (!current || !universe || !daily) { door.hidden = true; return; }
-        var s = daily.series && daily.series[current];
-        if (!s || !universe[current] || !s.bars || !s.bars.length) { door.hidden = true; return; }
+        var s = (current && daily && daily.series) ? daily.series[current] : null;
+        if (!current || !universe || !daily || !s || !universe[current] || !s.bars || !s.bars.length) { renderCompact(); return; }
+        compact = false;
+        door.classList.remove('compact');
+        lineEl.hidden = true;
+        openBtn.innerHTML = "Open the review <span aria-hidden=\"true\">&rarr;</span>";
         var bars = s.bars, last = bars[bars.length - 1], prev = bars[bars.length - 2];
         tickerEl.textContent = current;
         nameEl.textContent = s.name || "";
@@ -43081,7 +43133,15 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     }
     var gsrSel = $('gsrTickerSel');
     if (gsrSel) gsrSel.addEventListener('change', function () { if (gsrSel.value) setKey(gsrSel.value); });
-    openBtn.addEventListener('click', function () { if (current && window.__gsrOpen) window.__gsrOpen(current); });
+    openBtn.addEventListener('click', function () {
+        if (!compact && current && window.__gsrOpen) { window.__gsrOpen(current); return; }
+        // Compact form: Explore opens the Switch stock search by
+        // pressing the card's own pill — the switcher's settled
+        // entry, lazy universe load included, exactly as a press
+        // on the pill itself behaves.
+        var sw = $('gsrDoorSwitch');
+        if (sw) sw.click();
+    });
 
     function adoptStanding() {
         // Until a selection event arrives, adopt the standing pick:
@@ -43097,12 +43157,16 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
     var fetchJson = (typeof window.jboFetchJson === 'function')
         ? window.jboFetchJson
         : function (u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); };
+    // The door stands from the module's first run, in its compact
+    // form, before either fetch lands — the top of the page never
+    // waits on data to show the review's door.
+    render();
     fetchJson('review-data/shared.json').then(function (sh) {
         universe = {};
         (sh.tickers || []).forEach(function (t) { universe[t] = true; });
         adoptStanding();
         render();
-    }, function () { /* no universe, no door — the review keeps its centre entry */ });
+    }, function () { /* no universe: the door stands compact; Explore retries the load through the switcher */ });
     if (typeof window.jboLoadDailyData === 'function') {
         window.jboLoadDailyData().then(function (doc) { daily = doc; adoptStanding(); render(); }, function () {});
     }
