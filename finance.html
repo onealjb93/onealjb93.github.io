@@ -42760,62 +42760,30 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         win.forEach(function (x) { if (x < ddVal - 0.0005) below++; });
         return win.length ? 100 - 100 * below / win.length : 0;
     }
-    // The graded scale (Johnny, 2026-12-11). The axis is the stock's
+    // The graded scale (Johnny, 2026-12-18). The axis is the stock's
     // own cheapness percentile: 100 = as cheap as it has ever stood
-    // in five years, 0 = the priciest. The bar's buy region runs
-    // from the cheapest percentile any of the stock's own buy-signal
-    // days reached up to 100; its sell region runs from 0 up to the
-    // priciest percentile any sell-signal day reached. The card's
-    // standing verdict is part of the scale: a buy verdict stretches
-    // the buy region down to today's percentile, a sell verdict
-    // stretches the sell region up to it — so the needle's band can
-    // never contradict the verdict line. If the two regions would
-    // crowd within 4 points, the region the verdict is NOT in
-    // yields. Each region is graded in thirds — Buy / Strong buy /
-    // Super buy from the inner edge out, mirrored on the sell side;
-    // what lies between is Hold. A side with no signal day on record
-    // keeps a nominal region (buy from 90, sell to 10). Widths drawn
-    // are the true widths, except each end region keeps at least 3
-    // points of track, borrowed from Hold; the band is always read
-    // from the true edges, never from the drawn minimums.
+    // in five years, 0 = the priciest. The zones are fixed bands on
+    // that axis — the same shape for every stock: small green,
+    // mostly Hold, small red. The buy region runs 85 to 100, the
+    // sell region 0 to 15, and Hold fills the 70 points between.
+    // Each end region is graded in equal thirds of 5 points — Buy /
+    // Strong buy / Super buy from the inner edge out, mirrored on
+    // the sell side. The band reports where today's percentile
+    // stands, nothing more; the card's standing verdict comes from
+    // the signal record, not from this scale. (The scale this
+    // replaces, Johnny 2026-12-11, set each edge from the stock's
+    // own signal history; one extreme signal day could stretch a
+    // region across most of the bar — AAPL's green measured 0 wide
+    // and its red near 90.)
     function gaugeScale(s, a) {
-        var bars = s.bars || [], dds = ddSeries(bars), idx = {}, i;
-        for (i = 0; i < bars.length; i++) idx[bars[i][0]] = i;
+        var bars = s.bars || [], dds = ddSeries(bars);
         var c = cheapPct(dds, dds[dds.length - 1]);
-        var B = null, S = null;
-        (s.buy || []).forEach(function (d) {
-            if (idx[d] === undefined) return;
-            var v = cheapPct(dds, dds[idx[d]]);
-            if (B === null || v < B) B = v;
-        });
-        (s.sell || []).forEach(function (d) {
-            if (idx[d] === undefined) return;
-            var v = cheapPct(dds, dds[idx[d]]);
-            if (S === null || v > S) S = v;
-        });
-        if (B === null) B = 90;
-        if (S === null) S = 10;
-        // A stock the indicator has never fired for (a.none, 2026-12-16):
-        // both regions are the nominal ones above, no verdict stretches
-        // a region toward the needle, and the band reads Hold — the
-        // zone the stock stands in — wherever the needle falls. The
-        // needle still stands at today's true cheapness percentile.
-        if (!a.none) {
-            if (a.side === "buy") { if (c < B) B = c; } else { if (c > S) S = c; }
-            if (S > B - 4) {
-                if (a.side === "buy") S = Math.max(0, B - 4); else B = Math.min(100, S + 4);
-            }
-        }
+        var B = 85, S = 15;
         var band;
-        if (c >= B) { var t = (100 - B) / 3; band = c >= B + 2 * t ? "Super buy" : c >= B + t ? "Strong buy" : "Buy"; }
-        else if (c <= S) { var u = S / 3; band = c <= u ? "Super sell" : c <= 2 * u ? "Strong sell" : "Sell"; }
+        if (c >= B) band = c >= 95 ? "Super buy" : c >= 90 ? "Strong buy" : "Buy";
+        else if (c <= S) band = c <= 5 ? "Super sell" : c <= 10 ? "Strong sell" : "Sell";
         else band = "Hold";
-        if (a.none) band = "Hold";
-        var bw = 100 - B, sw = S, hw = B - S;
-        if (bw < 3) { var needB = 3 - bw; bw = 3; hw -= needB; }
-        if (sw < 3) { var needS = 3 - sw; sw = 3; hw -= needS; }
-        if (hw < 0) { var tot = bw + sw; bw = bw / tot * 100; sw = sw / tot * 100; hw = 0; }
-        return { c: c, B: B, S: S, band: band, widths: [bw / 3, bw / 3, bw / 3, hw, sw / 3, sw / 3, sw / 3] };
+        return { c: c, B: B, S: S, band: band, widths: [5, 5, 5, 70, 5, 5, 5] };
     }
 
     // The compact form (Johnny's ruling, 2026-12-16, restoring the
