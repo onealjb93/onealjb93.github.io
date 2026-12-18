@@ -84,6 +84,18 @@ Checks (each failure prints one plain line and fails the run):
              Any other source that cannot be reached after
              retries fails its leg loudly — an unchecked
              night is not a silent night.
+             CBOE FALLBACK (2026-12-18): the Nasdaq-backed
+             equity legs (the GLD witness, the rotating ticker
+             sample, and the IXIC leg's ONEQ returns) gained
+             CBOE's delayed-quotes daily history as the named
+             fallback ahead of Alpha Vantage, after Nasdaq's
+             edge proved unreachable from the runner's egress
+             in every transport while answering elsewhere.
+             CBOE is keyless, so the gate no longer stands or
+             falls on the updater's shared Alpha Vantage
+             quota; the comparisons, tolerances and freshness
+             demands it feeds are unchanged, and every use is
+             noted loudly like every other fallback.
   HOLIDAY    (Johnny, 2026-11-26): when the run date is not
              an NYSE session day, the intraday file and the
              BTC/VIX fine rungs may sit ahead of the daily
@@ -1300,6 +1312,66 @@ def _nasdaq(sym, through):
     return None
 
 
+_CBOE_HIST_CACHE = {}
+
+
+def _cboe_history(sym):
+    """CBOE delayed-quotes daily closes for one US-listed
+    symbol, or None: {iso-date: close}.
+
+    The second named FALLBACK for the Nasdaq cross-checks
+    (added 2026-12-18, ahead of Alpha Vantage). On 2026-12-17
+    Nasdaq's API went unreachable from the run — its edge
+    resets or stalls every request shape from the runner's
+    egress (urllib, requests, curl; HTTP/1.1 and HTTP/2;
+    browser headers throughout) while answering normally
+    from other networks — and FRED hangs the same way, so
+    the gate's equity legs were left standing on the shared
+    Alpha Vantage key alone. CBOE's delayed-quotes history
+    is an exchange-published daily series for every US
+    listing (the same publisher whose index CSVs already
+    back the SPX/VIX legs), keyless and uncapped, and it
+    answers from the runner when the request carries the
+    Referer its CDN demands (without it: 403; the endpoint
+    also 307-redirects cdn.cboe.com to cdn-api.cboe.com,
+    which the opener follows). Calibration on the day it
+    was wired: MLM's 2026-12-17 close from CBOE, 537.23,
+    against Yahoo's 537.2300 — agreement to the cent. The
+    comparison it feeds is unchanged — same closes, same
+    tolerance, same freshness demand — and every use is
+    noted loudly, exactly as the Alpha Vantage fallback is.
+    Fails closed: any error returns None."""
+    if sym in _CBOE_HIST_CACHE:
+        return _CBOE_HIST_CACHE[sym]
+    ref = None
+    try:
+        req = urllib.request.Request(
+            "https://cdn.cboe.com/api/global/delayed_quotes/"
+            "charts/historical/%s.json"
+            % urllib.parse.quote(sym),
+            headers={"User-Agent":
+                     "Mozilla/5.0 (Macintosh; Intel Mac OS X "
+                     "10_15_7) AppleWebKit/537.36 "
+                     "(KHTML, like Gecko) Chrome/120.0 "
+                     "Safari/537.36",
+                     "Accept": "application/json, text/plain, */*",
+                     "Referer": "https://www.cboe.com/"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8",
+                                                 "replace"))
+        out = {}
+        for row in data.get("data") or []:
+            try:
+                out[str(row["date"])[:10]] = float(row["close"])
+            except (KeyError, TypeError, ValueError):
+                pass
+        ref = out or None
+    except Exception:
+        ref = None
+    _CBOE_HIST_CACHE[sym] = ref
+    return ref
+
+
 def _ref_stale(ref, through):
     """True when an independent series is missing or its newest
     date sits more than 5 days behind `through` — the same
@@ -1554,7 +1626,11 @@ def check_crosscheck(suite, series, through):
                     # construction the GOLD legs use. It can
                     # fail the leg; it cannot pass a leg whose
                     # returns disagree.
-                    oneq = _alphavantage("ONEQ")
+                    oneq = _cboe_history("ONEQ")
+                    oneq_src = "CBOE delayed-quotes history"
+                    if not oneq or _ref_stale(oneq, through):
+                        oneq = _alphavantage("ONEQ")
+                        oneq_src = "Alpha Vantage"
                     mine = closes(key)
                     common = (sorted(set(mine) & set(oneq))
                               if oneq else [])
@@ -1577,13 +1653,13 @@ def check_crosscheck(suite, series, through):
                             "verified against the SECOND "
                             "FALLBACK, ONEQ (Nasdaq Composite "
                             "index ETF) daily returns via "
-                            "Alpha Vantage: last 3 daily "
+                            "%s: last 3 daily "
                             "returns track within 0.35 points"
-                            % fid)
+                            % (fid, oneq_src))
                         VERIFY_SOURCES[key] = (
-                            "FALLBACK ONEQ returns via Alpha "
-                            "Vantage (FRED and Nasdaq both "
-                            "unreachable)")
+                            "FALLBACK ONEQ returns via %s "
+                            "(FRED and Nasdaq both unreachable)"
+                            % oneq_src)
                         continue
                     raise RuntimeError("no COMP history returned")
                 src = "Nasdaq official index history (COMP)"
@@ -1689,8 +1765,10 @@ def check_crosscheck(suite, series, through):
                    "contract month (Yahoo)")
     else:
         VERIFY_SOURCES["GOLD"] = ("next COMEX contract daily "
-                                  "returns (Yahoo) + Nasdaq GLD "
-                                  "range witness")
+                                  "returns (Yahoo) + GLD range "
+                                  "witness (Nasdaq official "
+                                  "history; CBOE delayed-quotes "
+                                  "and Alpha Vantage fallbacks)")
         common = sorted(set(mine) & set(nxt))
         if len(common) < 4:
             suite.fail("crosscheck GOLD vs next COMEX "
@@ -1716,6 +1794,15 @@ def check_crosscheck(suite, series, through):
                            "track within 1.50 points")
     gld = _nasdaq("GLD", through)
     if _ref_stale(gld, through):
+        cb_gld = _cboe_history("GLD")
+        if cb_gld and not _ref_stale(cb_gld, through):
+            suite.note("crosscheck GOLD: Nasdaq GLD history "
+                       "stale or unreachable — GLD verified "
+                       "against the FALLBACK source, CBOE "
+                       "delayed-quotes history, NOT against "
+                       "Nasdaq")
+            gld = cb_gld
+    if _ref_stale(gld, through):
         av_gld = _alphavantage("GLD")
         if av_gld and not _ref_stale(av_gld, through):
             suite.note("crosscheck GOLD: Nasdaq GLD history "
@@ -1726,8 +1813,8 @@ def check_crosscheck(suite, series, through):
             gld = av_gld
     if gld is None:
         suite.fail("crosscheck GOLD: independent sources "
-                   "(Nasdaq GLD history, Alpha Vantage) "
-                   "unreachable")
+                   "(Nasdaq GLD history, CBOE delayed-quotes "
+                   "history, Alpha Vantage) unreachable")
     else:
         common = sorted(set(mine) & set(gld))
         if len(common) < 4:
@@ -1777,6 +1864,16 @@ def check_crosscheck(suite, series, through):
             ref = _nasdaq(sym, through)
             src_name = "Nasdaq"
             if _ref_stale(ref, through):
+                cb = _cboe_history(sym)
+                if cb and not _ref_stale(cb, through):
+                    suite.note("crosscheck %s: Nasdaq stale or "
+                               "unreachable for %s — verified "
+                               "against the FALLBACK source, "
+                               "CBOE delayed-quotes history, "
+                               "NOT against Nasdaq" % (key, sym))
+                    ref = cb
+                    src_name = "CBOE"
+            if _ref_stale(ref, through):
                 av = _alphavantage(sym)
                 if av and not _ref_stale(av, through):
                     suite.note("crosscheck %s: Nasdaq stale or "
@@ -1795,9 +1892,10 @@ def check_crosscheck(suite, series, through):
             _compare(suite, "%s vs %s" % (key, src_name),
                      closes(key), ref, 0.005, 2, 5, through)
         VERIFY_SOURCES["tickers"] = ("Nasdaq official history "
-                                      "(rotating sample); Alpha "
-                                      "Vantage daily history as "
-                                      "named fallback")
+                                      "(rotating sample); CBOE "
+                                      "delayed-quotes history, "
+                                      "then Alpha Vantage daily "
+                                      "history, as named fallbacks")
         if found < 6:
             suite.fail("crosscheck tickers: only %d of the sampled "
                        "8 tickers could be verified against an "
