@@ -299,10 +299,24 @@ class DailyQuota(RateLimited):
     """
 
 
-# Free tier is 25 calls/day. A run plans 19 quotes + at most 4 OVERVIEWs
-# = 23; the counter hard-stops at 24 so the run itself can never cross
-# the limit even if the plan changes.
-AV_CALL_BUDGET = 24
+# Free tier is 25 calls/day, and since 2026-12-17 the key is
+# SHARED with the verify gate: verify_market_data.py falls back
+# to Alpha Vantage daily history when Nasdaq cannot speak for
+# the cross-check ticker sample, the GLD witness and the ONEQ
+# returns leg — up to 10 calls on the worst night. The gate's
+# need outranks this step's: unverified data does not publish
+# (S51), while a scoreboard price carried one more day with its
+# date on it is a small, honest cost. This budget therefore
+# caps THIS step's total Alpha Vantage calls — quotes and
+# OVERVIEWs share the one counter — at 12, so at least 13 of
+# the day's 25 always survive for the gate, no matter how
+# hungry a dead history chain makes this step. (The previous
+# budget of 24 was written before the gate had a fallback and
+# let this step spend the gate's reserve: on 2026-12-17 it
+# burned ~21 of the 25 and the gate starved — the Dec-17 Wire
+# Finance hold.) The hard-stop mechanics are unchanged: the
+# counter refuses the call past the budget exactly as before.
+AV_CALL_BUDGET = 12
 _av_call_count = [0]
 
 # Set the first time Alpha Vantage answers with a throttle/quota
