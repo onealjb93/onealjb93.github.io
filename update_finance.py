@@ -617,9 +617,11 @@ def ttm_value(entries):
 
 # -------------------------------------------------------- Daily history ---
 # One chain serves the price, the 3-month momentum and the average
-# volume: Nasdaq's official history first, Stooq second, Alpha Vantage
-# GLOBAL_QUOTE (in the price block of the main loop) only when both
-# history sources failed for the ticker. Rows everywhere below are
+# volume: Nasdaq's official history first, Stooq second, CBOE's
+# delayed-quotes history third (2026-12-18 — Nasdaq unreachable from
+# the runners and Stooq walled; see fetch_cboe_history), Alpha Vantage
+# GLOBAL_QUOTE (in the price block of the main loop) only when every
+# history source failed for the ticker. Rows everywhere below are
 # (iso_date, close, volume) tuples, oldest first; volume may be None.
 #
 # Fail-fast health (2026-11-25): each source carries a per-run flag.
@@ -681,6 +683,7 @@ _history_session.mount(
 _source_health = {
     "Nasdaq": {"conn_failures": 0, "down": False},
     "Stooq": {"conn_failures": 0, "down": False},
+    "CBOE": {"conn_failures": 0, "down": False},
 }
 
 
@@ -807,15 +810,81 @@ def fetch_stooq_history(symbol):
     return rows
 
 
+def fetch_cboe_history(symbol):
+    """Daily bars from CBOE's delayed-quotes history (the
+    exchange group's published daily series for every US
+    listing): rows, or None. Added 2026-12-18 as the chain's
+    third source, when Nasdaq's edge proved unreachable from
+    the runners in every transport, Stooq stood behind its
+    browser-verification wall, and the day's shared Alpha
+    Vantage quota had already been spent by the pre-partition
+    overnight run — the updater was left with no living price
+    source and the run failed with no ticker priced. CBOE is
+    keyless; its CDN demands a Referer header (without it the
+    answer is 403) and redirects cdn.cboe.com to
+    cdn-api.cboe.com. Rows are clipped to the same 200-day
+    window the Nasdaq fetch asks for. OTC names CBOE does
+    not carry (CNSWF: 403) stay per-symbol failures, exactly
+    like a Nasdaq HTTP error — the ticker falls through to
+    the Alpha Vantage quote and the carried-price rule."""
+    if _source_health["CBOE"]["down"]:
+        return None
+    url = ("https://cdn.cboe.com/api/global/delayed_quotes/"
+           "charts/historical/%s.json" % symbol)
+    try:
+        resp = _history_session.get(
+            url,
+            headers={"User-Agent":
+                     "Mozilla/5.0 (onealjb93.github.io chart "
+                     "updater)",
+                     "Accept": "application/json",
+                     "Referer": "https://www.cboe.com/"},
+            timeout=(10, 30))
+        resp.raise_for_status()
+        data = resp.json()
+    except (requests.exceptions.ConnectionError,
+            requests.exceptions.Timeout) as exc:
+        _source_conn_failed("CBOE", symbol, exc)
+        return None
+    except Exception as exc:
+        log("  CBOE history failed for %s: %s" % (symbol, exc))
+        return None
+    cutoff = (date.today() - timedelta(days=200)).isoformat()
+    rows = []
+    for row in (data or {}).get("data") or []:
+        try:
+            d = str(row["date"])[:10]
+            close = float(row["close"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if close <= 0 or d < cutoff:
+            continue
+        vol = row.get("volume")
+        try:
+            vol = float(vol) if vol is not None else None
+        except (TypeError, ValueError):
+            vol = None
+        rows.append((d, close, vol))
+    if not rows:
+        log("  CBOE served no history rows for %s" % symbol)
+        return None
+    rows.sort()
+    _source_ok("CBOE")
+    return rows
+
+
 def fetch_daily_history(symbol):
-    """The history chain: Nasdaq, then Stooq.
-    Returns (rows, source_name) or (None, None)."""
+    """The history chain: Nasdaq, then Stooq, then CBOE
+    (2026-12-18). Returns (rows, source_name) or (None, None)."""
     rows = fetch_nasdaq_history(symbol)
     if rows:
         return rows, "Nasdaq"
     rows = fetch_stooq_history(symbol)
     if rows:
         return rows, "Stooq"
+    rows = fetch_cboe_history(symbol)
+    if rows:
+        return rows, "CBOE"
     return None, None
 
 
