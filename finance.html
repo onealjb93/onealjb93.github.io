@@ -4856,6 +4856,7 @@ body.light-mode .gsr-door-seg.hold { background: rgba(217, 119, 6, 0.16); }
 body.light-mode .gsr-door-needle { border-color: var(--card-solid, #f3eedf); }
 .gsr-door-needle.buy { background: var(--pass-text); }
 .gsr-door-needle.sell { background: var(--fail-text); }
+.gsr-door-needle.hold { background: #f59e0b; }
 .gsr-door-glabels { display: flex; align-items: flex-start; margin-top: 7px; font-size: 0.7rem; color: var(--subtext-color); font-weight: 600; letter-spacing: 0.04em; }
 .gsr-door-glabels .gl-buy { flex: 0 0 25%; }
 .gsr-door-glabels .gl-hold { flex: 1 1 auto; text-align: center; }
@@ -4913,6 +4914,7 @@ body.light-mode .gsr-zone-chip.here.hold { background: rgba(217, 119, 6, 0.16); 
 .gsr-door-verdict { font-family: Georgia, "Times New Roman", serif; font-size: 1.32rem; line-height: 1.3; font-weight: 700; color: var(--header-name-color); margin: 15px 0 0; }
 .gsr-door-verdict .buy-word { color: var(--pass-text); }
 .gsr-door-verdict .sell-word { color: var(--fail-text); }
+.gsr-door-verdict .hold-word { color: #f59e0b; }
 .gsr-door-support { margin: 7px 0 0; font-size: 0.84rem; line-height: 1.5; color: var(--subtext-color); }
 .gsr-door-cta { display: flex; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
 .gsr-door-open { display: inline-flex; align-items: center; gap: 9px; min-height: 46px; padding: 6px 20px; border-radius: 999px; border: 0; background: var(--accent-color); color: #fff; font: inherit; font-size: 0.92rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
@@ -42793,14 +42795,22 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         });
         if (B === null) B = 90;
         if (S === null) S = 10;
-        if (a.side === "buy") { if (c < B) B = c; } else { if (c > S) S = c; }
-        if (S > B - 4) {
-            if (a.side === "buy") S = Math.max(0, B - 4); else B = Math.min(100, S + 4);
+        // A stock the indicator has never fired for (a.none, 2026-12-16):
+        // both regions are the nominal ones above, no verdict stretches
+        // a region toward the needle, and the band reads Hold — the
+        // zone the stock stands in — wherever the needle falls. The
+        // needle still stands at today's true cheapness percentile.
+        if (!a.none) {
+            if (a.side === "buy") { if (c < B) B = c; } else { if (c > S) S = c; }
+            if (S > B - 4) {
+                if (a.side === "buy") S = Math.max(0, B - 4); else B = Math.min(100, S + 4);
+            }
         }
         var band;
         if (c >= B) { var t = (100 - B) / 3; band = c >= B + 2 * t ? "Super buy" : c >= B + t ? "Strong buy" : "Buy"; }
         else if (c <= S) { var u = S / 3; band = c <= u ? "Super sell" : c <= 2 * u ? "Strong sell" : "Sell"; }
         else band = "Hold";
+        if (a.none) band = "Hold";
         var bw = 100 - B, sw = S, hw = B - S;
         if (bw < 3) { var needB = 3 - bw; bw = 3; hw -= needB; }
         if (sw < 3) { var needS = 3 - sw; sw = 3; hw -= needS; }
@@ -42847,9 +42857,35 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
         dateEl.textContent = fmtD(last[0]) + " close";
         var a = analyse(s);
         if (a.none) {
-            gaugeEl.hidden = true;
-            verdictEl.textContent = current + " \u2014 no readings on record.";
-            supportEl.textContent = "";
+            // Covered, with a full price history — the indicator has
+            // simply never fired for this stock: no buy day and no
+            // sell day meets its gate anywhere in the record (the
+            // builder's own formula, re-run on the published bars,
+            // returns the same empty arrays — GSR-DATA-FIX,
+            // 2026-12-16). The door shows the stock's real state:
+            // the gauge on its nominal scale, the needle at today's
+            // true cheapness percentile, Hold lit (the zone
+            // computeZones already stands it in), and the counts
+            // line every other stock carries. The old text — "no
+            // readings on record", gauge and chips hidden — read as
+            // missing data; the readings exist, the signals don't.
+            gaugeEl.hidden = false;
+            needleEl.className = "gsr-door-needle hold";
+            var gsN = gaugeScale(s, a);
+            var nxN = 100 - gsN.c;
+            needleEl.style.left = Math.max(2.6, Math.min(97.4, nxN)) + "%";
+            for (var siN = 0; siN < segEls.length; siN++) segEls[siN].style.flex = "0 0 " + gsN.widths[siN] + "%";
+            bandEls.forEach(function (el, bi) {
+                el.className = "gb" + (BANDS[bi] === gsN.band
+                    ? " on " + (gsN.band === "Hold" ? "on-hold" : gsN.band.indexOf("sell") >= 0 || gsN.band.indexOf("Sell") >= 0 ? "on-sell" : "on-buy") : "");
+            });
+            syncZoneChips("hold");
+            var csN = cheapShare(bars);
+            var pN = csN.p;
+            var span5N = csN.days >= 1000 ? "over five years" : "since it began trading";
+            greadEl.innerHTML = "<strong>Johnny's indicator: no signal.</strong> It has never fired for " + esc(current) + " \u2014 no buy day and no sell day in its record.";
+            verdictEl.innerHTML = esc(current) + " \u2014 in its <span class=\"hold-word\">hold</span> zone: the indicator has never fired for this stock.";
+            supportEl.textContent = "0 buys and 0 sells on record \u00b7 cheaper than today " + (pN <= 25 ? "only " : "") + pN + "% of the time " + span5N + ".";
         } else {
             gaugeEl.hidden = false;
             needleEl.className = "gsr-door-needle " + a.side;
@@ -42902,10 +42938,10 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
        cheapShare() the card prints (a sell row the mirror,
        pricier than); a hold row names the gauge's last signal
        for the stock, as a month and year (no line at all beyond
-       "no readings" when it never has — the door's own "no
-       readings on record"). Every list runs most recent signal
-       first; buy/sell ties on the day break by rarity, the most
-       extreme reading first, and hold names with no readings
+       "no signal on record" when it never has — the door's own
+       never-fired state, 2026-12-16). Every list runs most recent
+       signal first; buy/sell ties on the day break by rarity, the
+       most extreme reading first, and hold names with no signal
        stand last. Lists are computed once, when the universe and
        the daily data have both landed; the data does not move
        during a visit. */
@@ -43044,7 +43080,7 @@ document.querySelectorAll('.pf-door').forEach(function(btn){
             var tt = document.createElement('span'); tt.className = 'zr-t'; tt.textContent = r.t;
             var nn = document.createElement('span'); nn.className = 'zr-n'; nn.textContent = r.name;
             var dd = document.createElement('span'); dd.className = 'zr-d' + (zone === 'hold' ? '' : ' ' + zone);
-            if (zone === 'hold') dd.textContent = r.latest == null ? 'no readings' : 'last signal: a ' + r.side + ', ' + fmtMY(r.latest);
+            if (zone === 'hold') dd.textContent = r.latest == null ? 'no signal on record' : 'last signal: a ' + r.side + ', ' + fmtMY(r.latest);
             else dd.textContent = (zone === 'buy' ? 'cheaper' : 'pricier') + ' than ' + r.pct + '% of its history';
             row.appendChild(tt); row.appendChild(nn); row.appendChild(dd);
             row.addEventListener('click', function () {
