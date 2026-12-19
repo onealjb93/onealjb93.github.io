@@ -1684,6 +1684,12 @@
 body.light-mode .recipe-grid .recipe-wrapper:not(.expanded) .live-cover { background: linear-gradient(150deg, #7ba889 0%, #4c7263 55%, #33503f 100%); }
 .recipe-grid .recipe-wrapper.expanded .live-cover { display: block; width: 100%; aspect-ratio: 6 / 5; border-radius: 22px 22px 0 0; background: linear-gradient(150deg, #2e4a38 0%, #1d2b26 55%, #141d18 100%); }
 body.light-mode .recipe-grid .recipe-wrapper.expanded .live-cover { background: linear-gradient(150deg, #7ba889 0%, #4c7263 55%, #33503f 100%); }
+.live-media { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 0.9rem; }
+.live-media-photo { width: calc(50% - 4px); aspect-ratio: 6 / 5; object-fit: cover; border-radius: 14px; display: block; }
+.live-media-video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 14px; display: block; background: #101613; }
+.live-media-videoframe { position: relative; width: calc(50% - 4px); display: block; }
+.live-media-videoframe .live-media-photo { width: 100%; }
+.live-media-videotag { position: absolute; left: 8px; bottom: 8px; padding: 3px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: #ffe9a8; background: rgba(8, 12, 10, 0.55); border: 1px solid rgba(255, 233, 168, 0.45); pointer-events: none; }
 
 .live-pending-badge { position: absolute; top: 55px; left: 10px; z-index: 3; padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: #ffe9a8; background: rgba(8, 12, 10, 0.55); border: 1px solid rgba(255, 233, 168, 0.45); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); pointer-events: none; }
 .live-unsent-badge { color: #ffb4a8; border-color: rgba(255, 180, 168, 0.5); }
@@ -2734,13 +2740,13 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                     <label class="sr-hero-target" id="srHeroTarget" for="srDishInput">
                         <svg class="sr-hero-cam" width="40" height="40" viewBox="-1 -1 26 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                         <span class="sr-hero-big">Snap a photo of the dish</span>
-                        <span class="sr-hero-small">Take one now, or pick one from your photos</span>
+                        <span class="sr-hero-small">Take one now, or pick from your photos — more than one is fine, videos too</span>
                         <img class="sr-hero-img" id="srHeroImg" alt="Your dish photo" hidden>
                         <span class="sr-hero-change" id="srHeroChange" hidden>Change photo</span>
                     </label>
                     <button type="button" class="sr-hero-remove" id="srHeroRemove" aria-label="Remove the dish photo" hidden>&times;</button>
                 </div>
-                <input type="file" id="srDishInput" accept="image/*" class="submit-file-input" aria-label="Take or pick a photo of the dish">
+                <input type="file" id="srDishInput" accept="image/*,video/*" multiple class="submit-file-input" aria-label="Take or pick photos or a video of the dish">
                 <div class="sr-cam" id="srCam" hidden>
                     <div class="sr-cam-view">
                         <video id="srCamVideo" autoplay playsinline muted></video>
@@ -2806,7 +2812,7 @@ body.light-mode .pb-recipes-seg.pb-seg-on .pb-submit { background: #0F3327; colo
                 <label class="submit-add-link sr-add-label" for="srCoverInput"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg> + Add a cover photo or video</label>
             </div>
             <input type="file" id="srPhotoInput" accept="image/*,video/*" multiple class="submit-file-input" aria-label="Add photos, videos, or screenshots">
-            <input type="file" id="srCoverInput" accept="image/*,video/*" class="submit-file-input" aria-label="Add a cover photo or video">
+            <input type="file" id="srCoverInput" accept="image/*,video/*" multiple class="submit-file-input" aria-label="Add a cover photo or video">
             <div class="submit-thumbs" id="srCoverThumb" hidden></div>
             <div class="submit-video-preview" id="srVideoPreview" hidden>
                 <video id="srVideoPlayer" muted loop playsinline preload="metadata" aria-label="Your cover video"></video>
@@ -20083,6 +20089,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                 }
             });
             v.addEventListener('seeked', function () {
+                bakeMediaPoster(entry, v);
                 try {
                     if (!v.videoWidth || !v.videoHeight) return;
                     var c = document.createElement('canvas');
@@ -20271,10 +20278,16 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         };
         coverInput.addEventListener('change', function () {
             if (coverInput.files && coverInput.files.length) {
+                /* The cover itself is one file (the first pick,
+                   exactly as before); any further picks in the
+                   same selection join the media list through
+                   intake() instead of being silently dropped
+                   (2026-12-19). */
                 var f = coverInput.files[0];
                 if (isVideo(f)) setVideo(f);
                 else if (isImage(f)) setCoverPhoto(f);
                 else status.textContent = "That file isn't a photo or a video — pick a photo or a short clip of the dish.";
+                if (coverInput.files.length > 1) intake(Array.prototype.slice.call(coverInput.files, 1));
             }
             coverInput.value = '';
         });
@@ -20286,11 +20299,62 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             }
         });
 
+        /* Display copies for the finished card (2026-12-19): an
+           uploaded file's bucket key is private, so the card can
+           only show what the record itself carries. Each media
+           photo gets a card-sized data-URL thumb and each media
+           video a poster frame, baked with a stepped ladder and
+           the 110,000-char cap workup/cover.py uses for inbox
+           transport. They ride rec.media as thumb / poster. */
+        var MEDIA_THUMB_CAP = 110000;
+        function bakeMediaThumb(file, entry) {
+            try {
+                var url = URL.createObjectURL(file);
+                var img = new Image();
+                img.onload = function () {
+                    try {
+                        var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+                        if (!w || !h) { URL.revokeObjectURL(url); return; }
+                        var steps = [{ m: 960, q: 0.82 }, { m: 960, q: 0.68 }, { m: 768, q: 0.62 }, { m: 640, q: 0.52 }, { m: 512, q: 0.45 }];
+                        var i = 0;
+                        (function attempt() {
+                            if (i >= steps.length) { URL.revokeObjectURL(url); return; }
+                            var st = steps[i++];
+                            var sc = Math.min(1, st.m / Math.max(w, h));
+                            var c = document.createElement('canvas');
+                            c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
+                            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                            var u = null;
+                            try { u = c.toDataURL('image/jpeg', st.q); } catch (e) {}
+                            if (u && u.length <= MEDIA_THUMB_CAP) { entry.thumbData = u; URL.revokeObjectURL(url); return; }
+                            attempt();
+                        })();
+                    } catch (e) { URL.revokeObjectURL(url); }
+                };
+                img.onerror = function () { URL.revokeObjectURL(url); };
+                img.src = url;
+            } catch (e) {}
+        }
+        function bakeMediaPoster(entry, videoEl) {
+            try {
+                if (!videoEl.videoWidth || !videoEl.videoHeight) return;
+                var w = videoEl.videoWidth, h = videoEl.videoHeight;
+                var sc = Math.min(1, 960 / Math.max(w, h));
+                var c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
+                c.getContext('2d').drawImage(videoEl, 0, 0, c.width, c.height);
+                var qs = [0.82, 0.68, 0.55, 0.45], u = null;
+                for (var i = 0; i < qs.length; i++) {
+                    try { u = c.toDataURL('image/jpeg', qs[i]); } catch (e) { u = null; }
+                    if (u && u.length <= MEDIA_THUMB_CAP) { entry.posterData = u; return; }
+                }
+            } catch (e) {}
+        }
         function intake(list) {
             var added = false;
             Array.prototype.forEach.call(list || [], function (f) {
                 if (!isImage(f) && !isVideo(f)) { status.textContent = "That file isn't a photo or a video — pick an image or a video file."; return; }
-                var entry = { file: f, url: URL.createObjectURL(f), kind: isImage(f) ? 'image' : 'video', up: { state: 'idle', key: null, token: null, pct: 0, xhr: null, run: 0 }, fits: false, dur: null, poster: null, probe: null };
+                var entry = { file: f, url: URL.createObjectURL(f), kind: isImage(f) ? 'image' : 'video', up: { state: 'idle', key: null, token: null, pct: 0, xhr: null, run: 0 }, fits: false, dur: null, poster: null, probe: null, thumbData: null, posterData: null };
                 files.push(entry);
                 added = true;
                 if (f.size > UPLOAD_MAX_BYTES) { entry.up.state = 'toobig'; }
@@ -20302,6 +20366,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                     });
                 }
                 if (entry.kind === 'video') probeMediaVideo(entry);
+                else bakeMediaThumb(f, entry);
             });
             if (added) { status.textContent = ''; renderThumbs(); renderMediaNote(); refresh(); }
         }
@@ -20722,9 +20787,20 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         };
         if (dishInput) dishInput.addEventListener('change', function () {
             if (dishInput.files && dishInput.files.length) {
-                var f = dishInput.files[0];
-                if (isImage(f)) { dishPhotoPicked = true; setCoverPhoto(f); }
-                else status.textContent = "That file isn't a photo — pick a photo of the dish.";
+                /* Multiple photos and a video ride this door too
+                   (2026-12-19): the first photo still becomes the
+                   cover and marks the dish as photo-identified —
+                   that path is unchanged — and every other photo
+                   and every video joins the media list through
+                   intake(), the same upload path as the Add-photos
+                   step, so nothing picked here is dropped. */
+                var rest = [];
+                Array.prototype.forEach.call(dishInput.files, function (f) {
+                    if (isImage(f) && !dishPhotoPicked && !coverPhoto) { dishPhotoPicked = true; setCoverPhoto(f); }
+                    else if (isImage(f) || isVideo(f)) rest.push(f);
+                    else status.textContent = "That file isn't a photo or a video — pick a photo or a short clip of the dish.";
+                });
+                if (rest.length) intake(rest);
             }
             dishInput.value = '';
         });
@@ -20980,7 +21056,12 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
             var pickedMedia = files.length > 0 || !!videoFile || (!!coverPhoto && !coverPhotoIsPreload);
             if (!editingId || pickedMedia) {
                 var mediaDone = files.filter(function (e) { return e.fits && e.up && e.up.key; });
-                rec.media = mediaDone.map(function (e) { return { key: e.up.key, name: e.file.name || 'media', size: e.file.size, kind: e.kind }; });
+                rec.media = mediaDone.map(function (e) {
+                    var m = { key: e.up.key, name: e.file.name || 'media', size: e.file.size, kind: e.kind };
+                    if (e.thumbData) m.thumb = e.thumbData;
+                    if (e.posterData) m.poster = e.posterData;
+                    return m;
+                });
                 var failedBits = [];
                 var mediaFailed = files.filter(function (e) { return e.up.state === 'failed'; });
                 var mediaBig = files.filter(function (e) { return e.up.state === 'toobig'; });
@@ -22546,6 +22627,38 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         }
         return '<span class="live-cover" aria-hidden="true"></span>';
     }
+    /* Submitted media on the card (2026-12-19): the photos the
+       submitter attached ride the record as data-URL thumbs and
+       show as a strip in the expanded view; their video shows as
+       a native player — poster first, tap to play, never
+       autoplaying. A video renders its player when the record
+       carries a hosted src for it; until then its poster frame
+       stands in the strip, labelled as the video. */
+    function mediaHtml(rec) {
+        var items = [];
+        if (rec.cover && rec.cover.kind === 'video-upload' && rec.cover.src) {
+            items.push({ video: rec.cover.src, poster: rec.cover.thumb || '' });
+        }
+        (rec.media || []).forEach(function (m) {
+            if (!m) return;
+            if (m.kind === 'video') items.push({ video: m.src || '', poster: m.poster || '' });
+            else if (m.thumb) items.push({ img: m.thumb });
+        });
+        if (!items.length) return '';
+        var h = '<div class="live-media" aria-label="Photos and video sent with this recipe">';
+        items.forEach(function (it) {
+            if (it.video) {
+                h += '<video class="live-media-video" controls preload="metadata" playsinline aria-label="Video sent with this recipe"'
+                    + (it.poster ? ' poster="' + esc(it.poster) + '"' : '')
+                    + '><source src="' + esc(it.video) + '"></video>';
+            } else if (it.img) {
+                h += '<img class="live-media-photo" src="' + esc(it.img) + '" alt="Photo sent with this recipe" loading="lazy" decoding="async">';
+            } else if (it.poster) {
+                h += '<span class="live-media-videoframe"><img class="live-media-photo" src="' + esc(it.poster) + '" alt="Video sent with this recipe" loading="lazy" decoding="async"><span class="live-media-videotag">Video</span></span>';
+            }
+        });
+        return h + '</div>';
+    }
     function sourceHtml(rec, card) {
         if (card.source) return card.source;
         var hasBody = (card.groups && card.groups.length) || (card.stepSections && card.stepSections.length);
@@ -22576,6 +22689,7 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
         
         if (resolving[rec.id]) h += '<p class="live-resolving">Reading your link\u2026</p>';
         h += similarFlagHtml(rec);
+        h += mediaHtml(rec);
         if (card.meta) h += '<span class="recipe-meta">' + esc(card.meta) + '</span>';
         if (rec.status === 'approved' && rec.name) h += '<p class="recipe-submitted">Submitted by ' + esc(rec.name) + '</p>';
         /* FIX 8a (full-package spec §5a): a card carrying
@@ -28729,6 +28843,38 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
         }
         return '<span class="live-cover" aria-hidden="true"></span>';
     }
+    /* Submitted media on the card (2026-12-19): the photos the
+       submitter attached ride the record as data-URL thumbs and
+       show as a strip in the expanded view; their video shows as
+       a native player — poster first, tap to play, never
+       autoplaying. A video renders its player when the record
+       carries a hosted src for it; until then its poster frame
+       stands in the strip, labelled as the video. */
+    function mediaHtml(rec) {
+        var items = [];
+        if (rec.cover && rec.cover.kind === 'video-upload' && rec.cover.src) {
+            items.push({ video: rec.cover.src, poster: rec.cover.thumb || '' });
+        }
+        (rec.media || []).forEach(function (m) {
+            if (!m) return;
+            if (m.kind === 'video') items.push({ video: m.src || '', poster: m.poster || '' });
+            else if (m.thumb) items.push({ img: m.thumb });
+        });
+        if (!items.length) return '';
+        var h = '<div class="live-media" aria-label="Photos and video sent with this recipe">';
+        items.forEach(function (it) {
+            if (it.video) {
+                h += '<video class="live-media-video" controls preload="metadata" playsinline aria-label="Video sent with this recipe"'
+                    + (it.poster ? ' poster="' + esc(it.poster) + '"' : '')
+                    + '><source src="' + esc(it.video) + '"></video>';
+            } else if (it.img) {
+                h += '<img class="live-media-photo" src="' + esc(it.img) + '" alt="Photo sent with this recipe" loading="lazy" decoding="async">';
+            } else if (it.poster) {
+                h += '<span class="live-media-videoframe"><img class="live-media-photo" src="' + esc(it.poster) + '" alt="Video sent with this recipe" loading="lazy" decoding="async"><span class="live-media-videotag">Video</span></span>';
+            }
+        });
+        return h + '</div>';
+    }
     function sourceHtml(rec, card) {
         if (card.source) return card.source;
         var hasBody = (card.groups && card.groups.length) || (card.stepSections && card.stepSections.length);
@@ -28883,6 +29029,7 @@ body.light-mode .bs-stage .live-cover::after { color: rgba(20, 40, 30, 0.72); }
     function contentHtmlShow(rec, card, slug, L, ms) {
         var h = '';
         h += similarFlagHtml(rec);
+        h += mediaHtml(rec);
         if (card.meta) h += '<span class="recipe-meta">' + esc(card.meta) + '</span>';
         if (rec.status === 'approved' && rec.name) h += '<p class="recipe-submitted">Submitted by ' + esc(rec.name) + '</p>';
         /* FIX 8a, the show's mirror of contentHtml: sourceCredit
