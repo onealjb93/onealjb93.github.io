@@ -1345,23 +1345,36 @@ function stPush(id) {
 }
 
 const look = { x: 0, pitch: 0 };
-/* look bounds (framing fix, 2026-11-28): yaw was ±1.85 rad — a 106°
-   head-turn that carried the eye past the room's composed edge into
-   the south wall at point-blank, the vista's raw edge and under the
-   island (Johnny's recording). ±1.20 rad (66° after the soft curve)
-   is the room's real span from the entry axis: left centres the
-   fireplace wall, right centres the Disc on the porch. Pitch keeps
-   ceiling beams up top and island-top/floor below, never under
-   furniture. One law at every aspect. */
+/* look bounds (framing fix, 2026-11-28; full-turn repair,
+   2026-12-18): the original ±1.20 rad yaw cap (66° after the soft
+   curve) made a turn-around impossible — Johnny's phone recording
+   showed drag after drag stopping at the same small pan. Yaw is now
+   continuous: look.x accumulates from one drag to the next and the
+   soft curve blends past its old end to full slope, so repeated
+   drags can carry the view through 180° and a full 360°. Pitch keeps its
+   old bounds: ceiling beams up top and island-top/floor below,
+   never under furniture. */
 const LIM = () => ({ yaw: 1.20, up: 0.40, down: 0.36 });
 function softLook(v, lim) {
   const s = Math.sign(v), a = Math.abs(v);
   if (a <= 0.7) return v;
+  if (a > 1) {
+    /* past the old end the curve blends from its softened slope
+       (0.375) up to full slope over the next 0.3 units, then runs
+       linear — no cap, and no speed jump at the join, so a drag
+       that crosses the old limit does not surge */
+    const d = a - 1;
+    const extra = d <= 0.3
+      ? 0.375 * d + 1.0417 * d * d
+      : 0.20625 + (d - 0.3);
+    return s * lim * (0.9625 + extra);
+  }
   const t = Math.min(1, (a - 0.7) / 0.6);
   return s * lim * (0.7 + 0.3 * (1 - Math.pow(1 - t, 3)));
 }
 function clampLook() {
-  look.x = Math.max(-1, Math.min(1, look.x));
+  /* yaw deliberately has no clamp: clamping it was the turn defect.
+     Pitch remains bounded by the room's framing limits. */
   look.pitch = Math.max(-1, Math.min(1, look.pitch));
 }
 const _fwd = new THREE.Vector3(), _rgt = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
