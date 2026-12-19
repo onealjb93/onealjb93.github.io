@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="darkreader-lock">
+<title>Snowboard - Johnny O'Neal</title>
+<meta name="description" content="Snowboard: carve down an endless snowy mountain — powder spraying off your edge, pines and rock to dodge, rollers to catch air. See how far down you get.">
+<link rel="canonical" href="https://johnny-oneal.com/snowboard.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Johnny O'Neal">
+<meta property="og:title" content="Snowboard - Johnny O'Neal">
+<meta property="og:description" content="Carve down an endless snowy mountain. Dodge the pines and rock, catch air off the rollers, and see how far you get.">
+<meta property="og:url" content="https://johnny-oneal.com/snowboard.html">
+<meta property="og:image" content="https://johnny-oneal.com/JBO%20Logo.%20green%20background.png">
+<meta property="og:image:alt" content="The JBO logo — Johnny O'Neal">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Snowboard - Johnny O'Neal">
+<meta name="twitter:description" content="Carve down an endless snowy mountain. Dodge the pines and rock, catch air off the rollers, and see how far you get.">
+<meta name="twitter:image" content="https://johnny-oneal.com/JBO%20Logo.%20green%20background.png">
+<link rel="icon" type="image/png" href="JBO%20Logo.%20green%20background.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F1E3">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07090e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="JBO">
+<script>
+        // Theme stamp — decided here in the head, before first paint
+        // (2026-11-30; canvas colour stamped 2026-12-03). The stored
+        // choice is read once and stamped on <html> — the class, the
+        // colour scheme, and the canvas background colour itself as an
+        // inline style — so every surface, including the bare canvas
+        // before the stylesheet arrives, paints in the stored theme
+        // from the very first frame; the first body script still
+        // applies body.light-mode for the component rules. A small
+        // observer keeps this stamp in step with the body class
+        // whenever the toggle flips it, so it can never go stale.
+        // Dark is the default; the OS setting is never followed;
+        // storage failure falls back to dark.
+        (function () {
+            var root = document.documentElement;
+            function stamp(light) {
+                root.classList.toggle('light-mode', light);
+                root.style.colorScheme = light ? 'light' : 'dark';
+                root.style.backgroundColor = light ? '#F7F1E3' : '#07090e';
+            }
+            var stored = null;
+            try { stored = localStorage.getItem('theme'); } catch (e) { /* storage blocked: stay on the dark default */ }
+            stamp(stored === 'light');
+            document.addEventListener('DOMContentLoaded', function () {
+                if (!window.MutationObserver || !document.body) return;
+                new MutationObserver(function () {
+                    stamp(document.body.classList.contains('light-mode'));
+                }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            });
+        })();
+    </script>
+<link rel="stylesheet" href="style.css">
+<style>
+    /* ===== Snowboard (2026-12-18) =====
+       A one-screen game in the site's frame: the stage carries the
+       whole operating surface — the run, the HUD, the start and
+       wipeout panels, and the way back to the Games page — and fits
+       under the frozen nav at phone size. The mountain is daylight
+       in both themes; the chrome around it follows the site's theme
+       through the shared tokens. */
+    html, body { height: 100%; }
+    body { display: flex; flex-direction: column; overflow: hidden; margin: 0; }
+    .site-nav { flex: 0 0 auto; margin: 0; }
+    main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; }
+    .sb-head { margin: 0; padding: 4px 2px 8px; flex: 0 0 auto; }
+    .sb-head h1 { margin: 0 0 2px; }
+    .sb-head p { margin: 0; color: var(--subtext-color); font-size: 0.95rem; }
+    .sb-stage {
+        position: relative; flex: 1 1 auto; min-height: 0;
+        border-radius: 16px; overflow: hidden;
+        border: 1px solid var(--border-color);
+        background: #dfe9f2; touch-action: none;
+        user-select: none; -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .sb-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .sb-exit {
+        position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 10px; z-index: 20;
+        display: inline-flex; align-items: center; gap: 6px;
+        min-height: 40px; padding: 8px 16px; border-radius: 999px;
+        background: rgba(8, 14, 24, 0.72); border: 1px solid rgba(255, 255, 255, 0.28);
+        backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        color: #eef4fb; font-size: 0.95rem; font-weight: 600; text-decoration: none;
+    }
+    .sb-exit:active { transform: scale(0.96); }
+    .sb-hud {
+        position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 10px; z-index: 20;
+        text-align: right; pointer-events: none;
+        background: rgba(8, 14, 24, 0.72); border: 1px solid rgba(255, 255, 255, 0.28);
+        backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        border-radius: 14px; padding: 7px 14px 8px; color: #eef4fb;
+    }
+    .sb-hud .sb-dist { font-size: 1.3rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .sb-hud .sb-speed { font-size: 0.82rem; opacity: 0.85; font-variant-numeric: tabular-nums; }
+    .sb-veil {
+        position: absolute; inset: 0; z-index: 15;
+        display: flex; align-items: center; justify-content: center;
+        pointer-events: none; padding: 16px;
+    }
+    .sb-veil[hidden] { display: none; }
+    .sb-panel {
+        pointer-events: auto; text-align: center; max-width: min(88%, 430px);
+        padding: 20px 26px 22px; border-radius: 18px;
+        background: rgba(8, 14, 24, 0.78); border: 1px solid rgba(255, 255, 255, 0.22);
+        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        color: #eef4fb;
+    }
+    .sb-panel h2 {
+        margin: 0 0 6px; font-family: Georgia, "Times New Roman", serif;
+        font-size: 1.9rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    .sb-panel p { margin: 0 0 8px; color: #d7e3ef; font-size: 0.98rem; line-height: 1.45; }
+    .sb-panel .sb-final { font-size: 1.15rem; color: #fff; }
+    .sb-bigbtn {
+        margin-top: 10px; font-size: 1.05rem; font-weight: 700;
+        color: #08131f; background: #f2f6fa; border: 0; border-radius: 999px;
+        padding: 12px 30px; cursor: pointer; min-height: 48px;
+    }
+    .sb-bigbtn:active { transform: scale(0.96); }
+    .sb-fallback { padding: 24px; text-align: center; color: #22303e; }
+</style>
+</head>
+<body>
+<script>
+        // Theme before first paint: stored choice wins, dark is the default.
+        // Never follows the OS setting. Storage failure falls back to dark.
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                if (t === 'light') { document.body.classList.add('light-mode'); }
+                document.documentElement.style.colorScheme = (t === 'light') ? 'light' : 'dark';
+            } catch (e) { /* storage blocked: stay on the dark default */ }
+        })();
+    </script>
+
+    <nav class="site-nav" aria-label="Site pages">
+        <a class="site-brand" href="/" aria-label="Johnny O'Neal — home">
+            <img class="site-brand-logo" src="jbo-logo-128.webp" alt="Johnny O'Neal logo" width="32" height="32">
+        </a>
+        <div class="site-nav-right">
+            <a class="golden-star" href="bitcoin.html#btc-value" title="Rare buy — Johnny's ₿ Indicator is in its buy band" aria-label="Rare buy — Johnny's ₿ Indicator is in its buy band" hidden><span class="golden-star-stars" aria-hidden="true">●</span></a> <a class="golden-star top-star" href="bitcoin.html#btc-value" title="Rare sell — Johnny's ₿ Indicator is in its sell band" aria-label="Rare sell — Johnny's ₿ Indicator is in its sell band" hidden><span class="golden-star-stars" aria-hidden="true">●</span></a> <a class="golden-star hold-star" href="bitcoin.html#btc-value" title="Hold — Johnny's ₿ Indicator is between its buy band and its sell band" aria-label="Hold — Johnny's ₿ Indicator is between its buy band and its sell band" hidden><span class="golden-star-stars" aria-hidden="true">●</span></a>
+            <div class="site-nav-menu">
+                <button class="site-nav-toggle" id="nav-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="nav-menu">Explore pages ▾</button>
+                <div class="site-nav-dropdown" id="nav-menu" role="menu">
+                    <a href="/" role="menuitem">Home</a>
+                    <a href="finance.html" role="menuitem">Investing</a>
+                    <a href="bitcoin.html" role="menuitem">Bitcoin</a>
+                    <a href="recipes.html" role="menuitem">Cooking</a>
+                    <a href="health.html" role="menuitem">Healthy Living</a>
+                    <a href="messages.html" role="menuitem">Messages</a>
+                    <a href="sustainability.html" role="menuitem">Sustainable Abundance</a>
+                    <a href="games.html" role="menuitem">Game House</a>
+                    <a href="random.html" role="menuitem">View the World</a>
+                    <a href="media.html" role="menuitem">Books and Podcasts</a>
+                </div>
+            </div>
+            <div class="theme-switch-wrapper">
+                <label class="switch">
+                    <input type="checkbox" id="theme-toggle" aria-label="Toggle light and dark mode" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+        </div>
+    </nav>
+    <header class="sb-head">
+        <h1>Snowboard</h1>
+        <p id="sb-how">Carve with ← → or by dragging · Space or flick up to hop · Esc to leave.</p>
+    </header>
+
+    <main>
+    <div class="sb-stage" id="stage">
+        <a class="sb-exit" href="games.html" id="sb-exit" aria-label="Back to Games">← Games</a>
+        <div class="sb-hud" aria-hidden="true">
+            <div class="sb-dist"><span id="sb-dist">0</span> m</div>
+            <div class="sb-speed"><span id="sb-speed">0</span> km/h</div>
+        </div>
+        <div class="sb-veil" id="sb-start-veil">
+            <div class="sb-panel">
+                <h2>Snowboard</h2>
+                <p>An endless mountain, all downhill. Carve to steer, scrub speed on the edge, and catch air off the rollers.</p>
+                <p>Dodge the pines and the rock. One hit ends the run.</p>
+                <button type="button" class="sb-bigbtn" id="sb-start-btn">Ride</button>
+            </div>
+        </div>
+        <div class="sb-veil" id="sb-crash-veil" hidden>
+            <div class="sb-panel">
+                <h2>Wipeout</h2>
+                <p class="sb-final">You rode <b id="sb-final-dist">0 m</b>.</p>
+                <button type="button" class="sb-bigbtn" id="sb-again-btn">Ride again</button>
+            </div>
+        </div>
+    </div>
+    </main>
+
+    <script src="three.min.js"></script>
+    <script>
+    (function () {
+    "use strict";
+    /* ================= Snowboard — an endless downhill carve =================
+       Plain code on the site's Three.js global build. The mountain is a
+       heightfield function of world (x, z): a descending valley whose
+       centre meanders, with two gentle roller trains and a lip train of
+       small gaussian bumps for air. Terrain is built in chunks ahead of
+       the rider and recycled behind; obstacles (pines, rock) are merged
+       into one mesh per kind per chunk and scattered from a seeded RNG,
+       so a run is reproducible and a crash restart re-scatters. */
+
+    var stage = document.getElementById('stage');
+    var distEl = document.getElementById('sb-dist');
+    var speedEl = document.getElementById('sb-speed');
+    var startVeil = document.getElementById('sb-start-veil');
+    var crashVeil = document.getElementById('sb-crash-veil');
+    var finalDistEl = document.getElementById('sb-final-dist');
+
+    var renderer;
+    try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch (e) {
+        stage.innerHTML = '<p class="sb-fallback">This game needs WebGL, which this browser has switched off.</p>';
+        return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    stage.insertBefore(renderer.domElement, stage.firstChild);
+
+    var SKY = new THREE.Color(0xdfe9f2);
+    var scene = new THREE.Scene();
+    scene.background = SKY;
+    scene.fog = new THREE.Fog(SKY.getHex(), 70, 330);
+    var camera = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
+
+    scene.add(new THREE.HemisphereLight(0xeaf2ff, 0xb9c7d4, 1.05));
+    var sun = new THREE.DirectionalLight(0xfff2dd, 1.1);
+    scene.add(sun); scene.add(sun.target);
+
+    /* ---------------- the mountain ---------------- */
+    function valleyCenter(z) { return Math.sin(z * 0.004) * 16 + Math.sin(z * 0.0013 + 1.3) * 10; }
+    function lipTrain(z) {
+        // small gaussian lips every ~260 units of descent, jittered
+        var d = -z, out = 0;
+        var k0 = Math.floor((d - 40) / 260);
+        for (var k = k0; k <= k0 + 2; k++) {
+            if (k < 1) continue;
+            var c = k * 260 + ((k * 137) % 61) - 30;
+            var t = (d - c) / 6.0;
+            out += 1.9 * Math.exp(-t * t);
+        }
+        return out;
+    }
+    function terrainH(x, z) {
+        var dx = x - valleyCenter(z);
+        var adx = Math.abs(dx);
+        var h = z * 0.16;
+        h += Math.pow(adx / 66, 2.4) * 30;
+        h += Math.sin(z * 0.011) * 3.0 + Math.sin(z * 0.023 + 1.7) * 1.5;
+        h += Math.cos(dx * 0.045) * Math.sin(z * 0.017 + 0.6) * 1.1;
+        h += 2.6 * Math.pow(0.5 + 0.5 * Math.sin(z * 0.009 + 0.8), 6);
+        h += 1.3 * Math.pow(0.5 + 0.5 * Math.sin(z * 0.021 + 2.1), 8);
+        if (adx < 46) h += lipTrain(z) * (1 - Math.pow(adx / 46, 2));
+        return h;
+    }
+    function terrainGrad(x, z) {
+        var e = 0.9;
+        return {
+            x: (terrainH(x + e, z) - terrainH(x - e, z)) / (2 * e),
+            z: (terrainH(x, z + e) - terrainH(x, z - e)) / (2 * e)
+        };
+    }
+    function hash2(x, z) {
+        var s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+        return s - Math.floor(s);
+    }
+    function mulberry(seed) {
+        var t = seed >>> 0;
+        return function () {
+            t += 0x6D2B79F5;
+            var r = Math.imul(t ^ (t >>> 15), 1 | t);
+            r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+            return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    /* ---------------- terrain chunks ---------------- */
+    var CHUNK_L = 170, CHUNK_W = 250, SEG_X = 100, SEG_Z = 68, N_CHUNKS = 4;
+    var SNOW = { r: 0.93, g: 0.95, b: 0.98 }, ROCK = { r: 0.42, g: 0.44, b: 0.47 };
+    var terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    var foliageMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    var rockMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+    function mergeParts(parts) {
+        var pos = [], nor = [], col = [];
+        parts.forEach(function (p) {
+            var g = p.geo.index ? p.geo.toNonIndexed() : p.geo;
+            g.applyMatrix4(p.mtx);
+            var pa = g.attributes.position.array, na = g.attributes.normal.array, c = p.color;
+            for (var i = 0; i < pa.length; i += 3) {
+                pos.push(pa[i], pa[i + 1], pa[i + 2]);
+                nor.push(na[i], na[i + 1], na[i + 2]);
+                col.push(c.r, c.g, c.b);
+            }
+            if (g !== p.geo) g.dispose();
+        });
+        var geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        return geo;
+    }
+    var _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+    function mtx(px, py, pz, ry, sx, sy, sz) {
+        _e.set(0, ry, 0); _q.setFromEuler(_e); _v.set(px, py, pz); _s.set(sx, sy, sz);
+        return new THREE.Matrix4().compose(_v, _q, _s);
+    }
+    // tree parts, built once in tree-local space
+    var TRUNK = new THREE.CylinderGeometry(0.14, 0.22, 1.3, 6); TRUNK.translate(0, 0.65, 0);
+    var CONE1 = new THREE.ConeGeometry(1.55, 3.3, 7); CONE1.translate(0, 2.7, 0);
+    var CONE2 = new THREE.ConeGeometry(1.16, 2.6, 7); CONE2.translate(0, 4.2, 0);
+    var CONE3 = new THREE.ConeGeometry(0.74, 1.9, 7); CONE3.translate(0, 5.5, 0);
+    var TRUNK_C = { r: 0.29, g: 0.22, b: 0.15 };
+    var GREENS = [{ r: 0.11, g: 0.25, b: 0.18 }, { r: 0.14, g: 0.32, b: 0.22 }, { r: 0.09, g: 0.22, b: 0.16 }, { r: 0.16, g: 0.35, b: 0.24 }];
+    var GRAYS = [{ r: 0.44, g: 0.46, b: 0.50 }, { r: 0.49, g: 0.51, b: 0.54 }, { r: 0.37, g: 0.39, b: 0.42 }];
+    var ROCK_GEO = new THREE.DodecahedronGeometry(1, 0);
+
+    function buildChunk(chunk, startD, seed) {
+        chunk.startD = startD;
+        var geo = chunk.terrain.geometry;
+        var posA = geo.attributes.position, colA = geo.attributes.color;
+        var cz = -(startD + CHUNK_L / 2);
+        chunk.group.position.z = cz;
+        for (var i = 0; i < posA.count; i++) {
+            var lx = posA.getX(i), lz = posA.getZ(i);
+            var wz = lz + cz;
+            var h = terrainH(lx, wz);
+            posA.setY(i, h);
+            var g = terrainGrad(lx, wz);
+            var steep = 1 - 1 / Math.sqrt(1 + g.x * g.x + g.z * g.z);
+            var rockMix = Math.min(1, Math.max(0, (steep - 0.10) / 0.20));
+            var j = 0.96 + hash2(lx, wz) * 0.07;
+            colA.setXYZ(i,
+                (SNOW.r + (ROCK.r - SNOW.r) * rockMix) * j,
+                (SNOW.g + (ROCK.g - SNOW.g) * rockMix) * j,
+                (SNOW.b + (ROCK.b - SNOW.b) * rockMix) * j);
+        }
+        posA.needsUpdate = true; colA.needsUpdate = true;
+        geo.computeVertexNormals();
+
+        var rng = mulberry(seed);
+        var obs = [], treeParts = [], rockParts = [];
+        function clearOf(x, z, r) {
+            for (var j = 0; j < obs.length; j++) {
+                var dx = obs[j].x - x, dz = obs[j].z - z;
+                if (dx * dx + dz * dz < (obs[j].r + r + 2.5) * (obs[j].r + r + 2.5)) return false;
+            }
+            return true;
+        }
+        var n, tries, x, z, y, s, dWorld;
+        for (n = 0; n < 26; n++) {
+            for (tries = 0; tries < 8; tries++) {
+                z = -(startD + rng() * CHUNK_L);
+                x = valleyCenter(z) + (rng() * 2 - 1) * 80;
+                dWorld = -z;
+                if (dWorld < 30 && Math.abs(x - valleyCenter(z)) < 7) continue;
+                s = 0.8 + rng() * 0.7;
+                if (!clearOf(x, z, 0.9 * s)) continue;
+                y = terrainH(x, z) - 0.25;
+                var m = mtx(x, y, z, rng() * 6.28, s, s * (0.92 + rng() * 0.2), s);
+                var gc = GREENS[Math.floor(rng() * GREENS.length)];
+                treeParts.push({ geo: TRUNK, mtx: m, color: TRUNK_C });
+                treeParts.push({ geo: CONE1, mtx: m, color: gc });
+                treeParts.push({ geo: CONE2, mtx: m, color: gc });
+                treeParts.push({ geo: CONE3, mtx: m, color: gc });
+                obs.push({ x: x, z: z, r: 0.95 * s });
+                break;
+            }
+        }
+        for (n = 0; n < 7; n++) {
+            for (tries = 0; tries < 8; tries++) {
+                z = -(startD + rng() * CHUNK_L);
+                x = valleyCenter(z) + (rng() * 2 - 1) * 74;
+                dWorld = -z;
+                if (dWorld < 30 && Math.abs(x - valleyCenter(z)) < 7) continue;
+                s = 0.7 + rng() * 1.1;
+                if (!clearOf(x, z, 1.1 * s)) continue;
+                y = terrainH(x, z) - 0.3 * s;
+                var m2 = mtx(x, y, z, rng() * 6.28, s * (1 + rng() * 0.5), s * 0.75, s);
+                rockParts.push({ geo: ROCK_GEO, mtx: m2, color: GRAYS[Math.floor(rng() * GRAYS.length)] });
+                obs.push({ x: x, z: z, r: 1.15 * s });
+                break;
+            }
+        }
+        chunk.trees.geometry.dispose();
+        chunk.trees.geometry = mergeParts(treeParts);
+        chunk.rocks.geometry.dispose();
+        chunk.rocks.geometry = mergeParts(rockParts);
+        chunk.obs = obs;
+    }
+
+    var chunks = [];
+    (function initChunks() {
+        for (var i = 0; i < N_CHUNKS; i++) {
+            var group = new THREE.Group();
+            var tgeo = new THREE.PlaneGeometry(CHUNK_W, CHUNK_L, SEG_X, SEG_Z);
+            tgeo.rotateX(-Math.PI / 2);
+            var colors = new Float32Array(tgeo.attributes.position.count * 3);
+            tgeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            var terrain = new THREE.Mesh(tgeo, terrainMat);
+            terrain.matrixAutoUpdate = false;
+            var trees = new THREE.Mesh(new THREE.BufferGeometry(), foliageMat);
+            trees.matrixAutoUpdate = false;
+            var rocks = new THREE.Mesh(new THREE.BufferGeometry(), rockMat);
+            rocks.matrixAutoUpdate = false;
+            group.add(terrain); group.add(trees); group.add(rocks);
+            scene.add(group);
+            chunks.push({ group: group, terrain: terrain, trees: trees, rocks: rocks, startD: 0, obs: [] });
+        }
+    })();
+
+    /* ---------------- distant peaks ---------------- */
+    var peaks = [];
+    (function initPeaks() {
+        var peakMat = new THREE.MeshLambertMaterial({ color: 0xaebfd2 });
+        var capMat = new THREE.MeshLambertMaterial({ color: 0xf4f8fb });
+        for (var i = 0; i < 10; i++) {
+            var hgt = 200 + hash2(i, 7) * 140, rad = 170 + hash2(i, 13) * 130;
+            var peak = new THREE.Group();
+            var cone = new THREE.Mesh(new THREE.ConeGeometry(rad, hgt, 6), peakMat);
+            cone.position.y = hgt / 2;
+            var cap = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.42, hgt * 0.42, 6), capMat);
+            cap.position.y = hgt * 0.79;
+            peak.add(cone); peak.add(cap);
+            peak.position.x = (i % 2 ? 1 : -1) * (300 + hash2(i, 29) * 300);
+            peak.position.z = -i * 260 - hash2(i, 41) * 150;
+            peak.rotation.y = hash2(i, 53) * 3;
+            scene.add(peak);
+            peaks.push(peak);
+        }
+    })();
+
+    /* ---------------- the rider ---------------- */
+    function box(w, h, d, color, x, y, z) {
+        var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: color }));
+        m.position.set(x, y, z);
+        return m;
+    }
+    var rider = new THREE.Group();
+    var torsoG = new THREE.Group(), armL = new THREE.Group(), armR = new THREE.Group(), headG = new THREE.Group();
+    (function buildRider() {
+        var board = box(1.55, 0.07, 0.36, 0x22262b, 0, 0.10, 0);
+        var stripe = box(1.30, 0.02, 0.20, 0xe8b13a, 0, 0.145, 0);
+        var nose = box(0.30, 0.05, 0.34, 0x22262b, 0.85, 0.16, 0); nose.rotation.z = 0.38;
+        rider.add(board); rider.add(stripe); rider.add(nose);
+        rider.add(box(0.26, 0.13, 0.17, 0x14161a, -0.42, 0.20, 0.02));
+        rider.add(box(0.26, 0.13, 0.17, 0x14161a, 0.42, 0.20, -0.02));
+        var legL = box(0.17, 0.82, 0.19, 0x232733, -0.42, 0.62, 0.05); legL.rotation.x = -0.22;
+        var legR = box(0.17, 0.82, 0.19, 0x232733, 0.42, 0.62, -0.05); legR.rotation.x = 0.18;
+        rider.add(legL); rider.add(legR);
+        torsoG.position.set(0, 0.98, 0);
+        torsoG.add(box(0.54, 0.74, 0.30, 0xcf2233, 0, 0.34, 0));
+        armL.position.set(-0.35, 0.60, 0);
+        var aL = box(0.13, 0.66, 0.13, 0xa81c2a, 0, -0.28, 0); armL.add(aL);
+        armR.position.set(0.35, 0.60, 0);
+        var aR = box(0.13, 0.66, 0.13, 0xa81c2a, 0, -0.28, 0); armR.add(aR);
+        torsoG.add(armL); torsoG.add(armR);
+        headG.position.set(0, 0.82, 0);
+        var skull = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 10), new THREE.MeshLambertMaterial({ color: 0xd9a184 }));
+        skull.position.y = 0.10;
+        var beanie = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.17, 0.13, 12), new THREE.MeshLambertMaterial({ color: 0x1d2733 }));
+        beanie.position.y = 0.19;
+        var goggles = box(0.25, 0.07, 0.06, 0x10131a, 0, 0.10, -0.135);
+        headG.add(skull); headG.add(beanie); headG.add(goggles);
+        torsoG.add(headG);
+        rider.add(torsoG);
+        scene.add(rider);
+    })();
+    var blobShadow = new THREE.Mesh(
+        new THREE.CircleGeometry(0.95, 20),
+        new THREE.MeshBasicMaterial({ color: 0x2c3e50, transparent: true, opacity: 0.22, depthWrite: false }));
+    blobShadow.rotation.x = -Math.PI / 2;
+    scene.add(blobShadow);
+
+    /* ---------------- powder spray ---------------- */
+    var SPRAY_N = 900;
+    var sprayPos = new Float32Array(SPRAY_N * 3);
+    var sprayVel = new Float32Array(SPRAY_N * 3);
+    var sprayLife = new Float32Array(SPRAY_N);
+    for (var si = 0; si < SPRAY_N; si++) { sprayPos[si * 3 + 1] = -9999; }
+    var sprayGeo = new THREE.BufferGeometry();
+    sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+    var spriteCvs = document.createElement('canvas'); spriteCvs.width = spriteCvs.height = 64;
+    var sctx = spriteCvs.getContext('2d');
+    var grad = sctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+    grad.addColorStop(0.55, 'rgba(255,255,255,0.45)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    sctx.fillStyle = grad; sctx.fillRect(0, 0, 64, 64);
+    var spray = new THREE.Points(sprayGeo, new THREE.PointsMaterial({
+        size: 0.55, map: new THREE.CanvasTexture(spriteCvs), transparent: true,
+        opacity: 0.9, depthWrite: false, color: 0xffffff, sizeAttenuation: true
+    }));
+    spray.frustumCulled = false;
+    scene.add(spray);
+    var sprayHead = 0, sprayAcc = 0;
+    function spawnSpray(px, py, pz, vx, vy, vz, life) {
+        var i = sprayHead; sprayHead = (sprayHead + 1) % SPRAY_N;
+        sprayPos[i * 3] = px; sprayPos[i * 3 + 1] = py; sprayPos[i * 3 + 2] = pz;
+        sprayVel[i * 3] = vx; sprayVel[i * 3 + 1] = vy; sprayVel[i * 3 + 2] = vz;
+        sprayLife[i] = life;
+    }
+    function updateSpray(dt) {
+        for (var i = 0; i < SPRAY_N; i++) {
+            if (sprayLife[i] <= 0) continue;
+            sprayLife[i] -= dt;
+            if (sprayLife[i] <= 0) { sprayPos[i * 3 + 1] = -9999; continue; }
+            sprayVel[i * 3 + 1] -= 6.5 * dt;
+            var dragK = 1 - 1.6 * dt;
+            sprayVel[i * 3] *= dragK; sprayVel[i * 3 + 1] *= dragK; sprayVel[i * 3 + 2] *= dragK;
+            sprayPos[i * 3] += sprayVel[i * 3] * dt;
+            sprayPos[i * 3 + 1] += sprayVel[i * 3 + 1] * dt;
+            sprayPos[i * 3 + 2] += sprayVel[i * 3 + 2] * dt;
+        }
+        sprayGeo.attributes.position.needsUpdate = true;
+    }
+
+    /* ---------------- game state ---------------- */
+    var state = 'ready'; // ready | riding | crashed
+    var runSeed = 1234567;
+    var px = 0, pz = 0, py = 0, vx = 0, vz = 0, vy = 0;
+    var heading = 0, carve = 0, carveTarget = 0;
+    var grounded = true, crouch = 0, dist = 0, crashT = 0, airBlend = 0;
+    var keyL = false, keyR = false;
+    var camA = 0, lastDistShown = -1, lastSpeedShown = -1;
+
+    function layoutChunks() {
+        for (var i = 0; i < N_CHUNKS; i++) {
+            buildChunk(chunks[i], (i - 1) * CHUNK_L, runSeed + i * 7919);
+        }
+    }
+    function resetRun() {
+        runSeed = (runSeed * 1103515245 + 12345) % 2147483648;
+        px = valleyCenter(0); pz = 0; py = terrainH(px, 0);
+        vx = 0; vz = 0; vy = 0; heading = 0; carve = 0; carveTarget = 0;
+        grounded = true; crouch = 0; dist = 0; crashT = 0;
+        camA = 0;
+        layoutChunks();
+        placeRider(0);
+        placeCamera(1);
+    }
+    function startRide() {
+        if (state === 'riding') return;
+        crashVeil.hidden = true;
+        startVeil.hidden = true;
+        state = 'riding';
+    }
+    function crash() {
+        state = 'crashed'; crashT = 0;
+        for (var i = 0; i < 70; i++) {
+            var an = Math.random() * 6.28, rr = Math.random() * 3.5;
+            spawnSpray(px, py + 0.4, pz, Math.cos(an) * rr, 2 + Math.random() * 3.5, Math.sin(an) * rr, 0.6 + Math.random() * 0.5);
+        }
+    }
+    function showCrash() {
+        finalDistEl.textContent = Math.floor(dist) + ' m';
+        crashVeil.hidden = false;
+    }
+
+    /* ---------------- rider placement ---------------- */
+    var _up = new THREE.Vector3(), _f = new THREE.Vector3(), _f3 = new THREE.Vector3(),
+        _back = new THREE.Vector3(), _right = new THREE.Vector3(), _m = new THREE.Matrix4(),
+        _qb = new THREE.Quaternion(), _qr = new THREE.Quaternion(), _qx = new THREE.Quaternion(),
+        _ZAX = new THREE.Vector3(0, 0, 1), _XAX = new THREE.Vector3(1, 0, 0);
+    function placeRider(dt) {
+        var g = terrainGrad(px, pz);
+        _up.set(-g.x, 1, -g.z).normalize();
+        if (airBlend > 0) _up.lerp(new THREE.Vector3(0, 1, 0), airBlend).normalize();
+        _f.set(Math.sin(heading), 0, -Math.cos(heading));
+        _f3.copy(_f).addScaledVector(_up, -_f.dot(_up)).normalize();
+        _back.copy(_f3).negate();
+        _right.crossVectors(_up, _back).normalize();
+        _m.makeBasis(_right, _up, _back);
+        _qb.setFromRotationMatrix(_m);
+        _qr.setFromAxisAngle(_ZAX, -carve * 0.55);
+        _qb.multiply(_qr);
+        if (!grounded) {
+            _qx.setFromAxisAngle(_XAX, Math.max(-0.45, Math.min(0.35, vy * 0.02)));
+            _qb.multiply(_qx);
+        }
+        if (state === 'crashed') {
+            _qx.setFromAxisAngle(_XAX, -Math.min(1.5, crashT * 3.2));
+            _qb.multiply(_qx);
+        }
+        rider.quaternion.copy(_qb);
+        rider.position.set(px, py, pz);
+        var c = crouch + (grounded ? Math.min(0.25, Math.abs(carve) * 0.22) : -0.12);
+        torsoG.position.y = 0.98 - Math.max(-0.12, c) * 0.30;
+        var sway = state === 'riding' ? carve : Math.sin(performance.now() * 0.0016) * 0.08;
+        armL.rotation.z = 0.35 + sway * 0.7;
+        armR.rotation.z = -0.35 + sway * 0.7;
+        armL.rotation.x = grounded ? 0 : -0.7;
+        armR.rotation.x = grounded ? 0 : -0.7;
+        var gy = terrainH(px, pz);
+        blobShadow.position.set(px, gy + 0.04, pz);
+        var airH = Math.min(2.2, Math.max(0, py - gy));
+        var shS = 1 - airH * 0.22;
+        blobShadow.scale.set(shS, shS, shS);
+        blobShadow.material.opacity = 0.22 - airH * 0.05;
+    }
+    var _camPos = new THREE.Vector3(), _camLook = new THREE.Vector3();
+    function placeCamera(snap) {
+        camA += (heading - camA) * (snap ? 1 : 0.045);
+        var bx = -Math.sin(camA), bz = Math.cos(camA);
+        _camPos.set(px + bx * 7.4, py + 2.8, pz + bz * 7.4);
+        var minY = terrainH(_camPos.x, _camPos.z) + 1.5;
+        if (_camPos.y < minY) _camPos.y = minY;
+        if (snap) camera.position.copy(_camPos);
+        else camera.position.lerp(_camPos, 0.12);
+        _camLook.set(px + Math.sin(camA) * 6, py + 1.0, pz - Math.cos(camA) * 6);
+        camera.lookAt(_camLook);
+        sun.position.set(px + 55, py + 85, pz + 35);
+        sun.target.position.set(px, py, pz);
+    }
+
+    /* ---------------- physics ---------------- */
+    function step(dt) {
+        if (state !== 'riding') return;
+        var keyCarve = (keyR ? 1 : 0) - (keyL ? 1 : 0);
+        var target = keyCarve !== 0 ? keyCarve : carveTarget;
+        carve += (target - carve) * Math.min(1, dt * 7);
+        var spd = Math.hypot(vx, vz);
+        heading += carve * dt * (0.55 + spd * 0.013) * (grounded ? 1 : 0.35);
+        var g = terrainGrad(px, pz);
+        var denom = 1 + g.x * g.x + g.z * g.z;
+        if (grounded) {
+            vx += -26 * g.x / denom * dt;
+            vz += -26 * g.z / denom * dt;
+        }
+        var fx = Math.sin(heading), fz = -Math.cos(heading);
+        var vAlong = vx * fx + vz * fz;
+        var latX = vx - fx * vAlong, latZ = vz - fz * vAlong;
+        var grip = grounded ? Math.exp(-dt * (7 - Math.abs(carve) * 3.5)) : Math.exp(-dt * 0.4);
+        latX *= grip; latZ *= grip;
+        vx = fx * vAlong + latX; vz = fz * vAlong + latZ;
+        if (grounded && Math.abs(carve) > 0.05) {
+            var scrub = 1 - Math.min(0.45, Math.abs(carve) * 0.5) * dt * 1.7;
+            vx *= scrub; vz *= scrub;
+        }
+        var dragA = 0.0035 * spd;
+        vx -= vx * dragA * dt; vz -= vz * dragA * dt;
+        if (spd > 48) { var cap = 48 / spd; vx *= cap; vz *= cap; }
+        px += vx * dt; pz += vz * dt;
+        dist += Math.hypot(vx, vz) * dt;
+
+        var ground = terrainH(px, pz);
+        if (grounded) {
+            /* Riding the surface — until it falls away faster than the
+               board can follow, which is what throws the rider off a
+               roller crest. fallRate is how fast the ground just
+               dropped under the board, in units per second. */
+            var fallRate = (py - ground) / Math.max(dt, 0.001);
+            if (spd > 10 && fallRate > 5 + spd * 0.05) {
+                grounded = false;
+                vy = -fallRate * 0.85;
+            } else {
+                py = ground;
+            }
+        }
+        if (!grounded) {
+            vy -= 24 * dt;
+            py += vy * dt;
+            if (py <= ground) {
+                py = ground; grounded = true;
+                crouch = Math.min(0.7, -vy * 0.05);
+                vy = 0;
+            }
+        }
+        airBlend += ((grounded ? 0 : 1) - airBlend) * Math.min(1, dt * 6);
+        crouch = Math.max(0, crouch - dt * 2.2);
+
+        // chunk recycling
+        var dNow = -pz;
+        for (var ci = 0; ci < N_CHUNKS; ci++) {
+            var ch = chunks[ci];
+            if (dNow - ch.startD > CHUNK_L * 2) {
+                var maxD = -Infinity;
+                for (var cj = 0; cj < N_CHUNKS; cj++) maxD = Math.max(maxD, chunks[cj].startD);
+                buildChunk(ch, maxD + CHUNK_L, runSeed + Math.round(maxD + CHUNK_L) * 31 + ci);
+            }
+        }
+        // peaks follow
+        for (var pi = 0; pi < peaks.length; pi++) {
+            var pk = peaks[pi];
+            if (pk.position.z > pz + 280) pk.position.z -= 1560;
+            if (pk.position.z < pz - 1400) pk.position.z += 1560;
+            pk.position.y = terrainH(pk.position.x, pz) - 30;
+        }
+        // spray
+        if (grounded && spd > 6) {
+            sprayAcc += (spd * 1.1 + Math.abs(carve) * spd * 6.5) * dt;
+            var rx = Math.cos(heading), rz = Math.sin(heading);
+            while (sprayAcc > 1) {
+                sprayAcc -= 1;
+                var side = carve !== 0 ? Math.sign(carve) : (Math.random() < 0.5 ? -1 : 1);
+                spawnSpray(
+                    px - fx * 0.7 + rx * side * 0.3 + (Math.random() - 0.5) * 0.3,
+                    py + 0.15,
+                    pz - fz * 0.7 + rz * side * 0.3 + (Math.random() - 0.5) * 0.3,
+                    -fx * (2 + spd * 0.22) + rx * (-carve * spd * 0.30) + (Math.random() - 0.5) * 1.6,
+                    1.4 + Math.random() * 2.4 + Math.abs(carve) * 3.2,
+                    -fz * (2 + spd * 0.22) + rz * (-carve * spd * 0.30) + (Math.random() - 0.5) * 1.6,
+                    0.45 + Math.random() * 0.4);
+            }
+        }
+        // collisions
+        if (py - ground < 1.6) {
+            for (var oi = 0; oi < N_CHUNKS; oi++) {
+                var obs = chunks[oi].obs;
+                for (var oj = 0; oj < obs.length; oj++) {
+                    var o = obs[oj];
+                    var dx = o.x - px, dz = o.z - pz;
+                    if (dx * dx + dz * dz < o.r * o.r) { crash(); return; }
+                }
+            }
+        }
+    }
+
+    /* ---------------- input ---------------- */
+    function hop() {
+        if (state === 'ready') { startRide(); return; }
+        if (state !== 'riding' || !grounded) return;
+        grounded = false; vy = 6.5; py += 0.05;
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' || e.key === 'Esc') { window.location.href = 'games.html'; return; }
+        if (state === 'crashed') { if (crashT > 0.5 && !e.repeat) { resetRun(); startRide(); } return; }
+        switch (e.key) {
+            case 'ArrowLeft': case 'a': case 'A': keyL = true; startRide(); e.preventDefault(); break;
+            case 'ArrowRight': case 'd': case 'D': keyR = true; startRide(); e.preventDefault(); break;
+            case 'ArrowUp': case 'w': case 'W': case ' ': if (!e.repeat) hop(); e.preventDefault(); break;
+            default: startRide(); break;
+        }
+    });
+    document.addEventListener('keyup', function (e) {
+        switch (e.key) {
+            case 'ArrowLeft': case 'a': case 'A': keyL = false; break;
+            case 'ArrowRight': case 'd': case 'D': keyR = false; break;
+        }
+    });
+    var dragId = null, dragStartX = 0, dragStartY = 0, dragT = 0;
+    stage.addEventListener('pointerdown', function (e) {
+        if (e.target.closest('a') || e.target.closest('button')) return;
+        if (state === 'crashed') { if (crashT > 0.5) { resetRun(); startRide(); } return; }
+        startRide();
+        if (dragId !== null) { hop(); return; } // second finger taps a hop
+        dragId = e.pointerId; dragStartX = e.clientX; dragStartY = e.clientY; dragT = performance.now();
+        try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    stage.addEventListener('pointermove', function (e) {
+        if (e.pointerId !== dragId) return;
+        carveTarget = Math.max(-1, Math.min(1, (e.clientX - dragStartX) / 55));
+    });
+    function endDrag(e) {
+        if (e.pointerId !== dragId) return;
+        var dy = dragStartY - e.clientY, dx = e.clientX - dragStartX;
+        if (performance.now() - dragT < 280 && dy > 46 && Math.abs(dx) < 46) hop();
+        dragId = null; carveTarget = 0;
+    }
+    stage.addEventListener('pointerup', endDrag);
+    stage.addEventListener('pointercancel', endDrag);
+    stage.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+    document.getElementById('sb-start-btn').addEventListener('click', function () { startRide(); });
+    document.getElementById('sb-again-btn').addEventListener('click', function () { resetRun(); startRide(); });
+
+    /* ---------------- sizing + main loop ---------------- */
+    function resize() {
+        var w = stage.clientWidth, h = stage.clientHeight;
+        if (!w || !h) return;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+    }
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+    window.addEventListener('resize', resize);
+
+    var last = performance.now();
+    function frame(now) {
+        requestAnimationFrame(frame);
+        var dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        if (state === 'crashed') {
+            crashT += dt;
+            vx *= (1 - Math.min(1, dt * 3)); vz *= (1 - Math.min(1, dt * 3));
+            px += vx * dt; pz += vz * dt;
+            py = terrainH(px, pz);
+            if (crashT > 0.9 && crashVeil.hidden) showCrash();
+        }
+        step(dt);
+        updateSpray(dt);
+        placeRider(dt);
+        placeCamera(0);
+        var spd = Math.hypot(vx, vz);
+        var dShow = Math.floor(dist), sShow = Math.round(spd * 3.6);
+        if (dShow !== lastDistShown) { distEl.textContent = dShow; lastDistShown = dShow; }
+        if (sShow !== lastSpeedShown) { speedEl.textContent = sShow; lastSpeedShown = sShow; }
+        var fovT = 62 + Math.min(10, spd * 0.22);
+        if (Math.abs(camera.fov - fovT) > 0.1) { camera.fov = fovT; camera.updateProjectionMatrix(); }
+        renderer.render(scene, camera);
+    }
+
+    resetRun();
+    resize();
+    requestAnimationFrame(frame);
+
+    /* gate handle: the same controls the filmstrip drives */
+    window.__snowboard = {
+        state: function () {
+            return {
+                state: state, dist: Math.floor(dist), speed: Math.round(Math.hypot(vx, vz) * 3.6),
+                x: px, z: pz, y: py, grounded: grounded, carve: carve,
+                threeRevision: (window.THREE && THREE.REVISION) || 'unknown'
+            };
+        },
+        start: startRide,
+        centerAt: function (z) { return valleyCenter(z); },
+        restart: function () { resetRun(); startRide(); },
+        setCarve: function (v) { carveTarget = Math.max(-1, Math.min(1, v)); },
+        obstacles: function () {
+            var out = [];
+            for (var i = 0; i < N_CHUNKS; i++) for (var j = 0; j < chunks[i].obs.length; j++) out.push(chunks[i].obs[j]);
+            return out;
+        },
+        hop: hop,
+        teleport: function (d, spd, xOff) {
+            pz = -d; px = valleyCenter(pz) + (xOff || 0); py = terrainH(px, pz);
+            heading = 0; vx = 0; vz = -(spd || 24); vy = 0; grounded = true;
+            camA = 0; placeCamera(1);
+        }
+    };
+    })();
+    </script>
+    <script src="usage.js"></script>
+    <script src="script.js"></script>
+    <script defer src="https://cloud.umami.is/script.js" data-website-id="5062ac5a-8e7c-4aa2-a942-6c7f4ce40108"></script>
+</body>
+</html>
