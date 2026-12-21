@@ -21091,14 +21091,41 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                                 var w = img.naturalWidth || img.width, hh = img.naturalHeight || img.height;
                                 var steps = [{ m: 960, q: 0.82 }, { m: 960, q: 0.7 }, { m: 768, q: 0.7 }, { m: 640, q: 0.62 }, { m: 512, q: 0.55 }];
                                 var i = 0;
+                                /* Second encoder (2026-12-19 repair): if
+                                   the toBlob ladder yields nothing — on
+                                   iPhone Safari a multi-photo pick of
+                                   full-size screenshots starved it, and a
+                                   photo submission reached the inbox with
+                                   no image bytes at all — bake again
+                                   through canvas.toDataURL, the encoder
+                                   the media thumbs use (it succeeded on
+                                   the same device in the same send). Only
+                                   when both encoders yield nothing does
+                                   the bake resolve null. */
+                                var attempt2 = function () {
+                                    var steps2 = [{ m: 960, q: 0.82 }, { m: 960, q: 0.68 }, { m: 768, q: 0.62 }, { m: 640, q: 0.52 }, { m: 512, q: 0.45 }];
+                                    var j = 0;
+                                    (function attemptD() {
+                                        if (j >= steps2.length || !w || !hh) { URL.revokeObjectURL(url); resolve(null); return; }
+                                        var st = steps2[j++];
+                                        var sc = Math.min(1, st.m / Math.max(w, hh));
+                                        var c = document.createElement('canvas');
+                                        c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(hh * sc));
+                                        try { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); } catch (e) { attemptD(); return; }
+                                        var u = null;
+                                        try { u = c.toDataURL('image/jpeg', st.q); } catch (e) {}
+                                        if (u && u.length <= 235000) { URL.revokeObjectURL(url); resolve(u); return; }
+                                        attemptD();
+                                    })();
+                                };
                                 (function attempt() {
-                                    if (i >= steps.length || !w || !hh) { URL.revokeObjectURL(url); resolve(null); return; }
+                                    if (i >= steps.length || !w || !hh) { attempt2(); return; }
                                     var st = steps[i++];
                                     var sc = Math.min(1, st.m / Math.max(w, hh));
                                     var c = document.createElement('canvas');
                                     c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(hh * sc));
                                     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                                    if (!c.toBlob) { URL.revokeObjectURL(url); resolve(null); return; }
+                                    if (!c.toBlob) { attempt2(); return; }
                                     c.toBlob(function (b) {
                                         if (!b) { attempt(); return; }
                                         var r = new FileReader();
@@ -21157,7 +21184,19 @@ body.light-mode .health-tip { --tip-good: #16a34a; --tip-good-bg: rgba(22, 163, 
                         rec.media = oldRec.media.map(function (m) { return m === oldThumb ? thumb : m; });
                     }
                 }
-                
+                if (!thumb && !editingId && photoRec && !(rec.cover && rec.cover.kind === 'video-upload')) {
+                    /* Last net (2026-12-19 repair): a photo submission
+                       whose cover bake produced nothing must not send
+                       coverless — the workup cannot build a photo
+                       record with no image bytes (Johnny's prosciutto
+                       peppers, 2026-12-19: the bake starved on his
+                       iPhone and the build failed on an empty cover).
+                       The first media photo's baked copy rode this
+                       same payload; it becomes the cover. */
+                    var fbImg = files.filter(function (e) { return e.kind === 'image' && e.thumbData; })[0];
+                    if (fbImg && fbImg.thumbData.length <= 240000) rec.cover = { kind: 'photo', thumb: fbImg.thumbData };
+                }
+
                 if (rec.cover && (!editingId || pickedMedia) && !sessionRoute) {
                     rec.coverLocked = true;
                     rec.coverNote = 'submitted';
