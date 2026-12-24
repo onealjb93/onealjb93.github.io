@@ -124,7 +124,8 @@ function vfovFor(mode) {
   return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(PHOTO_HFOV / 2) / a));
 }
 let fovGoal = vfovFor('home');
-const camera = new THREE.PerspectiveCamera(fovGoal, innerWidth / innerHeight, 0.05, 1600);
+const camera = new THREE.PerspectiveCamera(fovGoal, innerWidth / innerHeight, 0.05, 2600);
+let skyU = null; /* the Sky shader's uniforms, captured in buildSkyValley for the flight's day-to-night climb */
 function fitFov() {
   camera.aspect = innerWidth / innerHeight;
   fovGoal = vfovFor(fovMode);
@@ -151,7 +152,8 @@ fitFov();
    below does the ambient work a painted fill used to fake. Small
    pools stay: the fire, the desk lamp, the snowboard's light. */
 const SUN_DIR = new THREE.Vector3(38, 17, 52);
-scene.add(new THREE.HemisphereLight(0xdfe9f2, 0x5a4632, 0.35));
+const hemiLight = new THREE.HemisphereLight(0xdfe9f2, 0x5a4632, 0.35);
+scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight(0xffbe78, 3.4);
 sunLight.position.copy(SUN_DIR);
 sunLight.castShadow = true;
@@ -484,6 +486,7 @@ function terrainY(x, z) {
   const sky = new Sky();
   sky.scale.setScalar(1400);
   const su = sky.material.uniforms;
+  skyU = su;
   su.turbidity.value = 6.5;
   su.rayleigh.value = 1.8;
   su.mieCoefficient.value = 0.007;
@@ -1262,34 +1265,113 @@ const STAR_SEAT = new THREE.Vector3(-5.1, 0, 19.0);
 const rimLights = [];
 function buildDiscCraft() {
   const g = new THREE.Group();
-  /* gunmetal, not sky-pale: the pale hull mirrored the vista and
-     dissolved against it from the entry seat — the Build B gate's
-     entry crop showed the Disc as a faint sliver behind its own
-     label. The mock's Disc is dark against the hills; this is the
-     same read at this room's daylight. */
+  /* REALISM PASS (2026-12-23 — Johnny: "the disc isnt realistic
+     enough… the UFO has to look awesome and real"). The old build
+     read as a smooth dark lentil with a teal stripe: one flat
+     material, no surface life, and a cockpit of two crate boxes
+     around a bare glow ball — which is exactly what his phone
+     recording showed as untextured blocks through the dome during
+     the rise. Now: a brushed-metal skin (procedural roughness and
+     bump, so the light breaks like worked metal), a two-tone hull
+     with panel rings and a crown plate, the teal light strip seated
+     in a dark rim channel, a band of lit windows, and a real
+     cockpit — tub, console with lit screens, shaped seats, and a
+     warm light of its own. Same envelope (DISC_R 5, crown 2.36,
+     dome top ~3.4): the settled placement and framing do not move. */
+  const brushTex = canvasTex(512, 512, (c, w, h) => {
+    c.fillStyle = '#7d7d7d'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2400; i++) {
+      const x = Math.random() * w, y = Math.random() * h, l = 24 + Math.random() * 90;
+      c.strokeStyle = 'rgba(' + (Math.random() > 0.5 ? '255,255,255' : '20,20,20') + ',' + (0.06 + Math.random() * 0.09) + ')';
+      c.lineWidth = 1;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + (Math.random() - 0.5) * 2, y + l); c.stroke();
+    }
+    c.fillStyle = 'rgba(30,30,30,0.22)';
+    for (const v of [0.22, 0.47, 0.71, 0.88]) c.fillRect(0, v * h, w, 2);
+  }, 3, 1);
+  brushTex.colorSpace = THREE.NoColorSpace; /* data map, not colour */
   const hullMat = new THREE.MeshStandardMaterial({
-    color: 0x666e75, metalness: 0.78, roughness: 0.42, envMapIntensity: 1.0,
+    color: 0x79828b, metalness: 0.85, roughness: 0.92,
+    roughnessMap: brushTex, bumpMap: brushTex, bumpScale: 0.2,
+    envMapIntensity: 1.1,
   });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x2c3138, metalness: 0.8, roughness: 0.45 });
+  const plateMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, metalness: 0.85, roughness: 0.3, envMapIntensity: 1.15 });
   const prof = [
-    [0.0, 0.78], [1.2, 0.74], [2.6, 0.70], [3.9, 0.74], [4.7, 0.90],
-    [5.0, 1.18], [4.92, 1.42], [4.3, 1.78], [3.3, 2.06], [2.2, 2.24], [1.15, 2.32], [0.0, 2.36],
+    [0.0, 0.80], [1.4, 0.76], [2.8, 0.72], [4.0, 0.80], [4.7, 0.98],
+    [5.0, 1.20], [4.94, 1.44], [4.55, 1.66], [4.05, 1.92], [3.2, 2.12], [2.2, 2.26], [1.15, 2.33], [0.0, 2.36],
   ].map(p => new THREE.Vector2(p[0], p[1]));
   const hull = new THREE.Mesh(new THREE.LatheGeometry(prof, 96), hullMat);
+  hull.castShadow = true;
+  hull.receiveShadow = true;
   g.add(hull);
+  /* panel seams on the crown: two fine dark rings lying on the skin */
+  for (const [rr, yy] of [[2.9, 2.165], [1.7, 2.32]]) {
+    const ringGeo = new THREE.TorusGeometry(rr, 0.014, 6, 72);
+    ringGeo.scale(1, 1, 0.6);
+    const ring = new THREE.Mesh(ringGeo, darkMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = yy;
+    g.add(ring);
+  }
+  /* the crown plate and its cap */
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.05, 40), plateMat);
+  plate.position.y = 2.375;
+  g.add(plate);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.56, 0.08, 24), darkMat);
+  cap.position.y = 2.42;
+  g.add(cap);
+  /* the rim: a dark channel with the teal light strip seated in it */
+  const chanGeo = new THREE.TorusGeometry(4.97, 0.115, 10, 96);
+  chanGeo.scale(1, 1, 0.62);
+  const chan = new THREE.Mesh(chanGeo, darkMat);
+  chan.rotation.x = Math.PI / 2;
+  chan.position.y = 1.31;
+  g.add(chan);
   const rimMat = new THREE.MeshStandardMaterial({
     color: 0x394048, metalness: 0.85, roughness: 0.38,
     emissive: 0x2fd8c8, emissiveIntensity: 0.0,
   });
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.97, 0.075, 10, 96), rimMat);
+  const rimGeo = new THREE.TorusGeometry(5.0, 0.045, 8, 96);
+  rimGeo.scale(1, 1, 0.7);
+  const rim = new THREE.Mesh(rimGeo, rimMat);
   rim.rotation.x = Math.PI / 2;
-  rim.position.y = 1.30;
+  rim.position.y = 1.31;
   g.add(rim);
+  /* a band of lit windows on the hull's shoulder, each in a dark
+     frame so it sits IN the hull instead of floating on it */
+  {
+    const winGeos = [], winGeosHot = [], frameGeos = [];
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < 26; i++) {
+      const a = i / 26 * Math.PI * 2;
+      dummy.position.set(Math.cos(a) * 4.33, 1.80, Math.sin(a) * 4.33);
+      dummy.lookAt(Math.cos(a) * 8.2, 3.9, Math.sin(a) * 8.2);
+      dummy.updateMatrix();
+      const fg = new THREE.PlaneGeometry(0.46, 0.24);
+      fg.translate(0, 0, -0.004);
+      fg.applyMatrix4(dummy.matrix);
+      frameGeos.push(fg);
+      const wg = new THREE.PlaneGeometry(0.36, 0.15);
+      wg.applyMatrix4(dummy.matrix);
+      (i % 4 === 0 ? winGeosHot : winGeos).push(wg);
+    }
+    g.add(new THREE.Mesh(mergeGeometries(frameGeos), darkMat));
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xffc37a });
+    const winMatHot = new THREE.MeshBasicMaterial({ color: 0xffe9bb });
+    g.add(new THREE.Mesh(mergeGeometries(winGeos), winMat));
+    g.add(new THREE.Mesh(mergeGeometries(winGeosHot), winMatHot));
+  }
   const keel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.10, 0.62, 20), darkMat);
   keel.position.y = 0.47;
   g.add(keel);
+  const keelRingGeo = new THREE.TorusGeometry(0.30, 0.028, 8, 24);
+  const keelRing = new THREE.Mesh(keelRingGeo, plateMat);
+  keelRing.rotation.x = Math.PI / 2;
+  keelRing.position.y = 0.58;
+  g.add(keelRing);
   const domeMat = new THREE.MeshPhysicalMaterial({
-    color: 0xcfdde6, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.34,
+    color: 0xcfdde6, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.30,
     envMapIntensity: 1.6, clearcoat: 1, depthWrite: false,
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1.52, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
@@ -1297,17 +1379,42 @@ function buildDiscCraft() {
   dome.position.y = 2.24;
   dome.renderOrder = 5;
   g.add(dome);
-  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
-  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 12), glowMat);
-  glow.scale.y = 0.6;
-  glow.position.y = 2.30;
-  g.add(glow);
-  const seatMat = new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.7, metalness: 0.2 });
-  for (const sx of [-0.55, 0.55]) {
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.75, 0.5), seatMat);
-    seat.position.set(sx, 2.55, 0.15);
-    g.add(seat);
+  /* the cockpit: a dark tub, a console with lit screens, two shaped
+     seats, and the warm light the dome glows with — furniture, not
+     crates (the old glow ball and seat boxes are gone) */
+  const tubMat = new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 0.92, metalness: 0.15 });
+  const tub = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.28, 0.30, 28), tubMat);
+  tub.position.y = 2.16;
+  g.add(tub);
+  const console_ = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.30, 0.42), tubMat);
+  console_.position.set(0, 2.38, 0.72);
+  console_.rotation.x = -0.42;
+  g.add(console_);
+  const scrA = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.18), new THREE.MeshBasicMaterial({ color: 0xffb45e }));
+  scrA.position.set(-0.20, 2.475, 0.665);
+  scrA.rotation.x = -1.02;
+  g.add(scrA);
+  const scrB = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.18), new THREE.MeshBasicMaterial({ color: 0x7ae8d8 }));
+  scrB.position.set(0.33, 2.475, 0.665);
+  scrB.rotation.x = -1.02;
+  g.add(scrB);
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x252a31, roughness: 0.85, metalness: 0.1 });
+  for (const sx of [-0.5, 0.5]) {
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.66, 0.14), seatMat);
+    back.position.set(sx, 2.52, -0.38);
+    back.rotation.x = -0.16;
+    g.add(back);
+    const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.13, 0.48), seatMat);
+    cushion.position.set(sx, 2.24, -0.14);
+    g.add(cushion);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.11), seatMat);
+    head.position.set(sx, 2.92, -0.44);
+    head.rotation.x = -0.16;
+    g.add(head);
   }
+  const cockpitLight = new THREE.PointLight(0xffc37a, 5, 7, 2);
+  cockpitLight.position.set(0, 2.75, 0.1);
+  g.add(cockpitLight);
   const lampMat = new THREE.MeshBasicMaterial({ color: 0x9fe8da });
   for (let i = 0; i < 12; i++) {
     const a = i / 12 * Math.PI * 2;
@@ -1370,7 +1477,7 @@ discGroup = buildDiscCraft();
 discGroup.position.copy(DISC_POS);
 discGroup.position.y = terrainY(DISC_POS.x, DISC_POS.z);
 scene.add(discGroup);
-blob(DISC_R * 0.95, DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + 0.03, DISC_POS.z, 0.55);
+const discParkBlob = blob(DISC_R * 0.95, DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + 0.03, DISC_POS.z, 0.55);
 function setParked(c) {
   craft = c;
   const keep = discGroup;
@@ -1390,6 +1497,178 @@ function setParked(c) {
   discGroup.traverse(o => { if (o.geometry && o.geometry.type === 'SphereGeometry' && o.material && o.material.color && o.material.color.getHex() === 0xffc37a) rimLights.push(o); });
 }
 if (params.get('craft') === 'starman') setParked('starman');
+
+/* ---------------- the world above (2026-12-23 restructure) -------
+   The universe is this same world, extended upward. There is no
+   second scene and no handover: a Milky Way sky and two star fields
+   live on shells around the valley, and the Earth hangs below the
+   flight's high hold point, buried under the terrain from anywhere
+   on the ground. Everything the climb changes — sky, sun, fog,
+   starlight — is a pure function of altitude (applyEnv), so the way
+   up and the way down are the same world at the same heights, and a
+   white or black transition frame is impossible by construction. */
+let spaceGroup = null, panoMat = null, starsMatA = null, starsMatB = null,
+  earthSpin = null, cloudSpin = null, envK = -1;
+const spaceSpin = [];
+const ENV_BASE = { rayleigh: 1.8, turbidity: 6.5, sun: 3.4, hemi: 0.35, fill: 0.25, exposure: 0.92 };
+const FOG_DAY = new THREE.Color(0xdcc7a8), FOG_NIGHT = new THREE.Color(0x030509);
+const envStep = (a, b, x) => { const t = clampN((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function spaceTex(url, w, srgb) {
+  const cv = document.createElement('canvas'); cv.width = 2; cv.height = 1;
+  const tex = new THREE.CanvasTexture(cv);
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = MAX_ANISO;
+  new THREE.TextureLoader().load(url, t => {
+    const img = t.image;
+    if (!img) return;
+    cv.width = w; cv.height = w / 2;
+    cv.getContext('2d').drawImage(img, 0, 0, w, w / 2);
+    tex.needsUpdate = true;
+  });
+  return tex;
+}
+function buildSpaceLayer() {
+  if (spaceGroup) return;
+  spaceGroup = new THREE.Group();
+  /* the Milky Way, on a shell inside the day sky's box */
+  panoMat = new THREE.MeshBasicMaterial({
+    map: spaceTex(new URL('../milkyway-pano.jpg', import.meta.url).href, 2048, true),
+    transparent: true, opacity: 0, side: THREE.BackSide, fog: false, depthWrite: false,
+  });
+  const pano = new THREE.Mesh(new THREE.SphereGeometry(1240, 40, 24), panoMat);
+  pano.renderOrder = -8;
+  spaceGroup.add(pano);
+  spaceSpin.push(pano);
+  /* two star fields: a dim multitude and a bright few, biased to
+     the galactic band so the sky has structure, not a sprinkle */
+  const mkStars = (n, size, band) => {
+    const posA = new Float32Array(n * 3), colA = new Float32Array(n * 3);
+    const nrm = new THREE.Vector3(0.38, 1, 0.30).normalize();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      do { v.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); } while (v.lengthSq() > 1 || v.lengthSq() < 0.05);
+      v.normalize();
+      if (Math.random() < band) { const d = v.dot(nrm); v.addScaledVector(nrm, -d * (0.55 + Math.random() * 0.35)).normalize(); }
+      const r = 1150 + Math.random() * 70;
+      posA.set([v.x * r, v.y * r, v.z * r], i * 3);
+      const c = 0.75 + Math.random() * 0.25, warm = Math.random();
+      colA.set([c, c * (0.92 + warm * 0.08), c * (0.85 + (1 - warm) * 0.15)], i * 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(posA, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colA, 3));
+    const mat = new THREE.PointsMaterial({
+      size, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0,
+      fog: false, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const pts = new THREE.Points(geo, mat);
+    pts.renderOrder = -7;
+    spaceGroup.add(pts);
+    spaceSpin.push(pts);
+    return mat;
+  };
+  starsMatA = mkStars(2400, 1.6, 0.55);
+  starsMatB = mkStars(160, 3.2, 0.3);
+  /* the Earth: day side lit by the same sun, city lights on the
+     night side, its own weather — centred far below the hold point
+     so the climb never touches it and the ground never sees it */
+  const earthGroup = new THREE.Group();
+  earthGroup.position.set(30, -420, 300);
+  const earthMat = new THREE.MeshStandardMaterial({
+    map: spaceTex(new URL('../planets/earth-day.jpg', import.meta.url).href, 2048, true),
+    normalMap: spaceTex(new URL('../planets/earth-normal.jpg', import.meta.url).href, 2048, false),
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: spaceTex(new URL('../planets/earth-spec.jpg', import.meta.url).href, 2048, false),
+    roughness: 1.0, metalness: 0.02,
+    emissiveMap: spaceTex(new URL('../planets/earth-night.jpg', import.meta.url).href, 2048, true),
+    emissive: new THREE.Color(0xffc98a), emissiveIntensity: 0.55,
+    fog: false,
+  });
+  const earth = new THREE.Mesh(new THREE.SphereGeometry(420, 48, 32), earthMat);
+  earthGroup.add(earth);
+  earthSpin = earth;
+  const cloudMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff, alphaMap: spaceTex(new URL('../planets/earth-clouds.jpg', import.meta.url).href, 2048, false),
+    transparent: true, opacity: 0.5, depthWrite: false, fog: false,
+  });
+  const clouds = new THREE.Mesh(new THREE.SphereGeometry(426.5, 40, 28), cloudMat);
+  earthGroup.add(clouds);
+  cloudSpin = clouds;
+  const atmoMat = new THREE.ShaderMaterial({
+    uniforms: { c: { value: new THREE.Color(0x4d9fff) } },
+    vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN = normalize(normalMatrix * normal); vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }',
+    fragmentShader: 'uniform vec3 c; varying vec3 vN; varying vec3 vW; void main(){ vec3 vdir = normalize(cameraPosition - vW); float f = pow(1.0 - abs(dot(vdir, normalize(vN))), 3.0); gl_FragColor = vec4(c, 1.0) * f * 1.4; }',
+    side: THREE.BackSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const atmo = new THREE.Mesh(new THREE.SphereGeometry(438, 40, 28), atmoMat);
+  earthGroup.add(atmo);
+  earthGroup.visible = false;
+  spaceGroup.add(earthGroup);
+  spaceGroup.userData.earthGroup = earthGroup;
+  spaceGroup.visible = false;
+  scene.add(spaceGroup);
+}
+const envMats = new Map();
+function applyEnv(k) {
+  envK = k;
+  if (skyU) {
+    skyU.rayleigh.value = ENV_BASE.rayleigh + (3.4 - ENV_BASE.rayleigh) * k;
+    skyU.turbidity.value = ENV_BASE.turbidity + (1.5 - ENV_BASE.turbidity) * k;
+  }
+  sunLight.intensity = ENV_BASE.sun + (1.6 - ENV_BASE.sun) * k;
+  hemiLight.intensity = ENV_BASE.hemi + (0.10 - ENV_BASE.hemi) * k;
+  fillLight.intensity = ENV_BASE.fill + (0.06 - ENV_BASE.fill) * k;
+  /* the valley's ambient light is the room's HDRI environment,
+     which the light lerps alone cannot dim — scale every standard
+     material's envMapIntensity with the same k (bases recorded on
+     first sight, restored exactly at k = 0). The Disc's own lamps
+     and screens are unlit materials and stay bright: the craft
+     carries its own light into the dark. */
+  if (k > 0.0005 || envMats.size) {
+    /* re-collect at most twice a second while k is moving, so a
+       craft swapped in mid-visit joins the map without a per-frame
+       traversal */
+    const nowMs = performance.now();
+    if (!applyEnv._lt || nowMs - applyEnv._lt > 500) {
+      applyEnv._lt = nowMs;
+      scene.traverse(o => {
+        if (!o.material) return;
+        for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+          if (m && 'envMapIntensity' in m && !envMats.has(m)) envMats.set(m, m.envMapIntensity);
+        }
+      });
+    }
+    for (const [m, base] of envMats) m.envMapIntensity = base * (1 - 0.88 * k);
+  }
+  renderer.toneMappingExposure = ENV_BASE.exposure + (0.86 - ENV_BASE.exposure) * k;
+  scene.fog.color.copy(FOG_DAY).lerp(FOG_NIGHT, k);
+  scene.fog.near = 55 + (700 - 55) * k;
+  scene.fog.far = 430 + (3600 - 430) * k;
+  if (spaceGroup) {
+    spaceGroup.visible = k > 0.002;
+    spaceGroup.userData.earthGroup.visible = k > 0.02;
+    panoMat.opacity = 0.97 * envStep(0.08, 0.50, k);
+    starsMatA.opacity = envStep(0.20, 0.75, k);
+    starsMatB.opacity = envStep(0.30, 0.85, k);
+  }
+  if (discParkBlob && discGroup) {
+    const h = Math.max(0, discGroup.position.y - terrainY(DISC_POS.x, DISC_POS.z));
+    discParkBlob.material.opacity = 0.55 * (1 - envStep(0.5, 5, h));
+  }
+}
+function updateEnv(dt) {
+  const target = envStep(20, 220, pos.y);
+  if (envK < 0) applyEnv(target);
+  else if (Math.abs(target - envK) > 0.0004) {
+    const step = Math.sign(target - envK) * Math.min(Math.abs(target - envK), dt * 0.8);
+    applyEnv(clampN(envK + step, 0, 1));
+  }
+  if (spaceGroup && spaceGroup.visible) {
+    if (earthSpin) earthSpin.rotation.y += dt * 0.004;
+    if (cloudSpin) cloudSpin.rotation.y += dt * 0.0055;
+    for (const s of spaceSpin) s.rotation.y += dt * 0.0012;
+  }
+}
 
 /* THE TELESCOPES — the same real instrument twice: on the porch,
    where the room's visitors have always found it, and on the lawn
@@ -1488,7 +1767,8 @@ function glideTo(p2, t2, dur, done, ly1) {
 }
 function centre(id) {
   const st = STATIONS[id];
-  if (!st || flight || stPush) return;
+  if (!st || flight || stPush || spaceHold) return;
+  if (id === 'universe') buildSpaceLayer();
   lastInteract = performance.now();
   centredId = id;
   arrivedId = null;
@@ -1498,7 +1778,7 @@ function centre(id) {
 }
 function approach(id) {
   const st = STATIONS[id];
-  if (!st || flight || stPush) return;
+  if (!st || flight || stPush || spaceHold) return;
   lastInteract = performance.now();
   arrivedId = id;
   glideTo(seatPos({ p: st.stand }), st.standT, 1.25, () => openGame(id), st.lookY || 0);
@@ -1506,6 +1786,7 @@ function approach(id) {
 }
 function back() {
   if (flight || stPush) return;
+  if (spaceHold) { startFlightBack(); return; }
   lastInteract = performance.now();
   centredId = null; arrivedId = null;
   glideTo(seatPos(HOME), HOME.t, 1.25);
@@ -1514,7 +1795,7 @@ function back() {
 }
 function openGame(id) {
   const host = window.__roomHost;
-  if (id === 'universe') { startFlight(); return; }
+  if (id === 'universe') { if (spaceHold) startFlightBack(); else startFlight(); return; }
   if (id === 'telescope' || id === 'lawnscope') {
     const scope = id === 'telescope' ? porchScope : lawnScope;
     if (scope) { startScopePush(scope); return; }
@@ -1555,48 +1836,133 @@ function updateScopePush(dt) {
   }
   if (stPush.t >= 1) stPush = null;
 }
-/* flight: the Disc's way out and home — the same Δ=0 law the room
-   settled: out along a smooth climb, home along its exact reverse */
-const FLIGHT_DUR = 6.5;
-function flightPath(t) {
-  const p = new THREE.Vector3().lerpVectors(DISC_EYE, new THREE.Vector3(26, 13.5, 62), t);
-  p.y += Math.sin(t * Math.PI) * 5.5;
-  return p;
+/* flight (2026-12-23 restructure): ONE unbroken motion in ONE
+   world. The old flight was a 6.5-second camera lerp run in
+   parallel with a handover to a second scene (universe.js) that
+   the host dissolved over the room; on Johnny's phone that scene
+   never presented a frame — the recording shows the rise, a white
+   flash (the return path's pale fade), four seconds of black with
+   the room's station dots, and a reboot at HOME. The handover is
+   abolished. The Disc itself now flies: the camera rides in its
+   dome along one Catmull-Rom path — seat, dome, down the valley,
+   through the mountains, and up to a high hold where the Earth
+   fills the view below and the Milky Way is out — while the sky,
+   sun and fog become night as a pure function of altitude
+   (applyEnv). The return flies the same path backwards and parks
+   the Disc on its struts; the seat state is restored exactly.
+   No scene swap, no fade, no cut exists anywhere in the path. */
+let flightCurve = null, flightU1 = 0, spaceHold = false;
+function buildFlightCurve() {
+  if (flightCurve) return;
+  const seat = seatPos(STATIONS.universe.seat);
+  const dome = new THREE.Vector3(DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + 2.6, DISC_POS.z);
+  const pts = [
+    seat, dome,
+    new THREE.Vector3(4, 9, 30),
+    new THREE.Vector3(10, 16, 55),
+    new THREE.Vector3(16, 38, 95),
+    new THREE.Vector3(10, 70, 155),
+    new THREE.Vector3(-15, 190, 215),
+    new THREE.Vector3(0, 300, 265),
+    new THREE.Vector3(10, 370, 320),
+    new THREE.Vector3(30, 430, 360),
+  ];
+  flightCurve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);
+  flightCurve.arcLengthDivisions = 400;
+  let best = 0, bd = Infinity;
+  for (let i = 0; i <= 400; i++) {
+    const u = i / 400;
+    const d = flightCurve.getPointAt(u).distanceToSquared(dome);
+    if (d < bd) { bd = d; best = u; }
+  }
+  flightU1 = best;
+}
+function parkDisc() {
+  if (!discGroup) return;
+  discGroup.position.copy(DISC_POS);
+  discGroup.position.y = terrainY(DISC_POS.x, DISC_POS.z);
+  discGroup.rotation.set(0, 0, 0);
 }
 function startFlight() {
-  const host = window.__roomHost;
-  if (host && host.preEnter) host.preEnter('universe');
-  if (host && host.enterGame) host.enterGame('universe', craft);
-  flight = { t: 0, dir: 1, fired: true };
+  if (flight || spaceHold) return;
+  buildSpaceLayer();
+  buildFlightCurve();
+  flight = { t: 0, dur: 17, back: false, fromLookY: look.y };
+  centredId = 'universe'; arrivedId = null;
   hidePill();
 }
 function startFlightBack() {
-  flight = { t: 1, dir: -1, fired: false };
+  if (!flight && !spaceHold) return;
+  if (flight && flight.back) return;
+  buildFlightCurve();
+  const uNow = flight ? easeIO(clampN(flight.t, 0, 1)) : 1;
+  /* remember the visitor's free-look heading at the hold so the
+     first frames of the way home blend from it instead of snapping */
+  flight = { t: clampN(1 - uNow, 0.001, 1), dur: 15, back: true, fromLookY: look.y, fromAxis: axis + look.x };
+  look.x = 0;
+  spaceHold = false;
+  hidePill();
 }
+const _fp = new THREE.Vector3(), _ft = new THREE.Vector3();
 function updateFlight(dt) {
-  flight.t += flight.dir * dt / FLIGHT_DUR;
+  flight.t += dt / flight.dur;
   const t = clampN(flight.t, 0, 1);
-  pos.copy(flightPath(t));
-  const ahead = flightPath(clampN(t + (flight.dir > 0 ? 0.02 : -0.02), 0, 1));
-  const d = ahead.clone().sub(pos);
-  if (d.lengthSq() > 1e-8) {
-    axis = Math.atan2(d.x, d.z);
-    look.y = Math.asin(clampN(d.normalize().y, -1, 1)) * 0.85;
-    look.x = 0;
+  const u = flight.back ? 1 - easeIO(t) : easeIO(t);
+  flightCurve.getPointAt(u, _fp);
+  flightCurve.getTangentAt(u, _ft);
+  if (flight.back) _ft.multiplyScalar(-1);
+  pos.copy(_fp);
+  axis = Math.atan2(_ft.x, _ft.z);
+  look.x = 0;
+  look.y = Math.asin(clampN(_ft.y, -1, 1)) * 0.9;
+  if (!flight.back) {
+    /* settle into the hold view (the Earth below) over the last
+       stretch, and out of the seat view over the first */
+    if (u > 0.85) look.y += (-1.02 - look.y) * envStep(0.85, 1.0, u);
+    else if (flight.t < 0.06) look.y += (flight.fromLookY - look.y) * (1 - flight.t / 0.06);
+  } else if (flight.t < 0.10) {
+    look.y += (flight.fromLookY - look.y) * (1 - flight.t / 0.10);
+    let da = axis - flight.fromAxis;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    axis = flight.fromAxis + da * envStep(0, 0.10, flight.t);
   }
-  if (flight.dir > 0 && flight.t >= 1) {
-    /* the climb is done; the host disposes this context itself
-       once the Universe layer has settled over the room */
-    flight = null;
+  /* the Disc flies with the camera once the camera has boarded
+     (u past the dome point); before that it waits on its struts */
+  if (craft === 'disc' && discGroup) {
+    if (u >= flightU1) {
+      discGroup.position.set(_fp.x, _fp.y - 2.6, _fp.z);
+      discGroup.rotation.order = 'YXZ';
+      discGroup.rotation.y = axis;
+      discGroup.rotation.x = -Math.asin(clampN(_ft.y, -1, 1)) * 0.55;
+      discGroup.rotation.z = 0;
+    } else {
+      parkDisc();
+    }
   }
-  if (flight.dir < 0 && flight.t <= 0) {
+  if (!flight.back && flight.t >= 1) {
+    /* the hold: engines quiet, free look, the Earth below. The
+       pill offers the flight home; nothing here times out. */
     flight = null;
+    spaceHold = true;
+    centredId = 'universe'; arrivedId = 'universe';
+    fovMode = 'station'; fovGoal = vfovFor('station');
+    look.x = 0; look.y = -1.02;
+    refreshChrome();
+    applyLook();
+    return;
+  }
+  if (flight.back && flight.t >= 1) {
+    flight = null;
+    spaceHold = false;
+    parkDisc();
     pos.copy(seatPos(STATIONS.universe.seat));
     axis = Math.atan2(DISC_EYE.x - pos.x, DISC_EYE.z - pos.z);
     look.x = 0; look.y = 0;
     centredId = 'universe'; arrivedId = 'universe';
     fovMode = 'station'; fovGoal = vfovFor('station');
     showPill('universe', true);
+    applyLook();
   }
 }
 
@@ -1638,12 +2004,17 @@ function refreshChrome() {
     pillEl.style.display = show ? '' : 'none';
     pillEl.classList.toggle('on', show);
     if (show && pillName && pillSub) {
-      pillName.textContent = STATIONS[centredId].name;
-      pillSub.textContent = STATIONS[centredId].sub;
+      if (spaceHold) {
+        pillName.textContent = 'The Known Universe';
+        pillSub.textContent = 'Fly home';
+      } else {
+        pillName.textContent = STATIONS[centredId].name;
+        pillSub.textContent = STATIONS[centredId].sub;
+      }
     }
   }
   if (swapEl) {
-    const showSwap = centredId === 'universe' && !flight;
+    const showSwap = centredId === 'universe' && !flight && !spaceHold;
     swapEl.style.display = showSwap ? '' : 'none';
     swapEl.classList.toggle('on', showSwap);
     swapEl.textContent = craft === 'disc' ? '⇄ Starman' : '⇄ Disc';
@@ -1693,7 +2064,7 @@ if (!window.__roomWired) {
   window.__roomWired = true;
   const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
   on('gr-leave', 'click', () => { if (window.__roomHost && window.__roomHost.leave) window.__roomHost.leave(); else location.href = 'index.html'; });
-  on('gr-pill', 'click', () => { if (centredId) (arrivedId === centredId ? openGame(centredId) : approach(centredId)); });
+  on('gr-pill', 'click', () => { if (spaceHold) { startFlightBack(); return; } if (centredId) (arrivedId === centredId ? openGame(centredId) : approach(centredId)); });
   on('gr-swap', 'click', () => { api.swap(craft === 'disc' ? 'starman' : 'disc'); refreshChrome(); });
   on('gr-back', 'click', () => back());
 }
@@ -1825,7 +2196,7 @@ function walkStep(dt) {
   const fwd = (walking ? 1 : 0) + kb;
   const strafe = (keysDown.has('d') || keysDown.has('arrowright')) ? 1 : (keysDown.has('a') || keysDown.has('arrowleft')) ? -1 : 0;
   if (!fwd && !strafe) return;
-  if (glide || flight || stPush || scopeMode) return;
+  if (glide || flight || stPush || scopeMode || spaceHold) return;
   if (!hasWalked) { hasWalked = true; moveHintTick(); }
   centredId = null; arrivedId = null;
   hidePill();
@@ -1897,7 +2268,7 @@ function updateDots(now) {
   let best = null, bestScore = 0.90;
   for (const id of Object.keys(DOT_POINTS)) {
     const el = dotEls[id];
-    if (centredId === id || flight || stPush || scopeMode || !hostActive) { el.style.display = 'none'; continue; }
+    if (centredId === id || flight || stPush || scopeMode || spaceHold || !hostActive) { el.style.display = 'none'; continue; }
     _pv.copy(DOT_POINTS[id]());
     const toIt = _pv.clone().sub(camera.position);
     const dist = toIt.length();
@@ -1949,6 +2320,7 @@ function loop(now) {
     if (glide.t >= 1) { const d = glide.done; glide = null; if (d) d(); }
   }
   if (flight) updateFlight(dt);
+  updateEnv(dt);
   if (stPush) updateScopePush(dt);
   walkStep(dt);
   applyLook(dt);
@@ -2006,6 +2378,7 @@ const api = {
   },
   hostReset() {
     scopeMode = false; stPush = null; flight = null; glide = null;
+    spaceHold = false; parkDisc(); applyEnv(0);
     centredId = null; arrivedId = null;
     pos.copy(seatPos(HOME)); axis = AXIS0; look.x = 0; look.y = 0;
     fovMode = 'home'; fovGoal = vfovFor('home');
@@ -2031,6 +2404,7 @@ const api = {
   disposeForGame() {
     if (disposed) return;
     disposed = true;
+    spaceHold = false;
     hostActive = false;
     unlockPageScroll();
     if (raf) cancelAnimationFrame(raf);
@@ -2077,10 +2451,13 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     } catch (e) { return false; }
   },
   _backTap() { back(); },
-  _pillTap() { if (centredId && arrivedId !== centredId) approach(centredId); },
+  _pillTap() {
+    if (spaceHold) { startFlightBack(); return; }
+    if (centredId && arrivedId !== centredId) approach(centredId);
+  },
   _swapTap() { api.swap(craft === 'starman' ? 'disc' : 'starman'); },
   tapAudit(id) { return id ? stationRect(id) : tapLog.slice(); },
-  swap(c) { setParked(c === 'starman' ? 'starman' : 'disc'); },
+  swap(c) { if (flight || spaceHold) return; setParked(c === 'starman' ? 'starman' : 'disc'); },
   look(x, p) {
     if (x != null) look.x = x;
     if (p != null) look.y = clampN(p, -1.15, 1.15);
