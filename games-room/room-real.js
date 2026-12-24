@@ -54,6 +54,10 @@ function signalReady() {
   window.__roomStats.loadMs = Math.round(performance.now() - t0);
   window.__roomReady = true;
   if (window.__roomHost && window.__roomHost.roomReady) window.__roomHost.roomReady();
+  /* warm the space layer in the background once the room is up:
+     its textures decode while the visitor looks around, not in
+     the first seconds of the flight (it builds on demand anyway) */
+  setTimeout(() => { try { buildSpaceLayer(); } catch (e) { /* on demand at the Disc */ } }, 5000);
 }
 setTimeout(signalReady, 8000);
 
@@ -98,14 +102,28 @@ function unlockPageScroll() {
    retained scene — see reviveForReturn below). */
 let canvas = document.getElementById('gr-canvas');
 let renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const MAX_ANISO = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+/* adaptive resolution (performance pass, 2026-12-24): start at the
+   settled cap of 2; if the frame rate stays under 26 for two
+   straight seconds, step the render scale down toward 1.25 until
+   the room runs smooth. A device that holds the rate never steps
+   down. The scene, the light and the layout do not change — only
+   the raster scale the phone is asked to fill. */
+let prLevel = Math.min(devicePixelRatio || 1, 2), lowFpsWindows = 0;
+renderer.setPixelRatio(prLevel);
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+/* the sun never moves and the only shadow-caster that ever moves
+   is the Disc: the shadow map re-renders only when it can have
+   changed — the loop sets needsUpdate on the first frames, while
+   a glide or the flight is moving, and whenever a model lands
+   (shadowDirty). Standing still, the room stops paying for a
+   second full render of every caster on every frame. */
+renderer.shadowMap.autoUpdate = false;
 
 const scene = new THREE.Scene();
 /* warm haze: the valley's air. The Sky dome is the background;
@@ -157,7 +175,7 @@ scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight(0xffbe78, 3.4);
 sunLight.position.copy(SUN_DIR);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(1024, 1024);
 sunLight.shadow.camera.left = -32; sunLight.shadow.camera.right = 32;
 sunLight.shadow.camera.top = 32; sunLight.shadow.camera.bottom = -32;
 sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 180;
@@ -226,11 +244,18 @@ function makeGLTFLoader() {
   l.setKTX2Loader(ktx2);
   return l;
 }
+const modelCache = new Map();
 function loadModel(file) {
-  return new Promise(res => {
-    makeGLTFLoader().load(new URL('./furniture/' + file, import.meta.url).href,
-      g => res(g.scene), undefined, () => res(null));
-  });
+  if (!modelCache.has(file)) {
+    modelCache.set(file, new Promise(res => {
+      makeGLTFLoader().load(new URL('./furniture/' + file, import.meta.url).href,
+        g => res(g.scene), undefined, () => res(null));
+    }));
+  }
+  /* one fetch and one parse per file, however many stands plant
+     it: every caller receives its own clone over shared geometry
+     and textures (the fir was being fetched and parsed 3 times) */
+  return modelCache.get(file).then(s => (s ? s.clone() : null));
 }
 
 /* soft radial contact shadow (the room's convention) */
@@ -1199,6 +1224,7 @@ let boardGroup, boardGlowMat;
    fire seat group and the desk chair; the firs for the valley */
 function placeModel(root, x, y, z, rotY) {
   root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  shadowDirty = true;
   root.position.set(x, y, z);
   if (rotY) root.rotation.y = rotY;
   scene.add(root);
@@ -1228,6 +1254,7 @@ loadModel('potted_plant_02.glb').then(m => {
       m.rotation.y = st.rot;
       m.scale.setScalar(st.s);
       scene.add(m);
+      shadowDirty = true;
     });
   }
 }
@@ -2304,6 +2331,7 @@ function stationRect(id) {
 
 /* ---------------- the main loop ---------------- */
 let raf = null, lastT = performance.now(), screenClock = 0, fpsClock = 0, disposed = false;
+let frameNo = 0, shadowDirty = true;
 const tapLog = [];
 function loop(now) {
   raf = requestAnimationFrame(loop);
@@ -2349,6 +2377,20 @@ function loop(now) {
   fpsClock += dt;
   if (fpsClock >= 1) {
     st.fps = Math.round(st.frames / fpsClock); st.frames = 0; fpsClock = 0;
+    /* adaptive resolution: two straight seconds under 26 fps and
+       the render scale steps down a notch (floor 1.25) */
+    if (st.fps > 0 && st.fps < 26) lowFpsWindows++; else lowFpsWindows = 0;
+    if (lowFpsWindows >= 2 && prLevel > 1.25) {
+      prLevel = Math.max(1.25, prLevel - 0.25); lowFpsWindows = 0;
+      renderer.setPixelRatio(prLevel); renderer.setSize(innerWidth, innerHeight);
+    }
+  }
+  /* shadow map refresh: only when it can have changed — the
+     first frames, a glide or the flight moving the Disc, or a
+     model just placed (shadowDirty, set by every placement) */
+  frameNo++;
+  if (frameNo < 5 || flight || glide || shadowDirty) {
+    renderer.shadowMap.needsUpdate = true; shadowDirty = false;
   }
 }
 
@@ -2429,13 +2471,15 @@ const api = {
       canvas = c;
       wireCanvas(c);
       renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, powerPreference: 'high-performance' });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setPixelRatio(prLevel);
       renderer.setSize(innerWidth, innerHeight);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.92;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+      shadowDirty = true;
       disposed = false;
       flight = null; glide = null; stPush = null; scopeMode = false;
       if (discGroup) {
