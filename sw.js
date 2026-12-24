@@ -10,7 +10,7 @@
  * VERSION: bump this constant on every push that changes any served file,
  * so the activate step evicts every older cache.
  */
-const VERSION = 'jbo-pwa-v197';
+const VERSION = 'jbo-pwa-v198';
 const STATIC_CACHE = VERSION + '-static';
 const PAGE_CACHE = VERSION + '-pages';
 const OFFLINE_URL = '/offline.html';
@@ -26,10 +26,17 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
+  // Evict ONLY this worker's own cache family (jbo-pwa-*). Other
+  // workers own other families — fin-sw.js owns fin-data-* — and
+  // deleting theirs on every version bump wiped the Finance
+  // page's chart-data cache on the v196 and v197 activations
+  // (2026-12-23), forcing a 55 MB re-download through the finance
+  // worker on the next Investing visit. A worker retires its own
+  // old versions, never another worker's caches.
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
-        keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))
+        keys.filter((k) => k.startsWith('jbo-pwa-') && !k.startsWith(VERSION)).map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
       .catch(() => {})

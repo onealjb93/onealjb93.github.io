@@ -45,7 +45,18 @@
    refresh() itself, so the daily file "didn't arrive" on
    phones where the download succeeded but the 54 MB cache
    write failed. The bump also retires every v2 entry sight
-   unseen, so no possibly-bad cached daily body survives. */
+   unseen, so no possibly-bad cached daily body survives.
+   2026-12-24 (cache name unchanged): two repairs. (1) The
+   activate cleanup now retires only this worker's own
+   fin-data-* family — it used to delete every other cache,
+   including the site worker's, and the site worker returned
+   the favour, so each activation wiped the other side's
+   caches and every site push forced a full 55 MB re-download
+   on the next Investing visit. (2) refresh() no longer reads
+   the whole body as text inside the worker to find the
+   `through` date: it reads the first bytes of a cloned stream
+   for the head, and the cache receives a streaming clone —
+   the 55 MB body is never materialised as a string here. */
 'use strict';
 
 var CACHE = 'fin-data-v3';
@@ -108,24 +119,54 @@ function store(name, request, response, through) {
         cache simply stays a miss for next time. */ });
 }
 
+/* Read just the head of a cloned response body and extract
+   the `through` date from it, then cancel the stream. The
+   daily file is ~55 MB: reading it whole as text inside the
+   worker was the memory event behind the phone failures in
+   this file's history. The head read touches a few KB; the
+   body itself is never materialised here. Falls back to a
+   full text read only where no stream reader exists. */
+function headThrough(response) {
+    if (!response.body || typeof response.body.getReader !== 'function') {
+        return response.text().then(throughOf).catch(function () { return null; });
+    }
+    var reader = response.body.getReader();
+    var parts = [];
+    var total = 0;
+    function step() {
+        return reader.read().then(function (r) {
+            if (r.done || total >= 8192) {
+                try { reader.cancel(); } catch (e) {}
+                var decoder = new TextDecoder();
+                var text = '';
+                for (var i = 0; i < parts.length; i++) text += decoder.decode(parts[i], { stream: true });
+                text += decoder.decode();
+                return throughOf(text);
+            }
+            parts.push(r.value);
+            total += r.value.length;
+            return step();
+        });
+    }
+    return step().catch(function () { return null; });
+}
+
 /* Fetch the network copy; if its `through` moved, replace the
    cache entry. Returns the network response (for network-first
-   callers). Any failure rejects and the caller decides. */
+   callers). Any failure rejects and the caller decides. The
+   response streams to the caller and (on a `through` move) to
+   the cache as a clone — neither copy is read into a string. */
 function refresh(name, request) {
     return fetch(request).then(function (response) {
         if (!response || !response.ok) throw new Error('HTTP ' + (response && response.status));
-        return response.text().then(function (text) {
-            var through = throughOf(text);
-            var fresh = new Response(text, {
-                status: response.status,
-                statusText: response.statusText,
-                headers: response.headers
-            });
+        var forCache = response.clone();
+        var forHead = response.clone();
+        return headThrough(forHead).then(function (through) {
             return readMeta(name).then(function (meta) {
                 if (!meta || meta.through !== through) {
-                    return store(name, request, fresh.clone(), through).then(function () { return fresh; });
+                    return store(name, request, forCache, through).then(function () { return response; });
                 }
-                return fresh;
+                return response;
             });
         });
     });
@@ -136,12 +177,17 @@ self.addEventListener('install', function (event) {
 });
 
 self.addEventListener('activate', function (event) {
-    // A version bump retires the old caches outright: nothing
-    // under a previous name is ever read again.
+    // Retire only this worker's own fin-data-* family (a bump
+    // retires the previous fin-data names outright). Every other
+    // cache belongs to another worker — the site worker owns
+    // jbo-pwa-* — and deleting those from here wiped the site's
+    // caches on every finance activation, just as the site
+    // worker's cleanup wiped these. A worker retires its own
+    // old versions, never another worker's caches.
     event.waitUntil(
         caches.keys().then(function (names) {
             return Promise.all(names.map(function (n) {
-                return (n === CACHE || n === META) ? null : caches.delete(n);
+                return (n === CACHE || n === META || n.indexOf('fin-data-') !== 0) ? null : caches.delete(n);
             }));
         }).then(function () { return self.clients.claim(); })
     );
