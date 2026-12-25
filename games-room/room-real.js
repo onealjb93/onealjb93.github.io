@@ -103,12 +103,15 @@ function unlockPageScroll() {
 let canvas = document.getElementById('gr-canvas');
 let renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const MAX_ANISO = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-/* adaptive resolution (performance pass, 2026-12-24): start at the
-   settled cap of 2; if the frame rate stays under 26 for two
-   straight seconds, step the render scale down toward 1.25 until
-   the room runs smooth. A device that holds the rate never steps
-   down. The scene, the light and the layout do not change — only
-   the raster scale the phone is asked to fill. */
+/* adaptive resolution (performance pass, 2026-12-24; gesture
+   guard 2026-12-25): start at the settled cap of 2; if the frame
+   rate stays under 26 for three straight seconds, step the render
+   scale down toward 1.25 until the room runs smooth — but only
+   while the visitor is not touching anything, because the resize
+   reallocates the drawing buffer and glitched Johnny's walks.
+   A device that holds the rate never steps down. The scene, the
+   light and the layout do not change — only the raster scale
+   the phone is asked to fill. */
 let prLevel = Math.min(devicePixelRatio || 1, 2), lowFpsWindows = 0;
 renderer.setPixelRatio(prLevel);
 renderer.setSize(innerWidth, innerHeight);
@@ -1317,13 +1320,27 @@ function buildDiscCraft() {
     for (const v of [0.22, 0.47, 0.71, 0.88]) c.fillRect(0, v * h, w, 2);
   }, 3, 1);
   brushTex.colorSpace = THREE.NoColorSpace; /* data map, not colour */
+  /* METAL REPAIR (2026-12-25 — Johnny: "the UFO isn't slick metal
+     cool like it used to be. It looks like a plastic toy"). The
+     realism pass above had set the hull to roughness 0.92 with the
+     brush canvas driving BOTH roughnessMap and a heavy bump: a
+     near-diffuse surface, so the hull took the pale sky ambient
+     and read as blue plastic in his recording — the brushed look
+     was bought by killing the reflections that make metal read
+     as metal. Now the skin is smooth worked metal again: low
+     roughness, the brush surviving only as a whisper of bump so
+     the light still breaks along the grain, and the full-res
+     HDRI restored (the performance pass's 1024-wide cut blurred
+     every reflection in the room; that cut does not survive).
+     The plate and rim run smoother still — polished fittings
+     against the hull's satin. */
   const hullMat = new THREE.MeshStandardMaterial({
-    color: 0x79828b, metalness: 0.85, roughness: 0.92,
-    roughnessMap: brushTex, bumpMap: brushTex, bumpScale: 0.2,
-    envMapIntensity: 1.1,
+    color: 0x848e97, metalness: 0.9, roughness: 0.38,
+    bumpMap: brushTex, bumpScale: 0.015,
+    envMapIntensity: 1.25,
   });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2c3138, metalness: 0.8, roughness: 0.45 });
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, metalness: 0.85, roughness: 0.3, envMapIntensity: 1.15 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2c3138, metalness: 0.8, roughness: 0.35, envMapIntensity: 1.1 });
+  const plateMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, metalness: 0.9, roughness: 0.22, envMapIntensity: 1.3 });
   const prof = [
     [0.0, 0.80], [1.4, 0.76], [2.8, 0.72], [4.0, 0.80], [4.7, 0.98],
     [5.0, 1.20], [4.94, 1.44], [4.55, 1.66], [4.05, 1.92], [3.2, 2.12], [2.2, 2.26], [1.15, 2.33], [0.0, 2.36],
@@ -1356,8 +1373,8 @@ function buildDiscCraft() {
   chan.position.y = 1.31;
   g.add(chan);
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0x394048, metalness: 0.85, roughness: 0.38,
-    emissive: 0x2fd8c8, emissiveIntensity: 0.0,
+    color: 0x394048, metalness: 0.85, roughness: 0.3,
+    emissive: 0x2fd8c8, emissiveIntensity: 0.0, envMapIntensity: 1.15,
   });
   const rimGeo = new THREE.TorusGeometry(5.0, 0.045, 8, 96);
   rimGeo.scale(1, 1, 0.7);
@@ -1384,8 +1401,12 @@ function buildDiscCraft() {
       (i % 4 === 0 ? winGeosHot : winGeos).push(wg);
     }
     g.add(new THREE.Mesh(mergeGeometries(frameGeos), darkMat));
-    const winMat = new THREE.MeshBasicMaterial({ color: 0xffc37a });
-    const winMatHot = new THREE.MeshBasicMaterial({ color: 0xffe9bb });
+    /* lit windows as lit glass, not painted rectangles: an unlit
+       basic material is what read as flat paint decals on the hull
+       in Johnny's recording — these take the hull's light and
+       shade like the rest of the craft while they glow */
+    const winMat = new THREE.MeshStandardMaterial({ color: 0x1a1208, emissive: 0xffc37a, emissiveIntensity: 1.5, roughness: 0.4, metalness: 0.2 });
+    const winMatHot = new THREE.MeshStandardMaterial({ color: 0x1a1208, emissive: 0xffe9bb, emissiveIntensity: 1.9, roughness: 0.4, metalness: 0.2 });
     g.add(new THREE.Mesh(mergeGeometries(winGeos), winMat));
     g.add(new THREE.Mesh(mergeGeometries(winGeosHot), winMatHot));
   }
@@ -1684,7 +1705,11 @@ function applyEnv(k) {
   }
 }
 function updateEnv(dt) {
-  const target = envStep(20, 220, pos.y);
+  /* the day-to-night climb keys off the CRAFT's altitude while
+     it flies or holds — the watch camera trails below it, and
+     the sky should turn with the Disc, not with the camera */
+  const altY = (flight || spaceHold) && discGroup ? discGroup.position.y + 2.0 : pos.y;
+  const target = envStep(20, 220, altY);
   if (envK < 0) applyEnv(target);
   else if (Math.abs(target - envK) > 0.0004) {
     const step = Math.sign(target - envK) * Math.min(Math.abs(target - envK), dt * 0.8);
@@ -1863,22 +1888,35 @@ function updateScopePush(dt) {
   }
   if (stPush.t >= 1) stPush = null;
 }
-/* flight (2026-12-23 restructure): ONE unbroken motion in ONE
-   world. The old flight was a 6.5-second camera lerp run in
-   parallel with a handover to a second scene (universe.js) that
-   the host dissolved over the room; on Johnny's phone that scene
-   never presented a frame — the recording shows the rise, a white
-   flash (the return path's pale fade), four seconds of black with
-   the room's station dots, and a reboot at HOME. The handover is
-   abolished. The Disc itself now flies: the camera rides in its
-   dome along one Catmull-Rom path — seat, dome, down the valley,
-   through the mountains, and up to a high hold where the Earth
-   fills the view below and the Milky Way is out — while the sky,
-   sun and fog become night as a pure function of altitude
-   (applyEnv). The return flies the same path backwards and parks
-   the Disc on its struts; the seat state is restored exactly.
-   No scene swap, no fade, no cut exists anywhere in the path. */
+/* flight (2026-12-23 restructure; camera rebuilt 2026-12-25):
+   ONE unbroken motion in ONE world — no second scene, no
+   handover, no fade, no cut anywhere in the path. The Disc flies
+   one Catmull-Rom path — off its struts, down the valley, through
+   the mountains, and up to a high hold where the Earth fills the
+   view below and the Milky Way is out — while the sky, sun and
+   fog become night as a pure function of altitude (applyEnv).
+   The return flies the same path backwards and parks the Disc
+   on its struts; the seat state is restored exactly.
+
+   THE CAMERA (Johnny, 2026-12-25, from his phone recording of
+   v199): "the transition view flying away is not good at all…
+   should be far away like 50 ft back watching the UFO fly like
+   we had a month ago." The restructure had put the camera IN
+   the dome riding the path: the hull filled the screen as a flat
+   blue surface, the view tumbled through terrain bands on the
+   way down, and the universe was unplayable. The month-ago room
+   (room-photo.js, 2026-12-10) flew the craft while the camera
+   stayed outside and settled back to watch the climb — that is
+   the flight restored here, at this world's scale: the camera
+   pulls back off the seat as the Disc lifts, then holds roughly
+   50 ft (15 m) off — behind, above and to the side — watching
+   the Disc fly the whole way, Disc in frame throughout. At the
+   hold the camera ORBITS the hovering Disc: drag swings the
+   view around the craft, the Earth and the stars around it.
+   A terrain floor under the camera makes the under-ground
+   frames of the old descent impossible. */
 let flightCurve = null, flightU1 = 0, spaceHold = false;
+let orbit = null; /* the hold's camera orbit { az, el, r, cy } */
 function buildFlightCurve() {
   if (flightCurve) return;
   const seat = seatPos(STATIONS.universe.seat);
@@ -1910,11 +1948,24 @@ function parkDisc() {
   discGroup.position.y = terrainY(DISC_POS.x, DISC_POS.z);
   discGroup.rotation.set(0, 0, 0);
 }
+/* the parked craft's offsets on the flight path: the curve runs
+   at dome height, so the group's origin rides this far under the
+   curve point, and its visual centre this far above its origin */
+function craftYOff() { return craft === 'disc' ? 2.6 : 1.0; }
+function craftCLift() { return craft === 'disc' ? 1.55 : 1.0; }
 function startFlight() {
   if (flight || spaceHold) return;
   buildSpaceLayer();
   buildFlightCurve();
-  flight = { t: 0, dur: 17, back: false, fromLookY: look.y };
+  flight = {
+    t: 0, dur: 17, back: false,
+    camFrom: pos.clone(), camTgtFrom: DISC_EYE.clone(),
+    side: new THREE.Vector3(1, 0, 0),
+  };
+  /* the flight is watched at the room's wide home field, as the
+     month-ago flight was — the station close-up field is for
+     seats, and at 15 m it would crop the Disc out of frame */
+  fovMode = 'home'; fovGoal = vfovFor('home');
   centredId = 'universe'; arrivedId = null;
   hidePill();
 }
@@ -1923,14 +1974,26 @@ function startFlightBack() {
   if (flight && flight.back) return;
   buildFlightCurve();
   const uNow = flight ? easeIO(clampN(flight.t, 0, 1)) : 1;
-  /* remember the visitor's free-look heading at the hold so the
-     first frames of the way home blend from it instead of snapping */
-  flight = { t: clampN(1 - uNow, 0.001, 1), dur: 15, back: true, fromLookY: look.y, fromAxis: axis + look.x };
-  look.x = 0;
+  /* the way home starts from wherever the camera is — at the
+     hold, from the player's own orbit position — and blends into
+     the watch framing instead of snapping to it */
+  const tgt = discGroup
+    ? discGroup.position.clone().add(new THREE.Vector3(0, craftCLift(), 0))
+    : DISC_EYE.clone();
+  flight = {
+    t: clampN(1 - uNow, 0.001, 1), dur: 15, back: true,
+    camFrom: pos.clone(), camTgtFrom: tgt,
+    side: new THREE.Vector3(1, 0, 0),
+  };
+  orbit = null;
   spaceHold = false;
   hidePill();
 }
 const _fp = new THREE.Vector3(), _ft = new THREE.Vector3();
+const _fc = new THREE.Vector3(), _fs = new THREE.Vector3(),
+  _fd = new THREE.Vector3(), _fl = new THREE.Vector3(), _fv = new THREE.Vector3(),
+  _fu = new THREE.Vector3();
+const UP_Y = new THREE.Vector3(0, 1, 0);
 function updateFlight(dt) {
   flight.t += dt / flight.dur;
   const t = clampN(flight.t, 0, 1);
@@ -1938,50 +2001,95 @@ function updateFlight(dt) {
   flightCurve.getPointAt(u, _fp);
   flightCurve.getTangentAt(u, _ft);
   if (flight.back) _ft.multiplyScalar(-1);
-  pos.copy(_fp);
-  axis = Math.atan2(_ft.x, _ft.z);
-  look.x = 0;
-  look.y = Math.asin(clampN(_ft.y, -1, 1)) * 0.9;
-  if (!flight.back) {
-    /* settle into the hold view (the Earth below) over the last
-       stretch, and out of the seat view over the first */
-    if (u > 0.85) look.y += (-1.02 - look.y) * envStep(0.85, 1.0, u);
-    else if (flight.t < 0.06) look.y += (flight.fromLookY - look.y) * (1 - flight.t / 0.06);
-  } else if (flight.t < 0.10) {
-    look.y += (flight.fromLookY - look.y) * (1 - flight.t / 0.10);
-    let da = axis - flight.fromAxis;
-    while (da > Math.PI) da -= Math.PI * 2;
-    while (da < -Math.PI) da += Math.PI * 2;
-    axis = flight.fromAxis + da * envStep(0, 0.10, flight.t);
-  }
-  /* the Disc flies with the camera once the camera has boarded
-     (u past the dome point); before that it waits on its struts */
-  if (craft === 'disc' && discGroup) {
-    if (u >= flightU1) {
-      discGroup.position.set(_fp.x, _fp.y - 2.6, _fp.z);
+  const yOff = craftYOff(), cLift = craftCLift();
+  /* the craft flies the path once the path reaches the dome
+     point; before that it waits on its struts */
+  const airborne = u >= flightU1;
+  if (discGroup) {
+    if (airborne) {
+      discGroup.position.set(_fp.x, _fp.y - yOff, _fp.z);
       discGroup.rotation.order = 'YXZ';
-      discGroup.rotation.y = axis;
-      discGroup.rotation.x = -Math.asin(clampN(_ft.y, -1, 1)) * 0.55;
+      discGroup.rotation.y = Math.atan2(_ft.x, _ft.z);
+      discGroup.rotation.x = craft === 'disc' ? -Math.asin(clampN(_ft.y, -1, 1)) * 0.55 : 0;
       discGroup.rotation.z = 0;
     } else {
       parkDisc();
     }
   }
+  _fc.set(_fp.x, _fp.y - yOff + cLift, _fp.z);
+  if (!airborne) _fc.set(DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + cLift, DISC_POS.z);
+  /* the watch position: ~50 ft off the craft — behind the line
+     of flight, above it, a little to the side — so the Disc sits
+     in frame with the valley (then the sky) around it */
+  _fs.crossVectors(_ft, UP_Y);
+  if (_fs.lengthSq() > 0.04) { _fs.normalize(); flight.side.copy(_fs); }
+  _fd.copy(_fc).addScaledVector(_ft, -12.5).addScaledVector(flight.side, 3.0);
+  /* the lift is measured perpendicular to the line of flight,
+     not against world-up: a world-up lift cancels against the
+     backward offset on the steep climb and pulls the camera in
+     to ~9 m (second watch gate), where the brief wants a steady
+     ~50 ft. Perpendicular, the offset's length is constant. */
+  _fu.copy(UP_Y).addScaledVector(_ft, -_ft.y);
+  if (_fu.lengthSq() > 0.04) { _fu.normalize(); _fd.addScaledVector(_fu, 4.6); }
+  else _fd.y += 4.6;
+  _fl.copy(_fc).addScaledVector(_ft, 3.5);
+  /* head blend: out of the seat (or out of the player's orbit)
+     and into the watch framing; tail blend on the way home:
+     back down to the seat as the craft parks */
+  const hb = flight.back ? 1 - envStep(0, 0.10, t) : 1 - envStep(flightU1, flightU1 + 0.10, u);
+  if (hb > 0) {
+    _fd.lerp(flight.camFrom, hb);
+    _fl.lerp(flight.camTgtFrom, hb);
+  }
+  if (flight.back) {
+    const tb = envStep(0.86, 1.0, t);
+    if (tb > 0) {
+      _fd.lerp(seatPos(STATIONS.universe.seat), tb);
+      _fl.lerp(DISC_EYE, tb);
+    }
+  }
+  /* the pose is deterministic, as the month-ago flight's was:
+     the path and both blends are smooth by construction, and a
+     damped follow lags metres behind its target at flight
+     speed (the first watch gate measured the camera drifting
+     to 28 m on the steep climb). Posed directly, the watch
+     distance is the offset's own length the whole way. */
+  pos.copy(_fd);
+  /* the camera never goes under the ground it flies over */
+  if (hb < 0.5) {
+    const gy = terrainY(pos.x, pos.z) + 1.7;
+    if (pos.y < gy) pos.y = gy;
+  }
+  _fv.copy(_fl).sub(pos);
+  const flLen = _fv.length() || 1;
+  axis = Math.atan2(_fv.x, _fv.z);
+  look.x = 0;
+  look.y = Math.asin(clampN(_fv.y / flLen, -1, 1));
   if (!flight.back && flight.t >= 1) {
-    /* the hold: engines quiet, free look, the Earth below. The
-       pill offers the flight home; nothing here times out. */
+    /* the hold: the craft hovers at the path's end and the
+       camera orbits it — drag swings the view around the Disc
+       (the drag handler writes `orbit` while spaceHold stands).
+       The orbit starts from the arrival framing, so nothing
+       snaps. The pill offers the flight home; nothing here
+       times out. */
     flight = null;
     spaceHold = true;
     centredId = 'universe'; arrivedId = 'universe';
-    fovMode = 'station'; fovGoal = vfovFor('station');
-    look.x = 0; look.y = -1.02;
+    const cy = discGroup ? discGroup.position.y + cLift : _fc.y;
+    _fv.copy(pos).sub(_fc.set(_fp.x, _fp.y - yOff + cLift, _fp.z));
+    const dist = clampN(_fv.length(), 13.5, 16.5);
+    orbit = {
+      az: Math.atan2(_fv.x, _fv.z),
+      el: Math.asin(clampN(_fv.y / (_fv.length() || 1), -1, 1)),
+      r: dist, cy,
+    };
     refreshChrome();
-    applyLook();
     return;
   }
   if (flight.back && flight.t >= 1) {
     flight = null;
     spaceHold = false;
+    orbit = null;
     parkDisc();
     pos.copy(seatPos(STATIONS.universe.seat));
     axis = Math.atan2(DISC_EYE.x - pos.x, DISC_EYE.z - pos.z);
@@ -1991,6 +2099,25 @@ function updateFlight(dt) {
     showPill('universe', true);
     applyLook();
   }
+}
+/* the hold's camera: on its orbit around the hovering craft,
+   which bobs gently on station. Runs before applyLook in the
+   loop; the drag handler owns orbit.az / orbit.el. */
+const _oc = new THREE.Vector3();
+function updateHoldCamera(tt) {
+  if (!spaceHold || !orbit || !discGroup) return;
+  discGroup.position.y = orbit.cy - craftCLift() + Math.sin(tt * 0.5) * 0.18;
+  _oc.set(discGroup.position.x, orbit.cy, discGroup.position.z);
+  const ce = Math.cos(orbit.el);
+  pos.set(
+    _oc.x + Math.sin(orbit.az) * ce * orbit.r,
+    _oc.y + Math.sin(orbit.el) * orbit.r,
+    _oc.z + Math.cos(orbit.az) * ce * orbit.r,
+  );
+  _fv.copy(_oc).sub(pos);
+  axis = Math.atan2(_fv.x, _fv.z);
+  look.x = 0;
+  look.y = Math.asin(clampN(_fv.y / (orbit.r || 1), -1, 1));
 }
 
 /* ---------------- the pill, the walk button, the hint ----------------
@@ -2139,16 +2266,37 @@ function wireCanvas(c) {
   roomWired = true;
   room.addEventListener('pointerdown', e => {
     lastInteract = performance.now();
-    drag = { x: e.clientX, y: e.clientY, lx: look.x, ly: look.y, t: performance.now(), moved: false, onCanvas: e.target === canvas };
+    /* ONE drag at a time, owned by its pointer. The Walk button
+       is a child of this room: while the visitor holds it with
+       one thumb and drags to look with another, the holding
+       thumb's own pointermove/pointerup events bubble up here.
+       Before this guard, any of them rewrote or ended the look
+       drag — the view jumped, the drag died mid-turn, and a
+       stray release could land as a tap that centred a station:
+       Johnny's "walking keeps glitching and losing my view and
+       place" (2026-12-25). A second press now never hijacks or
+       replaces the drag in progress. */
+    if (drag) return;
+    drag = {
+      x: e.clientX, y: e.clientY, lx: look.x, ly: look.y, t: performance.now(),
+      moved: false, onCanvas: e.target === canvas, pointerId: e.pointerId,
+      oaz: orbit ? orbit.az : 0, oel: orbit ? orbit.el : 0,
+    };
   });
   room.addEventListener('pointermove', e => {
-    if (!drag) return;
+    if (!drag || e.pointerId !== drag.pointerId) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
       drag.moved = true;
       try { room.setPointerCapture(e.pointerId); } catch (err) { /* not critical */ }
     }
     if (!drag.moved || flight || stPush || scopeMode) return;
+    if (spaceHold && orbit) {
+      /* at the hold the drag orbits the camera around the Disc */
+      orbit.az = drag.oaz - dx * 0.0052;
+      orbit.el = clampN(drag.oel + dy * 0.0042, -1.15, 1.30);
+      return;
+    }
     look.x = drag.lx + dx / innerWidth * (Math.PI * 16 / 9);
     look.y = clampN(drag.ly - dy / innerHeight * 2.4, -1.15, 1.15);
   });
@@ -2158,13 +2306,20 @@ function wireCanvas(c) {
 }
 function endDrag(e, cancelled) {
   if (!drag) return;
+  /* only the drag's own pointer ends it — another finger's
+     release (the Walk thumb coming up) must not */
+  if (e && e.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
   const wasTap = !cancelled && !drag.moved && performance.now() - drag.t < 500;
   const sx = drag.x, sy = drag.y, onCanvas = drag.onCanvas;
   drag = null;
   /* a tap that landed on a dot or a button belongs to that
      control's own click — the raycast tap path is only for
-     presses that landed on the canvas itself */
-  if (!wasTap || !onCanvas || flight || stPush || scopeMode || !hostActive) return;
+     presses that landed on the canvas itself. And a tap never
+     centres a station while the visitor is walking or holding
+     at the universe: a second finger's quick touch mid-walk
+     yanked the camera to a station and lost the visitor's
+     place; at the hold, the flight home is the pill's job. */
+  if (!wasTap || !onCanvas || flight || stPush || scopeMode || spaceHold || walking || !hostActive) return;
   const id = stationAt(sx, sy);
   if (id) (centredId === id && arrivedId !== id) ? approach(id) : (arrivedId === id ? openGame(id) : centre(id));
 }
@@ -2351,6 +2506,7 @@ function loop(now) {
   updateEnv(dt);
   if (stPush) updateScopePush(dt);
   walkStep(dt);
+  updateHoldCamera(tt);
   applyLook(dt);
   /* the fire breathes; the board's light breathes with attention */
   for (const fm of flameMats) fm.uniforms.uTime.value = tt;
@@ -2377,10 +2533,16 @@ function loop(now) {
   fpsClock += dt;
   if (fpsClock >= 1) {
     st.fps = Math.round(st.frames / fpsClock); st.frames = 0; fpsClock = 0;
-    /* adaptive resolution: two straight seconds under 26 fps and
-       the render scale steps down a notch (floor 1.25) */
+    /* adaptive resolution: three straight seconds under 26 fps
+       and the render scale steps down a notch (floor 1.25) —
+       but NEVER mid-gesture: setSize reallocates the drawing
+       buffer, and on Johnny's phone that landed as a glitch in
+       the middle of walks and drags (2026-12-25). A step waits
+       for a quiet moment — no drag, no walk, no flight, no
+       glide — where its hitch is invisible. */
     if (st.fps > 0 && st.fps < 26) lowFpsWindows++; else lowFpsWindows = 0;
-    if (lowFpsWindows >= 2 && prLevel > 1.25) {
+    const interacting = drag || walking || flight || glide || stPush || scopeMode;
+    if (lowFpsWindows >= 3 && prLevel > 1.25 && !interacting) {
       prLevel = Math.max(1.25, prLevel - 0.25); lowFpsWindows = 0;
       renderer.setPixelRatio(prLevel); renderer.setSize(innerWidth, innerHeight);
     }
@@ -2402,6 +2564,12 @@ const api = {
       centred: centredId, arrived: arrivedId,
       pos: camera.position.toArray(), look: { x: look.x, y: look.y }, axis,
       scope: scopeMode, craft,
+      /* gate evidence: the craft's live position and the flight
+         state, so a checker can verify the Disc stays framed
+         and the walk never teleports — not just trust a report */
+      disc: discGroup ? discGroup.position.toArray() : null,
+      hold: spaceHold, flying: !!flight, walking,
+      orbit: orbit ? { az: orbit.az, el: orbit.el, r: orbit.r } : null,
     };
   },
   setView(name) { if (name === 'home') back(); else if (STATIONS[name]) centre(name); },
@@ -2420,7 +2588,7 @@ const api = {
   },
   hostReset() {
     scopeMode = false; stPush = null; flight = null; glide = null;
-    spaceHold = false; parkDisc(); applyEnv(0);
+    spaceHold = false; orbit = null; parkDisc(); applyEnv(0);
     centredId = null; arrivedId = null;
     pos.copy(seatPos(HOME)); axis = AXIS0; look.x = 0; look.y = 0;
     fovMode = 'home'; fovGoal = vfovFor('home');
