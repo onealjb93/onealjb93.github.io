@@ -865,6 +865,54 @@ def last_completed_day(today, now_utc):
     return today - timedelta(days=1)
 
 
+# NYSE full-day closures, mirroring the calendar the verify gate
+# (verify_market_data.py) judges against — the two tables must
+# agree, or the session cap below and the gate's expected session
+# part ways. Early closes still trade, so only full closures
+# belong here.
+NYSE_HOLIDAYS = {
+    2025: ["01-01", "01-20", "02-17", "04-18", "05-26", "06-19",
+           "07-04", "09-01", "11-27", "12-25"],
+    2026: ["01-01", "01-19", "02-16", "04-03", "05-25", "06-19",
+           "07-03", "09-07", "11-26", "12-25"],
+    2027: ["01-01", "01-18", "02-15", "03-26", "05-31", "06-18",
+           "07-05", "09-06", "11-25", "12-24"],
+    2028: ["01-17", "02-21", "04-14", "05-29", "06-19", "07-04",
+           "09-04", "11-23", "12-25"],
+}
+_HOLIDAY_SET = {("%d-%s" % (y, md)) for y, mds in NYSE_HOLIDAYS.items()
+                for md in mds}
+
+
+def _is_session(day):
+    return day.weekday() < 5 and day.isoformat() not in _HOLIDAY_SET
+
+
+def last_completed_session_day(today, now_utc):
+    """The last completed NYSE session on or before
+    last_completed_day — the daily file's session cap.
+
+    The calendar rule above counts a day once its evening run
+    hour passes, session or not. Markets that trade on a US
+    holiday (FX above all) therefore hand the build a bar dated
+    the holiday itself: on the 2026-12-25 runs Yahoo served a
+    Christmas-Day EURUSD=X bar with a live close, the calendar
+    clip admitted it, and the verify gate refused the whole
+    publish — EURO ending 2026-12-25 against the last completed
+    session 2026-12-24, a future bar. A session-bound series may
+    never carry a bar past the last completed session (that is
+    the gate's contract, and the gate stays as strict as it is),
+    so the cap is applied at ingestion in the daily build: the
+    bar never enters the series. BTC is exempt — it trades every
+    calendar day and keeps the calendar rule, exactly as the
+    gate judges it.
+    """
+    day = last_completed_day(today, now_utc)
+    while not _is_session(day):
+        day -= timedelta(days=1)
+    return day
+
+
 def years_ago(d, years):
     """The same calendar date `years` earlier (Feb 29 -> Feb 28)."""
     try:
@@ -5328,6 +5376,13 @@ def main():
     daily_path = os.path.join(os.path.dirname(os.path.abspath(out_path)),
                               DAILY_OUT_FILE)
     through_day = last_completed_day(today, now_utc)
+    # The session cap for every session-bound series (all but
+    # BTC): on a holiday run the calendar day leads the last
+    # completed session, and a bar dated past that session must
+    # not enter a series (see last_completed_session_day — the
+    # 2026-12-25 EURO future bar). On a session day the two are
+    # the same day and the cap changes nothing.
+    session_day = last_completed_session_day(today, now_utc)
     # Full history: the same START as the weekly fetch (2000-01-01).
     # Until 2026-11-20 this was years_ago(today, 5), which capped the
     # chart's Daily view at the 5Y range.
@@ -5355,14 +5410,31 @@ def main():
     d_kept_old = []
     for key, symbol, name in ALL_INSTRUMENTS:
         log("=== %s (%s) daily ===" % (key, symbol))
+        # This series' ingestion cap: BTC trades every calendar
+        # day and keeps the calendar day; every session-bound
+        # series is capped at the last completed session, so a
+        # bar dated after it — an FX bar served on a US holiday
+        # above all — never enters the series, by the direct
+        # fetch or by any fill below (they all bound to cap_iso).
+        cap_iso = (through_day if key == "BTC"
+                   else session_day).isoformat()
         try:
             bars, holes = fetch_yahoo_daily_holed(symbol, d_period1,
                                                   period2)
+            if key != "BTC":
+                future = [b[0] for b in bars if b[0] > cap_iso]
+                if future:
+                    log("  SESSION CAP %s: %d bar(s) dated after "
+                        "the last completed session %s dropped "
+                        "at ingestion (%s) — a session-bound "
+                        "series never carries a future bar"
+                        % (key, len(future), cap_iso,
+                           ", ".join(future)))
             bars = [b for b in bars
-                    if cutoff.isoformat() <= b[0] <= through_day.isoformat()]
+                    if cutoff.isoformat() <= b[0] <= cap_iso]
             if not bars:
                 raise ValueError("no completed daily bars returned")
-            if bars[-1][0] < through_day.isoformat():
+            if bars[-1][0] < cap_iso:
                 # Short-tail recovery (2026-12-11): the long-range
                 # response can END before the last completed
                 # session without nulling it — no timestamp for
@@ -5383,7 +5455,7 @@ def main():
                     datetime.min.time(),
                     tzinfo=timezone.utc).timestamp())
                 _p2 = int(datetime.combine(
-                    through_day + timedelta(days=2),
+                    date.fromisoformat(cap_iso) + timedelta(days=2),
                     datetime.min.time(),
                     tzinfo=timezone.utc).timestamp())
                 try:
@@ -5395,7 +5467,7 @@ def main():
                 _added = [b for b in _tb
                           if b[0] not in _have
                           and cutoff.isoformat() <= b[0]
-                          <= through_day.isoformat()]
+                          <= cap_iso]
                 if _added:
                     bars = sorted(bars + _added,
                                   key=lambda b: b[0])
@@ -5412,11 +5484,11 @@ def main():
             # the exchange's official history before anything is
             # judged — the SNDK split holes are the first case.
             holes = [h for h in holes
-                     if cutoff.isoformat() <= h <= through_day.isoformat()]
+                     if cutoff.isoformat() <= h <= cap_iso]
             if holes:
                 bars, _filled, _unfilled = fill_daily_holes(
                     key, symbol, bars, holes,
-                    bars[0][0], through_day.isoformat())
+                    bars[0][0], cap_iso)
             # Suspect stubs (2026-12-01): a day the feed BOTH
             # nulled and carried a bar for (the 2026-11-30
             # futures response: duplicate timestamps, one null,
@@ -5432,7 +5504,7 @@ def main():
                     % (key, ", ".join(stub_dates)))
                 bars, _rf, _ru = failover_fill(
                     key, symbol, bars, stub_dates,
-                    bars[0][0], through_day.isoformat(),
+                    bars[0][0], cap_iso,
                     replace=True)
             # Finalization discipline: name any bar this market
             # has not finished settling yet. It publishes (the
