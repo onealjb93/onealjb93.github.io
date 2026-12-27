@@ -1753,7 +1753,7 @@ const STATIONS = {
   universe:   { seat: { p: new THREE.Vector3(-4.7, 0, 8.4), t: DISC_EYE }, name: 'Explore the Known Universe', sub: 'Board the Disc — fly out', anchor: () => discGroup, stand: new THREE.Vector3(-4.7, 0, 8.4), standT: DISC_EYE },
   telescope:  { seat: { p: new THREE.Vector3(5.3, 0, 8.7), t: new THREE.Vector3(4.05, 1.35, 7.1) }, name: 'The Telescope', sub: 'Step to the eyepiece', anchor: () => porchScope && porchScope.root, stand: new THREE.Vector3(5.3, 0, 8.7), standT: new THREE.Vector3(4.05, 1.35, 7.1) },
   lawnscope:  { seat: { p: new THREE.Vector3(-4.95, 0, 9.95), t: new THREE.Vector3(-5.85, terrainY(-5.8, 11.4) + 1.3, 11.4) }, name: 'The Telescope', sub: 'On the lawn, beside the Disc', anchor: () => lawnScope && lawnScope.root, stand: new THREE.Vector3(-4.95, 0, 9.95), standT: new THREE.Vector3(-5.85, terrainY(-5.8, 11.4) + 1.3, 11.4) },
-  snowboard:  { seat: { p: new THREE.Vector3(-5.45, 0, 3.35), t: new THREE.Vector3(-7.45, 1.15, 3.35) }, name: 'Snowboard', sub: 'Put it on — ride down', anchor: () => boardGroup, stand: new THREE.Vector3(-5.45, 0, 3.35), standT: new THREE.Vector3(-7.45, 1.15, 3.35) },
+  snowboard:  { seat: { p: new THREE.Vector3(-5.45, 0, 3.35), t: new THREE.Vector3(-7.45, 1.15, 3.35) }, name: 'Snowboard', sub: 'Being rebuilt in HD — back soon', anchor: () => boardGroup, stand: new THREE.Vector3(-5.45, 0, 3.35), standT: new THREE.Vector3(-7.45, 1.15, 3.35) },
   /* lookY: the look model pitches only on the visitor's drag —
      a seat's target steers yaw alone — so a station whose subject
      hangs above eye height must carry its arrival pitch itself.
