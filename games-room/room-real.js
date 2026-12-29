@@ -271,13 +271,19 @@ function radialTex(inner, outer) {
   return new THREE.CanvasTexture(cv);
 }
 const BLOB_TEX = radialTex('rgba(24,16,7,0.9)', 'rgba(24,16,7,0)');
+/* ground decals (the contact shadows) live in their own group so
+   the space climb can hide the whole ground dressing together —
+   a shadow blob hanging in space is the same defect as the
+   terrain slab it sits on (2026-12-28) */
+const decalGroup = new THREE.Group();
+scene.add(decalGroup);
 function blob(r, x, y, z, op) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2),
     new THREE.MeshBasicMaterial({ map: BLOB_TEX, transparent: true, opacity: op == null ? 0.85 : op, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
   m.position.set(x, y, z);
   m.renderOrder = 1;
-  scene.add(m);
+  decalGroup.add(m);
   return m;
 }
 
@@ -503,6 +509,16 @@ function terrainY(x, z) {
   return y;
 }
 
+/* the valley's ground dressing — lawn, terrain, forest, path,
+   lamps, tufts — gathered in one group so the climb can fade the
+   whole ground away as the world becomes space (2026-12-28: from
+   the high hold the terrain plane read as a green square slab
+   floating over the Earth in Johnny's recording). applyEnv owns
+   the fade; valleyMat registers a material for it. */
+let valleyGroup = null;
+const valleyFadeMats = [];
+function valleyMat(m) { m.userData.baseOp = m.opacity; m.userData.baseTransparent = m.transparent; valleyFadeMats.push(m); return m; }
+
 /* ---------------- the environment ----------------
    A real sky and a real valley. The Sky atmosphere (three.js, MIT)
    carries the sun the light rig uses; the ground is one heightfield
@@ -521,6 +537,8 @@ function terrainY(x, z) {
   su.mieDirectionalG.value = 0.8;
   su.sunPosition.value.copy(SUN_DIR).normalize();
   scene.add(sky);
+  valleyGroup = new THREE.Group();
+  scene.add(valleyGroup);
 
   /* the near lawn: shaped ground, walkable, the path's home.
      It starts at the terrace's edge — never under the room. */
@@ -534,9 +552,9 @@ function terrainY(x, z) {
     }
     lawnGeo.computeVertexNormals();
   }
-  const lawn = new THREE.Mesh(lawnGeo, new THREE.MeshStandardMaterial({ map: groundTexture(10), color: 0x93b374, roughness: 1, metalness: 0 }));
+  const lawn = new THREE.Mesh(lawnGeo, valleyMat(new THREE.MeshStandardMaterial({ map: groundTexture(10), color: 0x93b374, roughness: 1, metalness: 0 })));
   lawn.position.z = 0;
-  scene.add(lawn);
+  valleyGroup.add(lawn);
   lawn.receiveShadow = true;
 
   /* the far terrain: the same heightfield, one mesh to the fog.
@@ -573,9 +591,9 @@ function terrainY(x, z) {
     }
     terGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   }
-  const terrain = new THREE.Mesh(terGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+  const terrain = new THREE.Mesh(terGeo, valleyMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })));
   terrain.frustumCulled = false;
-  scene.add(terrain);
+  valleyGroup.add(terrain);
 
   /* the forest: one cheap fir (~150 tris, vertex-coloured) instanced
      across the slopes — the detailed GLB firs stay in the near field
@@ -592,7 +610,7 @@ function terrainY(x, z) {
     const parts = [paint(trunk, 0x4a3826)];
     for (const [r, h, yb, hex] of tiers) { const cone = new THREE.ConeGeometry(r, h, 8); cone.translate(0, yb + h / 2, 0); parts.push(paint(cone, hex)); }
     const firGeo = mergeGeometries(parts);
-    const firMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+    const firMat = valleyMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
     const spots = [];
     let tries = 0;
     while (spots.length < 240 && tries < 8000) {
@@ -619,7 +637,7 @@ function terrainY(x, z) {
       firs.setColorAt(i, tint);
     });
     firs.frustumCulled = false;
-    scene.add(firs);
+    valleyGroup.add(firs);
   }
 
   /* the pale-stone path: terrace door → the pair on the lawn. A
@@ -645,20 +663,20 @@ function terrainY(x, z) {
   pathGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
   pathGeo.setIndex(idxArr);
   pathGeo.computeVertexNormals();
-  const path = new THREE.Mesh(pathGeo, new THREE.MeshStandardMaterial({ map: gravelTex, roughness: 0.95 }));
-  scene.add(path);
+  const path = new THREE.Mesh(pathGeo, valleyMat(new THREE.MeshStandardMaterial({ map: gravelTex, roughness: 0.95 })));
+  valleyGroup.add(path);
   /* low path lights — small warm points of light along the route */
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffc37a });
-  const lampPost = new THREE.MeshStandardMaterial({ color: 0x2c2c2e, roughness: 0.6, metalness: 0.6 });
+  const lampMat = valleyMat(new THREE.MeshBasicMaterial({ color: 0xffc37a }));
+  const lampPost = valleyMat(new THREE.MeshStandardMaterial({ color: 0x2c2c2e, roughness: 0.6, metalness: 0.6 }));
   for (let i = 2; i < 26; i += 4) {
     const p = pts[i], tan = curve.getTangent(i / 26);
     const x = p.x - tan.z * 1.15, z = p.z + tan.x * 1.15;
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.34, 8), lampPost);
     post.position.set(x, terrainY(x, z) + 0.17, z);
-    scene.add(post);
+    valleyGroup.add(post);
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), lampMat);
     lamp.position.set(x, terrainY(x, z) + 0.37, z);
-    scene.add(lamp);
+    valleyGroup.add(lamp);
   }
 
   /* YARD PASS (2026-12-19, Johnny's amendment 2) — the yard as a
@@ -679,7 +697,7 @@ function terrainY(x, z) {
     const tuftA = new THREE.PlaneGeometry(0.62, 0.44); tuftA.translate(0, 0.21, 0);
     const tuftB = tuftA.clone(); tuftB.rotateY(Math.PI / 2);
     const tuftGeo = mergeGeometries([tuftA, tuftB]);
-    const tuftMat = new THREE.MeshStandardMaterial({ map: tuftTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+    const tuftMat = valleyMat(new THREE.MeshStandardMaterial({ map: tuftTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1, metalness: 0 }));
     const nearPath = (x, z, d) => pts.some(p => Math.hypot(p.x - x, p.z - z) < d);
     const tuftSpots = [];
     let guard = 0;
@@ -705,7 +723,7 @@ function terrainY(x, z) {
       tufts.setColorAt(i, tint);
     });
     tufts.frustumCulled = false;
-    scene.add(tufts);
+    valleyGroup.add(tufts);
   }
   {
     const paintH = (geo, hex) => {
@@ -734,7 +752,7 @@ function terrainY(x, z) {
     const leaderH = new THREE.ConeGeometry(0.62, 1.9, 7); leaderH.translate(0, 7.55, 0);
     partsH.push(paintH(leaderH, 0x374d24));
     const heroGeo = mergeGeometries(partsH);
-    const heroMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+    const heroMat = valleyMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
     const heroSpots = [
       [-10.5, 13.5, 1.15], [11.5, 14.5, 1.0], [-8.6, 21.5, 1.3], [9.8, 23.5, 1.2],
       [-13.5, 27.5, 1.05], [14.8, 29.5, 1.35], [-6.2, 28.5, 0.9], [6.9, 32.0, 1.1],
@@ -754,7 +772,7 @@ function terrainY(x, z) {
     });
     heroes.castShadow = true;
     heroes.frustumCulled = false;
-    scene.add(heroes);
+    valleyGroup.add(heroes);
   }
 }
 
@@ -1263,11 +1281,12 @@ loadModel('potted_plant_02.glb').then(m => {
 }
 
 /* ---------------- the Disc and the lawn pair ----------------
-   The Disc at life size — ten metres across, three and a half
-   tall, parked on the lawn with the garden path at its rim. Its
-   hull is Johnny's own design, drawn from his reference craft
-   photograph: a broad shallow dish, a glass dome over a glowing
-   cockpit, amber rim lights, a keel fin, landing struts. The
+   The Disc at life size — ten metres across, parked on the lawn
+   with the garden path at its rim. Its hull is Johnny's own
+   design: a broad shallow dish of seamless stainless steel,
+   amber rim lights, a keel fin — no dome, no canopy, nothing
+   breaking the crown (his ruling, 2026-12-28), and it hovers.
+   The
    telescope stands five to eight feet from its rim — the pair the
    glass wall frames from inside (the mock's garden view). */
 let discGroup = null, craft = 'disc';
@@ -1291,200 +1310,82 @@ let discGroup = null, craft = 'disc';
 const DISC_POS = new THREE.Vector3(0.8, 0, 12.0);
 const DISC_R = 5;
 const DISC_H = 3.5;
+/* the parked Disc HOVERS this far above the lawn (Johnny,
+   2026-12-28: no legs, no stand — it floats, the way it flies).
+   The flight path's dome point is written at terrain + 2.6, so
+   craftYOff() below is 2.6 − DISC_HOVER: the path meets the
+   hovering craft exactly, and lift-off has no jump. */
+const DISC_HOVER = 1.05;
+function parkY() { return terrainY(DISC_POS.x, DISC_POS.z) + DISC_HOVER; }
 const STAR_SEAT = new THREE.Vector3(-5.1, 0, 19.0);
 const rimLights = [];
 function buildDiscCraft() {
   const g = new THREE.Group();
-  /* REALISM PASS (2026-12-23 — Johnny: "the disc isnt realistic
-     enough… the UFO has to look awesome and real"). The old build
-     read as a smooth dark lentil with a teal stripe: one flat
-     material, no surface life, and a cockpit of two crate boxes
-     around a bare glow ball — which is exactly what his phone
-     recording showed as untextured blocks through the dome during
-     the rise. Now: a brushed-metal skin (procedural roughness and
-     bump, so the light breaks like worked metal), a two-tone hull
-     with panel rings and a crown plate, the teal light strip seated
-     in a dark rim channel, a band of lit windows, and a real
-     cockpit — tub, console with lit screens, shaped seats, and a
-     warm light of its own. Same envelope (DISC_R 5, crown 2.36,
-     dome top ~3.4): the settled placement and framing do not move. */
-  const brushTex = canvasTex(512, 512, (c, w, h) => {
-    c.fillStyle = '#7d7d7d'; c.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2400; i++) {
-      const x = Math.random() * w, y = Math.random() * h, l = 24 + Math.random() * 90;
-      c.strokeStyle = 'rgba(' + (Math.random() > 0.5 ? '255,255,255' : '20,20,20') + ',' + (0.06 + Math.random() * 0.09) + ')';
-      c.lineWidth = 1;
-      c.beginPath(); c.moveTo(x, y); c.lineTo(x + (Math.random() - 0.5) * 2, y + l); c.stroke();
-    }
-    c.fillStyle = 'rgba(30,30,30,0.22)';
-    for (const v of [0.22, 0.47, 0.71, 0.88]) c.fillRect(0, v * h, w, 2);
-  }, 3, 1);
-  brushTex.colorSpace = THREE.NoColorSpace; /* data map, not colour */
-  /* METAL REPAIR (2026-12-25 — Johnny: "the UFO isn't slick metal
-     cool like it used to be. It looks like a plastic toy"). The
-     realism pass above had set the hull to roughness 0.92 with the
-     brush canvas driving BOTH roughnessMap and a heavy bump: a
-     near-diffuse surface, so the hull took the pale sky ambient
-     and read as blue plastic in his recording — the brushed look
-     was bought by killing the reflections that make metal read
-     as metal. Now the skin is smooth worked metal again: low
-     roughness, the brush surviving only as a whisper of bump so
-     the light still breaks along the grain, and the full-res
-     HDRI restored (the performance pass's 1024-wide cut blurred
-     every reflection in the room; that cut does not survive).
-     The plate and rim run smoother still — polished fittings
-     against the hull's satin. */
+  /* SEAMLESS POLISHED PASS (v201d, 2026-12-28 — Johnny rejected
+     BOTH prior directions: the v201b thin wafer AND the v201c
+     restored Dec-10 lentil, "that still looks like a plastic
+     clunky toy". His spec, verbatim, is the whole brief:
+     "ultra slick seamless stainless shiny like the coolest UFO
+     but so basic at the same time. No seams, no bubbles like
+     plastic, no stands. Just hovering above the ground as a
+     perfectly slick stainless UFO."
+     So the craft is now ONE form and ONE material, nothing else:
+       - ONE smooth unbroken lens: a lathe swept from a single
+         ellipse outline — a long, gentle crown sweep tapering
+         continuously to a fine smooth rim roll, and a shallower
+         underside, all one continuous curve
+         with no step, no edge break and no flat machined turn.
+         10 m across, 1.65 m deep (≈6:1) in the settled 10 m
+         envelope: slicker than the plump lentil (3.5:1,
+         rejected as a toy), softer than the wafer (8:1,
+         rejected as sharp-edged).
+       - ONE polished-stainless material: full metal, roughness
+         0.08, NO maps of any kind (no brushed texture, no bump,
+         no roughness variation), neutral stainless colour.
+         The reflections and the form carry the whole read.
+       - NOTHING applied: no crown seam rings, no window band,
+         no rim studs or lamps, no glowing ring, no rim channel,
+         no keel fin, no belly dome, no panel lines, no cap,
+         no plate, no dome, no cockpit. Nothing sits on the
+         surface and nothing hangs below it.
+       - NO LEGS, NO STAND: the parked craft HOVERS at
+         DISC_HOVER (1.05 m) with the render loop's quiet bob,
+         exactly as before.
+     Every system around the craft is untouched: boarding path,
+     free flight, valley fade / Earth blend, walk behaviour.
+     The render loop's ring driver finds no ringMat on this
+     craft and simply has nothing to pulse — deliberate. */
   const hullMat = new THREE.MeshStandardMaterial({
-    color: 0x848e97, metalness: 0.9, roughness: 0.38,
-    bumpMap: brushTex, bumpScale: 0.015,
-    envMapIntensity: 1.25,
+    color: 0xe9edf0, metalness: 1.0, roughness: 0.08,
+    envMapIntensity: 1.4,
   });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2c3138, metalness: 0.8, roughness: 0.35, envMapIntensity: 1.1 });
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, metalness: 0.9, roughness: 0.22, envMapIntensity: 1.3 });
-  const prof = [
-    [0.0, 0.80], [1.4, 0.76], [2.8, 0.72], [4.0, 0.80], [4.7, 0.98],
-    [5.0, 1.20], [4.94, 1.44], [4.55, 1.66], [4.05, 1.92], [3.2, 2.12], [2.2, 2.26], [1.15, 2.33], [0.0, 2.36],
-  ].map(p => new THREE.Vector2(p[0], p[1]));
-  const hull = new THREE.Mesh(new THREE.LatheGeometry(prof, 96), hullMat);
+  /* the outline, generated as one closed ellipse sweep:
+     phi runs from the underside pole (-90°) through the rim
+     (0°) to the crown pole (+90°); r = a·cos(phi),
+     y = CY + b·sin(phi), with b shallower below the rim than
+     above it. Both halves meet at the rim with the same
+     vertical tangent, so the rim is a smooth roll, not a
+     corner, and the silhouette tapers continuously — the
+     first (superellipse) draft held its depth too long at
+     the sides and read as a chrome capsule in the parked
+     frame; the ellipse is the basic lens. Centre y 2.00,
+     top +0.95, underside -0.70: the hull runs 1.30 → 2.95. */
+  const A = 5.0, BT = 0.95, BB = 0.70, CY = 2.00, EXP = 1, N = 64;
+  const prof = [];
+  for (let i = 0; i <= N; i++) {
+    const phi = -Math.PI / 2 + (i / N) * Math.PI;
+    const c = Math.cos(phi), sn = Math.sin(phi);
+    const r = A * Math.sign(c) * Math.pow(Math.abs(c), EXP);
+    const b = sn >= 0 ? BT : BB;
+    const y = CY + b * Math.sign(sn) * Math.pow(Math.abs(sn), EXP);
+    prof.push(new THREE.Vector2(i === 0 || i === N ? 0.0 : Math.max(r, 0.0001), y));
+  }
+  const hull = new THREE.Mesh(new THREE.LatheGeometry(prof, 160), hullMat);
   hull.castShadow = true;
   hull.receiveShadow = true;
   g.add(hull);
-  /* panel seams on the crown: two fine dark rings lying on the skin */
-  for (const [rr, yy] of [[2.9, 2.165], [1.7, 2.32]]) {
-    const ringGeo = new THREE.TorusGeometry(rr, 0.014, 6, 72);
-    ringGeo.scale(1, 1, 0.6);
-    const ring = new THREE.Mesh(ringGeo, darkMat);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = yy;
-    g.add(ring);
-  }
-  /* the crown plate and its cap */
-  const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.05, 40), plateMat);
-  plate.position.y = 2.375;
-  g.add(plate);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.56, 0.08, 24), darkMat);
-  cap.position.y = 2.42;
-  g.add(cap);
-  /* the rim: a dark channel with the teal light strip seated in it */
-  const chanGeo = new THREE.TorusGeometry(4.97, 0.115, 10, 96);
-  chanGeo.scale(1, 1, 0.62);
-  const chan = new THREE.Mesh(chanGeo, darkMat);
-  chan.rotation.x = Math.PI / 2;
-  chan.position.y = 1.31;
-  g.add(chan);
-  const rimMat = new THREE.MeshStandardMaterial({
-    color: 0x394048, metalness: 0.85, roughness: 0.3,
-    emissive: 0x2fd8c8, emissiveIntensity: 0.0, envMapIntensity: 1.15,
-  });
-  const rimGeo = new THREE.TorusGeometry(5.0, 0.045, 8, 96);
-  rimGeo.scale(1, 1, 0.7);
-  const rim = new THREE.Mesh(rimGeo, rimMat);
-  rim.rotation.x = Math.PI / 2;
-  rim.position.y = 1.31;
-  g.add(rim);
-  /* a band of lit windows on the hull's shoulder, each in a dark
-     frame so it sits IN the hull instead of floating on it */
-  {
-    const winGeos = [], winGeosHot = [], frameGeos = [];
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < 26; i++) {
-      const a = i / 26 * Math.PI * 2;
-      dummy.position.set(Math.cos(a) * 4.33, 1.80, Math.sin(a) * 4.33);
-      dummy.lookAt(Math.cos(a) * 8.2, 3.9, Math.sin(a) * 8.2);
-      dummy.updateMatrix();
-      const fg = new THREE.PlaneGeometry(0.46, 0.24);
-      fg.translate(0, 0, -0.004);
-      fg.applyMatrix4(dummy.matrix);
-      frameGeos.push(fg);
-      const wg = new THREE.PlaneGeometry(0.36, 0.15);
-      wg.applyMatrix4(dummy.matrix);
-      (i % 4 === 0 ? winGeosHot : winGeos).push(wg);
-    }
-    g.add(new THREE.Mesh(mergeGeometries(frameGeos), darkMat));
-    /* lit windows as lit glass, not painted rectangles: an unlit
-       basic material is what read as flat paint decals on the hull
-       in Johnny's recording — these take the hull's light and
-       shade like the rest of the craft while they glow */
-    const winMat = new THREE.MeshStandardMaterial({ color: 0x1a1208, emissive: 0xffc37a, emissiveIntensity: 1.5, roughness: 0.4, metalness: 0.2 });
-    const winMatHot = new THREE.MeshStandardMaterial({ color: 0x1a1208, emissive: 0xffe9bb, emissiveIntensity: 1.9, roughness: 0.4, metalness: 0.2 });
-    g.add(new THREE.Mesh(mergeGeometries(winGeos), winMat));
-    g.add(new THREE.Mesh(mergeGeometries(winGeosHot), winMatHot));
-  }
-  const keel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.10, 0.62, 20), darkMat);
-  keel.position.y = 0.47;
-  g.add(keel);
-  const keelRingGeo = new THREE.TorusGeometry(0.30, 0.028, 8, 24);
-  const keelRing = new THREE.Mesh(keelRingGeo, plateMat);
-  keelRing.rotation.x = Math.PI / 2;
-  keelRing.position.y = 0.58;
-  g.add(keelRing);
-  const domeMat = new THREE.MeshPhysicalMaterial({
-    color: 0xcfdde6, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.30,
-    envMapIntensity: 1.6, clearcoat: 1, depthWrite: false,
-  });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(1.52, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
-  dome.scale.y = 0.78;
-  dome.position.y = 2.24;
-  dome.renderOrder = 5;
-  g.add(dome);
-  /* the cockpit: a dark tub, a console with lit screens, two shaped
-     seats, and the warm light the dome glows with — furniture, not
-     crates (the old glow ball and seat boxes are gone) */
-  const tubMat = new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 0.92, metalness: 0.15 });
-  const tub = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.28, 0.30, 28), tubMat);
-  tub.position.y = 2.16;
-  g.add(tub);
-  const console_ = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.30, 0.42), tubMat);
-  console_.position.set(0, 2.38, 0.72);
-  console_.rotation.x = -0.42;
-  g.add(console_);
-  const scrA = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.18), new THREE.MeshBasicMaterial({ color: 0xffb45e }));
-  scrA.position.set(-0.20, 2.475, 0.665);
-  scrA.rotation.x = -1.02;
-  g.add(scrA);
-  const scrB = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.18), new THREE.MeshBasicMaterial({ color: 0x7ae8d8 }));
-  scrB.position.set(0.33, 2.475, 0.665);
-  scrB.rotation.x = -1.02;
-  g.add(scrB);
-  const seatMat = new THREE.MeshStandardMaterial({ color: 0x252a31, roughness: 0.85, metalness: 0.1 });
-  for (const sx of [-0.5, 0.5]) {
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.66, 0.14), seatMat);
-    back.position.set(sx, 2.52, -0.38);
-    back.rotation.x = -0.16;
-    g.add(back);
-    const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.13, 0.48), seatMat);
-    cushion.position.set(sx, 2.24, -0.14);
-    g.add(cushion);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.11), seatMat);
-    head.position.set(sx, 2.92, -0.44);
-    head.rotation.x = -0.16;
-    g.add(head);
-  }
-  const cockpitLight = new THREE.PointLight(0xffc37a, 5, 7, 2);
-  cockpitLight.position.set(0, 2.75, 0.1);
-  g.add(cockpitLight);
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0x9fe8da });
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2;
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), lampMat);
-    lamp.position.set(Math.cos(a) * 4.97, 1.30, Math.sin(a) * 4.97);
-    g.add(lamp);
-    rimLights.push(lamp);
-  }
-  for (let i = 0; i < 3; i++) {
-    const a = i / 3 * Math.PI * 2 + 0.5;
-    const lx = Math.cos(a) * 3.4, lz = Math.sin(a) * 3.4;
-    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.85, 10), darkMat);
-    strut.position.set(lx, 0.42, lz);
-    strut.rotation.z = Math.cos(a) * 0.35;
-    strut.rotation.x = -Math.sin(a) * 0.35;
-    g.add(strut);
-    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.36, 0.08, 16), darkMat);
-    foot.position.set(lx * 1.05, 0.04, lz * 1.05);
-    g.add(foot);
-  }
-  g.traverse(o => { o.userData.ringMat = rimMat; });
-  g.userData.ringMat = rimMat;
+  /* gate evidence: the hull's finish, readable from the state */
+  g.userData.hullInfo = { color: hullMat.color.getHex(), metalness: hullMat.metalness, roughness: hullMat.roughness };
   return g;
 }
 function buildStarmanCraft() {
@@ -1523,7 +1424,7 @@ function buildStarmanCraft() {
 }
 discGroup = buildDiscCraft();
 discGroup.position.copy(DISC_POS);
-discGroup.position.y = terrainY(DISC_POS.x, DISC_POS.z);
+discGroup.position.y = parkY();
 scene.add(discGroup);
 const discParkBlob = blob(DISC_R * 0.95, DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + 0.03, DISC_POS.z, 0.55);
 function setParked(c) {
@@ -1536,7 +1437,7 @@ function setParked(c) {
     next.rotation.y = 2.6;
   } else {
     next.position.copy(DISC_POS);
-    next.position.y = terrainY(DISC_POS.x, DISC_POS.z);
+    next.position.y = parkY();
   }
   scene.add(next);
   scene.remove(keep);
@@ -1699,6 +1600,29 @@ function applyEnv(k) {
     starsMatA.opacity = envStep(0.20, 0.75, k);
     starsMatB.opacity = envStep(0.30, 0.85, k);
   }
+  /* the ground dressing fades as the world becomes space: by the
+     time the Earth is the view below, the valley is GONE — a
+     terrain plane hanging over a planet read as a green square
+     slab in Johnny's recording (2026-12-28). The fade keys off
+     the same altitude function as everything else in this
+     function, so the descent restores the valley at the same
+     heights it left, exactly. */
+  if (valleyGroup) {
+    const vf = 1 - envStep(0.30, 0.60, k);
+    valleyGroup.visible = vf > 0.02;
+    decalGroup.visible = valleyGroup.visible;
+    if (vf < 0.995 && !valleyGroup._fading) {
+      valleyGroup._fading = true;
+      for (const m of valleyFadeMats) m.transparent = true;
+    }
+    if (valleyGroup._fading) {
+      for (const m of valleyFadeMats) m.opacity = m.userData.baseOp * vf;
+      if (vf >= 0.995) {
+        valleyGroup._fading = false;
+        for (const m of valleyFadeMats) { m.opacity = m.userData.baseOp; m.transparent = m.userData.baseTransparent; }
+      }
+    }
+  }
   if (discParkBlob && discGroup) {
     const h = Math.max(0, discGroup.position.y - terrainY(DISC_POS.x, DISC_POS.z));
     discParkBlob.material.opacity = 0.55 * (1 - envStep(0.5, 5, h));
@@ -1747,7 +1671,7 @@ let porchScope = null, lawnScope = null;
    thing again) and you walk over; the pill's button plays. Each
    station carries its seat, its composed frame, and its walk-over
    stand point. */
-const DISC_EYE = new THREE.Vector3(DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + DISC_H * 0.36, DISC_POS.z);
+const DISC_EYE = new THREE.Vector3(DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + DISC_HOVER + 1.35, DISC_POS.z);
 const HOME = { p: new THREE.Vector3(0, 1.62, -3.9), t: new THREE.Vector3(0.8, 2.0, 12.0) };
 const STATIONS = {
   universe:   { seat: { p: new THREE.Vector3(-4.7, 0, 8.4), t: DISC_EYE }, name: 'Explore the Known Universe', sub: 'Board the Disc — fly out', anchor: () => discGroup, stand: new THREE.Vector3(-4.7, 0, 8.4), standT: DISC_EYE },
@@ -1864,11 +1788,17 @@ function openGame(id) {
 function startScopePush(scope) {
   const host = window.__roomHost;
   if (host && host.preEnter) host.preEnter('telescope');
-  const eye = new THREE.Object3D(), obj = new THREE.Object3D();
+  /* read the anchors' WORLD positions from the scopes themselves
+     (2026-12-28 telescope fix): the old code copied the anchors
+     into detached Object3Ds and read getWorldPosition off the
+     copies — a detached copy's "world" position is just its
+     local offset, so the push aimed at a point near the room's
+     origin instead of the eyepiece in front of the visitor.
+     telescope.js reads its own anchors exactly this way. */
   scope.root.updateWorldMatrix(true, true);
-  eye.copy(scope.api.eyepiece); obj.copy(scope.api.objective);
   const ep = new THREE.Vector3(), op = new THREE.Vector3();
-  eye.getWorldPosition(ep); obj.getWorldPosition(op);
+  scope.api.eyepiece.getWorldPosition(ep);
+  scope.api.objective.getWorldPosition(op);
   const dir = op.clone().sub(ep).normalize();
   stPush = { p0: pos.clone(), ep, dir, t: 0, dur: 1.6, fired: false, scope };
   scopeMode = true;
@@ -1916,7 +1846,22 @@ function updateScopePush(dt) {
    A terrain floor under the camera makes the under-ground
    frames of the old descent impossible. */
 let flightCurve = null, flightU1 = 0, spaceHold = false;
-let orbit = null; /* the hold's camera orbit { az, el, r, cy } */
+let orbit = null; /* retired: the old hold's camera orbit — free flight replaced it */
+/* FREE FLIGHT (2026-12-28 — Johnny: "I can't explore the
+   universe, can't play the actual game"). The path flight now
+   ENDS in the player's hands: at the path's end the craft is
+   his — drag steers (yaw/pitch, banked turns), holding Walk
+   (or W) is thrust, S brakes to a drift. The watch camera keeps
+   the path flight's pose, flown by his heading instead of the
+   curve's tangent. Nothing times out; the pill's "Fly home" is
+   the only way back, and it rejoins the return path smoothly
+   from wherever he has flown to. */
+let freeFlight = false;
+const ff = {
+  yaw: 0, pitch: 0, speed: 0, bank: 0, yawVel: 0, lastYaw: 0,
+  steered: false, t: 0, camFrom: null, camTgtFrom: null,
+};
+const _ffSide = new THREE.Vector3(1, 0, 0);
 function buildFlightCurve() {
   if (flightCurve) return;
   const seat = seatPos(STATIONS.universe.seat);
@@ -1945,13 +1890,13 @@ function buildFlightCurve() {
 function parkDisc() {
   if (!discGroup) return;
   discGroup.position.copy(DISC_POS);
-  discGroup.position.y = terrainY(DISC_POS.x, DISC_POS.z);
+  discGroup.position.y = parkY();
   discGroup.rotation.set(0, 0, 0);
 }
 /* the parked craft's offsets on the flight path: the curve runs
    at dome height, so the group's origin rides this far under the
    curve point, and its visual centre this far above its origin */
-function craftYOff() { return craft === 'disc' ? 2.6 : 1.0; }
+function craftYOff() { return craft === 'disc' ? 2.6 - DISC_HOVER : 1.0; }
 function craftCLift() { return craft === 'disc' ? 1.55 : 1.0; }
 function startFlight() {
   if (flight || spaceHold) return;
@@ -1974,8 +1919,8 @@ function startFlightBack() {
   if (flight && flight.back) return;
   buildFlightCurve();
   const uNow = flight ? easeIO(clampN(flight.t, 0, 1)) : 1;
-  /* the way home starts from wherever the camera is — at the
-     hold, from the player's own orbit position — and blends into
+  /* the way home starts from wherever the camera is — in free
+     flight, from the player's own position — and blends into
      the watch framing instead of snapping to it */
   const tgt = discGroup
     ? discGroup.position.clone().add(new THREE.Vector3(0, craftCLift(), 0))
@@ -1985,6 +1930,17 @@ function startFlightBack() {
     camFrom: pos.clone(), camTgtFrom: tgt,
     side: new THREE.Vector3(1, 0, 0),
   };
+  /* free flight can end anywhere in a wide sky, but the return
+     path starts at the old hold point: the craft REJOINS it —
+     a smooth blend from wherever it is to the path's end over
+     the first seconds of the way home, never a teleport */
+  if (freeFlight && discGroup) {
+    flight.rejoin = {
+      p0: discGroup.position.clone(), yaw0: ff.yaw, pitch0: ff.pitch,
+      t: 0, dur: 3.2,
+    };
+  }
+  freeFlight = false;
   orbit = null;
   spaceHold = false;
   hidePill();
@@ -2016,8 +1972,27 @@ function updateFlight(dt) {
       parkDisc();
     }
   }
+  /* the rejoin: on the way home from free flight, the craft
+     blends from wherever the player left it onto the path —
+     position and heading together, eased, over ~3 s */
+  let rejoined = false;
+  if (flight.rejoin && discGroup) {
+    const rj = flight.rejoin;
+    rj.t += dt / rj.dur;
+    const rk = easeIO(clampN(rj.t, 0, 1));
+    discGroup.position.lerpVectors(rj.p0, discGroup.position, rk);
+    let dyaw = discGroup.rotation.y - rj.yaw0;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    discGroup.rotation.y = rj.yaw0 + dyaw * rk;
+    discGroup.rotation.x = (-Math.sin(rj.pitch0) * 0.55) * (1 - rk) + discGroup.rotation.x * rk;
+    discGroup.rotation.z = (craft === 'disc' ? ff.bank : 0) * (1 - rk);
+    rejoined = true;
+    if (rj.t >= 1) flight.rejoin = null;
+  }
   _fc.set(_fp.x, _fp.y - yOff + cLift, _fp.z);
-  if (!airborne) _fc.set(DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + cLift, DISC_POS.z);
+  if (!airborne) _fc.set(DISC_POS.x, parkY() + cLift, DISC_POS.z);
+  if (rejoined && discGroup) _fc.set(discGroup.position.x, discGroup.position.y + cLift, discGroup.position.z);
   /* the watch position: ~50 ft off the craft — behind the line
      of flight, above it, a little to the side — so the Disc sits
      in frame with the valley (then the sky) around it */
@@ -2066,23 +2041,23 @@ function updateFlight(dt) {
   look.x = 0;
   look.y = Math.asin(clampN(_fv.y / flLen, -1, 1));
   if (!flight.back && flight.t >= 1) {
-    /* the hold: the craft hovers at the path's end and the
-       camera orbits it — drag swings the view around the Disc
-       (the drag handler writes `orbit` while spaceHold stands).
-       The orbit starts from the arrival framing, so nothing
-       snaps. The pill offers the flight home; nothing here
-       times out. */
+    /* the path ends — the flight becomes the PLAYER'S. The
+       craft keeps the path's arrival heading and a gentle
+       cruise; from here the drag steers it and Walk is thrust
+       (updateFreeFlight). The camera blends out of the arrival
+       framing into the same watch pose, now flown by his
+       heading. The pill offers the flight home; nothing here
+       times out, ever. */
     flight = null;
     spaceHold = true;
+    freeFlight = true;
     centredId = 'universe'; arrivedId = 'universe';
-    const cy = discGroup ? discGroup.position.y + cLift : _fc.y;
-    _fv.copy(pos).sub(_fc.set(_fp.x, _fp.y - yOff + cLift, _fp.z));
-    const dist = clampN(_fv.length(), 13.5, 16.5);
-    orbit = {
-      az: Math.atan2(_fv.x, _fv.z),
-      el: Math.asin(clampN(_fv.y / (_fv.length() || 1), -1, 1)),
-      r: dist, cy,
-    };
+    ff.yaw = Math.atan2(_ft.x, _ft.z);
+    ff.pitch = Math.asin(clampN(_ft.y, -1, 1)) * 0.6;
+    ff.speed = 9; ff.bank = 0; ff.yawVel = 0; ff.lastYaw = ff.yaw;
+    ff.steered = false; ff.t = 0;
+    ff.camFrom = pos.clone();
+    ff.camTgtFrom = _fc.clone();
     refreshChrome();
     return;
   }
@@ -2100,21 +2075,87 @@ function updateFlight(dt) {
     applyLook();
   }
 }
-/* the hold's camera: on its orbit around the hovering craft,
-   which bobs gently on station. Runs before applyLook in the
-   loop; the drag handler owns orbit.az / orbit.el. */
-const _oc = new THREE.Vector3();
-function updateHoldCamera(tt) {
+/* FREE FLIGHT: the player flies the Disc. Runs before applyLook
+   in the loop while freeFlight stands; the drag handler owns
+   ff.yaw / ff.pitch, the Walk hold (or W/S keys) owns ff.speed.
+   The camera is the path flight's watch pose — ~50 ft off,
+   behind, above, to the side — with the craft's own heading in
+   place of the curve's tangent, so the Disc stays framed exactly
+   as it was all the way up. The bounds never stop the player:
+   the sky's far edge curves his heading gently home, and the
+   floor is the terrain itself, ridden 12 m above its surface. */
+const _fh = new THREE.Vector3();
+function updateFreeFlight(dt) {
+  if (!discGroup) return;
+  ff.t += dt;
+  const thrust = walking || keysDown.has('w') || keysDown.has('arrowup');
+  const brake = keysDown.has('s') || keysDown.has('arrowdown');
+  const target = thrust ? 30 : brake ? 2.5 : 8;
+  ff.speed += (target - ff.speed) * Math.min(1, dt * (thrust ? 0.9 : 0.45));
+  const cp = Math.cos(ff.pitch);
+  _fh.set(Math.sin(ff.yaw) * cp, Math.sin(ff.pitch), Math.cos(ff.yaw) * cp);
+  discGroup.position.addScaledVector(_fh, ff.speed * dt);
+  const p = discGroup.position;
+  /* the far edge: past ~900 m out, the heading bends home at a
+     rate that grows with the overshoot — a curve, not a wall */
+  const rr = Math.hypot(p.x, p.z - 60);
+  if (rr > 900) {
+    let dyaw = Math.atan2(-p.x, 60 - p.z) - ff.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    ff.yaw += dyaw * Math.min(1, dt * 0.25 * (1 + (rr - 900) / 300));
+  }
+  if (p.y > 640) { p.y = 640; ff.pitch = Math.min(ff.pitch, 0); }
+  const floorHere = terrainY(p.x, p.z) + 12;
+  if (p.y < floorHere) { p.y = floorHere; ff.pitch = Math.max(ff.pitch, 0); }
+  /* banked turns: the hull rolls into the turn at the rate the
+     player's own steering sets, and levels as he centres */
+  const yv = dt > 0.0001 ? (() => { let d = ff.yaw - ff.lastYaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d / dt; })() : 0;
+  ff.lastYaw = ff.yaw;
+  ff.yawVel += (yv - ff.yawVel) * Math.min(1, dt * 5);
+  ff.bank += (clampN(-ff.yawVel * 0.22, -0.5, 0.5) - ff.bank) * Math.min(1, dt * 3.5);
+  discGroup.rotation.order = 'YXZ';
+  discGroup.rotation.y = ff.yaw;
+  discGroup.rotation.x = -Math.sin(ff.pitch) * 0.55;
+  discGroup.rotation.z = craft === 'disc' ? ff.bank : 0;
+  /* the watch pose, flown by the player's heading */
+  const cLift = craftCLift();
+  _fc.set(p.x, p.y + cLift, p.z);
+  _fs.crossVectors(_fh, UP_Y);
+  if (_fs.lengthSq() > 0.04) { _fs.normalize(); _ffSide.copy(_fs); }
+  _fd.copy(_fc).addScaledVector(_fh, -12.5).addScaledVector(_ffSide, 3.0);
+  _fu.copy(UP_Y).addScaledVector(_fh, -_fh.y);
+  if (_fu.lengthSq() > 0.04) { _fu.normalize(); _fd.addScaledVector(_fu, 4.6); }
+  else _fd.y += 4.6;
+  _fl.copy(_fc).addScaledVector(_fh, 3.5);
+  /* head blend: out of the arrival framing and into the watch
+     pose over the first ~1.4 s, exactly as the climb blended
+     out of the seat */
+  const hb = 1 - envStep(0, 1.4, ff.t);
+  if (hb > 0 && ff.camFrom) {
+    _fd.lerp(ff.camFrom, hb);
+    _fl.lerp(ff.camTgtFrom, hb);
+  }
+  pos.copy(_fd);
+  const gy = terrainY(pos.x, pos.z) + 1.7;
+  if (pos.y < gy) pos.y = gy;
+  _fv.copy(_fl).sub(pos);
+  const flLen = _fv.length() || 1;
+  axis = Math.atan2(_fv.x, _fv.z);
+  look.x = 0;
+  look.y = Math.asin(clampN(_fv.y / flLen, -1, 1));
+}
+function updateHoldCamera(tt, dt) {
+  if (freeFlight) { updateFreeFlight(dt || 0.016); return; }
   if (!spaceHold || !orbit || !discGroup) return;
   discGroup.position.y = orbit.cy - craftCLift() + Math.sin(tt * 0.5) * 0.18;
-  _oc.set(discGroup.position.x, orbit.cy, discGroup.position.z);
   const ce = Math.cos(orbit.el);
   pos.set(
-    _oc.x + Math.sin(orbit.az) * ce * orbit.r,
-    _oc.y + Math.sin(orbit.el) * orbit.r,
-    _oc.z + Math.cos(orbit.az) * ce * orbit.r,
+    discGroup.position.x + Math.sin(orbit.az) * ce * orbit.r,
+    orbit.cy + Math.sin(orbit.el) * orbit.r,
+    discGroup.position.z + Math.cos(orbit.az) * ce * orbit.r,
   );
-  _fv.copy(_oc).sub(pos);
+  _fv.set(discGroup.position.x - pos.x, orbit.cy - pos.y, discGroup.position.z - pos.z);
   axis = Math.atan2(_fv.x, _fv.z);
   look.x = 0;
   look.y = Math.asin(clampN(_fv.y / (orbit.r || 1), -1, 1));
@@ -2149,6 +2190,14 @@ function showPill(id, arrived) { refreshChrome(); }
 function hidePill() { refreshChrome(); }
 function moveHintTick() {
   if (!moveHintEl) return;
+  /* in free flight the hint teaches the flight controls until
+     the player's first steer, then gets out of the way */
+  if (freeFlight) {
+    moveHintEl.textContent = 'Drag to steer \u00b7 hold Walk for speed';
+    moveHintEl.classList.toggle('on', !ff.steered);
+    return;
+  }
+  moveHintEl.textContent = 'Hold Walk to walk \u00b7 drag to look';
   const show = !hasWalked && hostActive && !centredId && !flight && !stPush && !scopeMode;
   moveHintEl.classList.toggle('on', !!show);
 }
@@ -2239,7 +2288,26 @@ function stationAt(cx, cy) {
     let o = h.object;
     while (o) { if (o.userData.station) return o.userData.station; o = o.parent; }
   }
-  return null;
+  /* nearest-dot fallback (2026-12-28 telescope fix): a tap that
+     lands just off a station's 3D tap target — most often on or
+     beside its gaze dot — should still centre THAT station, not
+     whichever big target the ray happens to cross behind it
+     (a tap beside the porch telescope's dot raycast straight
+     into the Disc and centred the Universe). If the raycast
+     found nothing, centre the station whose projected dot sits
+     within ~28 px of the tap, nearest first. Only dots the
+     visitor can actually see count (projected on-screen and
+     not display-hidden). */
+  let bestId = null, bestD = 28;
+  for (const id of Object.keys(DOT_POINTS)) {
+    const el = dotEls[id];
+    if (el && el.style.display === 'none') continue;
+    const r = stationRect(id);
+    if (!r || !r.visible) continue;
+    const d = Math.hypot(r.x - cx, r.y - cy);
+    if (d < bestD) { bestD = d; bestId = id; }
+  }
+  return bestId;
 }
 let drag = null, walking = false;
 const keysDown = new Set();
@@ -2281,6 +2349,7 @@ function wireCanvas(c) {
       x: e.clientX, y: e.clientY, lx: look.x, ly: look.y, t: performance.now(),
       moved: false, onCanvas: e.target === canvas, pointerId: e.pointerId,
       oaz: orbit ? orbit.az : 0, oel: orbit ? orbit.el : 0,
+      fyaw: ff.yaw, fpitch: ff.pitch,
     };
   });
   room.addEventListener('pointermove', e => {
@@ -2291,6 +2360,16 @@ function wireCanvas(c) {
       try { room.setPointerCapture(e.pointerId); } catch (err) { /* not critical */ }
     }
     if (!drag.moved || flight || stPush || scopeMode) return;
+    if (freeFlight) {
+      /* the drag STEERS the craft: sideways drag turns it (the
+         same sign the hold's orbit used — drag right and the
+         world swings the way your hand went), vertical drag
+         pitches it — pull down to climb, push up to descend */
+      ff.yaw = drag.fyaw - dx * 0.0045;
+      ff.pitch = clampN(drag.fpitch + dy * 0.0032, -0.8, 0.8);
+      if (!ff.steered) { ff.steered = true; moveHintTick(); }
+      return;
+    }
     if (spaceHold && orbit) {
       /* at the hold the drag orbits the camera around the Disc */
       orbit.az = drag.oaz - dx * 0.0052;
@@ -2406,8 +2485,15 @@ function walkStep(dt) {
    its name; tap it and you centre there. The room stays quiet —
    the dots are how it speaks. */
 const DOT_POINTS = {
-  universe: () => new THREE.Vector3(DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + 1.7, DISC_POS.z),
-  telescope: () => new THREE.Vector3(3.4, 1.55, 7.5),
+  universe: () => new THREE.Vector3(DISC_POS.x, terrainY(DISC_POS.x, DISC_POS.z) + DISC_HOVER + 1.65, DISC_POS.z),
+  /* on the instrument itself (2026-12-28 telescope fix): the old
+     point (3.4, 1.55, 7.5) floated ~0.95 m off the porch scope
+     toward the room, so the pip — and the name chip Johnny
+     tapped — rendered over the Disc behind it. The point now
+     rides the scope's root at eyepiece height (+1.35 m). */
+  telescope: () => porchScope
+    ? new THREE.Vector3(porchScope.root.position.x, porchScope.root.position.y + 1.35, porchScope.root.position.z)
+    : new THREE.Vector3(4.3, 1.36, 7.3),
   lawnscope: () => new THREE.Vector3(-5.8, terrainY(-5.8, 11.4) + 1.55, 11.4),
   snowboard: () => new THREE.Vector3(-7.3, 1.25, 3.35),
   painting: () => new THREE.Vector3(0, 3.85, -6.05),
@@ -2428,7 +2514,17 @@ const dotEls = {};
     + ' background:rgba(18,15,10,.55); color:#fff; border:1px solid rgba(255,255,255,.20); border-radius:999px;'
     + ' padding:5px 11px; font:500 12px -apple-system,"SF Pro Text",sans-serif; letter-spacing:.02em; white-space:nowrap;'
     + ' backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); pointer-events:none; }'
-    + ' .gr-dot.named .gr-dot-name { opacity:1; transform:translate(0,-50%); }';
+    /* the name chip is part of the tap target (2026-12-28
+       telescope fix): the chip renders OUTSIDE the dot button's
+       box, and with pointer-events:none a tap on the visible
+       words fell through to the canvas — where the raycast
+       centred whatever stood behind the words (for the porch
+       telescope, the Disc). While a dot is gaze-named its chip
+       takes pointer events, and as the button's child its tap
+       fires the button's own click. Unnamed chips (invisible)
+       keep pointer-events:none from the base rule above, so
+       they can never steal a tap. */
+    + ' .gr-dot.named .gr-dot-name { opacity:1; transform:translate(0,-50%); pointer-events:auto; }';
   document.head.appendChild(dst);
   const host = document.getElementById('gr-room') || document.body;
   for (const id of Object.keys(DOT_POINTS)) {
@@ -2506,7 +2602,12 @@ function loop(now) {
   updateEnv(dt);
   if (stPush) updateScopePush(dt);
   walkStep(dt);
-  updateHoldCamera(tt);
+  updateHoldCamera(tt, dt);
+  /* the parked Disc hovers: a quiet float over the lawn, ±7 cm
+     on a slow breath — no legs, no stand, the way it flies */
+  if (discGroup && !flight && !spaceHold && craft === 'disc') {
+    discGroup.position.y = parkY() + Math.sin(tt * 0.55) * 0.07;
+  }
   applyLook(dt);
   /* the fire breathes; the board's light breathes with attention */
   for (const fm of flameMats) fm.uniforms.uTime.value = tt;
@@ -2570,6 +2671,20 @@ const api = {
       disc: discGroup ? discGroup.position.toArray() : null,
       hold: spaceHold, flying: !!flight, walking,
       orbit: orbit ? { az: orbit.az, el: orbit.el, r: orbit.r } : null,
+      /* v201 gate evidence: free-flight state and heading, the
+         parked hover height, the hull's finish, and the space
+         blend's ground state — so a checker can verify the
+         steering, the float, the stainless and the missing
+         green square from numbers, not just from a report */
+      free: freeFlight,
+      heading: freeFlight ? { yaw: +ff.yaw.toFixed(3), pitch: +ff.pitch.toFixed(3), speed: +ff.speed.toFixed(1) } : null,
+      hover: discGroup ? +(discGroup.position.y - terrainY(DISC_POS.x, DISC_POS.z)).toFixed(2) : null,
+      hull: discGroup && discGroup.userData.hullInfo ? discGroup.userData.hullInfo : null,
+      env: {
+        k: +envK.toFixed(3),
+        valley: valleyGroup ? valleyGroup.visible : null,
+        earth: spaceGroup && spaceGroup.userData.earthGroup ? spaceGroup.userData.earthGroup.visible : null,
+      },
     };
   },
   setView(name) { if (name === 'home') back(); else if (STATIONS[name]) centre(name); },
@@ -2588,7 +2703,7 @@ const api = {
   },
   hostReset() {
     scopeMode = false; stPush = null; flight = null; glide = null;
-    spaceHold = false; orbit = null; parkDisc(); applyEnv(0);
+    spaceHold = false; freeFlight = false; orbit = null; parkDisc(); applyEnv(0);
     centredId = null; arrivedId = null;
     pos.copy(seatPos(HOME)); axis = AXIS0; look.x = 0; look.y = 0;
     fovMode = 'home'; fovGoal = vfovFor('home');
@@ -2615,6 +2730,7 @@ const api = {
     if (disposed) return;
     disposed = true;
     spaceHold = false;
+    freeFlight = false;
     hostActive = false;
     unlockPageScroll();
     if (raf) cancelAnimationFrame(raf);
@@ -2652,7 +2768,7 @@ renderer.shadowMap.autoUpdate = false;
       flight = null; glide = null; stPush = null; scopeMode = false;
       if (discGroup) {
         discGroup.position.copy(DISC_POS);
-        discGroup.position.y = terrainY(DISC_POS.x, DISC_POS.z);
+        discGroup.position.y = parkY();
         discGroup.rotation.set(0, 0, 0);
       }
       hostActive = true;
