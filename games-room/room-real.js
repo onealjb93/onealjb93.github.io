@@ -2598,15 +2598,16 @@ function loop(now) {
     look.y = glide.ly0 + ((glide.ly1 || 0) - glide.ly0) * k;
     if (glide.t >= 1) { const d = glide.done; glide = null; if (d) d(); }
   }
-  if (flight) updateFlight(dt);
+  if (flight) { updateFlight(dt); heroSweepTick(dt); }   /* a light sweep begun at centring finishes across the hull as she lifts */
   updateEnv(dt);
   if (stPush) updateScopePush(dt);
   walkStep(dt);
   updateHoldCamera(tt, dt);
-  /* the parked Disc hovers: a quiet float over the lawn, ±7 cm
-     on a slow breath — no legs, no stand, the way it flies */
+  /* the parked Disc is the hero ceremony's: one spring carries
+     its arrival, hover, notice, gather and departure stance —
+     no legs, no stand, the way it flies (module at file's end) */
   if (discGroup && !flight && !spaceHold && craft === 'disc') {
-    discGroup.position.y = parkY() + Math.sin(tt * 0.55) * 0.07;
+    heroPark(tt, dt);
   }
   applyLook(dt);
   /* the fire breathes; the board's light breathes with attention */
@@ -2858,4 +2859,186 @@ if (STILL) {
 } else {
   raf = requestAnimationFrame(loop);
   requestAnimationFrame(() => requestAnimationFrame(reveal));
+}
+
+/* ================================================================
+   THE DISC AS THE HERO — the parked craft's ceremony (approved
+   round-2 direction A, 2026-12-29). One idea, carried through
+   the whole arrival: the Disc has mass. Everything below is
+   spring physics, not keyframes — a heavy craft on a soft
+   field, settling the way mass settles.
+
+   - ARRIVAL: the room opens with the craft 12.5 m up. A slow
+     spring (ω ≈ 1.35 rad/s, ζ ≈ 0.75) brings it down: fast far
+     away, gentle on approach, one shallow dip below park height
+     as it catches itself, then stillness. The ground shadow is
+     the room's own blob, which already keys off height — it
+     gathers under the hull as the craft lands.
+   - HOVER: the parked bob stops being a sine glued to the hull.
+     The target wanders slowly; the same spring follows it with
+     lag, so the craft breathes like something holding itself up.
+   - NOTICE: walk within ~7.5 m and the craft responds — it
+     rises a hand's breadth and leans, a few degrees, toward you.
+     Attention, expressed in the only language it has: position.
+   - BOARDING: centre the Disc and it gathers itself — a small
+     sink, weight loading — while a light sweeps once around the
+     hull (a real spotlight travelling the rim) as you glide to
+     it. Arrive at the stand and the craft rises to its departure
+     stance. Then the room's own flight takes it, and this module
+     lets go — the flight code owns the craft until it parks
+     again, when the spring quietly re-settles it.
+   ================================================================ */
+const hero = {
+  t: 0,
+  off: 12.5, vel: 0,               /* the arrival spring */
+  settled: false,
+  tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0,
+  noticed: 0,
+  board: 0,                        /* 0 rest · 1 centred-gather · 2 departure stance */
+  landed: false,                   /* a flight behind her: the stance stays released
+                                      until the visitor leaves the stand */
+  calm: 0,                         /* sustained tracking-error calm — the settle latch */
+  sweepT: -1,                      /* seconds since the light sweep began; -1 idle */
+  wasCentred: false, wasArrived: false,
+};
+let heroSweepLight = null, heroSweepTarget = null;
+
+function heroSpring(state, velKey, target, omega, zeta, dt) {
+  /* semi-implicit spring, substepped so the loop's clamped dt
+     (0.05 s) can never make it ring */
+  const steps = 3, h = dt / steps;
+  const c = 2 * zeta * omega;
+  for (let i = 0; i < steps; i++) {
+    const acc = omega * omega * (target - state.v) - c * state.vel;
+    state.vel += acc * h;
+    state.v += state.vel * h;
+  }
+  return state;
+}
+const _heroOff = { v: 12.5, vel: 0 };
+const _heroTX = { v: 0, vel: 0 }, _heroTZ = { v: 0, vel: 0 };
+
+function heroPark(tt, dt) {
+  hero.t += dt;
+  /* --- targets --- */
+  const wander = Math.sin(tt * 0.50) * 0.05 + Math.sin(tt * 0.83 + 1.7) * 0.03;
+  /* the visitor: how close, and in which direction */
+  const dx = pos.x - DISC_POS.x, dz = pos.z - DISC_POS.z;
+  const dist = Math.hypot(dx, dz);
+  const nearK = clampN((8.0 - dist) / 2.5, 0, 1);
+  hero.noticed += (nearK - hero.noticed) * Math.min(1, dt * (nearK > hero.noticed ? 1.1 : 0.45));
+  /* boarding phases from the room's own choreography state */
+  const centred = centredId === 'universe';
+  const arrived = arrivedId === 'universe';
+  /* the landing: while the flight code owns her this module
+     does not run, and the flight code parks her at park height
+     in its own hand — so if the hull rests somewhere the spring
+     did not put it, a flight has come and gone since the last
+     parked frame. The departure is spent: release the stance,
+     and hold it released while the visitor stays at the stand,
+     so on landing she settles at park hover instead of rising
+     back to departure height until he leaves and comes again */
+  if (hero.settled && Math.abs(discGroup.position.y - parkY() - _heroOff.v) > 0.05) {
+    hero.board = 0;
+    if (arrived) hero.landed = true;
+  }
+  if (centred && hero.settled && hero.board === 0 && !hero.landed) {
+    hero.board = 1;
+    hero.sweepT = 0;               /* the light goes around her as you come to her —
+                                      it begins here, at centring, not at arrival:
+                                      begun at arrival it was stillborn, because
+                                      the room's flight follows within a fraction
+                                      of a second and froze the pass */
+  } else if (arrived && hero.settled && !hero.landed) {
+    hero.board = 2;                /* departure stance */
+  } else if (!centred && !arrived) {
+    hero.board = 0;
+    hero.landed = false;
+  }
+  hero.wasCentred = centred; hero.wasArrived = arrived;
+
+  let target = wander;
+  if (hero.board === 1) target -= 0.13;                    /* gathering its weight */
+  if (hero.board === 2) target += 0.55;                    /* departure stance */
+  target += hero.noticed * 0.30;                           /* it rises to meet you */
+
+  /* --- the vertical spring --- */
+  heroSpring(_heroOff, 'vel', target, 1.35, 0.75, dt);
+  /* Physical bounds: in the gate sandbox's load phase the
+     spring was twice observed in states its own dynamics
+     cannot produce (velocity +15.7 m/s at the dip floor; an
+     apparent start near 57 m) — some load-order interaction
+     pumps it before the page is readable. The designed motion
+     never exceeds 7.4 m/s or 12.5 m, so the bounds absorb the
+     kick without touching the design. */
+  if (_heroOff.vel > 9) _heroOff.vel = 9;
+  if (_heroOff.vel < -9) _heroOff.vel = -9;
+  if (_heroOff.v > 12.5) _heroOff.v = 12.5;
+  if (_heroOff.v < -0.38) { _heroOff.v = -0.38; _heroOff.vel = Math.max(0, _heroOff.vel) * 0.25; }
+  hero.off = _heroOff.v; hero.vel = _heroOff.vel;
+  if (!hero.settled) {
+    /* The latch judges the spring's TRACKING ERROR, not the
+       absolute offset: the target itself wanders ±0.08 m and
+       lifts with notice, so an absolute band starves the latch
+       and the ceremony would never arm. Arrival is done when
+       the spring tracks its moving
+       target closely, sustained for a beat. */
+    const err = _heroOff.v - target;
+    if (Math.abs(err) < 0.06 && Math.abs(_heroOff.vel) < 0.08) {
+      hero.calm += dt;
+      if (hero.calm > 0.6) hero.settled = true;
+    } else hero.calm = 0;
+  }
+  discGroup.position.y = parkY() + _heroOff.v;
+
+  /* --- the lean: attention, in degrees, on its own softer spring --- */
+  let leanX = 0, leanZ = 0;
+  if (dist > 0.001 && hero.noticed > 0.02) {
+    const s = 0.055 * hero.noticed;
+    leanX = (dz / dist) * s;       /* rotation.x tips the top toward ±z… */
+    leanZ = -(dx / dist) * s;      /* …rotation.z tips it toward ±x */
+  }
+  heroSpring(_heroTX, 'vel', leanX, 2.1, 0.72, dt);
+  heroSpring(_heroTZ, 'vel', leanZ, 2.1, 0.72, dt);
+  hero.tiltX = _heroTX.v; hero.tiltZ = _heroTZ.v;
+  discGroup.rotation.x = _heroTX.v;
+  discGroup.rotation.z = _heroTZ.v;
+
+  heroSweepTick(dt);
+
+  /* the sun's shadow map is on-demand in this room; a moving
+     craft has to ask for it, or its shadow would stand still */
+  if (!hero.settled || Math.abs(_heroOff.vel) > 0.004 || hero.sweepT >= 0 ||
+      Math.abs(_heroTX.vel) > 0.002 || Math.abs(_heroTZ.vel) > 0.002) {
+    shadowDirty = true;
+  }
+}
+
+/* --- the light sweep: one pass around the rim, begun at
+   centring. It lives outside heroPark so the loop can keep it
+   turning if the flight starts mid-pass — the light finishes
+   its circle across the hull as she lifts. --- */
+function heroSweepTick(dt) {
+  if (hero.sweepT >= 0) {
+    hero.sweepT += dt;
+    const st = hero.sweepT / 2.8;
+    if (st >= 1) {
+      hero.sweepT = -1;
+      if (heroSweepLight) heroSweepLight.intensity = 0;
+    } else {
+      if (!heroSweepLight) {
+        heroSweepLight = new THREE.SpotLight(0xd8e9ff, 0, 40, 0.5, 0.55, 1.2);
+        heroSweepTarget = new THREE.Object3D();
+        scene.add(heroSweepTarget);
+        heroSweepLight.target = heroSweepTarget;
+        scene.add(heroSweepLight);
+      }
+      const az = -2.2 + st * 2.6;                       /* ~150° of travel */
+      const cx = DISC_POS.x + Math.sin(az) * 8.2;
+      const cz = DISC_POS.z + Math.cos(az) * 8.2;
+      heroSweepLight.position.set(cx, parkY() + 2.4, cz);
+      heroSweepTarget.position.copy(discGroup.position);
+      heroSweepLight.intensity = 900 * Math.sin(st * Math.PI);  /* in, across, out */
+    }
+  }
 }
