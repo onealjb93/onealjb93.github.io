@@ -341,8 +341,9 @@ INSTRUMENTS = [
     # QQQM is the lower-fee sibling of QQQ — the same
     # Nasdaq-100 index in a cheaper share class. A covered
     # instrument exactly like QQQ — full weekly and daily
-    # history, signals and score computed — but not one of
-    # Johnny's stocks: EARNINGS_KEYS, the backtest set, the
+    # history, signals and score computed — and one of
+    # Johnny's stocks (the page's JOHNNYS_STOCKS group, on his
+    # word later the same day). EARNINGS_KEYS, the backtest set, the
     # scoreboard list and the alert watch list keep their own
     # definitions and do not gain it. QQQM is an ETF tracking
     # the Nasdaq-100, not a constituent of it: it files no
