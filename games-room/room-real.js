@@ -101,7 +101,15 @@ function unlockPageScroll() {
    that took the room's context returns to a fresh renderer over the
    retained scene — see reviveForReturn below). */
 let canvas = document.getElementById('gr-canvas');
-let renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+/* PHONE PROFILE (Phase A C1, 2026-12-30): the served build ran a
+   DPR≤2 MSAA buffer (786×1704 on the iPhone 15 Pro) plus a 2K HDRI
+   and 2K space textures, and WebKit killed the page repeatedly
+   ("A problem repeatedly occurred"). The phone profile caps the
+   pixel ratio at 1.5, turns MSAA off, and loads the 1K HDRI —
+   the saved residency is spent protecting the Disc's env read
+   (see the HDRI load below). Desktop keeps the settled profile. */
+const PHONE_PROFILE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || Math.min(innerWidth, innerHeight) <= 480;
+let renderer = new THREE.WebGLRenderer({ canvas, antialias: !PHONE_PROFILE, powerPreference: 'high-performance' });
 const MAX_ANISO = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 /* adaptive resolution (performance pass, 2026-12-24; gesture
    guard 2026-12-25): start at the settled cap of 2; if the frame
@@ -112,7 +120,7 @@ const MAX_ANISO = Math.min(4, renderer.capabilities.getMaxAnisotropy());
    A device that holds the rate never steps down. The scene, the
    light and the layout do not change — only the raster scale
    the phone is asked to fill. */
-let prLevel = Math.min(devicePixelRatio || 1, 2), lowFpsWindows = 0;
+let prLevel = Math.min(devicePixelRatio || 1, PHONE_PROFILE ? 1.5 : 2), lowFpsWindows = 0;
 renderer.setPixelRatio(prLevel);
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -159,6 +167,7 @@ fitFov();
 {
   const roomEl = document.getElementById('gr-room') || canvas;
   const st = document.createElement('style');
+  st.id = 'gr-injected-callout-style';
   st.textContent = '#gr-room, #gr-room * { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important; }';
   document.head.appendChild(st);
   const swallow = e => e.preventDefault();
@@ -225,10 +234,18 @@ function envTexture() {
 const ENV = envTexture();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromEquirectangular(ENV).texture;
-new RGBELoader().load(new URL('./assets-real/qwantani_sunset_puresky_2k.hdr', import.meta.url).href,
+/* the Disc's own environment target: the PMREM texture is assigned
+   DIRECTLY as the hull material's envMap, so the Disc keeps its
+   polished-stainless mirror read from the loaded HDRI itself and
+   never depends on scene.environment alone. No extra residency —
+   it is the same PMREM target the scene uses. */
+let discEnvTex = null;
+new RGBELoader().load(new URL(PHONE_PROFILE ? './assets-real/qwantani_sunset_puresky_1k.hdr' : './assets-real/qwantani_sunset_puresky_2k.hdr', import.meta.url).href,
   tex => {
     const rt = pmrem.fromEquirectangular(tex);
     scene.environment = rt.texture;
+    discEnvTex = rt.texture;
+    try { if (discGroup && discGroup.userData.hullMat) discGroup.userData.hullMat.envMap = discEnvTex; } catch (e) { /* hull picks discEnvTex up at build */ }
     tex.dispose();
   }, undefined, () => { /* fallback already in place */ });
 
@@ -1359,6 +1376,8 @@ function buildDiscCraft() {
     color: 0xe9edf0, metalness: 1.0, roughness: 0.08,
     envMapIntensity: 1.4,
   });
+  if (discEnvTex) hullMat.envMap = discEnvTex;
+  g.userData.hullMat = hullMat;
   /* the outline, generated as one closed ellipse sweep:
      phi runs from the underside pole (-90°) through the rim
      (0°) to the crown pole (+90°); r = a·cos(phi),
@@ -1442,6 +1461,7 @@ function setParked(c) {
   scene.add(next);
   scene.remove(keep);
   discGroup = next;
+  collectEnvMats();
   rimLights.length = 0;
   discGroup.traverse(o => { if (o.geometry && o.geometry.type === 'SphereGeometry' && o.material && o.material.color && o.material.color.getHex() === 0xffc37a) rimLights.push(o); });
 }
@@ -1481,7 +1501,7 @@ function buildSpaceLayer() {
   spaceGroup = new THREE.Group();
   /* the Milky Way, on a shell inside the day sky's box */
   panoMat = new THREE.MeshBasicMaterial({
-    map: spaceTex(new URL('../milkyway-pano.jpg', import.meta.url).href, 2048, true),
+    map: spaceTex(new URL('../milkyway-pano.jpg', import.meta.url).href, 1024, true),
     transparent: true, opacity: 0, side: THREE.BackSide, fog: false, depthWrite: false,
   });
   const pano = new THREE.Mesh(new THREE.SphereGeometry(1240, 40, 24), panoMat);
@@ -1524,12 +1544,12 @@ function buildSpaceLayer() {
   const earthGroup = new THREE.Group();
   earthGroup.position.set(30, -420, 300);
   const earthMat = new THREE.MeshStandardMaterial({
-    map: spaceTex(new URL('../planets/earth-day.jpg', import.meta.url).href, 2048, true),
-    normalMap: spaceTex(new URL('../planets/earth-normal.jpg', import.meta.url).href, 2048, false),
+    map: spaceTex(new URL('../planets/earth-day.jpg', import.meta.url).href, 1024, true),
+    normalMap: spaceTex(new URL('../planets/earth-normal.jpg', import.meta.url).href, 1024, false),
     normalScale: new THREE.Vector2(0.7, 0.7),
-    roughnessMap: spaceTex(new URL('../planets/earth-spec.jpg', import.meta.url).href, 2048, false),
+    roughnessMap: spaceTex(new URL('../planets/earth-spec.jpg', import.meta.url).href, 1024, false),
     roughness: 1.0, metalness: 0.02,
-    emissiveMap: spaceTex(new URL('../planets/earth-night.jpg', import.meta.url).href, 2048, true),
+    emissiveMap: spaceTex(new URL('../planets/earth-night.jpg', import.meta.url).href, 1024, true),
     emissive: new THREE.Color(0xffc98a), emissiveIntensity: 0.55,
     fog: false,
   });
@@ -1537,7 +1557,7 @@ function buildSpaceLayer() {
   earthGroup.add(earth);
   earthSpin = earth;
   const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff, alphaMap: spaceTex(new URL('../planets/earth-clouds.jpg', import.meta.url).href, 2048, false),
+    color: 0xffffff, alphaMap: spaceTex(new URL('../planets/earth-clouds.jpg', import.meta.url).href, 1024, false),
     transparent: true, opacity: 0.5, depthWrite: false, fog: false,
   });
   const clouds = new THREE.Mesh(new THREE.SphereGeometry(426.5, 40, 28), cloudMat);
@@ -1556,8 +1576,23 @@ function buildSpaceLayer() {
   spaceGroup.userData.earthGroup = earthGroup;
   spaceGroup.visible = false;
   scene.add(spaceGroup);
+  collectEnvMats();
 }
 const envMats = new Map();
+/* Phase A U1: applyEnv's materials are collected ONCE, here, after
+   the whole room (shell, valley, Disc, space layer shell) exists —
+   the old code re-traversed the entire scene twice a second while
+   k moved, a main-thread spike train riding the climb. A craft
+   swapped in later re-registers through collectEnvMats() called
+   from setParked. */
+function collectEnvMats() {
+  scene.traverse(o => {
+    if (!o.material) return;
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+      if (m && 'envMapIntensity' in m && !envMats.has(m)) envMats.set(m, m.envMapIntensity);
+    }
+  });
+}
 function applyEnv(k) {
   envK = k;
   if (skyU) {
@@ -1574,19 +1609,6 @@ function applyEnv(k) {
      and screens are unlit materials and stay bright: the craft
      carries its own light into the dark. */
   if (k > 0.0005 || envMats.size) {
-    /* re-collect at most twice a second while k is moving, so a
-       craft swapped in mid-visit joins the map without a per-frame
-       traversal */
-    const nowMs = performance.now();
-    if (!applyEnv._lt || nowMs - applyEnv._lt > 500) {
-      applyEnv._lt = nowMs;
-      scene.traverse(o => {
-        if (!o.material) return;
-        for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
-          if (m && 'envMapIntensity' in m && !envMats.has(m)) envMats.set(m, m.envMapIntensity);
-        }
-      });
-    }
     for (const [m, base] of envMats) m.envMapIntensity = base * (1 - 0.88 * k);
   }
   renderer.toneMappingExposure = ENV_BASE.exposure + (0.86 - ENV_BASE.exposure) * k;
@@ -1596,9 +1618,12 @@ function applyEnv(k) {
   if (spaceGroup) {
     spaceGroup.visible = k > 0.002;
     spaceGroup.userData.earthGroup.visible = k > 0.02;
-    panoMat.opacity = 0.97 * envStep(0.08, 0.50, k);
-    starsMatA.opacity = envStep(0.20, 0.75, k);
-    starsMatB.opacity = envStep(0.30, 0.85, k);
+    /* Phase A U1 re-time: the starfield LEADS the dimming — pano
+       and stars begin at k=0 and are well up while the world dims
+       behind them, so no frame of the entry is near-black. */
+    panoMat.opacity = 0.97 * envStep(0.0, 0.42, k);
+    starsMatA.opacity = envStep(0.0, 0.55, k);
+    starsMatB.opacity = envStep(0.05, 0.65, k);
   }
   /* the ground dressing fades as the world becomes space: by the
      time the Earth is the view below, the valley is GONE — a
@@ -1732,6 +1757,14 @@ applyLook();
    the eye rides 1.62 above it */
 function seatPos(s) { const p = s.p.clone(); p.y = eyeY(p.x, p.z); return p; }
 function glideTo(p2, t2, dur, done, ly1) {
+  /* Phase A P1: glideTo RETARGETS. pos/axis/look are the loop's
+     live interpolated state, so a glide built mid-glide starts
+     from exactly where the camera is now — a tap during a running
+     glide is honoured by steering the glide to the new target,
+     never overwritten-and-lost (the v203 tap-tour failure: a tap
+     landing inside another move had no reliable effect). The old
+     glide's done callback dies with it, which is the visitor's
+     intent: they changed their mind. */
   const a2 = Math.atan2(t2.x - p2.x, t2.z - p2.z);
   let da = a2 - axis;
   while (da > Math.PI) da -= Math.PI * 2;
@@ -1749,12 +1782,19 @@ function centre(id) {
   centredId = id;
   arrivedId = null;
   glideTo(seatPos(st.seat), st.seat.t, 1.15, null, st.lookY || 0);
+  if (glide) glide.forId = id;
   fovMode = 'station'; fovGoal = vfovFor('station');
   showPill(id, false);
 }
 function approach(id) {
   const st = STATIONS[id];
   if (!st || flight || stPush || spaceHold) return;
+  /* Phase A U1 (Johnny's change order, 2026-12-30): the Universe
+     station has NO approach-to-the-stand move. The pill tap starts
+     the takeoff directly — from the home seat / centred seat, in
+     the flight camera's settled watch framing from the first
+     frame. No seat blend, no close-up, no stand glide. */
+  if (id === 'universe') { startFlight(); return; }
   lastInteract = performance.now();
   arrivedId = id;
   glideTo(seatPos({ p: st.stand }), st.standT, 1.25, () => openGame(id), st.lookY || 0);
@@ -1902,10 +1942,24 @@ function startFlight() {
   if (flight || spaceHold) return;
   buildSpaceLayer();
   buildFlightCurve();
+  /* Phase A U1: the flight STARTS in its settled watch pose —
+     ~50 ft off the Disc, behind/above/to the side, exactly the
+     offset updateFlight holds for the whole climb — computed at
+     the path's dome point. The head blend therefore begins at
+     the watch pose itself: no blend out of any seat, no close-up
+     frame anywhere in the entry. */
+  const _fp0 = flightCurve.getPointAt(flightU1), _ft0 = flightCurve.getTangentAt(flightU1);
+  const _fc0 = _fp0.clone(); _fc0.y = _fp0.y - craftYOff() + craftCLift();
+  const _fs0 = new THREE.Vector3().crossVectors(_ft0, UP_Y);
+  if (_fs0.lengthSq() > 0.04) _fs0.normalize(); else _fs0.set(1, 0, 0);
+  const _fu0 = UP_Y.clone().addScaledVector(_ft0, -_ft0.y);
+  if (_fu0.lengthSq() > 0.04) _fu0.normalize(); else _fu0.set(0, 1, 0);
+  const watchPos = _fc0.clone().addScaledVector(_ft0, -12.5).addScaledVector(_fs0, 3.0).addScaledVector(_fu0, 4.6);
+  const watchTgt = _fc0.clone().addScaledVector(_ft0, 3.5);
   flight = {
     t: 0, dur: 17, back: false,
-    camFrom: pos.clone(), camTgtFrom: DISC_EYE.clone(),
-    side: new THREE.Vector3(1, 0, 0),
+    camFrom: watchPos, camTgtFrom: watchTgt,
+    side: _fs0.clone(),
   };
   /* the flight is watched at the room's wide home field, as the
      month-ago flight was — the station close-up field is for
@@ -2019,8 +2073,10 @@ function updateFlight(dt) {
   if (flight.back) {
     const tb = envStep(0.86, 1.0, t);
     if (tb > 0) {
-      _fd.lerp(seatPos(STATIONS.universe.seat), tb);
-      _fl.lerp(DISC_EYE, tb);
+      /* Phase A U1: the return lands at the HOME seat — the
+         Universe stand seat no longer exists in the choreography */
+      _fd.lerp(seatPos(HOME), tb);
+      _fl.lerp(HOME.t, tb);
     }
   }
   /* the pose is deterministic, as the month-ago flight's was:
@@ -2066,12 +2122,14 @@ function updateFlight(dt) {
     spaceHold = false;
     orbit = null;
     parkDisc();
-    pos.copy(seatPos(STATIONS.universe.seat));
-    axis = Math.atan2(DISC_EYE.x - pos.x, DISC_EYE.z - pos.z);
+    /* Phase A U1: land back at the HOME seat, pill hidden —
+       the entry's mirror image, no stand seat anywhere */
+    pos.copy(seatPos(HOME));
+    axis = Math.atan2(HOME.t.x - pos.x, HOME.t.z - pos.z);
     look.x = 0; look.y = 0;
-    centredId = 'universe'; arrivedId = 'universe';
-    fovMode = 'station'; fovGoal = vfovFor('station');
-    showPill('universe', true);
+    centredId = null; arrivedId = null;
+    fovMode = 'home'; fovGoal = vfovFor('home');
+    hidePill();
     applyLook();
   }
 }
@@ -2235,6 +2293,7 @@ if (!walkBtn) {
     + ' font:600 14px -apple-system,"SF Pro Text",sans-serif; text-align:center; touch-action:none;'
     + ' -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; cursor:pointer; }'
     + ' #gr-walk small { display:block; font-weight:400; font-size:11px; opacity:.75; letter-spacing:.04em; margin-top:1px; }'
+    + ' #gr-walk.gr-pressed { background:rgba(255,217,138,.45); }'
     + ' #gr-walk.on { background:rgba(47,111,208,.55); }';
   document.head.appendChild(st);
   walkBtn = document.createElement('button');
@@ -2270,6 +2329,24 @@ if (!window.__roomWired) {
   on('gr-pill', 'click', () => { if (spaceHold) { startFlightBack(); return; } if (centredId) (arrivedId === centredId ? openGame(centredId) : approach(centredId)); });
   on('gr-swap', 'click', () => { api.swap(craft === 'disc' ? 'starman' : 'disc'); refreshChrome(); });
   on('gr-back', 'click', () => back());
+  /* Phase A P1: pressed-state feedback in the SAME event turn the
+     finger lifts — capture phase on the room, before the click,
+     before any glide starts. The .gr-pressed style is standing
+     CSS in games.html (and in the dot/walk injected styles), so
+     the feedback never waits on the render loop: when frames are
+     seconds apart the visitor still sees the tap land. */
+  const pressMark = e => {
+    const t = e.target && e.target.closest ? e.target.closest('#gr-leave, #gr-pill, #gr-swap, #gr-back, #gr-walk, .gr-dot') : null;
+    if (!t) return;
+    t.classList.add('gr-pressed');
+    if (window.__roomStats) window.__roomStats.lastPress = { t: performance.now(), id: t.id || 'gr-dot' };
+    setTimeout(() => t.classList.remove('gr-pressed'), 400);
+  };
+  const roomHostEl = document.getElementById('gr-room');
+  if (roomHostEl) {
+    roomHostEl.addEventListener('pointerup', pressMark, true);
+    roomHostEl.addEventListener('touchend', pressMark, true);
+  }
 }
 
 /* ---------------- input: taps, drags, keys ----------------
@@ -2507,7 +2584,9 @@ const dotEls = {};
 {
   const dst = document.createElement('style');
   dst.textContent = '.gr-dot { position:absolute; z-index:28; transform:translate(-50%,-50%); display:flex; align-items:center; gap:7px;'
-    + ' background:none; border:none; padding:10px; margin:0; cursor:pointer; -webkit-tap-highlight-color:transparent; }'
+    + ' background:none; border:none; padding:10px; margin:0; cursor:pointer; -webkit-tap-highlight-color:transparent;'
+    + ' -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; touch-action:manipulation; }'
+    + ' .gr-dot.gr-pressed .gr-dot-pip { background:#ffd98a; box-shadow:0 0 0 8px rgba(255,217,138,.35), 0 1px 6px rgba(10,10,20,.45); }'
     + ' .gr-dot-pip { width:11px; height:11px; border-radius:50%; background:rgba(255,255,255,.92); flex:none;'
     + ' box-shadow:0 0 0 5px rgba(255,255,255,.22), 0 1px 6px rgba(10,10,20,.45); }'
     + ' .gr-dot-name { position:absolute; left:calc(100% - 3px); top:50%; opacity:0; transform:translate(-3px,-50%); transition:opacity .3s ease, transform .3s ease;'
@@ -2533,7 +2612,20 @@ const dotEls = {};
     d.dataset.station = id;
     d.setAttribute('aria-label', STATIONS[id].name);
     d.innerHTML = '<span class="gr-dot-pip"></span><span class="gr-dot-name">' + STATIONS[id].name + '</span>';
-    d.addEventListener('click', () => centre(id));
+    /* Phase A P1 (root cause found by gate diag-race, 2026-12-30):
+       a dot acts on POINTERUP, not click. The click event is
+       dispatched only after the next rendered frame; if that
+       frame's updateDots has hidden the dot (the camera is already
+       turning — e.g. a tap during a running glide), the browser
+       retargets the click to the canvas and the tap is silently
+       lost: the exact "tap during a glide gets overwritten" bug.
+       Pointerup is delivered to the element the finger actually
+       lifted on, in the same turn, so the retarget always lands.
+       The click that follows is swallowed per-dot for 800 ms so
+       the glide is never started twice. */
+    let dotUpAt = 0;
+    d.addEventListener('pointerup', () => { dotUpAt = performance.now(); centre(id); });
+    d.addEventListener('click', () => { if (performance.now() - dotUpAt < 800) return; centre(id); });
     host.appendChild(d);
     dotEls[id] = d;
   }
@@ -2631,6 +2723,10 @@ function loop(now) {
   const st = window.__roomStats;
   st.calls = renderer.info.render.calls;
   st.tris = renderer.info.render.triangles;
+  /* Phase A C1 residency evidence: GPU texture/geometry counts,
+     readable by the boot probe and the soak gate */
+  st.tex = renderer.info.memory.textures;
+  st.geo = renderer.info.memory.geometries;
   st.frames++;
   fpsClock += dt;
   if (fpsClock >= 1) {
@@ -2664,6 +2760,7 @@ const api = {
   get state() {
     return {
       centred: centredId, arrived: arrivedId,
+      glidingTo: glide ? (glide.forId || null) : null,
       pos: camera.position.toArray(), look: { x: look.x, y: look.y }, axis,
       scope: scopeMode, craft,
       /* gate evidence: the craft's live position and the flight
@@ -2728,6 +2825,17 @@ const api = {
     applyLook();
   },
   disposeForGame() {
+    /* Phase A C1: the context is NO LONGER force-lost. The v203
+       contract disposed the renderer, force-lost the context and
+       removed the canvas on every game entry, then re-created a
+       renderer and re-uploaded the ENTIRE retained scene (every
+       texture, every geometry) on every return — a full GPU
+       re-allocation per cycle on a page already at WebKit's
+       memory edge. The safer option, taken here: the renderer
+       stays ALIVE and PAUSED. Nothing is disposed, nothing is
+       re-uploaded; the loop simply stops while a game owns the
+       frame, and revive restarts it. The canvas stays seated in
+       #gr-room throughout (the host's frame layers cover it). */
     if (disposed) return;
     disposed = true;
     spaceHold = false;
@@ -2736,18 +2844,11 @@ const api = {
     unlockPageScroll();
     if (raf) cancelAnimationFrame(raf);
     raf = null;
-    try {
-      renderer.dispose();
-      renderer.forceContextLoss();
-      if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
-    } catch (e) { /* already gone */ }
   },
-  /* The prompt return (the contract Slice 0 settled): the scene,
-     geometries and decoded textures stay in this instance's
-     memory; only the context died. A fresh renderer on the fresh
-     canvas the host seats, the parked scene restored, and the
-     room is back in well under a second. Returns false if the
-     canvas is gone — the host then rebuilds by re-import. */
+  /* The prompt return, Phase A form: same renderer, same canvas,
+     same GPU residency — the parked scene restored and the loop
+     restarted. Returns false only if the canvas itself is gone —
+     the host then rebuilds by re-import. */
   reviveForReturn() {
     if (!disposed) return true;
     const c = document.getElementById('gr-canvas');
@@ -2755,15 +2856,8 @@ const api = {
     try {
       canvas = c;
       wireCanvas(c);
-      renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, powerPreference: 'high-performance' });
       renderer.setPixelRatio(prLevel);
       renderer.setSize(innerWidth, innerHeight);
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.92;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.shadowMap.autoUpdate = false;
       shadowDirty = true;
       disposed = false;
       flight = null; glide = null; stPush = null; scopeMode = false;
@@ -2819,6 +2913,7 @@ window.addEventListener('resize', () => api.refit());
    key the module first used was eaten before reveal() ever saw
    it — the placement pass found and fixed that collision. */
 function reveal() {
+  collectEnvMats();
   lockPageScroll();
   signalReady();
   const veil = document.getElementById('gr-veil');
