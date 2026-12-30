@@ -336,6 +336,26 @@ INSTRUMENTS = [
     # NASDAQ100 below; in the page's dropdown its home is the
     # All stocks group (every built name, A-Z).
     ("QQQ", "QQQ", "Invesco QQQ Trust"),
+    # Invesco NASDAQ-100 ETF (added 2026-12-30, Johnny's
+    # direct instruction: "Add QQQM to Johnny's stocks").
+    # QQQM is the lower-fee sibling of QQQ — the same
+    # Nasdaq-100 index in a cheaper share class. A covered
+    # instrument exactly like QQQ — full weekly and daily
+    # history, signals and score computed — but not one of
+    # Johnny's stocks: EARNINGS_KEYS, the backtest set, the
+    # scoreboard list and the alert watch list keep their own
+    # definitions and do not gain it. QQQM is an ETF tracking
+    # the Nasdaq-100, not a constituent of it: it files no
+    # EDGAR earnings-per-share record of its own, so its P/E
+    # builds honestly empty (the CNSWF/ANT rule — attempted,
+    # never required, never estimated), and it does not join
+    # NASDAQ100 below; in the page's dropdown its home is the
+    # All stocks group (every built name, A-Z). Its listed
+    # history is honestly shorter than QQQ's: the fund
+    # launched in October 2020, so its series begins then and
+    # its long-window gauges stay empty until the history
+    # earns them.
+    ("QQQM", "QQQM", "Invesco NASDAQ-100 ETF"),
     # SharonAI Holdings (added 2026-12-09, through the
     # ticker-submission path: submitted and approved by Johnny
     # the same day, submission id 2 — the first name to travel
