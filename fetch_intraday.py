@@ -87,7 +87,16 @@ PRIMARY_KEYS = {
     "OIL", "BRENT", "NATGAS", "CORN", "WHEAT",
 }
 SESSIONS_KEPT = 5
-FETCH_DAYS_BACK = 6.9        # Yahoo serves ~7 days of 1m bars
+FETCH_DAYS_BACK = 7.2        # Yahoo serves ~7 days of 1m bars.
+# Window shape matters (proven 2026-12-31): a period1/period2
+# window SHORTER than 7 days returns ZERO bars for the futures
+# symbols (GC=F, SI=F, CL=F, ...) while equities answer normally
+# — every commodity intraday fetch failed "no bars inside the
+# session window" for three straight runs and the verify gate
+# held the whole publish on GOLD. A 7.2-day window answers for
+# both, and windows past ~7.5 days return zero for everything
+# (Yahoo's 1m retention wall), so 7.2 sits inside the one
+# window shape that serves every symbol.
 FETCH_SLEEP = 0.5            # be polite to the endpoint
 
 # --- the 23/5 session rule (2026-12-06) -------------------------
