@@ -249,34 +249,35 @@ def build_fine_files(d_series, out_dir, log=_noop, session=None,
             # Keep the previous file untouched, exactly as
             # fetch_intraday's honesty guard does for its file,
             # so the hold is declared instead of fatal.
-            # The comparison is on substance, not raw equality:
-            # the 60m window's leading edge slides every run and
-            # legitimately drops the oldest bars (MAYS lost two
-            # 2024-12-31 bars that way in the proving test), so
-            # "unchanged" means: same last bar, no new timestamps
-            # anywhere, every shared bar identical, and the only
-            # missing previous bars are ones older than the fresh
-            # pull's first bar.
+            # The comparison is on the recent end, not raw
+            # equality: for a name that has not traded, Yahoo's
+            # sparse history wobbles between pulls — the 60m
+            # window's leading edge slides and drops the oldest
+            # bars, and individual mid-history bars appear and
+            # vanish between edge caches (MAYS pulled 42, 41 and
+            # 42 bars at 30m on three same-day pulls, all ending
+            # at the same last print, and the strict comparison
+            # failed in the first proving run). "Unchanged"
+            # therefore means the one thing that decides
+            # freshness: the fresh pull's last bar is exactly
+            # the previous file's last bar — same timestamp,
+            # same values — and nothing in the pull is newer.
+            # Mid-history source noise is not new information;
+            # the previously verified file stands, and the
+            # first genuinely new print changes the last bar
+            # and writing resumes. (The collapse guard above
+            # has already refused any pull under half the
+            # previous bar count.)
             def _unchanged(prev, new):
                 if not prev or not new:
                     return False
-                if prev[-1][0] != new[-1][0]:
-                    return False
-                pmap = {b[0]: b for b in prev}
-                nmap = {b[0]: b for b in new}
-                if set(nmap) - set(pmap):
-                    return False
-                if any(pmap[ts] != nmap[ts]
-                       for ts in set(pmap) & set(nmap)):
-                    return False
-                return all(ts < new[0][0]
-                           for ts in set(pmap) - set(nmap))
+                return new[-1] == prev[-1]
 
             if _unchanged(prev_bars, bars):
                 kept += 1
-                log("  fine %s %s: fresh pull identical to the "
-                    "previous file (%d bars through %s) — keeping "
-                    "it untouched."
+                log("  fine %s %s: fresh pull ends at the "
+                    "previous file's last bar (%d bars through "
+                    "%s) — keeping it untouched."
                     % (rung["interval"], key, len(bars),
                        datetime.fromtimestamp(
                            bars[-1][0], tz=timezone.utc)
