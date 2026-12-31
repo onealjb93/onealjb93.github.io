@@ -37,7 +37,7 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 
@@ -150,6 +150,30 @@ def fetch_yahoo(symbol):
         rows.append((d, round(float(price), 4)))
     rows.sort()
     return rows, fallbacks
+
+
+def _global_redate(prev_dates, new_dates):
+    """True when new_dates is exactly prev_dates under one
+    uniform day shift (1-6 days, either direction), clipped to
+    the new series' own span, with the final bar allowed to
+    re-date a further 0-6 days inside its week. See the shrink
+    guard's global re-date note (2026-12-31)."""
+    if not prev_dates or not new_dates:
+        return False
+    first, last = new_dates[0], new_dates[-1]
+    for shift in (-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6):
+        exp = sorted({(date.fromisoformat(d)
+                       + timedelta(days=shift)).isoformat()
+                      for d in prev_dates})
+        exp = [d for d in exp if first <= d <= last]
+        if exp == new_dates:
+            return True
+        if exp and exp[:-1] == new_dates[:-1]:
+            gap = (date.fromisoformat(last)
+                   - date.fromisoformat(exp[-1])).days
+            if 0 <= gap < 7:
+                return True
+    return False
 
 
 def main():
@@ -271,6 +295,26 @@ def main():
                     "end advanced to %s) — accepted"
                     % (symbol, len(prev_prices), len(rows),
                        len(dropped), rows[-1][0]))
+            elif _global_redate(prev_dates,
+                                [r[0] for r in rows]):
+                # Global re-date (2026-12-31): Yahoo dates each
+                # weekly bar by the week containing the 10y
+                # range's start, so when that anchor's weekday
+                # crosses a boundary the ENTIRE series re-dates
+                # by a uniform shift (2026-12-31: every Monday
+                # date became the Sunday before it, 524 -> 523
+                # with the leading week rolling off). Accepted
+                # only on an exact date-set match under one
+                # uniform shift of 1-6 days (the final bar may
+                # additionally re-date inside its own week, as
+                # in the window-roll case) — a truncated pull
+                # cannot produce that shape.
+                log("  GUARD NOTE: %s shrank %d -> %d points by "
+                    "a global weekly re-date (every bar shifted "
+                    "by a uniform day count, date sets match "
+                    "exactly, end %s) — accepted"
+                    % (symbol, len(prev_prices), len(rows),
+                       rows[-1][0]))
             else:
                 log("  GUARD: %s shrank %d -> %d points — treating "
                     "as a failure" % (symbol, len(prev_prices),
