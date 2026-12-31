@@ -212,6 +212,7 @@ def build_fine_files(d_series, out_dir, log=_noop, session=None,
             # replace, collapses to a fraction of its bar count,
             # or ends days ago is a truncated record — keep the
             # previous file and count the rung as failed, loudly.
+            prev_bars = []
             if os.path.exists(path):
                 try:
                     with open(path) as fh:
@@ -236,6 +237,51 @@ def build_fine_files(d_series, out_dir, log=_noop, session=None,
                         "previous file."
                         % (rung["interval"], key, guard))
                     continue
+            # Unchanged-bars keep (2026-12-31): a fresh pull whose
+            # bars are identical to the previous file's carries no
+            # new information — the series simply has not traded
+            # since (MAYS, J.W. Mays: last intraday print 12-28
+            # while its daily layer kept advancing). Rewriting it
+            # with a fresh generated_at would restamp old data as
+            # new AND defeat the verify gate's declared-rung-hold
+            # proof, which publishes a lagging rung only when the
+            # file is byte-identical to the previous publish.
+            # Keep the previous file untouched, exactly as
+            # fetch_intraday's honesty guard does for its file,
+            # so the hold is declared instead of fatal.
+            # The comparison is on substance, not raw equality:
+            # the 60m window's leading edge slides every run and
+            # legitimately drops the oldest bars (MAYS lost two
+            # 2024-12-31 bars that way in the proving test), so
+            # "unchanged" means: same last bar, no new timestamps
+            # anywhere, every shared bar identical, and the only
+            # missing previous bars are ones older than the fresh
+            # pull's first bar.
+            def _unchanged(prev, new):
+                if not prev or not new:
+                    return False
+                if prev[-1][0] != new[-1][0]:
+                    return False
+                pmap = {b[0]: b for b in prev}
+                nmap = {b[0]: b for b in new}
+                if set(nmap) - set(pmap):
+                    return False
+                if any(pmap[ts] != nmap[ts]
+                       for ts in set(pmap) & set(nmap)):
+                    return False
+                return all(ts < new[0][0]
+                           for ts in set(pmap) - set(nmap))
+
+            if _unchanged(prev_bars, bars):
+                kept += 1
+                log("  fine %s %s: fresh pull identical to the "
+                    "previous file (%d bars through %s) — keeping "
+                    "it untouched."
+                    % (rung["interval"], key, len(bars),
+                       datetime.fromtimestamp(
+                           bars[-1][0], tz=timezone.utc)
+                       .astimezone(ET).date().isoformat()))
+                continue
             last_et = datetime.fromtimestamp(
                 bars[-1][0], tz=timezone.utc).astimezone(ET)
             doc = {
