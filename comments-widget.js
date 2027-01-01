@@ -17020,7 +17020,7 @@ var SunlightC = (function () {
     var USAGE_PAGE_LABELS = {
       home: 'Home', finance: 'Investing', bitcoin: 'Bitcoin',
       cooking: 'Cooking', board: 'Message Board', health: 'Healthy Living',
-      world: 'View the World', games: 'Game House', books: 'Books',
+      world: 'View the World', games: 'Games', books: 'Books',
       podcasts: 'Podcasts', media: 'Books & Podcasts',
       sustainability: 'Sustainable Abundance',
       about: 'About', other: 'Other',
@@ -17255,7 +17255,7 @@ var SunlightC = (function () {
         'photo_hearted', 'photo_fullscreen_opened'] },
       { name: 'Healthy Living', events: [
         'health_review_opened', 'health_tracker_used'] },
-      { name: 'Game House', events: ['game_started'] },
+      { name: 'Games', events: ['game_started'] },
       { name: 'Search', events: ['search_run'] },
       { name: 'Sign in', events: ['signed_in'] },
       { name: 'Site-wide', events: [
