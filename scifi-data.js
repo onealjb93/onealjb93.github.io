@@ -25,8 +25,10 @@
 // Terraces and The River Pavilion, and by three pool-growth
 // scenes he approved on 2026-12-03, The Golden Arcade, The
 // Coastal Commons and The Gorge Village, and by one pool-growth
-// scene he approved on 2026-12-10, The Snow Port.
-// Twenty-four entries. Entries carry no credit field: the page
+// scene he approved on 2026-12-10, The Snow Port,
+// and by one pool-growth scene he approved on 2026-12-31, The
+// Gorge Bridge-Hall.
+// Twenty-five entries. Entries carry no credit field: the page
 // shows no credit line for this pool.
 window.SCIFI_DATA = [
   {
@@ -364,5 +366,19 @@ window.SCIFI_DATA = [
     "img": "https://johnny-oneal.com/scifi-snow-port.webp",
     "source": "https://johnny-oneal.com/scifi-snow-port.webp",
     "deep": "<p>Every port has the same hour: first light, the shift changing, the day's work walking toward the big doors. Here the walk crosses a snowfield and the walkers wear pressure suits, but the scene is a commute — footprints and tyre tracks beaten into a path, windows lit with breakfast, mist burning off a plain that could be a harbour flat at low tide. That ordinariness is the picture's real speculation. A spaceport worth the name is not a launch pad with a flag on it; it is a town, with housing warm enough to live in through an arctic winter and a hall big enough to build in, whose whole population has organised its life around the few minutes a year when something leaves. The sky above this plain is the harbour. The town simply faces it the way coastal towns face the sea — working, lit, and entirely at home.</p>"
+  },
+  {
+    "id": "gorge-bridge-hall",
+    "name": "The Gorge Bridge-Hall",
+    "sub": "A hall of glass and dark timber built as a bridge across a jungle gorge, its cliff terraces lit with fires and tables below",
+    "overview": "The hall is the bridge, and the bridge is the settlement's dining room. A long house of glass and dark timber arcs across a jungle gorge at dusk, its tables full behind the glass, while below it the cliff terraces step down through fires and lantern-lit tables to a long still pool that pours over the edge toward the river in the mist.",
+    "details": [
+      "Inhabited bridges are older than the motor car by six centuries: Florence's Ponte Vecchio was rebuilt in 1345 and has carried shops ever since, and Erfurt's Krämerbrücke, completed in 1325, still carries 32 houses — a bridge that is a street, with addresses on it.",
+      "The hall's great angled struts are doing a bridge's work, not a building's: they throw the span's weight outward to anchors in the cliff rock, the way an arch bridge delivers its load into its abutments — the structure is the architecture, shown rather than hidden.",
+      "The pool's far edge is an infinity edge: water sheets silently over the lip into a hidden catch channel and is pumped back, which is what keeps the surface mirror-still to the very brink — here the overflow is aimed at the gorge, and the pool reads as the head of a waterfall."
+    ],
+    "img": "https://johnny-oneal.com/scifi-gorge-bridge-hall.webp",
+    "source": "https://johnny-oneal.com/scifi-gorge-bridge-hall.webp",
+    "deep": "<p>Old London Bridge was a building for most of its life. From 1209 until the 1760s, the bridge across the Thames carried houses, shops and a chapel — some buildings seven storeys tall, leaning over the water from both sides until the street between them narrowed to a lane — and Londoners gave their addresses as on the bridge, the way you would name a street. It was dismantled as a neighbourhood before it was replaced as a crossing: the houses came down in the 1760s, some seventy years before the bridge itself. Isfahan's Khaju Bridge made the same argument more gracefully around 1650 — a bridge that is also a palace, with a pavilion at its centre and teahouses at its ends, built to be lingered on rather than crossed quickly.</p><p>This hall takes the idea at gorge scale. A bridge earns its keep twice when it is also a room: the span the settlement needed anyway becomes the seat with the best view it owns — the whole ravine, the river working below, the far wall's lights answering its own. The fires on the terraces and the tables behind the glass are one room at two heights, and the crossing, which in most towns is the most forgettable stretch of the day, becomes the place everyone is trying to reach by dark.</p>"
   }
 ];
