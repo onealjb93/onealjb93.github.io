@@ -1234,10 +1234,31 @@ def _rarity_entry(values, pred, min_total):
 
 def _bci_daily(name):
     """blockchain.info daily chart series, {day: value} — the cost
-    model's stated source, at daily resolution."""
-    j = get_json("https://api.blockchain.info/charts/" + name,
-                 params={"timespan": "all", "format": "json",
-                         "sampled": "false"})
+    model's stated source, at daily resolution. The fetch is
+    retried on the fetch_tail_diffs pattern (three attempts,
+    backing off): these are the largest payloads the builder
+    pulls, and a single unretried attempt lost the cost rarity
+    entry whole on 2027-01-02 — one 30-second read timeout in
+    the runner, the exception swallowed by rarity_facts' omit
+    path, and a state published with no cost entry for the
+    Wire's measures gate to read. After the third failure the
+    exception still propagates, exactly as before."""
+    j = None
+    last_exc = None
+    for attempt in range(3):
+        try:
+            j = get_json("https://api.blockchain.info/charts/"
+                         + name,
+                         params={"timespan": "all", "format": "json",
+                                 "sampled": "false"})
+            break
+        except Exception as exc:
+            last_exc = exc
+            j = None
+            if attempt < 2:
+                time.sleep(2 + 4 * attempt)
+    if j is None:
+        raise last_exc
     out = {}
     for p in j.get("values") or []:
         d = datetime.fromtimestamp(p["x"], timezone.utc).date()
